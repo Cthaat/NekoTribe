@@ -58,15 +58,11 @@ prepare nuxt yarn install --frozen-lockfile
 prepare go go mod download
 prepare rust cargo fetch --locked
 
-set -- --authority "$ROOT/authority" --trees "$ROOT/trees" --formal "$ROOT/formal" \
-  --prep "$ROOT/prep" --out "$ROOT/results"
-if test -n "${B21_SITE_FILE:-}"; then set -- "$@" --site "$B21_SITE_FILE"; fi
-if test -n "\${B21_SITE_FILE:-}"; then
-  python3 "$D/run-b21.py" --preflight --site "$B21_SITE_FILE" > "$ROOT/preflight.json"
-else
-  python3 "$D/run-b21.py" --preflight > "$ROOT/preflight.json"
-fi
-python3 "$D/run-b21.py" --execute "$@" && rc=0 || rc=$?
+site_args=()
+if test -n "${B21_SITE_FILE:-}"; then site_args=(--site "$B21_SITE_FILE"); fi
+python3 "$D/run-b21.py" --preflight "${site_args[@]}" > "$ROOT/preflight.json"
+python3 "$D/run-b21.py" --execute --authority "$ROOT/authority" --trees "$ROOT/trees" \
+  --formal "$ROOT/formal" --prep "$ROOT/prep" --out "$ROOT/results" "${site_args[@]}" && rc=0 || rc=$?
 printf 'handoff=%s rc=%s artifacts=%s\n' "$HANDOFF_SHA" "$rc" "$ROOT/results"
 exit "$rc"
 ```
