@@ -14,7 +14,7 @@ type bookmarkDBState struct {
 	queries    []listQueryCall
 	write      listQueryCall
 	affected   int64
-	partial    bool
+	objects    [][]driver.Value
 	ownerLocks int
 }
 type bookmarkConnector struct{ state *bookmarkDBState }
@@ -35,10 +35,7 @@ func (c *bookmarkConn) QueryContext(_ context.Context, query string, args []driv
 	case schemaOwnerSQL:
 		return &schemaFixtureRows{columns: []string{"USER_NAME", "SCHEMA_NAME"}, values: [][]driver.Value{{"OWNER", "OWNER"}}}, nil
 	case bookmarkSchemaPresenceSQL:
-		if c.state.partial {
-			return &schemaFixtureRows{columns: []string{"OBJECT_NAME"}, values: [][]driver.Value{{"N_BOOKMARK_COLLECTION_ITEMS"}}}, nil
-		}
-		return emptyRows{&c.state.driverState}, nil
+		return &schemaFixtureRows{columns: []string{"OBJECT_NAME", "OBJECT_TYPE"}, values: c.state.objects}, nil
 	}
 	c.state.queries = append(c.state.queries, listQueryCall{query, append([]driver.NamedValue(nil), args...)})
 	index := len(c.state.queries) - 1
@@ -52,12 +49,19 @@ func (c *bookmarkConn) ExecContext(_ context.Context, query string, args []drive
 	return driver.RowsAffected(c.state.affected), nil
 }
 func TestBookmarkRejectsPartialSchemaBeforeDeleting(t *testing.T) {
-	state := &bookmarkDBState{visibility: []bool{true}, partial: true}
-	db := sql.OpenDB(bookmarkConnector{state})
-	defer db.Close()
-	got, err := (OracleSessions{db}).SetPostBookmark(context.Background(), 42, 7, false)
-	if got || err != errBookmarkSchema || state.write.sql != "" || state.commits != 0 || state.ownerLocks != 1 {
-		t.Fatal(got, err, state)
+	for _, object := range [][]driver.Value{
+		{"N_BOOKMARK_COLLECTION_ITEMS", "TABLE"},
+		{"N_BOOKMARK_COLLECTION_ITEMS", "PUBLIC SYNONYM"},
+		{"N_SCHEMA_MIGRATIONS", "VIEW"},
+		{"N_SCHEMA_MIGRATIONS", "PUBLIC SYNONYM"},
+	} {
+		state := &bookmarkDBState{visibility: []bool{true}, objects: [][]driver.Value{object}}
+		db := sql.OpenDB(bookmarkConnector{state})
+		got, err := (OracleSessions{db}).SetPostBookmark(context.Background(), 42, 7, false)
+		db.Close()
+		if got || err != errBookmarkSchema || state.write.sql != "" || state.commits != 0 || state.ownerLocks != 1 {
+			t.Fatal(object, got, err, state)
+		}
 	}
 }
 

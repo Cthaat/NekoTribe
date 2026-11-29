@@ -5,11 +5,14 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
-	"time"
 )
 
+const bookmarkCollectionUTC = "SYS_EXTRACT_UTC(SYSTIMESTAMP)"
+
 const bookmarkCollectionReadSQL = `SELECT c.collection_id,c.name,c.description,c.icon_key,c.sort_order,
- NVL(m.item_count,0),CASE WHEN :probe_post=0 THEN NULL ELSE NVL(m.contains_post,0) END,c.created_at,c.updated_at
+ NVL(m.item_count,0),CASE WHEN :probe_post=0 THEN NULL ELSE NVL(m.contains_post,0) END,
+ TO_CHAR(c.created_at,'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"'),
+ TO_CHAR(c.updated_at,'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"')
 FROM n_bookmark_collections c
 LEFT JOIN (
  SELECT i.collection_id,COUNT(*) AS item_count,MAX(CASE WHEN i.post_id=:probe_post THEN 1 ELSE 0 END) AS contains_post
@@ -33,8 +36,7 @@ func readBookmarkCollections(ctx context.Context, q schemaQueryer, owner, id, pr
 		var c bookmarkCollection
 		var description sql.NullString
 		var contained sql.NullInt64
-		var created, updated time.Time
-		if err := rows.Scan(&c.ID, &c.Name, &description, &c.Icon, &c.SortOrder, &c.ItemCount, &contained, &created, &updated); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &description, &c.Icon, &c.SortOrder, &c.ItemCount, &contained, &c.CreatedAt, &c.UpdatedAt); err != nil {
 			return nil, errSessionStore
 		}
 		c.Description = nullableString(description)
@@ -42,8 +44,6 @@ func readBookmarkCollections(ctx context.Context, q schemaQueryer, owner, id, pr
 			value := contained.Int64 == 1
 			c.ContainsPost = &value
 		}
-		const dateLayout = "2006-01-02T15:04:05.000Z"
-		c.CreatedAt, c.UpdatedAt = created.UTC().Format(dateLayout), updated.UTC().Format(dateLayout)
 		items = append(items, c)
 	}
 	if err := rows.Err(); err != nil {
@@ -166,7 +166,9 @@ func saveBookmarkCollection(ctx context.Context, tx *sql.Tx, owner, id int64, pa
 			return 0, errBookmarkSchema
 		}
 	}
-	fields, bindings, assignments := []string{"collection_id", "owner_id"}, []string{":collection_id", ":user_id"}, []string{"updated_at=CURRENT_TIMESTAMP"}
+	fields := []string{"collection_id", "owner_id", "created_at", "updated_at"}
+	bindings := []string{":collection_id", ":user_id", bookmarkCollectionUTC, bookmarkCollectionUTC}
+	assignments := []string{"updated_at=" + bookmarkCollectionUTC}
 	args := []any{sql.Named("collection_id", id), user}
 	for _, column := range []string{"name", "description", "icon_key", "sort_order"} {
 		if value, set := patch[column]; set {
