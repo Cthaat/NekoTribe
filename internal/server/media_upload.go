@@ -133,11 +133,10 @@ func uploadMedia(w http.ResponseWriter, r *http.Request, codec *auth.TokenManage
 		respond(w, http.StatusServiceUnavailable, 50301, "媒体存储暂不可用", nil)
 		return
 	}
-	if config.LocalStorage.mediaDraft {
-		checker, ok := repository.(multipartReadiness)
-		if !ok || checker.CheckMultipartSchema(r.Context(), config.LocalStorage.mediaCatalog, private) != nil {
-			respond(w, 503, 50301, "服务暂不可用", nil)
-			return
+	withPreview := false
+	if config.LocalStorage.mediaDraft && !private && (selected.MIMEType == "image/jpeg" || selected.MIMEType == "image/png") {
+		if checker, ok := repository.(previewReadiness); ok {
+			withPreview = checker.previewColumnsReady(r.Context(), config.LocalStorage.mediaCatalog)
 		}
 	}
 	key, err := newMediaObjectKey(user, selected.MediaType, selected.Extension, config.clock())
@@ -163,8 +162,7 @@ func uploadMedia(w http.ResponseWriter, r *http.Request, codec *auth.TokenManage
 	defer release()
 	input := mediaUploadInput{UserID: user, Size: media.Selected.Size, Key: key, PublicURL: publicURL, AccessScope: media.AccessScope, FileName: name, MediaType: selected.MediaType, MIMEType: selected.MIMEType, AltText: media.AltText, Description: media.Description, Width: width, Height: height, Duration: duration}
 	undoPreviews := func() {}
-	if config.LocalStorage.mediaDraft {
-
+	if withPreview {
 		undo, releasePreviews := publishPreviews(r.Context(), media, config.LocalStorage, &input)
 		undoPreviews = undo
 		defer releasePreviews()

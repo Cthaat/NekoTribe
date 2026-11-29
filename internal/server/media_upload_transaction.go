@@ -171,7 +171,7 @@ func (s OracleSessions) createMediaAtomic(ctx context.Context, input mediaUpload
 		media.CreatedAt = *date
 	}
 	if !private && input.BlurHash != "" {
-		media.BlurHash, media.mediumKey = input.BlurHash, input.MediumKey
+		media.BlurHash, media.mediumKey, media.originalKey = input.BlurHash, input.MediumKey, input.Key
 		if normalizePostMedia(policy, &media) != nil {
 			return result, errSessionStore
 		}

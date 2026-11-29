@@ -51,6 +51,34 @@ func (s OracleSessions) CheckMultipartSchema(ctx context.Context, c *schemaCatal
 	return nil
 }
 
+type previewReadiness interface {
+	previewColumnsReady(context.Context, *schemaCatalog) bool
+}
+
+func (s OracleSessions) previewColumnsReady(ctx context.Context, catalog *schemaCatalog) bool {
+	if catalog == nil {
+		return false
+	}
+	conn, err := s.DB.Conn(ctx)
+	if err != nil {
+		return false
+	}
+	defer conn.Close()
+	if !schemaOwnerMatches(ctx, conn) {
+		return false
+	}
+	checked := 0
+	for _, step := range catalog.Feature.Steps {
+		if step.Kind == "column" && step.Table == "N_MEDIA_ASSETS" {
+			if checkSchemaTable(ctx, conn, step) != nil {
+				return false
+			}
+			checked++
+		}
+	}
+	return checked == 2
+}
+
 func checkMultipartScope(ctx context.Context, q schemaQueryer) error {
 	return checkSchemaTable(ctx, q, schemaStep{Table: "N_MEDIA_ASSETS", Columns: json.RawMessage(`[{"name":"ACCESS_SCOPE","type":"VARCHAR2(16)","nullable":false,"default":"'public'"}]`), Constraints: []schemaConstraint{{Type: "C", Expression: "access_scope IN ('public','chat','post')"}}})
 }
@@ -59,7 +87,18 @@ func previewSelect(ctx context.Context, query string) string {
 	if !mediaDraftEnabled(ctx) {
 		return query
 	}
-	return strings.Replace(query, "ma.status,ma.created_at", "ma.status,ma.created_at,ma.blurhash,ma.medium_storage_key", 1)
+	return strings.Replace(query, "ma.status,ma.created_at", "ma.status,ma.created_at,ma.blurhash,ma.medium_storage_key,ma.storage_key", 1)
+}
+
+// Old readers can still serve their original projection before the additive
+// columns arrive. The fallback preserves all joins and authorization predicates.
+func queryMediaProjection(ctx context.Context, q schemaQueryer, query string, args ...any) (*sql.Rows, error) {
+	rows, err := q.QueryContext(ctx, previewSelect(ctx, query), args...)
+	if mediaDraftEnabled(ctx) && oracleErrorCode(err, "ORA-00904") {
+		legacy := strings.Replace(query, "ma.status,ma.created_at", "ma.status,ma.created_at,NULL,NULL,NULL", 1)
+		return q.QueryContext(ctx, legacy, args...)
+	}
+	return rows, err
 }
 
 type publishedPreview struct {
@@ -133,8 +172,8 @@ func scanPreviewMedia(ctx context.Context, row notificationScanner, prefix ...an
 	if !mediaDraftEnabled(ctx) {
 		return scanPostMedia(row, prefix...)
 	}
-	var hash, key sql.NullString
-	p, err := scanPostMedia(scannerWithExtra{row, []any{&hash, &key}}, prefix...)
-	p.BlurHash, p.mediumKey = hash.String, key.String
+	var hash, key, original sql.NullString
+	p, err := scanPostMedia(scannerWithExtra{row, []any{&hash, &key, &original}}, prefix...)
+	p.BlurHash, p.mediumKey, p.originalKey = hash.String, key.String, original.String
 	return p, err
 }
