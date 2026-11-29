@@ -172,12 +172,12 @@ export async function v2SearchChatMessages(
     const hasNext = rows.length > query.limit;
     const last = page.at(-1);
     await connection.commit();
-    return v2Ok(page, 'success', {
+    return { ...v2Ok(page), meta: {
       has_next: hasNext,
       next_before: hasNext && last
         ? { before_at: last.created_at, before_kind: last.kind, before_id: last.message_id }
         : null
-    });
+    } };
   } catch {
     try { await connection.rollback(); } catch { /* Preserve the sanitized error. */ }
     v2ServiceUnavailable();
