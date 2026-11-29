@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -74,8 +75,7 @@ func postRevisionsRoute(w http.ResponseWriter, r *http.Request, codec *auth.Toke
 		respond(w, 503, 50301, "编辑历史暂不可用", nil)
 		return true
 	}
-	policy := conversationPolicy(cfg.ModerationAllowAll, cfg.ModerationAdminAccounts)
-	policy.AllowAll = false
+	policy := conversationPolicy("", cfg.ModerationAdminAccounts)
 	items, err := store.ReadPostRevisions(r.Context(), owner, postID, limit, before, policy)
 	if err != nil {
 		switch {
@@ -137,9 +137,11 @@ func (s OracleSessions) ReadPostRevisions(ctx context.Context, actor, post, limi
 	if err != nil {
 		return nil, errSessionStore
 	}
+	cfg, _ := ctx.Value(postRevisionsContext{}).(postRevisionsConfig)
+	var live moderationPolicy
 	if author != actor {
-		policy.AllowAll = false
-		eligible, err := checkModerationAccess(ctx, tx, actor, policy)
+		live = currentPostRevisionReviewers(cfg.reviewersPath, policy)
+		eligible, err := checkModerationAccess(ctx, tx, actor, live)
 		if err != nil {
 			return nil, err
 		}
@@ -155,7 +157,6 @@ func (s OracleSessions) ReadPostRevisions(ctx context.Context, actor, post, limi
 			return nil, errSessionStore
 		}
 	}
-	cfg, _ := ctx.Value(postRevisionsContext{}).(postRevisionsConfig)
 	if err := readyPostRevisions(ctx, tx, cfg); err != nil {
 		return nil, err
 	}
@@ -177,6 +178,9 @@ func (s OracleSessions) ReadPostRevisions(ctx context.Context, actor, post, limi
 	}
 	if rows.Err() != nil {
 		return nil, errSessionStore
+	}
+	if author != actor && !maps.Equal(live.Accounts, currentPostRevisionReviewers(cfg.reviewersPath, policy).Accounts) {
+		return nil, errPostReferenceUnavailable
 	}
 	return items, nil
 }

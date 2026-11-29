@@ -14,15 +14,17 @@ const postRevisionsCatalogSHA = "70c02725476b667e0e8232cbf5966fc40c4657442ddde54
 var errPostRevisionsUnavailable = errors.New("post revisions unavailable")
 
 type postRevisionsConfig struct {
-	enabled bool
-	catalog *schemaCatalog
+	enabled       bool
+	catalog       *schemaCatalog
+	reviewersPath string
 }
 type postRevisionsContext struct{}
 
 func loadPostRevisions(lookup func(string) (string, bool)) postRevisionsConfig {
 	flag, _ := lookup("NEKOTRIBE_POST_REVISIONS")
 	path, _ := lookup("NEKOTRIBE_POST_REVISIONS_CATALOG")
-	cfg := postRevisionsConfig{enabled: flag == "1"}
+	reviewersPath, _ := lookup("NEKO_UNREAD_MODERATION_ACCOUNTS_FILE")
+	cfg := postRevisionsConfig{enabled: flag == "1", reviewersPath: reviewersPath}
 	if path == "" {
 		return cfg
 	}
