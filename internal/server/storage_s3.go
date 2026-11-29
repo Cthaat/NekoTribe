@@ -204,6 +204,9 @@ func (storage *s3Storage) unsatisfiedRange(w http.ResponseWriter, r *http.Reques
 }
 
 func (storage *s3Storage) serve(w http.ResponseWriter, r *http.Request, key string, private bool) {
+	storage.serveWithType(w, r, key, private, "")
+}
+func (storage *s3Storage) serveWithType(w http.ResponseWriter, r *http.Request, key string, private bool, verifiedMIME string) {
 	_, public := s3ManagedKey(key)
 	if (private && !isPrivateStorageKey(key)) || (!private && !public) {
 		storageReadError(w, r, key, os.ErrNotExist, private)
@@ -254,6 +257,9 @@ func (storage *s3Storage) serve(w http.ResponseWriter, r *http.Request, key stri
 		return
 	}
 	setStorageReadHeaders(w.Header(), key, private)
+	if verifiedMIME != "" {
+		w.Header().Set("Content-Type", verifiedMIME)
+	}
 	for _, name := range []string{"Content-Length", "ETag", "Last-Modified"} {
 		if value := response.Header.Get(name); value != "" {
 			w.Header().Set(name, value)

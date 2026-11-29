@@ -91,6 +91,10 @@ func deleteMedia(w http.ResponseWriter, r *http.Request, codec *auth.TokenManage
 		return
 	}
 	record, err := store.DeleteMedia(r.Context(), user, id)
+	if errors.Is(err, errMediaSchema) {
+		uploadError(w, 503)
+		return
+	}
 	if errors.Is(err, errMediaInUse) {
 		respond(w, 409, 40901, "媒体正在使用", nil)
 		return
@@ -149,6 +153,12 @@ func (s OracleSessions) DeleteMedia(ctx context.Context, user int64, id float64)
 	}
 	if err != nil {
 		return mediaDeleteRecord{}, errSessionStore
+	}
+	if reservedMediaKey(key.String) {
+		cfg, _ := ctx.Value(mediaDraftContext{}).(LocalStorageConfig)
+		if _, err := verifyPublished(ctx, tx, cfg, key.String); err != nil {
+			return mediaDeleteRecord{}, errMediaSchema
+		}
 	}
 	var inUse int
 	refs := mediaReferences.CheckReferences
