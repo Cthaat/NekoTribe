@@ -236,6 +236,9 @@ void main() {
       final api = _PendingSearch();
       final store = _Store();
       await tester.pumpWidget(_screen(store, api));
+      // MaterialApp's asynchronous localization delegate builds the route on
+      // the next frame. The controlled search stays pending across this pump.
+      await tester.pump();
       expect(find.byType(LoadingView), findsOneWidget);
       expect(api.queries, [_query]);
       store.beginSessionChange();
