@@ -57,3 +57,4 @@ pub mod webrtc;
 
 pub mod posts;
 pub mod storage;
+pub mod search;
