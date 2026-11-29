@@ -680,6 +680,8 @@ async function v2LockGroupMediaUrls(
         continue;
       }
     }
+    // Resolve a generated preview alias to its owner before locking the media row.
+    if (key && process.env.NEKO_MEDIA_DRAFT_COMPILED === '1') key = key.replace(/\.(?:thumb|medium)\.jpg$/, '');
     if (key && groupImageKey.test(key)) targets.set(index, key);
   }
 

@@ -167,6 +167,7 @@ export default defineNuxtConfig({
   },
 
   nitro: {
+    replace: { 'process.env.NEKO_MEDIA_DRAFT_COMPILED': JSON.stringify(process.env.NEKO_NUXT_MEDIA_DRAFT === '1' ? '1' : '0') },
     debug: false,
     typescript: {
       tsConfig: { compilerOptions: { allowImportingTsExtensions: true } }

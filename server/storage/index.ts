@@ -8,6 +8,7 @@ import ffprobe from 'ffprobe-static';
 import { getStorageConfig } from './config';
 import { pcmWaveDuration, probeRichMedia } from './media-probe';
 import { StorageHttpError } from './http';
+import { renderPreviews, savePreviews } from './media-previews';
 import { LocalStorageProvider } from './providers/local';
 import {ensureLocalStorageDirectory, normalizeLocalStorageKey, reservedStoragePrefix} from './local-path';
 import { S3StorageProvider } from './providers/s3';
@@ -231,7 +232,7 @@ function buildPostMediaStorageKey(
   );
 }
 
-function buildPublicUrlForKey(key: string): string {
+export function buildPublicUrlForKey(key: string): string {
   const config = getStorageConfig();
   const relativeUrl = `${config.publicBasePath}/${normalizeStorageKey(key)}`;
   const baseUrl = config.cdnBaseUrl || config.publicBaseUrl;
@@ -575,11 +576,15 @@ export async function storeValidatedAvatarFile(
 export async function storePostMediaFile(
   userId: number,
   file: File,
-  privateScope?: 'chat' | 'post'
+  privateScope?: 'chat' | 'post',
+  withPreviews = false
 ): Promise<StoredManagedMedia> {
   const provider = getProvider();
   const validated = await validateMediaFile(file);
   const publicKey = buildPostMediaStorageKey(userId, validated.mediaType, validated.extension);
+  const preview = !privateScope && withPreviews &&
+    ['image/png','image/jpeg'].includes(validated.mimeType)
+    ? await renderPreviews(file.filepath,path.dirname(file.filepath)).catch(() => null) : null;
   const stored = await provider.saveFromPath({
     key: privateScope ? `private/${privateScope}/${publicKey.slice('posts/'.length)}` : publicKey,
     visibility: privateScope ? 'private' : 'public',
@@ -587,12 +592,14 @@ export async function storePostMediaFile(
     contentType: validated.mimeType
   });
 
+  const variants = preview ? await savePreviews(provider,publicKey,preview).catch(() => null) : null;
   return {
     ...stored,
     originalName: validated.originalName,
     mediaType: validated.mediaType,
     metadata: validated.metadata,
-    thumbnailUrl: null
+    thumbnailUrl: variants?.thumb.url ?? null,
+    previews: variants
   };
 }
 
