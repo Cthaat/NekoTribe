@@ -173,10 +173,13 @@ pub(crate) fn valid_chat_event(channel_id: u64, body: &[u8]) -> bool {
 fn summary_hint(event: &NotificationEnvelope<'_>, body: &[u8]) -> bool {
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
-    struct Source { server_id: String }
+    struct Source {
+        server_id: String,
+    }
     event.kind == crate::unread_events::KIND
         && strict_detail_data(event, body).is_some()
-        && serde_json::from_str::<Source>(event.data.get()).is_ok_and(|source| !source.server_id.is_empty())
+        && serde_json::from_str::<Source>(event.data.get())
+            .is_ok_and(|source| !source.server_id.is_empty())
 }
 
 fn is_notification(kind: &str) -> bool {

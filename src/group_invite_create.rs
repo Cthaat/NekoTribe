@@ -328,7 +328,9 @@ pub(crate) async fn create(
             .map_err(|_| ApiError::server_error("服务器内部错误"))?
         {
             Outcome::Created { data, push } => {
-                if let Some(id) = invitee { crate::unread_events::owner_changed(id as u64); }
+                if let Some(id) = invitee {
+                    crate::unread_events::owner_changed(id as u64);
+                }
                 if let Some((target, id)) = push {
                     push_notice(&state, target, id).await;
                 }

@@ -905,8 +905,16 @@ impl<E: SessionExecutor> OracleSessions<E> {
     }
 }
 impl<E: SessionExecutor> SessionRepository for OracleSessions<E> {
-    fn summary_recipients(&self, audience: crate::unread_events::Audience, after: u64) -> StoreFuture<'_, Vec<u64>> {
-        Box::pin(crate::unread_events::recipients(&self.executor, audience, after))
+    fn summary_recipients(
+        &self,
+        audience: crate::unread_events::Audience,
+        after: u64,
+    ) -> StoreFuture<'_, Vec<u64>> {
+        Box::pin(crate::unread_events::recipients(
+            &self.executor,
+            audience,
+            after,
+        ))
     }
     fn unread_summary(&self, viewer: u64, accounts: String) -> StoreFuture<'_, Option<serde_json::Value>> {
         Box::pin(crate::unread_summary::snapshot(&self.executor, viewer, accounts))
@@ -2308,7 +2316,9 @@ impl<E: SessionExecutor> SessionRepository for OracleSessions<E> {
                     "UPDATE n_notifications SET is_read=:is_read,read_at=CASE WHEN :is_read=1 THEN CURRENT_TIMESTAMP ELSE NULL END WHERE user_id=:user_id AND deleted_at IS NULL",
                     BindMap::from([("user_id".into(), DbValue::I64(user)), ("is_read".into(), DbValue::I64(flag))]),
                 ).await?;
-                if changed > 0 { crate::unread_events::owner_changed(user as u64); }
+                if changed > 0 {
+                    crate::unread_events::owner_changed(user as u64);
+                }
                 return Ok(changed);
             }
             let mut total = 0_u64;
@@ -2318,7 +2328,9 @@ impl<E: SessionExecutor> SessionRepository for OracleSessions<E> {
                     "UPDATE n_notifications SET is_read=:is_read,read_at=CASE WHEN :is_read=1 THEN CURRENT_TIMESTAMP ELSE NULL END WHERE user_id=:user_id AND notification_id=:notification_id",
                     BindMap::from([("user_id".into(), DbValue::I64(user)), ("is_read".into(), DbValue::I64(flag)), ("notification_id".into(), DbValue::I64(id))]),
                 ).await?;
-                if count > 0 { crate::unread_events::owner_changed(user as u64); }
+                if count > 0 {
+                    crate::unread_events::owner_changed(user as u64);
+                }
                 total = total.checked_add(count).ok_or(SessionStoreError)?;
             }
             Ok(total)
@@ -3971,7 +3983,9 @@ impl SessionExecutor for OraclePool {
                 crate::chat_channel_write::execute(connection, user, id, change)
             }).await.map_err(|_| SessionStoreError)?;
             Ok(result.map(|(data, audience)| {
-                if let Some(audience) = audience { crate::unread_events::audience_changed(audience); }
+                if let Some(audience) = audience {
+                    crate::unread_events::audience_changed(audience);
+                }
                 data
             }))
         })

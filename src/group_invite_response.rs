@@ -148,14 +148,14 @@ pub(crate) async fn respond(
             Outcome::Responded(response) => {
                 crate::unread_events::owner_changed(viewer);
                 Ok(Json(V2Response::ok_with_message(
-                response,
-                if accept {
-                    "invite accepted"
-                } else {
-                    "invite rejected"
-                },
-            )))
-            },
+                    response,
+                    if accept {
+                        "invite accepted"
+                    } else {
+                        "invite rejected"
+                    },
+                )))
+            }
             Outcome::Missing => Err(ApiError::not_found("邀请不存在")),
             Outcome::Invalid => Err(ApiError::unprocessable("邀请无效或已过期")),
             Outcome::AlreadyMember => Err(ApiError::unprocessable("您已经是群组成员")),

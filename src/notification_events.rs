@@ -75,7 +75,8 @@ pub(crate) fn encode_typing(scope: TypingScope, user: u64, kind: &'static str, s
 pub trait NotificationPublisher: Send + Sync {
     fn publish_summary(&self, user: u64) -> PublishFuture<'_> {
         Box::pin(async move {
-            self.publish(user, crate::unread_events::KIND, &Map::new()).await
+            self.publish(user, crate::unread_events::KIND, &Map::new())
+                .await
         })
     }
 
@@ -393,7 +394,10 @@ pub fn encode_notification_event(
             return Err(EventError);
         }
         let wire = json!({"type":kind, "data":{"server_id":server_id}, "timestamp":timestamp});
-        return Ok((format!("{}{user}", REDIS_CHANNELS.user_prefix), wire.to_string()));
+        return Ok((
+            format!("{}{user}", REDIS_CHANNELS.user_prefix),
+            wire.to_string(),
+        ));
     }
     if !matches!(
         kind,

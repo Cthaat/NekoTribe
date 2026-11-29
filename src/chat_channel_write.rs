@@ -89,12 +89,17 @@ fn write(
         None
     } else {
         let rows = access()?;
-        let Some(current) = rows.first() else { return Ok(None) };
+        let Some(current) = rows.first() else {
+            return Ok(None);
+        };
         match &change {
             Change::Delete => Some(crate::unread_events::Audience::RemovedChannel(id as u64)),
-            Change::Update { private: Some(private), .. }
-                if *private != (row_number(current, "IS_PRIVATE") != 0) =>
-                Some(crate::unread_events::Audience::PublicChannelVisibility(id as u64)),
+            Change::Update {
+                private: Some(private),
+                ..
+            } if *private != (row_number(current, "IS_PRIVATE") != 0) => Some(
+                crate::unread_events::Audience::PublicChannelVisibility(id as u64),
+            ),
             _ => None,
         }
     };

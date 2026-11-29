@@ -146,10 +146,10 @@ pub(crate) async fn transfer(
             Outcome::Transferred => {
                 crate::unread_events::owner_changed(target);
                 Ok(Json(V2Response::ok_with_message(
-                json!({"group_id":group,"owner_id":target}),
-                "ownership transferred",
-            )))
-            },
+                    json!({"group_id":group,"owner_id":target}),
+                    "ownership transferred",
+                )))
+            }
             Outcome::MissingGroup => Err(ApiError::not_found("群组不存在")),
             Outcome::MissingMember => Err(ApiError::not_found("成员不存在")),
             Outcome::Forbidden => Err(ApiError::unprocessable("只有群主可以转让群组")),

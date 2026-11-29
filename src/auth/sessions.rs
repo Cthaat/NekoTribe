@@ -25,7 +25,11 @@ pub struct SessionStoreError;
 pub type StoreFuture<'a, T> =
     Pin<Box<dyn Future<Output = Result<T, SessionStoreError>> + Send + 'a>>;
 pub trait SessionRepository: Send + Sync {
-    fn summary_recipients(&self, _audience: crate::unread_events::Audience, _after: u64) -> StoreFuture<'_, Vec<u64>> {
+    fn summary_recipients(
+        &self,
+        _audience: crate::unread_events::Audience,
+        _after: u64,
+    ) -> StoreFuture<'_, Vec<u64>> {
         Box::pin(async { Err(SessionStoreError) })
     }
     fn unread_summary(&self, _viewer: u64, _accounts: String) -> StoreFuture<'_, Option<serde_json::Value>> {
@@ -1676,7 +1680,12 @@ pub fn build_native_router_with_realtime_and_publisher(
             delete(crate::auth::factor_management::disable),
         )
         .layer(middleware::from_fn_with_state(
-            (notification_publisher.clone().filter(|_| crate::unread_summary::enabled()), repository.clone()),
+            (
+                notification_publisher
+                    .clone()
+                    .filter(|_| crate::unread_summary::enabled()),
+                repository.clone(),
+            ),
             crate::unread_events::scope,
         ))
         .route_layer(middleware::from_fn(crate::middleware::rate_limit::admit))

@@ -73,9 +73,13 @@ pub async fn prepare_router(
         .await
         .map_err(|_| SessionStoreError)??;
     let sweep_publisher = if crate::unread_summary::enabled() {
-        Some(Arc::new(crate::notification_events::RedisNotificationPublisher::new(&config.redis)
-            .map_err(|_| SessionStoreError)?))
-    } else { None };
+        Some(Arc::new(
+            crate::notification_events::RedisNotificationPublisher::new(&config.redis)
+                .map_err(|_| SessionStoreError)?,
+        ))
+    } else {
+        None
+    };
     let router = native_router(config, repository.clone(), pool.clone())?;
     let sweep = tokio::spawn(async move {
         let work = crate::moderation::ban_expiry::run_sweep(pool);

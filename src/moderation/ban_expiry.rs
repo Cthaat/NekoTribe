@@ -66,13 +66,17 @@ pub(crate) async fn run_sweep(pool: OraclePool) {
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         ticks.tick().await;
-        let batch = pool.run_blocking(|connection| {
-            let mut restored = Vec::new();
-            let result = sweep(connection, &mut restored);
-            Ok((restored, result))
-        }).await;
+        let batch = pool
+            .run_blocking(|connection| {
+                let mut restored = Vec::new();
+                let result = sweep(connection, &mut restored);
+                Ok((restored, result))
+            })
+            .await;
         let result = batch.and_then(|(restored, result)| {
-            for user in restored { crate::unread_events::profile_changed(user); }
+            for user in restored {
+                crate::unread_events::profile_changed(user);
+            }
             result
         });
         if result.is_err() {

@@ -306,7 +306,9 @@ pub(crate) async fn send(
             Outcome::InvalidMedia => return Err(ApiError::bad_request("附件不存在或无权使用")),
         };
         if let Some(id) = message["message_id"].as_u64() {
-            crate::unread_events::audience_changed(crate::unread_events::Audience::ChannelMessage(channel, id));
+            crate::unread_events::audience_changed(crate::unread_events::Audience::ChannelMessage(
+                channel, id,
+            ));
         }
         if let Some(publisher) = &state.notification_publisher {
             if publisher

@@ -216,7 +216,7 @@ async fn route(
             Outcome::Left => {
                 crate::unread_events::owner_changed(user);
                 Ok(Json(V2Response::ok_with_message(Value::Null, "left group")))
-            },
+            }
             Outcome::MissingGroup => Err(ApiError::not_found("群组不存在")),
             Outcome::MissingMember => Err(ApiError::not_found("成员不存在")),
             Outcome::AlreadyMember => Err(ApiError::unprocessable("您已经是群组成员")),

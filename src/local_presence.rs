@@ -340,11 +340,19 @@ impl NotificationPublisher for LocalPresenceEvents {
     fn publish_summary(&self, user: u64) -> PublishFuture<'_> {
         Box::pin(async move {
             let (_, body) = crate::notification_events::encode_notification_event(
-                user, crate::unread_events::KIND, &Map::new(), &self.inner.server_id,
+                user,
+                crate::unread_events::KIND,
+                &Map::new(),
+                &self.inner.server_id,
                 chrono::Utc::now().timestamp_millis(),
             )?;
             self.enqueue_direct(&[user], body.as_bytes())?;
-            self.inner.publisher.as_ref().ok_or(EventError)?.publish_summary(user).await
+            self.inner
+                .publisher
+                .as_ref()
+                .ok_or(EventError)?
+                .publish_summary(user)
+                .await
         })
     }
 
