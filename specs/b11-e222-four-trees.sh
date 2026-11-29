@@ -28,7 +28,7 @@ while read -r stack base head; do
   done
   printf '%s base=%s head=%s joint_tree=%s official=%s\n' "$stack" "$base" "$head" "$tree" "$official"
 done <<'FROZEN'
-nuxt 16e463b172312d1980406ffba4d94562a9c6155a d1fb57ba766676d0e085846664e334ef9e2314b1
+nuxt 70cd5a490b3cf633a62b0e45c38905879888f8fd d1fb57ba766676d0e085846664e334ef9e2314b1
 go 28f5d4eb8f56e889ed444caed90ec660c86b8709 36f074f21d154e35267b4a35f21bf5d1f0dddcfc
 rust c1f352748415d8da0ebc31af127f99e2c9738de8 26596e774a0c577d9f4da09fa059346ca7fc5ede
 flutter 91648270955e94d9072c9240dfbe8f71693573ca 4b3755452ddaa25ede91ceaa80676616cf322e0b
@@ -38,6 +38,14 @@ for layout in official joint; do
   for gate in contracts parity; do
     node "scripts/$gate.mjs" check --workspace-root .. >"$tmp/$layout-$gate.json"
     printf '%s %s PASS\n' "$layout" "$gate"
+  done
+done
+for pair in 'nuxt master 128' 'go codex/go 129' 'rust Rust 130' 'flutter Flutter 131'; do
+  read -r stack branch pr <<<"$pair"
+  git ls-remote --exit-code "$repo" "refs/heads/$branch" "refs/pull/$pr/head" >"$tmp/final-refs"
+  for ref in "refs/heads/$branch" "refs/pull/$pr/head"; do
+    local_ref="official-$stack"; if [[ "$ref" = refs/pull/* ]]; then local_ref="pr-$stack"; fi
+    test "$(awk -v ref="$ref" '$2 == ref { print $1 }' "$tmp/final-refs")" = "$(git --git-dir="$g" rev-parse "$local_ref")"
   done
 done
 printf 'Full outputs: %s\n' "$tmp"

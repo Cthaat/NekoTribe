@@ -4,10 +4,12 @@ GitHub 开放 PR 和远端分支已查。#128–131 仍为下列冻结提交；#
 
 | 端／PR | 现正式 SHA | 冻结 head | 原生 Git 无冲突预合并 tree |
 |---|---|---|---|
-| Nuxt #128 | `16e463b172312d1980406ffba4d94562a9c6155a` | `d1fb57ba766676d0e085846664e334ef9e2314b1` | `82fedf6c82ef75e58949a10df979844cfe4f5b6a` |
+| Nuxt #128 | `70cd5a490b3cf633a62b0e45c38905879888f8fd` | `d1fb57ba766676d0e085846664e334ef9e2314b1` | `623fa8c4699abdd3333fd14e497238606946cc37` |
 | Go #129 | `28f5d4eb8f56e889ed444caed90ec660c86b8709` | `36f074f21d154e35267b4a35f21bf5d1f0dddcfc` | `8da49fa56d6fadbab00d6c018bc86a5f43b0b948` |
 | Rust #130 | `c1f352748415d8da0ebc31af127f99e2c9738de8` | `26596e774a0c577d9f4da09fa059346ca7fc5ede` | `b1367c65ba00ac8f93b35cb12e3ff90fc7bcace6` |
 | Flutter #131 | `91648270955e94d9072c9240dfbe8f71693573ca` | `4b3755452ddaa25ede91ceaa80676616cf322e0b` | `1d0297c567e32b93df204f04686357e4fe19ca51` |
+
+工作项 e230 已回执：冻结四端与 #135 两文件组合树 `c8845c27d9f2a69e015dbee22991f7a7593595af` 的默认并发全套 2821 通过、0 失败、11 项环境跳过。#135 已合入 master。最新 Nuxt 预合并树与 e230 树的完整差异只有 `.gitleaksignore` +76/−0，其 blob 等于已合并 #132 的 `e9162e670abb109952f515b86d898a243cb3bed0`。两个测试文件、其余源码、依赖及共享契约逐字节相同。复用 e230 的代码测试证据；本次增量复验为当前四树的 contracts/parity、所用清单及残余指纹。GitHub 旧作业时间点和本次基线分列如下。
 
 ## 最近一次 contracts 的实取对象
 
@@ -23,6 +25,8 @@ GitHub 开放 PR 和远端分支已查。#128–131 仍为下列冻结提交；#
 四份 ci-*.yml 的 contracts 均以 github.sha 检出本端，另三端取正式 refs/heads。Flutter 在验证前另有 RC8 回执行尾处理。对当前正式四树与预合并四树分别用仓库原版 `contracts.mjs check --workspace-root ..`、`parity.mjs check --workspace-root ..` 实测，均退出 0，正式两项均为 225 operations，预合并两项均为 230 operations。直接在同一实际快照上执行的跨仓检查覆盖此次基线变化，无需重跑代码套件来解释混合版本的字节漂移。
 
 ## 可执行的验证顺序及发布边界
+
+独立的[联合 CI 评审草案](b11-joint-ci-proposal.md)列出受信清单来源、各阶段状态含义和发布停止条件。旧 GitHub 运行的触发基线保留在下表，另以当前 master 70cd5a49 和冻结 head 在临时预合并树 623fa8c4 上实际运行 Gitleaks 8.30.1、默认配置、100% 遮盖。新的完整范围实报 3 项，三条精确指纹与原 #128 残余集合逐条一致。此次没有添加扫描例外。
 
 1. 立即使用 `bash specs/b11-e222-four-trees.sh preflight` 复核上表。脚本冻结四组 base/head，冲突或远端漂移即退出；正式及联合快照分别真实执行原版两条命令。本次已从 GitHub 拉取并实跑。本命令不改 PR 状态。
 2. 建议单独评审 CI 联动：以受信目标分支中批准的四组 PR、base/head 和树为输入，PR 事件在完整组合上运行原 contracts/parity；仍运行独立正式四树检查，保留各端扫描、构建、评审、push/schedule 的正式检查。候选 PR 自行提供的 peer ref 不可作为批准凭据。校验结果应记录八个输入与四个树，传给所有下游 check；独立手工作业的成功不能覆盖原失败作业。CI 改动先在旧的四仓正式快照上独立评审。任何基线或 head 变化均重冻清单、重算四树并复验相关门禁。
