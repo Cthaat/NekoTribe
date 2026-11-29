@@ -1962,7 +1962,7 @@
       },
       {
         "path": "server/services/v2/unread-cache.ts",
-        "sha256": "44347ff73d100948b6bbad914ccf0299156c6fd9ad45a87441be0e04d88f2c24"
+        "sha256": "da0d409a2d5077163d724640ff05ff879d9ce25bf4024e380d8773810383b97d"
       },
       {
         "path": "server/services/v2/unread-hints.ts",
@@ -21514,7 +21514,7 @@
       "source": "server/services/v2/unread-cache.ts",
       "disposition": "unreviewed",
       "featureIds": [],
-      "reason": "Opt-in Redis sample reuse with Oracle version, age and invite expiry checks. Cross-instance cache and Oracle acceptance are pending."
+      "reason": "Opt-in cache keeps the verified sample time only after reading current Oracle counts and eligibility. Redis timeouts, view identity and cross-instance expiry await runtime acceptance."
     },
     {
       "id": "SOURCE-server-services-v2-unread-hints.ts",
