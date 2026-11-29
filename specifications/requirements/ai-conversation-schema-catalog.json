@@ -5,7 +5,7 @@
   "sources": [
     {
       "path": "server/database/schema-definition.mjs",
-      "sha256": "6529488bbe9daf2cd25219680c3192ac6dc0a61c8decb0db25e9811af38c5d02"
+      "sha256": "685260b5790d47eca3df065c1a9349ca09208bc2e7b39a0920811df67e0babe0"
     },
     {
       "path": "server/database/schema.mjs",
@@ -115,7 +115,11 @@
     "t27-github-oauth-expiry": "b9636d7d9d5f5ac70f4fceed44053398c3ea0f96462d89a28cea640f84dcb621",
     "b11-n-user-search-history": "8b51ac0de0ea3011d55ef879cde9b6bab1f8f7ea602741fffcc87608f414e124",
     "b11-uk-search-history-term": "a33f00d4d0c799425424bd7f89871b6fb68e5484f5310bd0bf8e9112feb24530",
-    "b11-idx-search-history-recent": "41c2943dfe87f6166ceefa7ed7b481da1b152cbcb60cec9a96bf25653293f14c"
+    "b11-idx-search-history-recent": "41c2943dfe87f6166ceefa7ed7b481da1b152cbcb60cec9a96bf25653293f14c",
+    "b13-n-media-assets-blurhash": "b6fff842ab5414cb58e6931ac7f61b9f44a0d9fad680d5745a51c7b7e0c33bb5",
+    "b13-n-media-assets-medium-storage-key": "6a97e117f581a75bacc376364b5702fac47776163061517144f1302618d1009d",
+    "b13-n-media-upload-sessions": "0e12c38feda581abaae217fd4a48011c55d7a34e5014812bbc0e5d0bfdf45f39",
+    "b13-idx-upload-session-expiry": "c2b78c9472832f9411cd824b4a465587e8a2c8cf39a694ae9a376aa1145283a5"
   },
   "feature": {
     "id": "ai-conversations",

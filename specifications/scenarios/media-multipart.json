@@ -1,0 +1,42 @@
+{
+  "id": "MEDIA-MULTIPART-V1",
+  "revision": 1,
+  "signingFixture": {
+    "description": "Public offline example. UTF-8 word fixture is used for both key ID and secret.",
+    "host": "objects.example.invalid:9443",
+    "key": "staging/part A",
+    "bucket": "fixtures",
+    "region": "us-east-1",
+    "utc": "20260102T030405Z",
+    "sessionToken": "demo+/=",
+    "uploadId": "a+/=",
+    "partNumber": 2,
+    "contentLength": 1,
+    "expiresSeconds": 900,
+    "canonicalQuery": "X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=fixture%2F20260102%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20260102T030405Z&X-Amz-Expires=900&X-Amz-Security-Token=demo%2B%2F%3D&X-Amz-SignedHeaders=content-length%3Bhost&partNumber=2&uploadId=a%2B%2F%3D",
+    "canonicalRequestSha256": "8133e152c6df5e34f689b67ad8cbe6513fd7eec70e73d64fe367887f59b4447d",
+    "signature": "6b57c1fb01708be162691c2c22f3054435e38df0be44af8974a59379d58bc6b0"
+  },
+  "cases": [
+    {"id":"s3-cross-stack","given":{"providers":["nuxt","go","rust"],"storage":"shared S3 and Oracle","fixture":"large-png from media-container-samples","scope":"public"},"when":"For all nine init/complete pairs upload exact fixture bytes; verify legacy read.","expect":{"status":200,"readyRows":1,"sameMediaIdOnReplay":true,"meta":null}},
+    {"id":"part-boundaries","given":{"sizes":[0,1,8388608,8388609,524288000,524288001]},"when":"Initialize each admitted, authenticated request.","expect":{"partCounts":[null,1,1,2,63,null],"status":[400,200,200,200,200,400],"lastPartBytesAtMax":4194304}},
+    {"id":"sigv4","given":{"input":"signingFixture"},"when":"Each backend signs the same synthetic PUT; compare exact escaped path, encoded query, canonical request digest and signature. Change the content-length or partNumber.","expect":{"canonicalPath":"/fixtures/staging/part%20A","equalsFixture":true,"changedRequestMatchesSignature":false}},
+    {"id":"local-scope","given":{"provider":"local","scope":["public","chat","post"]},"when":"Init then send ordinary multipart to the returned path.","expect":{"mode":"local","paths":["/api/v2/media","/api/v2/media/private","/api/v2/media/private"],"sessionRows":0,"completeCalls":0}},
+    {"id":"store-down","given":{"provider":"s3","endpoint":"unavailable"},"when":"Init with an otherwise valid body.","expect":{"status":503,"code":50301,"localPlan":false}},
+    {"id":"authentication","given":{"credentials":["missing","revoked","authenticated but prohibited"]},"when":"Attempt init and complete with well-formed inputs.","expect":{"statuses":[401,401,403],"codes":[40101,40101,40301],"storageCalls":0}},
+    {"id":"owner-and-expiry","given":{"upload":"open owned by A","probes":["B","A at expires_at","unknown v4 UUID"]},"when":"Complete using the correct receipt.","expect":{"status":404,"code":40401,"providerReads":0}},
+    {"id":"admission","given":{"examples":["unknown property","unknown query","absent access_scope","filename with slash","alt_text 501 UTF-8 bytes","uppercase digest","part 0","unquoted ETag","part list out of order","duplicate part","missing final part"]},"when":"Submit each malformed authenticated request at its applicable operation.","expect":{"status":400,"code":40001,"publishedRows":0}},
+    {"id":"provider-parts","given":{"submitted":"two ordered parts","provider":["different ETag","different length","extra part"]},"when":"Try completion before publishing.","expect":{"status":409,"code":40901,"readyRows":0}},
+    {"id":"verify-bytes","given":{"object":["wrong size","wrong SHA-256","unknown magic named image.png","large-jar named allowed.zip","malformed ZIP directory"]},"when":"Complete from inaccessible staging.","expect":{"status":400,"code":40001,"visibleObjects":0,"readyRows":0}},
+    {"id":"zip-allowlist","given":{"samples":["large-zip","large-docx","large-odt","large-jar"],"source":"media-container-samples.json"},"when":"Hash the actual fixture, initialize and upload it; inspect detected subtype.","expect":{"statuses":[200,200,200,400],"trustedClientMime":false}},
+    {"id":"black-preview","given":{"image":"solid black 1600x800 single-frame RGB PNG","scope":"public"},"when":"Read upload and post media projections.","expect":{"thumbDimensions":[320,160],"mediumDimensions":[1280,640],"blurhash":"L00000fQfQfQfQfQfQfQfQfQfQfQ","thumbEqualsThumbnail":true,"originalEqualsPublicUrl":true}},
+    {"id":"legacy-media","given":{"inputs":["legacy row without metadata","video","animated GIF"]},"when":"Read an otherwise visible item with an old and a new client.","expect":{"oldFieldsUnchanged":true,"newFieldsMayBeAbsent":true}},
+    {"id":"private-bind","given":{"scope":["post","chat"],"stages":["unbound","bound and visible","visibility revoked"]},"when":"Check completed media projection, then authorized and unauthorized content GET/HEAD/range for each stage.","expect":{"public_url":"/api/v2/media/{id}/content","thumbnail_url":null,"absent":["blurhash","variants","storage_key"],"unboundReader":"owner only","afterRevocation":"deny via existing binding rules"}},
+    {"id":"claim-race","given":{"receipts":["same","same"],"actors":["owner@Go","owner@Rust"]},"when":"Pause first completer after claim; second submits; retry on Nuxt after commit; then submit changed receipt.","expect":{"secondStatus":409,"identicalRetry":200,"changedRetry":409,"readyRows":1,"stableMediaId":true}},
+    {"id":"uncertain-commit","given":{"fault":"connection lost at Oracle commit"},"when":"Reconcile from another backend with the identical receipt; exercise both actual commit outcomes.","expect":{"deleteOnUnknown":false,"duplicateReadyRows":0,"verifiedFinalObjectsOnly":true}},
+    {"id":"expired-lease","given":{"firstWorker":"paused","secondWorker":"claimed higher epoch"},"when":"Release first, complete second, then replay after media deletion.","expect":{"staleWorkerMayPublish":false,"winnerRows":1,"afterDelete":404,"resurrectedRows":0}},
+    {"id":"references-and-cleanup","given":{"publicVariants":3},"when":"Delete referenced asset; remove references and delete; inject physical cleanup failure after commit.","expect":{"firstStatus":409,"firstPhysicalDeletes":0,"afterCommit":"reconcile only owned keys","externalDeletes":0}},
+    {"id":"readiness","given":{"schema":["missing session table","missing nullable column","incompatible expiry index","private T19 absent"]},"when":"Authenticated enabled request hits dependency; repeat after explicit admin migration twice.","expect":{"initialStatus":503,"code":50301,"requestDDL":0,"secondApplyNewSteps":0,"historicalChecksumsUnchanged":true}},
+    {"id":"rate-limit","given":{"tier":"existing applicable limit exceeded"},"when":"Call each new operation.","expect":{"status":429,"businessCode":42901,"response":"TierRateLimited","sideEffects":0}}
+  ]
+}
