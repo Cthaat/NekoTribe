@@ -29,6 +29,7 @@ pub mod chat_message_search;
 pub mod chat_message_mutation;
 pub mod chat_message_send;
 mod chat_thread;
+mod chat_global_search;
 pub mod config;
 pub mod content_analytics;
 pub mod db;
