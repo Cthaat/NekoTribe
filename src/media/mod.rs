@@ -12,6 +12,7 @@ pub mod vision;
 mod wav_duration;
 mod zip_detection;
 mod blurhash;
+mod completion_store;
 pub(crate) mod direct_upload;
 pub(crate) mod preview;
 pub(crate) mod publish;
