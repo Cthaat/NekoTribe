@@ -72,8 +72,13 @@ pub async fn prepare_router(
     tokio::time::timeout(std::time::Duration::from_secs(15), repository.preflight())
         .await
         .map_err(|_| SessionStoreError)??;
+    let cleanup=crate::media::preview::enabled().then(||config.native.as_ref()?.local_storage.s3.clone()).flatten();
     let router = native_router(config, repository, pool.clone())?;
-    let sweep = tokio::spawn(crate::moderation::ban_expiry::run_sweep(pool));
+    let sweep = tokio::spawn(async move {
+        if let Some(s3)=cleanup {
+            tokio::join!(crate::moderation::ban_expiry::run_sweep(pool.clone()),crate::media::reconcile::sweep(pool,s3));
+        }else{crate::moderation::ban_expiry::run_sweep(pool).await}
+    });
     Ok((router, Some(sweep)))
 }
 fn native_router(
@@ -101,6 +106,8 @@ fn native_router(
     let redis = redis::Client::open(config.redis.connection_url()).map_err(|_| SessionStoreError)?;
     let admission = crate::middleware::rate_limit::Admission::new(redis.clone())?;
     let readiness = super::readiness::native_route(pool.clone(), redis);
+    let mut storage=options.local_storage.clone();
+    if let Some(s3)=&mut storage.s3 {s3.bind(pool.clone());}
     let realtime = Arc::new(
         crate::local_presence::LocalPresenceEvents::new(Some(source), Some(publisher))
             .map_err(|_| SessionStoreError)?,
@@ -121,12 +128,12 @@ fn native_router(
         options.cors.clone(), sessions::cors_middleware,
     )))
     .merge(
-        crate::storage::local_http::router(options.local_storage.clone()).layer(
+        crate::storage::local_http::router(storage.clone()).layer(
             axum_middleware::from_fn_with_state(options.cors.clone(), sessions::cors_middleware),
         ),
     )
     .layer(axum::Extension(pool.clone()))
-    .layer(axum::Extension(options.local_storage.clone()))
+    .layer(axum::Extension(storage))
     .layer(axum::Extension(crate::auth::otp_send_limit::OtpSendLimit(otp_limiter.clone())))
     .layer(axum::Extension(crate::auth::otp_attempt_limit::OtpAttemptLimit(otp_limiter)))
     .layer(axum::Extension(admission))

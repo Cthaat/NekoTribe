@@ -24,7 +24,7 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 pub(crate) const PRIVATE_UPLOAD_ROUTE: &str = "/api/v2/media/private";
 
-async fn image_dimensions(file: &mut tokio::fs::File) -> Option<(f64, f64)> {
+pub(super) async fn image_dimensions(file: &mut tokio::fs::File) -> Option<(f64, f64)> {
     file.seek(std::io::SeekFrom::Start(0)).await.ok()?;
     let mut prefix = Vec::new();
     let read = (&mut *file).take(4 << 20).read_to_end(&mut prefix).await;

@@ -1218,6 +1218,7 @@ pub fn build_native_router_with_realtime_and_publisher(
         )
         .merge(if crate::media::preview::enabled() {
             Router::new().route("/api/v2/media/uploads/init",post(crate::media::direct_upload::init))
+                .route("/api/v2/media/uploads/{upload_id}/complete",post(crate::media::complete::complete))
         }else{Router::new()})
         .route("/api/v2/media", post(crate::media::upload::upload))
         .route(

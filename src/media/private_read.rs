@@ -203,10 +203,9 @@ pub(crate) async fn read(
             }
             StatusCode::OK | StatusCode::PARTIAL_CONTENT => {
                 let headers = response.headers_mut();
-                headers.insert(
-                    header::CONTENT_TYPE,
-                    HeaderValue::from_static("application/octet-stream"),
-                );
+                if !key.as_str().contains("/b13/v1/") || !key.as_str().ends_with("/original") {
+                    headers.insert(header::CONTENT_TYPE,HeaderValue::from_static("application/octet-stream"));
+                }
                 headers.insert(
                     header::CONTENT_DISPOSITION,
                     HeaderValue::from_static("attachment"),

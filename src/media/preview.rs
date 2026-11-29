@@ -15,8 +15,8 @@ pub(crate) fn enabled() -> bool {
 }
 
 pub struct Pixels {
-    thumb: Vec<u8>,
-    medium: Vec<u8>,
+    pub(super) thumb: Vec<u8>,
+    pub(super) medium: Vec<u8>,
     pub hash: String,
 }
 
