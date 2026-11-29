@@ -43,6 +43,9 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 		refresh.linkPreview = newLinkPreviewService(refresh.NotificationPublisher)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if refresh.bookmarkCatalog != nil {
+			r = r.WithContext(context.WithValue(r.Context(), bookmarkCatalogContext{}, refresh.bookmarkCatalog))
+		}
 		privateMediaID, privateMedia := privateMediaContentSegment(r.URL.EscapedPath())
 		if privateMedia {
 			w.Header().Set("Cache-Control", "private, no-store")
