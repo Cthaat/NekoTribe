@@ -28,6 +28,7 @@ type RefreshRepository interface {
 }
 
 type RefreshConfig struct {
+	chatGlobalSearch              chatGlobalSearchConfig
 	chatThread                    chatThreadConfig
 	Admission                     admissionStore
 	loginRegions                  loginRegionMap

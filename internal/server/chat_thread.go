@@ -45,12 +45,16 @@ type chatThreadStore interface {
 	ReadChatThread(context.Context, int64, int64, int64, chatThreadPage, chatThreadConfig, StorageURLPolicy) (chatThreadData, error)
 }
 
-func parseThreadID(value string) (int64, bool) {
+func parseChatReadID(value string) (int64, bool) {
 	id, err := strconv.ParseInt(value, 10, 64)
-	return id, err == nil && publicID.MatchString(value) && id <= maxSocketID
+	return id, err == nil && publicID.MatchString(value) && usableChatReadID(id)
 }
 
-func validThreadCursorTime(value string) bool {
+func usableChatReadID(id int64) bool {
+	return id >= 1 && id <= maxSocketID
+}
+
+func validChatReadCursorTime(value string) bool {
 	parsed, err := time.Parse(chatThreadCursorLayout, value)
 	return err == nil && parsed.Year() >= 1 && parsed.Format(chatThreadCursorLayout) == value
 }
@@ -68,19 +72,19 @@ func parseChatThreadPage(query string) (chatThreadPage, bool) {
 		value := values[0]
 		switch key {
 		case "limit":
-			id, ok := parseThreadID(value)
+			id, ok := parseChatReadID(value)
 			if !ok || id > 50 {
 				return page, false
 			}
 			page.limit = id
 		case "before_id":
-			id, ok := parseThreadID(value)
+			id, ok := parseChatReadID(value)
 			if !ok {
 				return page, false
 			}
 			page.before.ID = id
 		case "before_at":
-			if !validThreadCursorTime(value) {
+			if !validChatReadCursorTime(value) {
 				return page, false
 			}
 			page.before.At = value
@@ -91,12 +95,12 @@ func parseChatThreadPage(query string) (chatThreadPage, bool) {
 	return page, (page.before.At != "") == (page.before.ID != 0)
 }
 
-type chatThreadResponseWriter struct {
+type chatReadResponseWriter struct {
 	http.ResponseWriter
 	path string
 }
 
-func (w chatThreadResponseWriter) writeV2Error(status, code int, message string) {
+func (w chatReadResponseWriter) writeV2Error(status, code int, message string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.WriteHeader(status)
@@ -116,13 +120,13 @@ func chatThreadRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenMa
 	if !prefix || len(parts) != 4 || parts[1] != "messages" || parts[3] != "thread" {
 		return false
 	}
-	w = chatThreadResponseWriter{w, path}
+	w = chatReadResponseWriter{w, path}
 	user, channel, ok := interactionIdentity(w, r, codec, repository, parts[0])
 	if !ok {
 		return true
 	}
 	raw, err := url.PathUnescape(parts[2])
-	root, validID := parseThreadID(raw)
+	root, validID := parseChatReadID(raw)
 	page, validPage := parseChatThreadPage(r.URL.RawQuery)
 	if err != nil || !validID || !validPage {
 		respond(w, 400, 40001, "话题查询参数错误", nil)
