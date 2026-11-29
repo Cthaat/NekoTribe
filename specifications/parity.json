@@ -1986,7 +1986,7 @@
       },
       {
         "path": "server/storage/index.ts",
-        "sha256": "06f1c2b665f3a9d5c98d1c507fccb9d10abc7fd455044b3f70877924b924fef3"
+        "sha256": "63e7a112b1e7f1df81a5ed5139fd1f7449b6bfee53a8385644efea76f98a8fbb"
       },
       {
         "path": "server/storage/local-path.ts",
@@ -1994,7 +1994,7 @@
       },
       {
         "path": "server/storage/media-previews.ts",
-        "sha256": "145f5971aadc8b2ef4a06cb32c924bf5bbc1b9ed676302e3c5d92bae32324dd6"
+        "sha256": "843724370265d89a9b774d0e2cf40a55586f6c5f697f493772a5e8e9a7aa4339"
       },
       {
         "path": "server/storage/media-probe.ts",
