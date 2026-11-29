@@ -12,16 +12,25 @@ import { normalizeLocalStorageKey } from '~/server/storage/local-path';
 import { v2Auth, v2BadRequest, v2Connection, v2NotFound, v2ServerError, v2Throw } from '~/server/utils/v2';
 import { readPrivateMediaAccess } from './direct-media-links';
 
-async function authorizedStorageKey(event: H3Event, viewerId: number, mediaId: number): Promise<string> {
+async function authorizedStorageKey(event: H3Event, viewerId: number, mediaId: number) {
   let row;
+  let mime='application/octet-stream';
   try {
     const connection = await v2Connection(event);
     try {
       row = await readPrivateMediaAccess(connection,viewerId,mediaId);
+      if (typeof row?.STORAGE_KEY==='string' && /^private\/(?:post|chat)\/b13\/v1\//.test(row.STORAGE_KEY)) {
+        const {publishedType}=await import('./multipart-read');
+        mime=await publishedType(connection,row.STORAGE_KEY);
+      }
     } finally {
       await connection.close();
     }
   } catch (error) {
+    if (error instanceof StorageHttpError) {
+      if (error.statusCode===404) v2NotFound('媒体不存在');
+      v2Throw(503,'媒体存储暂不可用');
+    }
     if (typeof error === 'object' && error !== null && (
       ('errorNum' in error && (error.errorNum === 904 || error.errorNum === 942)) ||
       ('code' in error && (error.code === 'ORA-00904' || error.code === 'ORA-00942'))
@@ -42,7 +51,7 @@ async function authorizedStorageKey(event: H3Event, viewerId: number, mediaId: n
     v2NotFound('媒体不存在');
   }
   if (!key.startsWith(`private/${scope}/`)) v2NotFound('媒体不存在');
-  return key;
+  return {key,mime};
 }
 
 export async function readPrivateMediaContent(event: H3Event) {
@@ -53,7 +62,7 @@ export async function readPrivateMediaContent(event: H3Event) {
   const mediaId = Number(rawId);
   if (!/^[1-9][0-9]*$/.test(rawId) || !Number.isSafeInteger(mediaId)) v2BadRequest('id 参数错误');
 
-  const key = await authorizedStorageKey(event, userId, mediaId);
+  const {key,mime} = await authorizedStorageKey(event, userId, mediaId);
   let result;
   try {
     result = await getStorageProvider().readPrivateObject(key, {
@@ -77,7 +86,7 @@ export async function readPrivateMediaContent(event: H3Event) {
     const value = result.headers[name];
     if (value !== undefined) setResponseHeader(event, name, value);
   }
-  setResponseHeader(event, 'Content-Type', 'application/octet-stream');
+  setResponseHeader(event, 'Content-Type', mime);
   setResponseHeader(event, 'Content-Disposition', 'attachment');
   return sendStream(event, result.stream);
 }

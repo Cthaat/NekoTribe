@@ -168,7 +168,11 @@ export default defineNuxtConfig({
 
   nitro: {
     ...(process.env.NEKO_NUXT_MEDIA_DRAFT === '1' && {
-      handlers: [{route:'/api/v2/media/uploads/init',method:'post',handler:fileURLToPath(new URL('./server/handlers/media-init.post.ts',import.meta.url))}]
+      tasks: {'media:reconcile-expired':{handler:fileURLToPath(new URL('./server/handlers/media-maintenance.ts',import.meta.url))}},
+      handlers: [
+        {route:'/api/v2/media/uploads/init',method:'post',handler:fileURLToPath(new URL('./server/handlers/media-init.post.ts',import.meta.url))},
+        {route:'/api/v2/media/uploads/:upload_id/complete',method:'post',handler:fileURLToPath(new URL('./server/handlers/media-complete.post.ts',import.meta.url))}
+      ]
     }),
     replace: { 'process.env.NEKO_MEDIA_DRAFT_COMPILED': JSON.stringify(process.env.NEKO_NUXT_MEDIA_DRAFT === '1' ? '1' : '0') },
     debug: false,
@@ -176,7 +180,8 @@ export default defineNuxtConfig({
       tsConfig: { compilerOptions: { allowImportingTsExtensions: true } }
     },
     experimental: {
-      websocket: true
+      websocket: true,
+      ...(process.env.NEKO_NUXT_MEDIA_DRAFT === '1' && {tasks:true})
     },
     prerender: {
       // 彻底禁用预渲染功能

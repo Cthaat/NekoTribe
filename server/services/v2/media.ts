@@ -6,6 +6,7 @@ import path from 'node:path';
 import { classifyMultipartPartsByFilename, StorageHttpError } from '~/server/storage/http';
 import type oracledb from 'oracledb';
 import { ownedPreviewKeys } from '~/server/storage/variant-keys';
+import { storeBinding, uploadKeys, type Scope } from '~/server/storage/multipart-s3';
 import mediaDelete from '../../../specifications/requirements/media-delete-references.json';
 import { referencedByDirectMessage } from './direct-media-links';
 import {
@@ -205,6 +206,7 @@ export async function v2DeleteMedia(
 ): Promise<V2Response<null>> {
   const auth = v2Auth(event);
   const binds = { media_id: mediaId, user_id: auth.userId };
+  let multipartStore: string | undefined;
   const row = await (async () => {
     try {
       const asset = await v2One(connection, `
@@ -212,6 +214,15 @@ export async function v2DeleteMedia(
         WHERE media_id = :media_id AND owner_user_id = :user_id FOR UPDATE
       `, binds);
       if (!asset) v2NotFound('媒体不存在');
+      const key = String(asset.STORAGE_KEY);
+      if (/^(posts|private\/(?:post|chat))\/b13\/v1\//.test(key)) {
+        const session = await v2One(connection,`SELECT store_id,staging_key,upload_id,access_scope FROM n_media_upload_sessions
+          WHERE owner_id=:user_id AND media_id=:media_id AND state='complete'`,binds);
+        if (!session) mediaStorageUnavailable();
+        const keys=uploadKeys(auth.userId,mediaId,String(session.UPLOAD_ID),String(session.ACCESS_SCOPE) as Scope);
+        if (keys.original!==key || keys.staging!==session.STAGING_KEY) mediaStorageUnavailable();
+        try { multipartStore=storeBinding(String(session.STORE_ID)); } catch { mediaStorageUnavailable(); }
+      }
 
       // A fresh read after acquiring the lock sees references committed by other writers.
       const reference = await v2One(connection, mediaDelete.checkReferences, { media_id: mediaId });
@@ -243,6 +254,7 @@ export async function v2DeleteMedia(
     }
   })();
 
+  if (multipartStore) { try { storeBinding(multipartStore); } catch { mediaStorageUnavailable(); } }
   await deleteStorageReference({
     storageKey: v2StringOrNull(row.STORAGE_KEY),
     publicUrl: v2StringOrNull(row.PUBLIC_URL)
