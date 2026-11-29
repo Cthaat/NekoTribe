@@ -5,7 +5,7 @@
   "sources": [
     {
       "path": "server/database/schema-definition.mjs",
-      "sha256": "685260b5790d47eca3df065c1a9349ca09208bc2e7b39a0920811df67e0babe0"
+      "sha256": "bb9b692653c284e9d2a22e7765d5e39419cb6ccde54e2695bda5fb76c7cdc68a"
     },
     {
       "path": "server/database/schema.mjs",
@@ -119,7 +119,9 @@
     "b13-n-media-assets-blurhash": "b6fff842ab5414cb58e6931ac7f61b9f44a0d9fad680d5745a51c7b7e0c33bb5",
     "b13-n-media-assets-medium-storage-key": "6a97e117f581a75bacc376364b5702fac47776163061517144f1302618d1009d",
     "b13-n-media-upload-sessions": "0e12c38feda581abaae217fd4a48011c55d7a34e5014812bbc0e5d0bfdf45f39",
-    "b13-idx-upload-session-expiry": "c2b78c9472832f9411cd824b4a465587e8a2c8cf39a694ae9a376aa1145283a5"
+    "b13-idx-upload-session-expiry": "c2b78c9472832f9411cd824b4a465587e8a2c8cf39a694ae9a376aa1145283a5",
+    "b13-n-media-delete-outbox": "7b4788f441af2a546a15e78c102b5a4b0267db5dbabd0cba123a2d7d39bb6bf7",
+    "b13-idx-media-delete-retry": "654b898774afef31329ec86e15bf26053bb378c4163865bb4ce59624823d1adc"
   },
   "feature": {
     "id": "two-factor",

@@ -1578,7 +1578,7 @@
       },
       {
         "path": "server/database/schema-definition.mjs",
-        "sha256": "685260b5790d47eca3df065c1a9349ca09208bc2e7b39a0920811df67e0babe0"
+        "sha256": "bb9b692653c284e9d2a22e7765d5e39419cb6ccde54e2695bda5fb76c7cdc68a"
       },
       {
         "path": "server/database/schema.d.mts",
@@ -20959,7 +20959,7 @@
     {
       "id": "MEDIA-MULTIPART",
       "title": "B1.3 authenticated multipart media and public preview variants",
-      "revision": 2,
+      "revision": 3,
       "review": "reviewed",
       "definition": "specifications/requirements/media-multipart.md",
       "sourceFiles": [
@@ -20978,33 +20978,36 @@
       "implementations": {
         "nuxt": {
           "state": "not-started",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
             "Implement safe public previews and legacy reads.",
             "Implement local plans and SigV4 UploadPart URLs.",
-            "Verify quarantined bytes; fence completion, compensated cleanup and replay."
+            "Verify quarantined bytes; fence completion, compensated cleanup and replay.",
+            "Persist ordinary upload deletion intents and safely replay only proven objects on the same storage binding."
           ],
           "sourceFiles": [],
           "evidence": []
         },
         "go": {
           "state": "not-started",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
             "Implement safe public previews and legacy reads.",
             "Implement local plans and SigV4 UploadPart URLs.",
-            "Verify quarantined bytes; fence completion, compensated cleanup and replay."
+            "Verify quarantined bytes; fence completion, compensated cleanup and replay.",
+            "Persist ordinary upload deletion intents and safely replay only proven objects on the same storage binding."
           ],
           "sourceFiles": [],
           "evidence": []
         },
         "rust": {
           "state": "not-started",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
             "Implement safe public previews and legacy reads.",
             "Implement local plans and SigV4 UploadPart URLs.",
-            "Verify quarantined bytes; fence completion, compensated cleanup and replay."
+            "Verify quarantined bytes; fence completion, compensated cleanup and replay.",
+            "Persist ordinary upload deletion intents and safely replay only proven objects on the same storage binding."
           ],
           "sourceFiles": [],
           "evidence": []
@@ -21026,7 +21029,7 @@
       "clients": {
         "nuxtWeb": {
           "state": "not-started",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
             "Preserve scope and authenticated reads on local fallback; upload exact part bytes and handle completion replay and optional previews."
           ],
@@ -21036,7 +21039,7 @@
         },
         "flutter": {
           "state": "not-started",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
             "Preserve scope and authenticated reads on local fallback; upload exact part bytes and handle completion replay and optional previews."
           ],
@@ -22290,7 +22293,7 @@
     {
       "source": {
         "path": "specifications/requirements/two-factor-schema-catalog.json",
-        "sha256": "8b4277aa4b5933292830650cecc05dad1dc1ff27df90a2c9b37f16cdaafe3744"
+        "sha256": "9ef7e6fa6ce67599d665b7f401d497ab95401954fca6fee27d37e8adcc4ccece"
       },
       "copies": {
         "rust": "contracts/requirements/two-factor-schema-catalog.json",
@@ -22559,7 +22562,7 @@
     {
       "source": {
         "path": "specifications/requirements/media-schema-catalog.json",
-        "sha256": "c28801156dce195ebd3e2e2b6c04044105119bceca33524282594878e81c5f01"
+        "sha256": "10865a0c51f8ff33215f944a4596676c0c9d13ae5b1f7465d6178f74047a933d"
       },
       "copies": {
         "rust": "contracts/requirements/media-schema-catalog.json",
@@ -22569,7 +22572,7 @@
     {
       "source": {
         "path": "specifications/requirements/user-settings-schema-catalog.json",
-        "sha256": "c2dd0a88703c6a21db796ab26b4e334f5019ef5e47360e43011980a81f4be571"
+        "sha256": "1d1bc0c52c8d9ddc1629f086e58ec0dfc4d2da51c46f902203c8ad69fb3ce77b"
       },
       "copies": {
         "rust": "contracts/requirements/user-settings-schema-catalog.json",
@@ -22590,7 +22593,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-conversation-schema-catalog.json",
-        "sha256": "8a431fb8e4c073d1f8bc3987a3f1c11294035014b8c6b896d70a86cc25bca0d2"
+        "sha256": "0931dde62a322c044644a2e7594398240eab07955f97fd251be99056c6299756"
       },
       "copies": {
         "rust": "contracts/requirements/ai-conversation-schema-catalog.json",
@@ -23283,7 +23286,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-skill-schema-catalog.json",
-        "sha256": "f582c14c3c7c8d0e8036633dc70561c8eaf1c9956b037f240307f6e1f9f17485"
+        "sha256": "b2ffdc397b512d5e45675cad3c053892dae6e118866432235f6f17541bc9da5c"
       },
       "copies": {
         "rust": "contracts/requirements/ai-skill-schema-catalog.json",
@@ -25799,7 +25802,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-user-provider-schema-catalog.json",
-        "sha256": "59a19e2742d2cae81ccd619cd37f3fa3f2a95d5878b1a186cd4af4eca2804ddb"
+        "sha256": "ddb6817de9086fb8db3eb2bae8d9facc8f2d966b7b04fe33c89b3913209139e2"
       },
       "copies": {
         "go": "contracts/requirements/ai-user-provider-schema-catalog.json",
@@ -25843,7 +25846,7 @@
     {
       "source": {
         "path": "specifications/requirements/direct-message-extras-schema-catalog.json",
-        "sha256": "97aeb6db6f99b08e929668689eaffb4979362810729e9aec9125d51b513ef712"
+        "sha256": "6bbdc2f9a864fd0fd019f1e33ae7b6cbecadcc6c42cd54fd16b90b3a728c4607"
       },
       "copies": {
         "go": "contracts/requirements/direct-message-extras-schema-catalog.json",
@@ -25997,7 +26000,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-polls-schema-catalog.json",
-        "sha256": "76e18a3759315c95e5c50da7d27de9a890a058ccb4354fcb23b72eba040bd9c4"
+        "sha256": "212ca7bfbbe7a8735ae4a3605aeed9b8ddd02e0099732fe246922dcc506ed8df"
       },
       "copies": {
         "go": "contracts/requirements/post-polls-schema-catalog.json",
@@ -26041,7 +26044,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-drafts-schema-catalog.json",
-        "sha256": "86711ee0469380679eb980eaa7149534231edc469f0fb4bb8cd36b5fb1e213ed"
+        "sha256": "f946f56b4f4d520b4ba30aafb80359e64a8ca64a33cdfc067372e6bd3f3df017"
       },
       "copies": {
         "go": "contracts/requirements/post-drafts-schema-catalog.json",
@@ -26085,7 +26088,7 @@
     {
       "source": {
         "path": "specifications/requirements/profile-pinned-post-schema-catalog.json",
-        "sha256": "879509a2d6eae0f739bedff11f2e7e5215482859650ce6234ea7c62dd0816ea1"
+        "sha256": "16845758add76668e696b41a470c5ca54c92f65c9eecd99cf0e6c598c2d2a1c5"
       },
       "copies": {
         "go": "contracts/requirements/profile-pinned-post-schema-catalog.json",
@@ -26129,7 +26132,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-markdown-schema-catalog.json",
-        "sha256": "cace4a29bb0a60434b665e3ba4861a2f173cfe44030000c099152ba6533477ec"
+        "sha256": "a46272b0781e2b80938d39dd8778633a40befb777bfb85ee9efde46d289ae908"
       },
       "copies": {
         "go": "contracts/requirements/post-markdown-schema-catalog.json",
@@ -26261,7 +26264,7 @@
     {
       "source": {
         "path": "specifications/requirements/passkey-auth-schema-catalog.json",
-        "sha256": "c05a73343b73a2c197eff976006e916ca108e2aa854c35bc024e54a304b5309b"
+        "sha256": "6d9bce355b9d9b2e22bef0d6a2dd5abf5669cbec5912bd902d9b918e0be15aa1"
       },
       "copies": {
         "go": "contracts/requirements/passkey-auth-schema-catalog.json",
@@ -26305,7 +26308,7 @@
     {
       "source": {
         "path": "specifications/requirements/github-oauth-schema-catalog.json",
-        "sha256": "5155d98a0ad68ff3aa68c0981a52affe92f6e0d3305b553d4b620dea60877f66"
+        "sha256": "4cbfea5101ee020460f91269d3839f439fc4f35943a65211507080c664961d84"
       },
       "copies": {
         "go": "contracts/requirements/github-oauth-schema-catalog.json",
@@ -26426,7 +26429,7 @@
     {
       "source": {
         "path": "specifications/requirements/global-search-schema-catalog.json",
-        "sha256": "b6eddd0e896bd50cd842f13f13472f42915466a0d3e636ce3bb00fcb5a000c94"
+        "sha256": "baa99a9bc3cf4fcbd1d255187487441a369a6c3b2c84b9cd80a2cf970ab6e84f"
       },
       "copies": {
         "go": "contracts/requirements/global-search-schema-catalog.json",
@@ -26459,7 +26462,7 @@
     {
       "source": {
         "path": "specifications/requirements/media-multipart-schema-catalog.json",
-        "sha256": "f74daa8ba317348ca0688b68be97033d1caeceef7dc8c3ee7400a3ba902719df"
+        "sha256": "1b90dbb99f7e57b4a9c0baad20841750ad73927ea212ea2a1a54c8840868005a"
       },
       "copies": {
         "go": "contracts/requirements/media-multipart-schema-catalog.json",
@@ -26470,7 +26473,7 @@
     {
       "source": {
         "path": "specifications/requirements/media-multipart.md",
-        "sha256": "178b0099f648133140617c720c2f65f6d026bc99470ad16e92e91c5b50029f65"
+        "sha256": "be4a3224aa1e4934bf4aedddb48c6379e397545ea1d8307b08a22c258881e260"
       },
       "copies": {
         "go": "contracts/requirements/media-multipart.md",
@@ -26481,7 +26484,7 @@
     {
       "source": {
         "path": "specifications/scenarios/media-multipart.json",
-        "sha256": "aee1caae45debf2a1ba446179f44b4ae5cb509186cbbf2aa5c69c7c5282020d1"
+        "sha256": "e29cff974023f9d9e34456fb32598419c285a2e72b2462a96a063319f0a5d404"
       },
       "copies": {
         "go": "contracts/scenarios/media-multipart.json",

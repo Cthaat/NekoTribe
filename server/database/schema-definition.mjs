@@ -964,6 +964,36 @@ CONSTRAINT ck_upload_session_scope CHECK (access_scope IN ('public','post','chat
         "kind": "index",
         "name": "IDX_UPLOAD_SESSION_EXPIRY",
         "sql": `CREATE INDEX idx_upload_session_expiry ON n_media_upload_sessions (state, expires_at)`
+      },
+      {
+        "id": "b13-n-media-delete-outbox",
+        "kind": "table",
+        "name": "N_MEDIA_DELETE_OUTBOX",
+        "sql": `CREATE TABLE n_media_delete_outbox (
+media_id NUMBER(15) NOT NULL,
+object_role VARCHAR2(16) NOT NULL,
+owner_id NUMBER(10) NOT NULL,
+store_kind VARCHAR2(8) NOT NULL,
+store_id VARCHAR2(64) NOT NULL,
+object_key VARCHAR2(500) NOT NULL,
+identity_kind VARCHAR2(16) NOT NULL,
+identity_value VARCHAR2(1024) NOT NULL,
+state VARCHAR2(16) DEFAULT 'pending' NOT NULL,
+lease_epoch NUMBER(15) DEFAULT 0 NOT NULL,
+next_attempt_at TIMESTAMP NOT NULL,
+lease_until TIMESTAMP,
+CONSTRAINT pk_media_delete_outbox PRIMARY KEY (media_id, object_role),
+CONSTRAINT ck_mdo_role CHECK (object_role IN ('original','thumb','medium')),
+CONSTRAINT ck_mdo_store CHECK (store_kind IN ('local','s3')),
+CONSTRAINT ck_mdo_identity CHECK (identity_kind IN ('s3-version','fenced-sha256')),
+CONSTRAINT ck_mdo_state CHECK (state IN ('pending','claimed','held','done'))
+)`
+      },
+      {
+        "id": "b13-idx-media-delete-retry",
+        "kind": "index",
+        "name": "IDX_MEDIA_DELETE_RETRY",
+        "sql": `CREATE INDEX idx_media_delete_retry ON n_media_delete_outbox (state, next_attempt_at)`
       }
     ]
   }

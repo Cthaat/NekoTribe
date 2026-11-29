@@ -1,11 +1,11 @@
 {
   "id": "MEDIA-MULTIPART-SCHEMA-CATALOG",
-  "revision": 1,
-  "scope": "B1.3 nullable media metadata and owner-bound multipart completion sessions. Request readiness is read-only.",
+  "revision": 2,
+  "scope": "B1.3 nullable media metadata and owner-bound multipart completion sessions and durable media deletion intents. Request readiness is read-only.",
   "sources": [
     {
       "path": "server/database/schema-definition.mjs",
-      "sha256": "685260b5790d47eca3df065c1a9349ca09208bc2e7b39a0920811df67e0babe0"
+      "sha256": "bb9b692653c284e9d2a22e7765d5e39419cb6ccde54e2695bda5fb76c7cdc68a"
     },
     {
       "path": "server/database/schema.mjs",
@@ -119,7 +119,9 @@
     "b13-n-media-assets-blurhash": "b6fff842ab5414cb58e6931ac7f61b9f44a0d9fad680d5745a51c7b7e0c33bb5",
     "b13-n-media-assets-medium-storage-key": "6a97e117f581a75bacc376364b5702fac47776163061517144f1302618d1009d",
     "b13-n-media-upload-sessions": "0e12c38feda581abaae217fd4a48011c55d7a34e5014812bbc0e5d0bfdf45f39",
-    "b13-idx-upload-session-expiry": "c2b78c9472832f9411cd824b4a465587e8a2c8cf39a694ae9a376aa1145283a5"
+    "b13-idx-upload-session-expiry": "c2b78c9472832f9411cd824b4a465587e8a2c8cf39a694ae9a376aa1145283a5",
+    "b13-n-media-delete-outbox": "7b4788f441af2a546a15e78c102b5a4b0267db5dbabd0cba123a2d7d39bb6bf7",
+    "b13-idx-media-delete-retry": "654b898774afef31329ec86e15bf26053bb378c4163865bb4ce59624823d1adc"
   },
   "feature": {
     "id": "media-multipart",
@@ -320,6 +322,128 @@
         "columns": [
           "STATE",
           "EXPIRES_AT"
+        ]
+      },
+      {
+        "id": "b13-n-media-delete-outbox",
+        "kind": "table",
+        "name": "N_MEDIA_DELETE_OUTBOX",
+        "sql": "CREATE TABLE n_media_delete_outbox (\nmedia_id NUMBER(15) NOT NULL,\nobject_role VARCHAR2(16) NOT NULL,\nowner_id NUMBER(10) NOT NULL,\nstore_kind VARCHAR2(8) NOT NULL,\nstore_id VARCHAR2(64) NOT NULL,\nobject_key VARCHAR2(500) NOT NULL,\nidentity_kind VARCHAR2(16) NOT NULL,\nidentity_value VARCHAR2(1024) NOT NULL,\nstate VARCHAR2(16) DEFAULT 'pending' NOT NULL,\nlease_epoch NUMBER(15) DEFAULT 0 NOT NULL,\nnext_attempt_at TIMESTAMP NOT NULL,\nlease_until TIMESTAMP,\nCONSTRAINT pk_media_delete_outbox PRIMARY KEY (media_id, object_role),\nCONSTRAINT ck_mdo_role CHECK (object_role IN ('original','thumb','medium')),\nCONSTRAINT ck_mdo_store CHECK (store_kind IN ('local','s3')),\nCONSTRAINT ck_mdo_identity CHECK (identity_kind IN ('s3-version','fenced-sha256')),\nCONSTRAINT ck_mdo_state CHECK (state IN ('pending','claimed','held','done'))\n)",
+        "table": "N_MEDIA_DELETE_OUTBOX",
+        "columns": [
+          {
+            "name": "MEDIA_ID",
+            "type": "NUMBER(15)",
+            "nullable": false,
+            "default": null
+          },
+          {
+            "name": "OBJECT_ROLE",
+            "type": "VARCHAR2(16)",
+            "nullable": false,
+            "default": null
+          },
+          {
+            "name": "OWNER_ID",
+            "type": "NUMBER(10)",
+            "nullable": false,
+            "default": null
+          },
+          {
+            "name": "STORE_KIND",
+            "type": "VARCHAR2(8)",
+            "nullable": false,
+            "default": null
+          },
+          {
+            "name": "STORE_ID",
+            "type": "VARCHAR2(64)",
+            "nullable": false,
+            "default": null
+          },
+          {
+            "name": "OBJECT_KEY",
+            "type": "VARCHAR2(500)",
+            "nullable": false,
+            "default": null
+          },
+          {
+            "name": "IDENTITY_KIND",
+            "type": "VARCHAR2(16)",
+            "nullable": false,
+            "default": null
+          },
+          {
+            "name": "IDENTITY_VALUE",
+            "type": "VARCHAR2(1024)",
+            "nullable": false,
+            "default": null
+          },
+          {
+            "name": "STATE",
+            "type": "VARCHAR2(16)",
+            "nullable": false,
+            "default": "'pending'"
+          },
+          {
+            "name": "LEASE_EPOCH",
+            "type": "NUMBER(15)",
+            "nullable": false,
+            "default": "0"
+          },
+          {
+            "name": "NEXT_ATTEMPT_AT",
+            "type": "TIMESTAMP",
+            "nullable": false,
+            "default": null
+          },
+          {
+            "name": "LEASE_UNTIL",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null
+          }
+        ],
+        "constraints": [
+          {
+            "name": "PK_MEDIA_DELETE_OUTBOX",
+            "type": "P",
+            "columns": [
+              "MEDIA_ID",
+              "OBJECT_ROLE"
+            ]
+          },
+          {
+            "name": "CK_MDO_ROLE",
+            "type": "C",
+            "expression": "object_role IN ('original','thumb','medium')"
+          },
+          {
+            "name": "CK_MDO_STORE",
+            "type": "C",
+            "expression": "store_kind IN ('local','s3')"
+          },
+          {
+            "name": "CK_MDO_IDENTITY",
+            "type": "C",
+            "expression": "identity_kind IN ('s3-version','fenced-sha256')"
+          },
+          {
+            "name": "CK_MDO_STATE",
+            "type": "C",
+            "expression": "state IN ('pending','claimed','held','done')"
+          }
+        ]
+      },
+      {
+        "id": "b13-idx-media-delete-retry",
+        "kind": "index",
+        "name": "IDX_MEDIA_DELETE_RETRY",
+        "sql": "CREATE INDEX idx_media_delete_retry ON n_media_delete_outbox (state, next_attempt_at)",
+        "table": "N_MEDIA_DELETE_OUTBOX",
+        "columns": [
+          "STATE",
+          "NEXT_ATTEMPT_AT"
         ]
       }
     ]
