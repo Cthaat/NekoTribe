@@ -1606,7 +1606,7 @@
       },
       {
         "path": "server/models/v2.ts",
-        "sha256": "b694420631faec61a9bf0cce239a93fa8832c8ca113d405d9e6f0b8e20b573c1"
+        "sha256": "9d2693a18ea41b6227abb4e0699f89e1abeb7202ba91ed4d44bd8f267d68d3ca"
       },
       {
         "path": "server/plugins/00-session-configuration.ts",
@@ -1862,11 +1862,11 @@
       },
       {
         "path": "server/services/v2/groups.ts",
-        "sha256": "1ebd0ccf583c6b13e85fdfc94a2752e590af6ad2987a11a135f6678cea86ff1b"
+        "sha256": "8f649206683a66076286fef78f9bc4f9c10d7b8ea6d1f4ca5414de119ff2d61e"
       },
       {
         "path": "server/services/v2/media.ts",
-        "sha256": "f3cbfc3a6151652a8029fbb149072264169e27419fa18e3765ac58a8be87fa03"
+        "sha256": "4049f284eb93a89b93f22a4bfe163b8e4a995be803124942fc2abb92414843eb"
       },
       {
         "path": "server/services/v2/moderation-appeals.ts",
@@ -1986,11 +1986,15 @@
       },
       {
         "path": "server/storage/index.ts",
-        "sha256": "f9415c2ab629150440e9bb19951a1672c8a8e5a9571e2ad1deed045bb6a980f6"
+        "sha256": "06f1c2b665f3a9d5c98d1c507fccb9d10abc7fd455044b3f70877924b924fef3"
       },
       {
         "path": "server/storage/local-path.ts",
         "sha256": "2b67ad8e961c37762aa4b7598df935c933ecc746a0d13bc93da634b4bcdb7f5a"
+      },
+      {
+        "path": "server/storage/media-previews.ts",
+        "sha256": "145f5971aadc8b2ef4a06cb32c924bf5bbc1b9ed676302e3c5d92bae32324dd6"
       },
       {
         "path": "server/storage/media-probe.ts",
@@ -2010,7 +2014,11 @@
       },
       {
         "path": "server/storage/types.ts",
-        "sha256": "bb12890b9e862a236d7fba90faefae82e484bd770ef1589a96b0793cfb3b8f71"
+        "sha256": "2e1a15adcbbcae9f36249eecb62523ae05a2c1cf1dff6a1a21ec5b897a0a4d5c"
+      },
+      {
+        "path": "server/storage/variant-keys.ts",
+        "sha256": "7e337477139a5242d33021c4b1686625738ff2d1a0dd7d9d49b7619169be29d6"
       },
       {
         "path": "server/type.d.ts",
@@ -2018,7 +2026,7 @@
       },
       {
         "path": "server/types/v2.d.ts",
-        "sha256": "ebc7108013ee3f93aebaa5aa180fd44edb386110f470cb583c5af947e0ad3d16"
+        "sha256": "8688771252bc63515b14756bc1a6d9af439c18cf4dfa0831e86530d6b1eb41b9"
       },
       {
         "path": "server/utils/ai-model-quota.ts",
@@ -21503,6 +21511,13 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-storage-media-previews.ts",
+      "source": "server/storage/media-previews.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft public JPEG derivatives and BlurHash for B1.3. Image output, failure recovery and physical cleanup await acceptance."
+    },
+    {
       "id": "SOURCE-server-storage-providers-local.ts",
       "source": "server/storage/providers/local.ts",
       "disposition": "unreviewed",
@@ -21522,6 +21537,13 @@
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
+    },
+    {
+      "id": "SOURCE-server-storage-variant-keys.ts",
+      "source": "server/storage/variant-keys.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft public original and derivative key mapping for B1.3. Cross-stack ownership, alias locking and deletion await acceptance."
     },
     {
       "id": "SOURCE-server-type.d.ts",
