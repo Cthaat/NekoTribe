@@ -2,7 +2,7 @@ import sharp from 'sharp';
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { StorageProvider } from './types';
+import { StorageHttpError } from './http';
 
 const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~';
 function base83(number: number, places: number) {
@@ -59,8 +59,29 @@ async function staticPng(source: string) {
 }
 
 export async function renderPreviews(source: string, dir: string) {
+  try {
+    return await renderImage(source, dir);
+  } catch {
+    throw new StorageHttpError(503, '媒体存储暂不可用');
+  }
+}
+
+// Only recognized decoder failures make a preview optional. Encoding, file
+// access and output writes must remain retryable infrastructure errors.
+async function decode<T>(operation: () => Promise<T>): Promise<T | null> {
+  try {
+    return await operation();
+  } catch (error) {
+    if (error instanceof Error && !('code' in error) &&
+      /unsupported image format|pixel limit|corrupt header|premature end|unexpected end|invalid (?:PNG|JPEG)|bad (?:header|Huffman)|IDAT.*(?:error|invalid)|not enough (?:image )?data|libspng read error|VipsJpeg:.*(?:corrupt|truncated)/i.test(error.message)) return null;
+    throw error;
+  }
+}
+
+async function renderImage(source: string, dir: string) {
   const input = sharp(source, {limitInputPixels: 40_000_000, failOn:'warning'});
-  const meta = await input.metadata();
+  const meta = await decode(() => input.metadata());
+  if (!meta) return null;
   if (!['png','jpeg'].includes(meta.format ?? '') || (meta.pages ?? 1) !== 1 || !meta.width || !meta.height) return null;
   const rotated = (meta.orientation ?? 1) >= 5;
   if (meta.format === 'png' && !await staticPng(source)) return null;
@@ -70,20 +91,14 @@ export async function renderPreviews(source: string, dir: string) {
     return input.clone().rotate().flatten({background:'#ffffff'}).toColourspace('srgb')
       .resize(Math.max(1, Math.round(width*scale)), Math.max(1, Math.round(height*scale)), {fit:'fill'});
   };
-  const {data,info} = await pipeline(320).removeAlpha().raw().toBuffer({resolveWithObject:true});
+  const raw = (limit: number) => decode(() => pipeline(limit).removeAlpha().raw().toBuffer({resolveWithObject:true}));
+  const small = await raw(320);
+  if (!small) return null;
+  const large = await raw(1280);
+  if (!large) return null;
+  const {data,info} = small;
   const thumb = join(dir, randomUUID()+'.jpg'), medium = join(dir, randomUUID()+'.jpg');
   await sharp(data,{raw:info}).jpeg().toFile(thumb);
-  await pipeline(1280).jpeg().toFile(medium);
+  await sharp(large.data,{raw:large.info}).jpeg().toFile(medium);
   return { thumb, medium, blurhash:thumbnailHash(data,info.width,info.height) };
-}
-
-export async function savePreviews(provider: StorageProvider, key: string, preview: NonNullable<Awaited<ReturnType<typeof renderPreviews>>>) {
-  const thumb = await provider.saveFromPath({key:key+'.thumb.jpg',sourcePath:preview.thumb,contentType:'image/jpeg'});
-  try {
-    const medium = await provider.saveFromPath({key:key+'.medium.jpg',sourcePath:preview.medium,contentType:'image/jpeg'});
-    return {thumb,medium,blurhash:preview.blurhash};
-  } catch (err) {
-    await provider.deleteObject(thumb.key).catch(()=>console.warn('owned preview cleanup pending'));
-    throw err;
-  }
 }
