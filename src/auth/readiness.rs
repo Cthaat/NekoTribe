@@ -453,6 +453,17 @@ pub(crate) fn check_preview_columns(conn: &::oracle::Connection) -> Result<(), D
     Ok(())
 }
 
+pub(crate) fn check_private_scope(conn: &::oracle::Connection) -> Result<(), DbError> {
+    let columns = query(conn, "SELECT column_name, data_type, char_length, nullable, data_default, char_used FROM user_tab_columns WHERE USER=SYS_CONTEXT('USERENV','CURRENT_SCHEMA') AND table_name='N_MEDIA_ASSETS' AND column_name='ACCESS_SCOPE'", BindMap::new())?;
+    let constraints = query(conn, "SELECT constraint_type, search_condition_vc, status, validated FROM user_constraints WHERE table_name='N_MEDIA_ASSETS' AND constraint_type='C'", BindMap::new())?;
+    let expected = json!({
+        "columns":[{"name":"ACCESS_SCOPE","type":"VARCHAR2(16)","nullable":false,"default":"'public'"}],
+        "constraints":[{"type":"C","expression":"access_scope IN ('public','chat','post')"}]
+    });
+    matches_table(&expected, &json!({"columns":columns,"constraints":constraints}))
+        .then_some(()).ok_or(DbError::SchemaNotReady)
+}
+
 pub(crate) fn check_multipart(conn: &::oracle::Connection) -> Result<(), DbError> {
     let snapshot=collect_feature_with("media-multipart", |sql, binds| query(conn,sql,binds))?;
     validate_feature_snapshot(&snapshot,"media-multipart").map_err(|_|DbError::SchemaNotReady)
