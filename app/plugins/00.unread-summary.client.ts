@@ -24,7 +24,6 @@ export default defineNuxtPlugin(app => {
   function reset(reconcile = true) {
     reader?.dispose();
     reader = undefined;
-    unreadAccessObservers.delete(app);
     const current = ++generation;
     // Account and socket observers can fire several times in one store update.
     // Clear synchronously on each transition; issue only its final owner's GET.
@@ -32,23 +31,37 @@ export default defineNuxtPlugin(app => {
       if (generation !== current || !preferences.isLoggedIn || auth.isIdentityChanging) return;
       reader = createUnreadReader(async signal => {
         const response = await app.runWithContext(() => apiFetch<unknown>('/api/v2/sync/unread-summary', {
-          method: 'GET', cache: 'no-store', signal, timeout: 15000
+          method: 'GET', cache: 'no-store', signal
         }));
         return unreadEnvelope.parse(response).data;
       }, value => { view.value = value; }, visible);
-      unreadAccessObservers.set(app, reader.invalidate);
       if (reconcile) void reader.refresh();
       else reader.schedule();
     });
   }
 
+  function resetOwner() {
+    unreadAccessObservers.delete(app);
+    if (preferences.isLoggedIn && !auth.isIdentityChanging) {
+      // Business HTTP receipts belong to the account and API backend. A new
+      // socket replaces the reader, while these receipts target its successor.
+      unreadAccessObservers.set(app, () => {
+        if (reader) reader.invalidate();
+        else reset();
+      });
+    }
+    reset();
+  }
+
   const unsubscribe = realtime.subscribe(message => {
     if (message.type === 'unread_summary_invalidated') reader?.hint();
   });
-  const stopAuth = auth.subscribe(reset);
+  const stopAuth = auth.subscribe(resetOwner);
   const stopOwner = watch([
     () => preferences.preferences.user.id,
-    () => resolveApiBaseUrl(app.$config.public),
+    () => resolveApiBaseUrl(app.$config.public)
+  ], resetOwner, { flush: 'sync' });
+  const stopSocketOwner = watch([
     () => resolveRealtimeUrl({ config: app.$config.public }),
     realtime.ownerRevision
   ], () => reset(), { flush: 'sync' });
@@ -58,11 +71,12 @@ export default defineNuxtPlugin(app => {
     if (visible()) void reader?.refresh();
   }
   document.addEventListener('visibilitychange', foregroundChanged);
-  reset();
+  resetOwner();
   app.vueApp.onUnmount(() => {
     ++generation;
     stopAuth();
     stopOwner();
+    stopSocketOwner();
     stopConnection();
     stopRecovery();
     unsubscribe();
