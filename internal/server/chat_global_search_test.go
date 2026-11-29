@@ -13,7 +13,7 @@ import (
 func TestChatGlobalSearchQueryPreservesLiteralKeywordAndFullCursor(t *testing.T) {
 	query, ok := parseChatGlobalSearch("q=%20%25_%5C%E7%8C%AB%20&scope=all&start_at=2026-11-29T00:00:00.005Z&before_at=2026-11-29T00:00:01.000001Z&before_kind=channel&before_id=108")
 	if !ok || query.filter.keyword != "%_\\猫" || query.before.Kind != "channel" ||
-		query.before.ID != 108 || query.before.At != "2026-11-29T00:00:01.000001Z" || query.filter.start != "2026-11-29T00:00:00.005+00:00" {
+		query.before.ID != 108 || query.before.At != "2026-11-29T00:00:01.000001Z" || query.filter.start != "2026-11-29T00:00:00.005000Z" {
 		t.Fatal(query, ok)
 	}
 	for _, raw := range []string{
