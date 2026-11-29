@@ -22,7 +22,7 @@ use crate::{
         tx::{OracleTx, Transaction},
         value::DbValue,
     },
-    httpx::{errors::ApiError, response::V2Response},
+    httpx::errors::ApiError,
 };
 use ::oracle::{sql_type::Clob, Connection, Row};
 
@@ -136,7 +136,7 @@ fn snapshot(
     post: u64,
     page: Page,
     policy: ModerationPolicy,
-) -> StoreResult<V2Response<Value>> {
+) -> StoreResult<Value> {
     // This must be the first statement on the fresh Oracle connection.
     db.execute("SET TRANSACTION READ ONLY", &[])
         .map_err(DbError::from)?;
@@ -194,12 +194,8 @@ fn snapshot(
         } else {
             None
         };
-        Ok(V2Response {
-            code: 200,
-            message: "success".into(),
-            data: Some(Value::Array(data)),
-            meta: Some(json!({"has_next":has_next,"next_before_revision_no":before})),
-        })
+        Ok(json!({"code":200,"message":"success","data":data,
+            "meta":{"has_next":has_next,"next_before_revision_no":before}}))
     })();
     let rollback = tx.rollback();
     let response = result?;

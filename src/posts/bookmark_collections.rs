@@ -466,9 +466,9 @@ async fn body_bytes(body: Body) -> Result<axum::body::Bytes, ApiError> {
         .map_err(|_| ApiError::bad_request("收藏夹参数错误"))
 }
 
-pub(super) fn respond(
+pub(super) fn respond<T: serde::Serialize>(
     uri: &axum::http::Uri,
-    result: Result<V2Response<Value>, ApiError>,
+    result: Result<T, ApiError>,
 ) -> Response {
     let mut response = match result {
         Ok(body) => Json(body).into_response(),
