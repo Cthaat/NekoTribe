@@ -39,11 +39,18 @@ fn settings() -> Option<Settings> {
     if !effective_join_verified() {
         return None;
     }
+    let offset_minutes = offset_minutes(&std::env::var("NEKOTRIBE_B22_CHANNEL_UTC_OFFSET").ok()?)?;
+    Some(Settings {
+        catalog: load_catalog()?,
+        offset_minutes,
+    })
+}
+
+pub(crate) fn load_catalog() -> Option<Value> {
     let path = PathBuf::from(std::env::var_os("NEKOTRIBE_B22_THREAD_CATALOG")?);
     if !path.is_absolute() {
         return None;
     }
-    let offset_minutes = offset_minutes(&std::env::var("NEKOTRIBE_B22_CHANNEL_UTC_OFFSET").ok()?)?;
     let mut input = Vec::new();
     File::open(path)
         .ok()?
@@ -53,10 +60,7 @@ fn settings() -> Option<Settings> {
     if input.len() > CATALOG_LIMIT || format!("{:x}", Sha256::digest(&input)) != CATALOG_SHA256 {
         return None;
     }
-    Some(Settings {
-        catalog: serde_json::from_slice(&input).ok()?,
-        offset_minutes,
-    })
+    serde_json::from_slice(&input).ok()
 }
 
 pub(crate) fn effective_join_verified() -> bool {
@@ -66,7 +70,7 @@ pub(crate) fn effective_join_verified() -> bool {
 
 // The deployment must attest the same fixed write offset for historical
 // channel messages and membership timestamps before enabling this slice.
-fn offset_minutes(raw: &str) -> Option<i64> {
+pub(crate) fn offset_minutes(raw: &str) -> Option<i64> {
     let b = raw.as_bytes();
     if b.len() != 6
         || !matches!(b[0], b'+' | b'-')
@@ -101,7 +105,7 @@ fn unavailable() -> ApiError {
     ApiError::new(StatusCode::SERVICE_UNAVAILABLE, 50301, "话题暂不可用")
 }
 
-fn id(raw: &str) -> Result<i64, ApiError> {
+pub(crate) fn id(raw: &str) -> Result<i64, ApiError> {
     if raw.starts_with('0') || !raw.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err(invalid());
     }
@@ -116,7 +120,7 @@ struct Page {
     before: Option<(String, i64)>,
 }
 
-fn valid_time(raw: &str) -> bool {
+pub(crate) fn valid_time(raw: &str) -> bool {
     let b = raw.as_bytes();
     if b.len() != 27
         || b[4] != b'-'
@@ -166,7 +170,7 @@ impl Page {
     }
 }
 
-const SCOPE: &str = r#"
+pub(crate) const CHANNEL_SCOPE: &str = r#"
 WITH channel_access AS (
     SELECT c.channel_id,c.group_id,gm.joined_at,
       CASE WHEN gm.role IN ('owner','admin','moderator') THEN 1 ELSE 0 END AS can_manage
@@ -174,7 +178,7 @@ WITH channel_access AS (
     JOIN n_groups g ON g.group_id=c.group_id AND g.is_active=1 AND g.is_deleted=0
     JOIN n_group_members gm ON gm.group_id=c.group_id AND gm.user_id=:viewer_id
     JOIN n_users viewer ON viewer.user_id=gm.user_id AND viewer.is_active=1 AND viewer.status='active'
-    WHERE c.channel_id=:channel_id AND c.is_deleted=0 AND gm.status IN ('active','muted')
+    WHERE (:channel_id IS NULL OR c.channel_id=:channel_id) AND c.is_deleted=0 AND gm.status IN ('active','muted')
       AND (c.is_private=0 OR gm.role IN ('owner','admin','moderator'))
 ), visible_messages AS (
     SELECT m.message_id,m.channel_id,m.group_id,m.author_id,m.message_type,m.content,
@@ -182,7 +186,8 @@ WITH channel_access AS (
       m.updated_at,m.edited_at,m.deleted_at,a.can_manage
     FROM n_chat_messages m
     JOIN channel_access a ON a.channel_id=m.channel_id AND a.group_id=m.group_id
-    WHERE m.is_deleted=0 AND m.created_at>=a.joined_at
+    WHERE m.is_deleted=0
+      AND m.created_at>=a.joined_at+NUMTODSINTERVAL(:membership_delta,'MINUTE')
       AND EXISTS (SELECT 1 FROM v_user_profile_public u WHERE u.user_id=m.author_id)
       AND NOT EXISTS (
         SELECT 1 FROM n_user_blocks b
@@ -270,6 +275,7 @@ fn read_snapshot(
             ("viewer_id".into(), DbValue::I64(viewer)),
             ("channel_id".into(), DbValue::I64(channel)),
             ("root".into(), DbValue::I64(root)),
+            ("membership_delta".into(), DbValue::I64(0)),
         ]);
         let mut projection_binds = binds.clone();
         projection_binds.insert(
@@ -278,7 +284,7 @@ fn read_snapshot(
         );
         let roots = query(
             db,
-            &format!("{SCOPE}{PROJECTION}{ROOT}"),
+            &format!("{CHANNEL_SCOPE}{PROJECTION}{ROOT}"),
             projection_binds.clone(),
         )?;
         if roots.is_empty() {
@@ -287,7 +293,7 @@ fn read_snapshot(
         if roots.len() != 1 {
             return Err(DbError::SchemaNotReady);
         }
-        let count = query(db, &format!("{SCOPE}{COUNT}"), binds)?
+        let count = query(db, &format!("{CHANNEL_SCOPE}{COUNT}"), binds)?
             .first()
             .and_then(|row| row.get("TOTAL"))
             .and_then(DbValue::as_i64)
@@ -305,7 +311,7 @@ fn read_snapshot(
         ]);
         let mut rows = query(
             db,
-            &format!("{SCOPE}{PROJECTION}{REPLIES}"),
+            &format!("{CHANNEL_SCOPE}{PROJECTION}{REPLIES}"),
             projection_binds,
         )?;
         let has_next = rows.len() as i64 > page.limit;
