@@ -11,25 +11,30 @@ const chatThreadAudienceSQL = `SELECT c.group_id,
 CASE WHEN gm.role IN ('owner','admin','moderator') THEN 1 ELSE 0 END,
 TO_CHAR(gm.joined_at,'` + chatThreadOracleTimestamp + `') ` + chatChannelReadScopeSQL
 
-// Both created_at and joined_at are Oracle TIMESTAMP without zone. The
-// independently verified offset for each storage column is bound explicitly.
-const chatThreadVisibleSQL = `WITH eligible AS (
- SELECT msg.*, SYS_EXTRACT_UTC(FROM_TZ(msg.created_at,:message_offset)) AS thread_utc
- FROM n_chat_messages msg
- JOIN v_user_profile_public author ON author.user_id=msg.author_id
- WHERE msg.channel_id=:channel_id AND msg.group_id=:group_id AND msg.is_deleted=0
- AND SYS_EXTRACT_UTC(FROM_TZ(msg.created_at,:message_offset)) >=
-     SYS_EXTRACT_UTC(FROM_TZ(TO_TIMESTAMP(:joined_at,'` + chatThreadOracleTimestamp + `'),:membership_offset))
- AND NOT EXISTS (
+const chatReadMessageUTC = `SYS_EXTRACT_UTC(FROM_TZ(msg.created_at,:message_offset))`
+const chatReadUnblockedAuthor = `NOT EXISTS (
    SELECT 1 FROM n_user_blocks b
    WHERE (b.user_id=:viewer_id AND b.target_user_id=msg.author_id)
       OR (b.target_user_id=:viewer_id AND b.user_id=msg.author_id)
- )
+ )`
+const chatReadVisibleRoot = `e.thread_root_id IS NULL OR EXISTS (
+   SELECT 1 FROM eligible root WHERE root.message_id=e.thread_root_id AND root.thread_root_id IS NULL
+     AND root.channel_id=e.channel_id AND root.group_id=e.group_id
+ )`
+
+// Both created_at and joined_at are Oracle TIMESTAMP without zone. The
+// independently verified offset for each storage column is bound explicitly.
+const chatThreadVisibleSQL = `WITH eligible AS (
+ SELECT msg.*, ` + chatReadMessageUTC + ` AS thread_utc
+ FROM n_chat_messages msg
+ JOIN v_user_profile_public author ON author.user_id=msg.author_id
+ WHERE msg.channel_id=:channel_id AND msg.group_id=:group_id AND msg.is_deleted=0
+ AND ` + chatReadMessageUTC + ` >=
+     SYS_EXTRACT_UTC(FROM_TZ(TO_TIMESTAMP(:joined_at,'` + chatThreadOracleTimestamp + `'),:membership_offset))
+ AND ` + chatReadUnblockedAuthor + `
 ), visible AS (
  SELECT e.* FROM eligible e
- WHERE e.thread_root_id IS NULL OR EXISTS (
-   SELECT 1 FROM eligible root WHERE root.message_id=e.thread_root_id AND root.thread_root_id IS NULL
- )
+ WHERE ` + chatReadVisibleRoot + `
 )
 `
 
@@ -70,7 +75,7 @@ func (s OracleSessions) ReadChatThread(ctx context.Context, viewer, channel, roo
 	if errors.Is(err, sql.ErrNoRows) {
 		return data, errChatThreadMissing
 	}
-	if err != nil || !validThreadCursorTime(joined) || readyChatThread(ctx, tx, cfg) != nil {
+	if err != nil || !validChatReadCursorTime(joined) || readyChatThread(ctx, tx, cfg) != nil {
 		return data, errChatThreadUnavailable
 	}
 	binds := []any{channelBind, rootBind, sql.Named("group_id", group), sql.Named("viewer_id", viewer),
@@ -84,7 +89,7 @@ func (s OracleSessions) ReadChatThread(ctx context.Context, viewer, channel, roo
 		if err == nil {
 			message.Author.AvatarURL, err = normalizeAvatarURL(storage, message.Author.AvatarURL)
 		}
-		if err != nil || !validThreadCursorTime(utc) {
+		if err != nil || !validChatReadCursorTime(utc) {
 			return chatMessage{}, errChatThreadUnavailable
 		}
 		message.CreatedAt = utc

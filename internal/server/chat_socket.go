@@ -54,13 +54,15 @@ type chatChannelSource interface {
 
 // Keep the membership and private-channel rules aligned with v2RequireChatChannelAccess.
 const readChatChannelSQL = "SELECT 1 " + chatChannelReadScopeSQL
-const chatChannelReadScopeSQL = `FROM n_chat_channels c
+const chatChannelReadTablesSQL = `FROM n_chat_channels c
 JOIN n_groups g ON g.group_id = c.group_id
 JOIN n_group_members gm ON gm.group_id = c.group_id AND gm.user_id = :user_id
-JOIN n_users u ON u.user_id = gm.user_id AND u.is_active = 1 AND u.status = 'active'
-WHERE c.channel_id = :channel_id AND c.is_deleted = 0
+JOIN n_users u ON u.user_id = gm.user_id AND u.is_active = 1 AND u.status = 'active'`
+const chatChannelReadGateSQL = `c.is_deleted = 0
 AND g.is_active = 1 AND g.is_deleted = 0 AND gm.status IN ('active', 'muted')
 AND (c.is_private = 0 OR gm.role IN ('owner', 'admin', 'moderator'))`
+
+const chatChannelReadScopeSQL = chatChannelReadTablesSQL + "\nWHERE c.channel_id = :channel_id AND " + chatChannelReadGateSQL
 
 func (s OracleSessions) CanReadChatChannel(ctx context.Context, userID, channelID int64) (bool, error) {
 	var allowed int
