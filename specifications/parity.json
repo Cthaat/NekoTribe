@@ -1858,7 +1858,7 @@
       },
       {
         "path": "server/services/v2/chat-global-search.ts",
-        "sha256": "04efbdd8fc0f5e8c59a34d94b96a38584b558c25f1d1f2ee41c16056f79012d5"
+        "sha256": "ff6a2ccad1402d5b0dfe4d705b842ee4b2d4eae3a03ac8b9ed9d9d4f1ed2bc66"
       },
       {
         "path": "server/services/v2/chat-message-search.ts",
@@ -1866,7 +1866,7 @@
       },
       {
         "path": "server/services/v2/chat-thread-read.ts",
-        "sha256": "819e5323d3943c448da9ffadfa0cefe9ad7d5aa174362d8305b3156a33076ddf"
+        "sha256": "71b15ab036b45499f9fed56b08f33b1042a2adc5089a9619df3c06b3b9e639b5"
       },
       {
         "path": "server/services/v2/chat.ts",
