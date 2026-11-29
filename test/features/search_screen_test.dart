@@ -43,10 +43,16 @@ void main() {
     addTearDown(router.dispose);
     await tester.pumpWidget(fixture.screen(router: router));
     await tester.pumpAndSettle();
+    final action = find.widgetWithText(TextButton, '全站搜索');
+    if (globalSearchEnabled) {
+      expect(tester.widget<TextButton>(action).onPressed, isNull);
+    }
     const query = '  猫%_  ';
     await tester.enterText(find.byType(TextField), query);
-    final action = find.text('全站搜索');
     if (globalSearchEnabled) {
+      // The controller listener schedules a rebuild of the disabled button.
+      await tester.pump();
+      expect(tester.widget<TextButton>(action).onPressed, isNotNull);
       await tester.tap(action);
       await tester.pumpAndSettle();
       expect(submitted, query);
