@@ -6713,5 +6713,34 @@ SELECT
     '已包含社交主线、通知、设置、账户状态、群组聊天、测试数据、统计信息和物化视图' AS summary
 FROM dual;
 
+-- B2.2 Chat thread and call metadata structures.
+ALTER TABLE n_chat_messages ADD (
+thread_root_id NUMBER(19),
+CONSTRAINT fk_b22_thread_root FOREIGN KEY (thread_root_id) REFERENCES n_chat_messages(message_id) ON DELETE CASCADE,
+CONSTRAINT ck_b22_thread_self CHECK (thread_root_id IS NULL OR thread_root_id <> message_id)
+);
 
+CREATE INDEX idx_b22_thread_roster ON n_chat_messages (thread_root_id, channel_id, created_at, message_id);
 
+CREATE TABLE n_call_history (
+call_id VARCHAR2(36) PRIMARY KEY,
+conversation_id NUMBER(19) NOT NULL,
+caller_id NUMBER(10) NOT NULL,
+callee_id NUMBER(10) NOT NULL,
+mode VARCHAR2(5) NOT NULL,
+outcome VARCHAR2(12) NOT NULL,
+invited_at TIMESTAMP NOT NULL,
+answered_at TIMESTAMP,
+ended_at TIMESTAMP NOT NULL,
+CONSTRAINT fk_b22_call_conversation FOREIGN KEY (conversation_id) REFERENCES n_direct_conversations(conversation_id) ON DELETE CASCADE,
+CONSTRAINT ck_b22_call_pair CHECK (caller_id <> callee_id),
+CONSTRAINT ck_b22_call_mode CHECK (mode IN ('voice','video')),
+CONSTRAINT ck_b22_call_outcome CHECK (outcome IN ('completed','declined','canceled','missed','disconnected')),
+CONSTRAINT ck_b22_call_times CHECK (ended_at >= invited_at AND (answered_at IS NULL OR (answered_at >= invited_at AND answered_at <= ended_at)))
+);
+
+CREATE INDEX idx_b22_call_caller ON n_call_history (caller_id, ended_at, call_id);
+
+CREATE INDEX idx_b22_call_callee ON n_call_history (callee_id, ended_at, call_id);
+
+CREATE INDEX idx_b22_call_expiry ON n_call_history (ended_at, call_id);

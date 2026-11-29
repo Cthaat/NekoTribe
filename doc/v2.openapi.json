@@ -4,7 +4,7 @@
     "title": "v2",
     "description": "NekoTribe v2 final API contract for Apifox import.\nT11 source audit: explicit Nuxt routes and finite observed SentimentFlow proxy calls are inventoried. New operations marked x-schema-audit-status intentionally omit unaudited payload schemas. This document is not a claim that every implementation has passed integration acceptance.",
     "version": "2.0.0",
-    "x-contract-revision": "2026-11-28-b0-1",
+    "x-contract-revision": "draft-b2-2-chat-discovery",
     "x-rate-limit-policy": {
       "requirement": "specifications/requirements/b0-1-rate-limit.md",
       "scope": "/api/v2/** except the retired /api/v2/integrations/sentiment-flow/** prefix",
@@ -26054,7 +26054,7 @@
       "post": {
         "summary": "发送频道消息",
         "deprecated": false,
-        "description": "活跃成员发送消息，公告频道仅管理角色可发言。消息、附件和摘要一起提交，提交后广播。正文最多 4000 个 UTF-8 字节，最多 32 个不同附件。",
+        "description": "活跃成员发送消息，公告频道仅管理角色可发言。消息、附件和摘要一起提交，提交后广播。正文最多 4000 个 UTF-8 字节，最多 32 个不同附件。 启用 B2.2 后可使用 thread_root_id 或同频道脱敏转发。旧普通回复语义保持。",
         "operationId": "createChatMessage",
         "tags": [
           "频道消息"
@@ -26122,6 +26122,9 @@
           "422": {
             "$ref": "#/components/responses/Unprocessable",
             "description": "业务规则不允许"
+          },
+          "503": {
+            "$ref": "#/components/responses/B22V2Error503"
           }
         },
         "security": [
@@ -39771,6 +39774,233 @@
         "x-implementation-kind": "native",
         "x-implementation-source": "server/routes/metrics.get.ts"
       }
+    },
+    "/api/v2/chat/messages/search": {
+      "get": {
+        "summary": "跨会话检索本人可读的私信与频道消息",
+        "operationId": "searchVisibleChatMessages",
+        "description": "先校验当前参与者、频道资格、加入时间和删除。无全量计数，不写已读。续页三键整组提供。",
+        "tags": ["频道消息"],
+        "x-implementation-source": "server/api/v2/chat/messages/search.get.ts",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {"type": "string", "minLength": 1, "maxLength": 400},
+            "description": "首尾裁剪。最多 400 UTF-8 字节。按不区分大小写的普通文本子串。"
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {"type": "string", "enum": ["all", "channel", "direct"], "default": "all"}
+          },
+          {
+            "name": "sender_id",
+            "in": "query",
+            "required": false,
+            "schema": {"type": "integer", "format": "int64", "minimum": 1, "maximum": 9007199254740991}
+          },
+          {
+            "name": "start_at",
+            "in": "query",
+            "required": false,
+            "schema": {"type": "string", "format": "date-time"},
+            "description": "起点包含，RFC 3339 毫秒精度。"
+          },
+          {
+            "name": "end_at",
+            "in": "query",
+            "required": false,
+            "schema": {"type": "string", "format": "date-time"},
+            "description": "终点排除，RFC 3339 毫秒精度。"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20}
+          },
+          {
+            "name": "before_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$"
+            },
+            "description": "来自上一页 next_before，和其余续页键同时提供。"
+          },
+          {
+            "name": "before_kind",
+            "in": "query",
+            "required": false,
+            "schema": {"type": "string", "enum": ["channel", "direct"]}
+          },
+          {
+            "name": "before_id",
+            "in": "query",
+            "required": false,
+            "schema": {"type": "integer", "format": "int64", "minimum": 1, "maximum": 9007199254740991}
+          }
+        ],
+        "security": [
+          {"bearerAuth": []},
+          {"accessTokenCookie": []}
+        ],
+        "responses": {
+          "200": {
+            "description": "成功。",
+            "headers": {
+              "Cache-Control": {
+                "schema": {"type": "string", "enum": ["private, no-store"]}
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/V2ChatGlobalSearchResponse"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/B22V2Error400"},
+          "401": {"$ref": "#/components/responses/B22V2Error401"},
+          "503": {"$ref": "#/components/responses/B22V2Error503"},
+          "429": {"$ref": "#/components/responses/TierRateLimited"}
+        }
+      }
+    },
+    "/api/v2/chat/channels/{channel_id}/messages/{message_id}/thread": {
+      "get": {
+        "summary": "读取当前频道内可见的单层子话题",
+        "operationId": "getChatMessageThread",
+        "description": "message_id 必须是可读、未删的根。回复在同一授权快照内按当前可见性及加入时间过滤，不写已读。",
+        "tags": ["频道消息"],
+        "x-implementation-source": "server/api/v2/chat/channels/[channel_id]/messages/[message_id]/thread.get.ts",
+        "parameters": [
+          {
+            "name": "channel_id",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "integer", "format": "int64", "minimum": 1, "maximum": 9007199254740991}
+          },
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "integer", "format": "int64", "minimum": 1, "maximum": 9007199254740991}
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20}
+          },
+          {
+            "name": "before_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$"
+            },
+            "description": "来自上一页 next_before，和其余续页键同时提供。"
+          },
+          {
+            "name": "before_id",
+            "in": "query",
+            "required": false,
+            "schema": {"type": "integer", "format": "int64", "minimum": 1, "maximum": 9007199254740991}
+          }
+        ],
+        "security": [
+          {"bearerAuth": []},
+          {"accessTokenCookie": []}
+        ],
+        "responses": {
+          "200": {
+            "description": "成功。",
+            "headers": {
+              "Cache-Control": {
+                "schema": {"type": "string", "enum": ["private, no-store"]}
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/V2ChatThreadResponse"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/B22V2Error400"},
+          "401": {"$ref": "#/components/responses/B22V2Error401"},
+          "404": {"$ref": "#/components/responses/B22V2Error404"},
+          "503": {"$ref": "#/components/responses/B22V2Error503"},
+          "429": {"$ref": "#/components/responses/TierRateLimited"}
+        }
+      }
+    },
+    "/api/v2/calls/history": {
+      "get": {
+        "summary": "读取本人的可见已结束通话记录",
+        "operationId": "listOwnCallHistory",
+        "description": "仅当前仍有权访问的私信会话内的本人记录。没有信令、设备、媒体资料和进行中通话。续页两键整组提供。",
+        "tags": ["私聊消息"],
+        "x-implementation-source": "server/api/v2/calls/history.get.ts",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20}
+          },
+          {
+            "name": "before_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$"
+            },
+            "description": "来自上一页 next_before，和其余续页键同时提供。"
+          },
+          {
+            "name": "before_call_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          }
+        ],
+        "security": [
+          {"bearerAuth": []},
+          {"accessTokenCookie": []}
+        ],
+        "responses": {
+          "200": {
+            "description": "成功。",
+            "headers": {
+              "Cache-Control": {
+                "schema": {"type": "string", "enum": ["private, no-store"]}
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/V2OwnCallHistoryResponse"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/B22V2Error400"},
+          "401": {"$ref": "#/components/responses/B22V2Error401"},
+          "503": {"$ref": "#/components/responses/B22V2Error503"},
+          "429": {"$ref": "#/components/responses/TierRateLimited"}
+        }
+      }
     }
   },
   "components": {
@@ -40767,6 +40997,19 @@
             "format": "date-time",
             "nullable": true,
             "example": null
+          },
+          "thread_root_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "nullable": true,
+            "description": "启用版本可选。仅返回当前仍可读的根关联。"
+          },
+          "thread_reply_count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "启用版本可选。根的当前可读、未删除回复数。"
           }
         }
       },
@@ -40818,7 +41061,7 @@
       },
       "V2CreateChatMessagePayload": {
         "type": "object",
-        "description": "content 与 media_ids 至少需要提供其一。",
+        "description": "content 与 media_ids 至少需要提供其一。 启用 B2.2 时，同频道纯文本转发可只提交 forward_from_message_id。不得与 content、media_ids 或 reply_to_message_id 同时提交。",
         "properties": {
           "content": {
             "type": "string",
@@ -40845,6 +41088,20 @@
             ],
             "maxItems": 32,
             "uniqueItems": true
+          },
+          "thread_root_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "可选。同频道、当前可见且不是子回复的根消息 ID。"
+          },
+          "forward_from_message_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "可选。同频道且当前仍可读的普通文本来源 ID。仅复制正文。"
           }
         }
       },
@@ -47933,6 +48190,215 @@
             }
           }
         ]
+      },
+      "V2ChatGlobalSearchHit": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "message_id", "conversation_id", "channel_id", "sender_id", "content", "created_at"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["channel", "direct"]},
+          "message_id": {"type": "integer", "format": "int64", "minimum": 1, "maximum": 9007199254740991},
+          "conversation_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "nullable": true,
+            "description": "仅对应 kind 时有值，另一字段为 null。"
+          },
+          "channel_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "nullable": true,
+            "description": "仅对应 kind 时有值，另一字段为 null。"
+          },
+          "sender_id": {"type": "integer", "format": "int64", "minimum": 1, "maximum": 9007199254740991},
+          "content": {"type": "string", "nullable": true},
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$"
+          }
+        },
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {"type": "string", "enum": ["channel"]},
+              "channel_id": {"type": "integer"},
+              "conversation_id": {"type": "integer", "nullable": true, "enum": [null]}
+            }
+          },
+          {
+            "properties": {
+              "kind": {"type": "string", "enum": ["direct"]},
+              "channel_id": {"type": "integer", "nullable": true, "enum": [null]},
+              "conversation_id": {"type": "integer"}
+            }
+          }
+        ]
+      },
+      "V2ChatGlobalSearchResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message", "data", "meta"],
+        "properties": {
+          "code": {"type": "integer", "enum": [200]},
+          "message": {"type": "string"},
+          "data": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/V2ChatGlobalSearchHit"}
+          },
+          "meta": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["has_next", "next_before"],
+            "properties": {
+              "has_next": {"type": "boolean"},
+              "next_before": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["before_at", "before_kind", "before_id"],
+                "properties": {
+                  "before_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$"
+                  },
+                  "before_kind": {"type": "string", "enum": ["channel", "direct"]},
+                  "before_id": {"type": "integer", "format": "int64", "minimum": 1, "maximum": 9007199254740991}
+                },
+                "nullable": true
+              }
+            }
+          }
+        }
+      },
+      "V2ChatThreadResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message", "data", "meta"],
+        "properties": {
+          "code": {"type": "integer", "enum": [200]},
+          "message": {"type": "string"},
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["root", "replies"],
+            "properties": {
+              "root": {"$ref": "#/components/schemas/V2ChatMessage"},
+              "replies": {
+                "type": "array",
+                "items": {"$ref": "#/components/schemas/V2ChatMessage"}
+              }
+            }
+          },
+          "meta": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["has_next", "next_before"],
+            "properties": {
+              "has_next": {"type": "boolean"},
+              "next_before": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["before_at", "before_id"],
+                "properties": {
+                  "before_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$"
+                  },
+                  "before_id": {"type": "integer", "format": "int64", "minimum": 1, "maximum": 9007199254740991}
+                },
+                "nullable": true
+              }
+            }
+          }
+        }
+      },
+      "V2OwnCallHistoryEntry": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "call_id",
+          "conversation_id",
+          "peer_id",
+          "direction",
+          "mode",
+          "outcome",
+          "invited_at",
+          "answered_at",
+          "ended_at"
+        ],
+        "properties": {
+          "call_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "conversation_id": {"type": "integer", "format": "int64", "minimum": 1, "maximum": 9007199254740991},
+          "peer_id": {"type": "integer", "format": "int64", "minimum": 1, "maximum": 9007199254740991},
+          "direction": {"type": "string", "enum": ["incoming", "outgoing"]},
+          "mode": {"type": "string", "enum": ["voice", "video"]},
+          "outcome": {"type": "string", "enum": ["completed", "declined", "canceled", "missed", "disconnected"]},
+          "invited_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$"
+          },
+          "answered_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$",
+            "nullable": true
+          },
+          "ended_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$"
+          }
+        }
+      },
+      "V2OwnCallHistoryResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message", "data", "meta"],
+        "properties": {
+          "code": {"type": "integer", "enum": [200]},
+          "message": {"type": "string"},
+          "data": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/V2OwnCallHistoryEntry"}
+          },
+          "meta": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["has_next", "next_before"],
+            "properties": {
+              "has_next": {"type": "boolean"},
+              "next_before": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["before_at", "before_call_id"],
+                "properties": {
+                  "before_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$"
+                  },
+                  "before_call_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  }
+                },
+                "nullable": true
+              }
+            }
+          }
+        }
       }
     },
     "responses": {
@@ -48186,6 +48652,130 @@
           },
           "Retry-After": {
             "$ref": "#/components/headers/Retry-After"
+          }
+        }
+      },
+      "B22V2Error400": {
+        "description": "非法查询参数。",
+        "headers": {
+          "Cache-Control": {
+            "schema": {"type": "string", "enum": ["private, no-store"]}
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": ["error", "statusCode", "data"],
+              "properties": {
+                "error": {"type": "boolean", "enum": [true]},
+                "statusCode": {"type": "integer", "enum": [400]},
+                "data": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["code", "message", "data", "meta"],
+                  "properties": {
+                    "code": {"type": "integer", "enum": [40001]},
+                    "message": {"type": "string"},
+                    "data": {"type": "object", "nullable": true, "enum": [null]},
+                    "meta": {"type": "object", "nullable": true, "enum": [null]}
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "B22V2Error401": {
+        "description": "会话缺失、失效或撤销。",
+        "headers": {
+          "Cache-Control": {
+            "schema": {"type": "string", "enum": ["private, no-store"]}
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": ["error", "statusCode", "data"],
+              "properties": {
+                "error": {"type": "boolean", "enum": [true]},
+                "statusCode": {"type": "integer", "enum": [401]},
+                "data": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["code", "message", "data", "meta"],
+                  "properties": {
+                    "code": {"type": "integer", "enum": [40101]},
+                    "message": {"type": "string"},
+                    "data": {"type": "object", "nullable": true, "enum": [null]},
+                    "meta": {"type": "object", "nullable": true, "enum": [null]}
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "B22V2Error503": {
+        "description": "依赖结构未就绪或服务暂不可用。",
+        "headers": {
+          "Cache-Control": {
+            "schema": {"type": "string", "enum": ["private, no-store"]}
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": ["error", "statusCode", "data"],
+              "properties": {
+                "error": {"type": "boolean", "enum": [true]},
+                "statusCode": {"type": "integer", "enum": [503]},
+                "data": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["code", "message", "data", "meta"],
+                  "properties": {
+                    "code": {"type": "integer", "enum": [50301]},
+                    "message": {"type": "string"},
+                    "data": {"type": "object", "nullable": true, "enum": [null]},
+                    "meta": {"type": "object", "nullable": true, "enum": [null]}
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "B22V2Error404": {
+        "description": "资源不可读或不存在。",
+        "headers": {
+          "Cache-Control": {
+            "schema": {"type": "string", "enum": ["private, no-store"]}
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": ["error", "statusCode", "data"],
+              "properties": {
+                "error": {"type": "boolean", "enum": [true]},
+                "statusCode": {"type": "integer", "enum": [404]},
+                "data": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["code", "message", "data", "meta"],
+                  "properties": {
+                    "code": {"type": "integer", "enum": [40401]},
+                    "message": {"type": "string"},
+                    "data": {"type": "object", "nullable": true, "enum": [null]},
+                    "meta": {"type": "object", "nullable": true, "enum": [null]}
+                  }
+                }
+              }
+            }
           }
         }
       }

@@ -885,6 +885,71 @@ CONSTRAINT ck_github_oauth_flow_status CHECK (status IN ('pending','checking','v
         "sql": "CREATE INDEX idx_github_oauth_flow_expiry ON n_github_oauth_flows (expires_at)"
       }
     ]
+  },
+  {
+    "id": "chat-threads",
+    "steps": [
+      {
+        "id": "b22-chat-thread-root",
+        "kind": "column",
+        "name": "THREAD_ROOT_ID",
+        "sql": `ALTER TABLE n_chat_messages ADD (
+thread_root_id NUMBER(19),
+CONSTRAINT fk_b22_thread_root FOREIGN KEY (thread_root_id) REFERENCES n_chat_messages(message_id) ON DELETE CASCADE,
+CONSTRAINT ck_b22_thread_self CHECK (thread_root_id IS NULL OR thread_root_id <> message_id)
+)`
+      },
+      {
+        "id": "b22-chat-thread-roster",
+        "kind": "index",
+        "name": "IDX_B22_THREAD_ROSTER",
+        "sql": `CREATE INDEX idx_b22_thread_roster ON n_chat_messages (thread_root_id, channel_id, created_at, message_id)`
+      }
+    ]
+  },
+  {
+    "id": "call-history",
+    "steps": [
+      {
+        "id": "b22-call-history",
+        "kind": "table",
+        "name": "N_CALL_HISTORY",
+        "sql": `CREATE TABLE n_call_history (
+call_id VARCHAR2(36) PRIMARY KEY,
+conversation_id NUMBER(19) NOT NULL,
+caller_id NUMBER(10) NOT NULL,
+callee_id NUMBER(10) NOT NULL,
+mode VARCHAR2(5) NOT NULL,
+outcome VARCHAR2(12) NOT NULL,
+invited_at TIMESTAMP NOT NULL,
+answered_at TIMESTAMP,
+ended_at TIMESTAMP NOT NULL,
+CONSTRAINT fk_b22_call_conversation FOREIGN KEY (conversation_id) REFERENCES n_direct_conversations(conversation_id) ON DELETE CASCADE,
+CONSTRAINT ck_b22_call_pair CHECK (caller_id <> callee_id),
+CONSTRAINT ck_b22_call_mode CHECK (mode IN ('voice','video')),
+CONSTRAINT ck_b22_call_outcome CHECK (outcome IN ('completed','declined','canceled','missed','disconnected')),
+CONSTRAINT ck_b22_call_times CHECK (ended_at >= invited_at AND (answered_at IS NULL OR (answered_at >= invited_at AND answered_at <= ended_at)))
+)`
+      },
+      {
+        "id": "b22-call-history-caller",
+        "kind": "index",
+        "name": "IDX_B22_CALL_CALLER",
+        "sql": `CREATE INDEX idx_b22_call_caller ON n_call_history (caller_id, ended_at, call_id)`
+      },
+      {
+        "id": "b22-call-history-callee",
+        "kind": "index",
+        "name": "IDX_B22_CALL_CALLEE",
+        "sql": `CREATE INDEX idx_b22_call_callee ON n_call_history (callee_id, ended_at, call_id)`
+      },
+      {
+        "id": "b22-call-history-expiry",
+        "kind": "index",
+        "name": "IDX_B22_CALL_EXPIRY",
+        "sql": `CREATE INDEX idx_b22_call_expiry ON n_call_history (ended_at, call_id)`
+      }
+    ]
   }
 ];
 definitions.find(feature => feature.id === 'moderation').steps.push(...moderationSettings.map(setting => ({

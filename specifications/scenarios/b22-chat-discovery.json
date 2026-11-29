@@ -1,0 +1,86 @@
+{
+  "id": "B22-CHAT-DISCOVERY",
+  "revision": 1,
+  "cases": [
+    {
+      "id": "mixed-sources-stable-page",
+      "given": "同一 UTC 微秒放可读频道 108、频道 107、私信 108、私信 106，另有无权命中及删帖。limit=2 后将 next_before 转交另一栈。",
+      "expected": "两页顺序分别 channel:108, channel:107 和 direct:108, direct:106，末页 next_before=null。无权及删除无可见计数。"
+    },
+    {
+      "id": "literal-filters-unicode",
+      "given": "字面 %、_、反斜杠、多字节字符；同场包含近似、不匹配、日期起点与终点。",
+      "expected": "仅按原普通子串和绑定语义匹配，起包含终排除。400 字节受理，401 字节 40001。"
+    },
+    {
+      "id": "current-membership-window",
+      "given": "公开及私密组的非成员、当前会话两方、本人隐藏私信、双向拉黑、活跃成员在加入边界及重加。",
+      "expected": "只当前仍可读的资源，加入等点包含，离开/被封/重加后旧期与已删除条目不存在。"
+    },
+    {
+      "id": "search-zero-business-writes",
+      "given": "同一只读授权快照取两源与下一页，不传旧 mark_read。",
+      "expected": "无已读、视图计数、正文与其他业务 DML；独立保留既有认证触达。"
+    },
+    {
+      "id": "bad-auth-query-rate",
+      "given": "匿名及已撤销会话、重复键、错误元组半组、错误 scope、unsafe ID、scope 无权的只读候选，耗尽现行 read tier。",
+      "expected": "40101/40001 及 42901 和四个头。合法无可见结果 200 空。全部私有缓存。"
+    },
+    {
+      "id": "thread-root-first-and-next",
+      "given": "普通根，回复 A/B 同时，仍有一个新于加入时间的条目，分页传给其他栈。",
+      "expected": "只给可读 root 与回复，顺序确定，读取 count 按同快照与当前可见，原普通消息的旧字段保持。"
+    },
+    {
+      "id": "thread-hidden-root-and-target",
+      "given": "错误频道、隐藏根、软删根、历史加入前根、子作根，含公开组非成员与双向拉黑。",
+      "expected": "新线程 GET 或新增字段写入目标统一 40401，无子回复、来源、计数及业务写。"
+    },
+    {
+      "id": "thread-create-rollback",
+      "given": "普通消息和带根写、回复目标在另一根、禁言、竞争软删根、事务故障、硬根删。",
+      "expected": "合法单层，旧普通回复保持；错误关联 40401，禁言 40301。根及子在读取、搜索及事件同步失见。回滚没有持久子行或增量事件，硬删无孤儿。"
+    },
+    {
+      "id": "forward-projection",
+      "given": "source 为当前可见同频道纯文本。另试附件、已删源、其他频道、来源与正文/附件/回复字段冲突。",
+      "expected": "新普通消息仅持有文本和新作者。输出/事件无来源 ID、作者、频道、附件和引用。冲突 40001，不可读源 40401，不产生持久写。"
+    },
+    {
+      "id": "thread-schema-partial",
+      "given": "缺列、错误自 FK、缺索引各做启用候选请求。旧开关关闭对照。",
+      "expected": "新候选 50301，读写均无请求 DDL；关闭仍用旧普通消息。显式迁移两次第二次零新增。"
+    },
+    {
+      "id": "participant-call-history",
+      "given": "合成合法来电/去电、尚未结束、老通话、陌生账号、已失私信权及忙线。",
+      "expected": "仅参与且当前能读会话的已结束通话。方向按当前本人；无敏感载荷或信令。忙线和未准入不产生历史。"
+    },
+    {
+      "id": "terminal-mapping-and-order",
+      "given": "分别合法接听后挂断、拒绝、撤回、响铃超时、接通断线。同时间不同 UUID 分页。",
+      "expected": "映射 completed/declined/canceled/missed/disconnected；未接听 answered_at=null。元组换栈下一页稳定。"
+    },
+    {
+      "id": "terminal-replay-unknown-commit",
+      "given": "终态队列到 Oracle 断开、提交丢应答、重复终态和后续冲突。",
+      "expected": "先合法终态只一行，队列确认有证；故障不把合法成功通话改成失败。缺终态不编造。"
+    },
+    {
+      "id": "call-retention-and-revocation",
+      "given": "Oracle UTC 早于/等于/晚于90天等点，查询中撤权，下次页，获准删除后晚队列。",
+      "expected": "只严格未到期，当前撤权页不返回历史。二次清扫无新增，已清记录晚到不能恢复。"
+    },
+    {
+      "id": "call-readiness-zero-and-rate",
+      "given": "关开关、缺表或错误索引、无效会话和限流，分别跑实际服务。",
+      "expected": "关开关原 ICE/WS 不变；启用且未就绪 50301。读历史零业务 DML/DDL。限流使用标准 42901。"
+    },
+    {
+      "id": "rollout-durable-witness",
+      "given": "三栈各驱动一次，旧路由与受控默认部署同时存在，配置缺迁移账本或未知旧时间轴。",
+      "expected": "默认正式 225，候选此增量 228；未齐 readiness/兼容写前不开放新增能力，不以未观测历史填样。"
+    }
+  ]
+}
