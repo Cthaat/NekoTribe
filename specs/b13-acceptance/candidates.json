@@ -1,0 +1,117 @@
+{
+  "status": "frozen",
+  "authority": "4968b38d58bf231b8fe93e31eb4c2f7385b97d87",
+  "heads": {
+    "nuxt": "d818b3873c2a7db9082c043d80525e80f4bc55a5",
+    "rust": "1f02e43631d4c225e30cd8afd60ced97c8e0aca9",
+    "go": "3943a7afd988137b05864e67eaf2a461b7bd133f"
+  },
+  "artifacts": {
+    "specifications/requirements/media-multipart-schema-catalog.json": "1b90dbb99f7e57b4a9c0baad20841750ad73927ea212ea2a1a54c8840868005a",
+    "specifications/scenarios/media-multipart.json": "e29cff974023f9d9e34456fb32598419c285a2e72b2462a96a063319f0a5d404",
+    "specifications/scenarios/media-container-samples.json": "e1dd2b2e7f141a74bcca3002d7c442c6589460f856a3be44e5043e3175536852",
+    "doc/v2.openapi.json": "0718ee71ac52f3635318acd6b97266c016a0f6275c84a70224ec8f804c0c4824",
+    "server/database/schema-definition.mjs": "bb9b692653c284e9d2a22e7765d5e39419cb6ccde54e2695bda5fb76c7cdc68a",
+    "doc/neko_tribe-oracle-v2.sql": "2b5d67dfda984c08c4c0df812246cd365eeb3d6afbc78367602a87f944dda85d",
+    "data/neko_tribe-oracle-v2.sql": "82b4e46479c6c73e91bb4f87a3a545abc9baca8f6ee347d96b4b4d46be396402",
+    "scripts/media-multipart-schema-catalog.mjs": "ab69801110025448a6de3cce3daf61be38dfa8312cb89011f74bd614958c0500",
+    "specifications/parity.json": "ee203614984bbfd71e9bbbfa2dfa2f659b314e2d05d4f2c3a9aface89e3a7945",
+    "doc/contracts.manifest.json": "92167c85eb552e0925ccbb77125fd94efe87b0fc96e0b485b6b1cd08b6574f6d",
+    "server/database/schema.mjs": "5d5339e77aabf1f90de8b7e7a11c5752496665ba38ba0a6bf9ff121faf119161",
+    "specifications/requirements/media-multipart.md": "be4a3224aa1e4934bf4aedddb48c6379e397545ea1d8307b08a22c258881e260"
+  },
+  "cases": [
+    "s3-cross-stack",
+    "part-boundaries",
+    "sigv4",
+    "local-scope",
+    "store-down",
+    "authentication",
+    "owner-and-expiry",
+    "admission",
+    "provider-parts",
+    "verify-bytes",
+    "zip-allowlist",
+    "black-preview",
+    "legacy-media",
+    "private-bind",
+    "claim-race",
+    "uncertain-commit",
+    "expired-lease",
+    "references-and-cleanup",
+    "readiness",
+    "rate-limit",
+    "cross-stack-object-keys",
+    "store-binding",
+    "lease-deadline-order",
+    "orphan-promotion",
+    "variant-alias-lock",
+    "local-preview-keys",
+    "delete-outbox-atomic",
+    "delete-outbox-retry",
+    "delete-outbox-guards",
+    "delete-outbox-readiness"
+  ],
+  "fixtureSha256": "305126597df4d75c1e90b0128afcd4b1506df15de09f703aeaca07a836d7e240",
+  "normalMediaSha256": "f0b40bb97b86c7a1128edba6b495ee2f05bf1d171b20668ac518134a579375c0",
+  "nuxtAncestors": [
+    "4dc352168ead225d51ecb1957589b9f8f6288be1",
+    "72ad57bc45cec8f869b626af6e3f7fed580f0485",
+    "8d388df53f9084efd862dba046b65bb5f423b895",
+    "3c6ae76f06c8bcd0806f89f26e1a13b20df09f61"
+  ],
+  "goAncestors": [
+    "5fa0c62bd23f85a485a79a48b574096b998998dd",
+    "68a8f7712ce6c9e8c1d0be4e5a63aae373fb7458",
+    "18da7522fcb17ee3f9566f4a98d6a7c82b14a35d",
+    "2ba7c47f8a801e76e884a1d73ae716aa4b040ef1"
+  ],
+  "contractBase": "aadb1a0929a30cfd0226e3fdeecb79df5e925cb0",
+  "goBase": "2ba7c47f8a801e76e884a1d73ae716aa4b040ef1",
+  "rustAncestors": [
+    "b4dacd94843b53e0a02afb0fce33b3ebeb6ad14c"
+  ],
+  "normalMediaWitnessSha256": "79fac69f78b7e91c6c5f33f46afe435c6ea69ee8e036837ee0c8f70956e0218c",
+  "adapters": {
+    "outbox": {
+      "module": "outbox_media",
+      "files": {
+        "outbox_media.py": "db574543d635f37d28ea8c23c8b765159b088164e644b5f786b87bb2baba4700",
+        "OUTBOX-INTEGRATION.md": "eb2f65c038a05489cf152256dffd50166a4a57924d00404ad1cc92fa85a8aa8b",
+        "cross_read.py": "af9d2a9313eb8d969e58d49d071c034f393d594976df7b3a699bcd612afd1ec2"
+      }
+    },
+    "protocol": {
+      "module": "multipart_protocol",
+      "files": {
+        "multipart_protocol.py": "7e0c503e493d3ee65d4c6c820433aa0913b2a4f0e6bbbc53e1a6ac4377f65e12",
+        "multipart-protocol-coverage.md": "3ae1051211e70413615c33b981d351a4be0eaa298d92bccb8fa1f33e78aafde5",
+        "cross_read.py": "af9d2a9313eb8d969e58d49d071c034f393d594976df7b3a699bcd612afd1ec2",
+        "batch_checks.py": "b5b7156702d9a9817a963237bb24643b4765ed7f3909e2938b707a9fb885beba"
+      },
+      "offlineCases": [
+        "cross-stack-object-keys",
+        "sigv4"
+      ]
+    },
+    "recovery": {
+      "module": "b13_recovery_references",
+      "files": {
+        "b13_recovery_references.py": "4293a7649371766e6f2513dc2279265ad766edc1d51590dd63b9ce650379702b",
+        "b13-recovery-references-handoff.md": "eb4deacb8951f59ecb5eec4bbe36a14409c75ce62d4e561e00896431e96953f2",
+        "cross_read.py": "af9d2a9313eb8d969e58d49d071c034f393d594976df7b3a699bcd612afd1ec2",
+        "black.png": "461028f5b2c7ccef4602439c641d1c7d0d5315f48f7f89cb1ffb5dc9ed9644de"
+      }
+    },
+    "access": {
+      "module": "access_media",
+      "files": {
+        "access_media.py": "2527f8849c6f3404573a1be1348b6afb8271092b7905dcca9702b9aca5077e37",
+        "access-media-coverage.json": "da11dca3572b8f49f35ce4715b214ceb0b8d4b3dc32bbee3781113c224da7d86",
+        "access-media-integration.md": "bd76e6126266a83107d2a2386b6421b282bcef071776abf1d1d072e5247d19b2",
+        "cross_read.py": "af9d2a9313eb8d969e58d49d071c034f393d594976df7b3a699bcd612afd1ec2",
+        "black.png": "461028f5b2c7ccef4602439c641d1c7d0d5315f48f7f89cb1ffb5dc9ed9644de"
+      }
+    }
+  }
+}

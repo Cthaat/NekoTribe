@@ -1,0 +1,122 @@
+{
+  "s3-cross-stack": [
+    "pair",
+    "browser CORS, one Oracle read witness and a legacy original read per pair"
+  ],
+  "part-boundaries": [
+    "each",
+    "init statuses, part sequence/count and signed lengths at six sizes"
+  ],
+  "sigv4": [
+    "each",
+    "public signing fixture; canonical request hash, query, signature and both mutations"
+  ],
+  "local-scope": [
+    "each",
+    "three real ordinary uploads; B13 trial witness confirms zero Oracle upload sessions/inserts and zero service complete calls"
+  ],
+  "store-down": [
+    "each",
+    "isolated unavailable S3, 50301 without a local plan"
+  ],
+  "authentication": [
+    "each",
+    "missing/revoked/prohibited for both operations, provider call witness"
+  ],
+  "owner-and-expiry": [
+    "each",
+    "second user, exactly-at-expiry clock, unknown UUID and zero provider reads"
+  ],
+  "admission": [
+    "each",
+    "all malformed examples, exact 40001 and no published rows"
+  ],
+  "provider-parts": [
+    "each",
+    "provider inventory variants and zero ready rows"
+  ],
+  "verify-bytes": [
+    "each",
+    "five bad payloads, staging inaccessible, zero ready rows and visible objects"
+  ],
+  "zip-allowlist": [
+    "each",
+    "four exact fixtures and detected subtype"
+  ],
+  "black-preview": [
+    "each",
+    "real black PNG, uploaded and post projections, decoded JPEG dimensions and exact BlurHash"
+  ],
+  "legacy-media": [
+    "each",
+    "historical row, video and animated GIF; old client projection witness"
+  ],
+  "private-bind": [
+    "each",
+    "owner, other and revoked reader; chat/post; GET, HEAD and Range at each binding stage"
+  ],
+  "claim-race": [
+    "joint",
+    "Go/Rust claim barrier, Nuxt replay, stable single ready row"
+  ],
+  "uncertain-commit": [
+    "joint",
+    "disconnect at commit; separately witness committed and rolled-back outcomes and another stack's reconciliation"
+  ],
+  "expired-lease": [
+    "joint",
+    "paused lower epoch, takeover, stale worker release, delete and replay"
+  ],
+  "references-and-cleanup": [
+    "each",
+    "real alias, delete lock, known committed delete, physical fault and owned-only retry"
+  ],
+  "readiness": [
+    "each",
+    "isolated missing/incompatible objects, T19, no request DDL, admin replay twice and ledger comparison"
+  ],
+  "rate-limit": [
+    "each",
+    "two operations, real transfer-tier threshold, 429 envelope and no side effects"
+  ],
+  "cross-stack-object-keys": [
+    "each",
+    "all exact R2 keys across clock, origin alias and epoch changes; local derivation fixture"
+  ],
+  "store-binding": [
+    "each",
+    "four store values plus corrupted staging key, provider call count, local control"
+  ],
+  "lease-deadline-order": [
+    "joint",
+    "Oracle UTC equalities, two claimants, sweep fence, replay and no new part URLs"
+  ],
+  "orphan-promotion": [
+    "joint",
+    "crash after final create, higher-epoch provenance check, count writes/deletes and both match outcomes"
+  ],
+  "variant-alias-lock": [
+    "each",
+    "all three URLs and prefix aliases, historical rows, competing bind/delete and fabricated/private control"
+  ],
+  "local-preview-keys": [
+    "each",
+    "legacy route preview and alias reads; B13 trial witness confirms locked original media ID, stored keys and zero private derivatives on the bound volume"
+  ],
+  "delete-outbox-atomic": [
+    "each",
+    "ordinary local/legacy S3, verified binding, transaction outcomes and durable intents"
+  ],
+  "delete-outbox-retry": [
+    "joint",
+    "all three rotated delete/replay pairs and both stores; crash, epoch and lost acknowledgement"
+  ],
+  "delete-outbox-guards": [
+    "each",
+    "shared references, replaced generation and wrong store/volume, no delete witness"
+  ],
+  "delete-outbox-readiness": [
+    "each",
+    "missing/incompatible outbox readiness, no request DDL; explicit replay twice"
+  ]
+}

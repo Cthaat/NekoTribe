@@ -1,0 +1,23 @@
+{
+  "authority": "4968b38d58bf231b8fe93e31eb4c2f7385b97d87",
+  "module": "access_media.py",
+  "scope": "each",
+  "targets": [
+    "nuxt",
+    "go",
+    "rust"
+  ],
+  "rows": 15,
+  "status": "unexecuted",
+  "cases": {
+    "authentication": "six request-bound authorization/zero-storage probes",
+    "owner-and-expiry": "other owner, absent UUIDv4, exact Oracle UTC expiry",
+    "private-bind": "post and chat completion, ordinary bind/revoke, owner/reader/outsider GET/HEAD/Range",
+    "rate-limit": "init and complete in real Transfer exhaustion, four headers and zero dispatch",
+    "readiness": "four real schema defects with zero request DDL, two explicit CLI applies and recovery"
+  },
+  "dependencies": {
+    "cross_read.py": "af9d2a9313eb8d969e58d49d071c034f393d594976df7b3a699bcd612afd1ec2",
+    "black.png": "461028f5b2c7ccef4602439c641d1c7d0d5315f48f7f89cb1ffb5dc9ed9644de"
+  }
+}
