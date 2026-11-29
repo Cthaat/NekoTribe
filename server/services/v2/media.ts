@@ -247,12 +247,18 @@ export async function v2DeleteMedia(
     storageKey: v2StringOrNull(row.STORAGE_KEY),
     publicUrl: v2StringOrNull(row.PUBLIC_URL)
   });
-  await deleteStorageReference({
-    publicUrl: v2StringOrNull(row.THUMBNAIL_URL)
-  });
   const medium = v2StringOrNull(row.MEDIUM_STORAGE_KEY);
-  if (medium && ownedPreviewKeys(String(row.STORAGE_KEY))?.medium === medium) {
+  const thumbnail = v2StringOrNull(row.THUMBNAIL_URL);
+  const owned = ownedPreviewKeys(String(row.STORAGE_KEY));
+  if (medium || row.BLURHASH || (owned && thumbnail && managedPublicUrlToStorageKey(thumbnail) === owned.thumb)) {
+    if (!owned || medium !== owned.medium || !thumbnail || managedPublicUrlToStorageKey(thumbnail) !== owned.thumb) {
+      console.warn('media derivative ownership requires reconciliation', {mediaId});
+      return v2Ok(null,'media deleted');
+    }
+    await deleteStorageReference({storageKey:owned.thumb});
     await deleteStorageReference({storageKey:medium});
+  } else {
+    await deleteStorageReference({publicUrl:thumbnail});
   }
 
   return {

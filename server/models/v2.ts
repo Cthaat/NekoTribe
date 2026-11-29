@@ -18,6 +18,7 @@ import {
 import {
   normalizeAvatarPublicUrl,
   buildPublicUrlForKey,
+  managedPublicUrlToStorageKey,
   normalizeNullableStoragePublicUrl,
   normalizeStoragePublicUrl
 } from '~/server/storage';
@@ -252,12 +253,15 @@ export function v2MapMedia(row: V2DbRecord): V2MediaAsset {
   const thumb = privateContent ? null : normalizeNullableStoragePublicUrl(v2StringOrNull(row.THUMBNAIL_URL));
   const original = privateContent ? privateUrl : normalizeStoragePublicUrl(url);
   const medium = v2StringOrNull(row.MEDIUM_STORAGE_KEY), hash = v2StringOrNull(row.BLURHASH);
+  const owned = ownedPreviewKeys(v2StringOrNull(row.STORAGE_KEY) ?? '');
   return {
     media_id: id,
     media_type: v2String(row.MEDIA_TYPE),
     file_name: v2String(row.FILE_NAME),
     public_url: original,
-    ...(process.env.NEKO_MEDIA_DRAFT_COMPILED === '1' && thumb && medium?.startsWith('posts/') && hash?.length === 28
+    ...(process.env.NEKO_MEDIA_DRAFT_COMPILED === '1' && row.STATUS === 'ready' &&
+      (row.ACCESS_SCOPE == null || row.ACCESS_SCOPE === 'public') && thumb && owned && medium === owned.medium &&
+      managedPublicUrlToStorageKey(thumb) === owned.thumb && hash && /^L[0-9A-Za-z#$%*+,.:;=?@\[\]^_{|}~\-]{27}$/.test(hash)
       ? {blurhash:hash, variants:{thumb,medium:buildPublicUrlForKey(medium),original}} : {}),
     file_size: v2Number(row.FILE_SIZE),
     mime_type: v2String(row.MIME_TYPE),
@@ -706,3 +710,4 @@ export function v2MediaUrlArray(value: unknown): string[] {
     .filter(item => item.length > 0)
     .map(normalizeStoragePublicUrl);
 }
+import { ownedPreviewKeys } from '~/server/storage/variant-keys';

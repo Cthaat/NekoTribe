@@ -592,7 +592,12 @@ export async function storePostMediaFile(
     contentType: validated.mimeType
   });
 
-  const variants = preview ? await savePreviews(provider,publicKey,preview).catch(() => null) : null;
+  const variants = preview ? await savePreviews(provider,publicKey,preview).catch(() => {
+    // The provider may have persisted the final PUT before the transport failed.
+    // All three immutable identities can be reconciled from this server-generated key.
+    console.warn('media preview publication requires reconciliation', {originalKey:publicKey});
+    throw new StorageHttpError(503,'媒体存储暂不可用');
+  }) : null;
   return {
     ...stored,
     originalName: validated.originalName,
