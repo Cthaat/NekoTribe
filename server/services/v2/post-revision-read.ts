@@ -37,13 +37,16 @@ export async function v2ReadPostRevisions(event: H3Event, connection: Connection
   await connection.execute('SET TRANSACTION READ ONLY');
   try {
     const target = await v2One(connection, `
-      SELECT author_id FROM n_posts
+      SELECT author_id,
+             TO_CHAR(SYS_EXTRACT_UTC(SYSTIMESTAMP), 'YYYY-MM-DD HH24:MI:SS.FF9') AS snapshot_utc
+      FROM n_posts
       WHERE post_id = :post_id AND post_type = 'post' AND is_deleted = 0
         AND fn_can_view_post(:viewer_id, post_id) = 1
     `, { post_id: postId, viewer_id: userId });
     if (!target || (target.AUTHOR_ID !== userId && !await hasPlatformModerationAccess(connection, userId))) {
       v2NotFound('帖子不存在');
     }
+    if (typeof target.SNAPSHOT_UTC !== 'string') v2ServiceUnavailable();
 
     await requireFeatureSchema(connection, postRevisionsFeature);
     const result = await connection.execute<RevisionRow>(`
@@ -54,11 +57,11 @@ export async function v2ReadPostRevisions(event: H3Event, connection: Connection
         FROM n_post_revisions
         WHERE post_id = :post_id
           AND (:before_revision_no IS NULL OR revision_no < :before_revision_no)
-          AND archived_at > SYS_EXTRACT_UTC(SYSTIMESTAMP) - INTERVAL '90' DAY
+          AND archived_at > TO_TIMESTAMP(:snapshot_utc, 'YYYY-MM-DD HH24:MI:SS.FF9') - INTERVAL '90' DAY
         ORDER BY revision_no DESC
       ) WHERE ROWNUM <= :sample_size
       ORDER BY revision_no DESC
-    `, { post_id: postId, before_revision_no, sample_size: limit + 1 }, {
+    `, { post_id: postId, before_revision_no, snapshot_utc: target.SNAPSHOT_UTC, sample_size: limit + 1 }, {
       outFormat: oracledb.OUT_FORMAT_OBJECT,
       fetchTypeHandler: metadata => ['CONTENT', 'MARKDOWN'].includes(metadata.name)
         ? { type: oracledb.STRING }
