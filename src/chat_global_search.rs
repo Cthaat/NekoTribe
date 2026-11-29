@@ -1,5 +1,5 @@
 use crate::{
-    auth::{readiness, sessions::NativeState},
+    auth::{login::js_trim, readiness, sessions::NativeState},
     chat_message_search::Search,
     chat_thread::{
         effective_join_verified, id, load_catalog, offset_minutes, valid_time, CHANNEL_SCOPE,
@@ -21,7 +21,7 @@ use axum::{
     routing::get,
     Extension, Json, Router,
 };
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, Datelike, SecondsFormat, Utc};
 use serde_json::{json, Value};
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -67,23 +67,40 @@ impl Page {
         let mut limit = 20;
         let (mut before_at, mut before_kind, mut before_id) = (None, None, None);
         let mut seen = BTreeSet::new();
-        for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
+        let mut filters = Search::default();
+        for pair in query.split('&').filter(|pair| !pair.is_empty()) {
+            let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+            let (key, value) = (decode(key)?, decode(value)?);
             if !seen.insert(key.clone()) {
                 return Err(invalid());
             }
-            match key.as_ref() {
-                "q" | "sender_id" | "start_at" | "end_at" => {}
+            match key.as_str() {
+                "q" => {
+                    let value = js_trim(&value);
+                    if !(1..=400).contains(&value.len()) {
+                        return Err(invalid());
+                    }
+                    filters.keyword = Some(value.to_owned());
+                }
+                "sender_id" => filters.sender_id = Some(id(&value)?),
+                "start_at" => filters.start_at = Some(range_time(&value)?),
+                "end_at" => filters.end_at = Some(range_time(&value)?),
                 "scope" if value == "all" => {}
                 "scope" => source = Some(Source::parse(&value)?),
                 "limit" => limit = id(&value)?,
-                "before_at" if valid_time(&value) => before_at = Some(value.into_owned()),
+                "before_at" if valid_time(&value) => before_at = Some(value),
                 "before_kind" => before_kind = Some(Source::parse(&value)?),
                 "before_id" => before_id = Some(id(&value)?),
                 _ => return Err(invalid()),
             }
         }
-        let filters = Search::parse(query)?;
-        if limit > 50 || filters.keyword.is_none() {
+        if limit > 50
+            || filters.keyword.is_none()
+            || filters
+                .start_at
+                .zip(filters.end_at)
+                .is_some_and(|(start, end)| start >= end)
+        {
             return Err(invalid());
         }
         let before = match (before_at, before_kind, before_id) {
@@ -142,6 +159,59 @@ impl Page {
             ("cap".into(), DbValue::I64(self.limit + 1)),
         ])
     }
+}
+
+fn decode(raw: &str) -> Result<String, ApiError> {
+    let mut input = raw.bytes();
+    let mut output = Vec::with_capacity(raw.len());
+    while let Some(byte) = input.next() {
+        output.push(match byte {
+            b'+' => b' ',
+            b'%' => {
+                let mut hex = || {
+                    input
+                        .next()
+                        .and_then(|b| (b as char).to_digit(16))
+                        .ok_or_else(invalid)
+                };
+                ((hex()? << 4) | hex()?) as u8
+            }
+            _ => byte,
+        });
+    }
+    String::from_utf8(output).map_err(|_| invalid())
+}
+
+fn range_time(raw: &str) -> Result<DateTime<Utc>, ApiError> {
+    if !raw.is_ascii() || raw.len() < 20 || !matches!(raw.as_bytes()[10], b'T' | b't') {
+        return Err(invalid());
+    }
+    let suffix = &raw[19..];
+    let zone = if let Some(tail) = suffix.strip_prefix('.') {
+        let digits = tail.bytes().take_while(u8::is_ascii_digit).count();
+        if !(1..=6).contains(&digits) {
+            return Err(invalid());
+        }
+        &tail[digits..]
+    } else {
+        suffix
+    };
+    let b = zone.as_bytes();
+    if !matches!(zone, "Z" | "z")
+        && !(b.len() == 6
+            && matches!(b[0], b'+' | b'-')
+            && b[3] == b':'
+            && [b[1], b[2], b[4], b[5]].iter().all(u8::is_ascii_digit))
+    {
+        return Err(invalid());
+    }
+    let instant = DateTime::parse_from_rfc3339(raw)
+        .map_err(|_| invalid())?
+        .to_utc();
+    if !(1..=9999).contains(&instant.year()) || instant.timestamp_subsec_nanos() >= 1_000_000_000 {
+        return Err(invalid());
+    }
+    Ok(instant)
 }
 
 struct ChannelSettings {
@@ -413,6 +483,27 @@ mod tests {
             "q=a&limit=51",
             "q=a&before_kind=group",
             "q=a&mark_read=1",
+        ] {
+            assert!(Page::parse(query).is_err());
+        }
+    }
+
+    #[test]
+    fn range_is_exact_and_malformed_query_bytes_are_rejected() {
+        let page = Page::parse(
+            "q=x&start_at=2026-11-29T19:18:19.123456%2B02:00&end_at=2026-11-29T17:18:19.123457Z",
+        )
+        .unwrap();
+        assert_eq!(
+            page.filters.end_at.unwrap().timestamp_micros()
+                - page.filters.start_at.unwrap().timestamp_micros(),
+            1
+        );
+        for query in [
+            "q=%FF",
+            "q=%",
+            "q=a&start_at=2026-11-29T17:18:19.1234567Z",
+            "q=a&start_at=2026-11-29T17:18:19.123456",
         ] {
             assert!(Page::parse(query).is_err());
         }
