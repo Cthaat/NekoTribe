@@ -12,15 +12,17 @@ import (
 const callHistoryPath = "/api/v2/calls/history"
 
 type callHistoryConfig struct {
-	read, record bool
-	catalog      *schemaCatalog
+	recordingBasis string
+	read, record   bool
+	catalog        *schemaCatalog
 }
 
 func loadCallHistory(lookup func(string) (string, bool)) callHistoryConfig {
 	read, _ := lookup("NEKOTRIBE_CALL_HISTORY")
 	record, _ := lookup("NEKOTRIBE_CALL_HISTORY_RECORD")
 	path, _ := lookup("NEKOTRIBE_CALL_HISTORY_CATALOG")
-	cfg := callHistoryConfig{read: read == "1", record: record == "1"}
+	basis, _ := lookup("NEKOTRIBE_CALL_HISTORY_SOURCE")
+	cfg := callHistoryConfig{read: read == "1", record: record == "1", recordingBasis: basis}
 	if cfg.read || cfg.record {
 		cfg.catalog = loadB22Catalog(path, callHistoryCatalogSHA)
 	}

@@ -20,9 +20,10 @@ const callHistoryFactSQL = `SELECT conversation_id,caller_id,callee_id,mode,outc
  TO_CHAR(ended_at,'` + chatThreadOracleTimestamp + `') FROM n_call_history WHERE call_id=:call_id`
 const callHistoryInsertSQL = `INSERT INTO n_call_history
  (call_id,conversation_id,caller_id,callee_id,mode,outcome,invited_at,answered_at,ended_at)
- VALUES (:call_id,:conversation_id,:caller_id,:callee_id,:mode,:outcome,
- TO_TIMESTAMP(:invited,'` + chatThreadOracleTimestamp + `'),TO_TIMESTAMP(:answered,'` + chatThreadOracleTimestamp + `'),
- TO_TIMESTAMP(:ended,'` + chatThreadOracleTimestamp + `'))`
+ SELECT :call_id,:conversation_id,:caller_id,:callee_id,:mode,:outcome,
+ TO_TIMESTAMP(:invited,'` + chatThreadOracleTimestamp + `'),TO_TIMESTAMP(:answered,'` + chatThreadOracleTimestamp + `'), t.ended_at
+ FROM (SELECT TO_TIMESTAMP(:ended,'` + chatThreadOracleTimestamp + `') AS ended_at,` + callOracleUTC + ` AS stamp FROM dual) t
+ WHERE t.ended_at <= t.stamp AND t.ended_at > t.stamp-` + callRetention
 
 func currentCallOracleTime(ctx context.Context, tx *sql.Tx) (time.Time, error) {
 	var now string
@@ -139,10 +140,26 @@ func (s OracleSessions) recordCallTerminal(ctx context.Context, cfg callHistoryC
 	if fact.Answered != nil {
 		answer = callDBTime(*fact.Answered)
 	}
-	if err := writeOneChatRow(ctx, tx, callHistoryInsertSQL, id, sql.Named("conversation_id", callDBID(fact.Conversation)),
+	rows, err := postTxExecute(ctx, tx, callHistoryInsertSQL, id, sql.Named("conversation_id", callDBID(fact.Conversation)),
 		sql.Named("caller_id", caller), sql.Named("callee_id", callee), sql.Named("mode", fact.Mode), sql.Named("outcome", fact.Outcome),
-		sql.Named("invited", callDBTime(fact.Invited)), sql.Named("answered", answer), sql.Named("ended", callDBTime(fact.Ended))); err != nil {
+		sql.Named("invited", callDBTime(fact.Invited)), sql.Named("answered", answer), sql.Named("ended", callDBTime(fact.Ended)))
+	if err != nil {
 		return err
+	}
+	if rows == 0 {
+		// An expiry can cross while we wait for the conversation lock.
+		// The INSERT rechecks Oracle UTC in the statement before writing.
+		fresh, err := currentCallOracleTime(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if !ended.After(fresh.Add(-callHistoryWindow)) {
+			return nil
+		}
+		return errCallFactConflict
+	}
+	if rows != 1 {
+		return errCallFactConflict
 	}
 	return tx.Commit()
 }

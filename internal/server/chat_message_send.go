@@ -132,12 +132,17 @@ func (s OracleSessions) SendChatMessage(ctx context.Context, user, channel int64
 	return message, nil
 }
 
-func parseChatSend(r *http.Request) (chatSendInput, string) {
+const reservedChatForward = "forward_from_message_id 暂不支持"
+
+func parseChatSend(r *http.Request, rejectForward bool) (chatSendInput, string) {
 	var input chatSendInput
 	raw, err := io.ReadAll(io.LimitReader(r.Body, (1<<20)+1))
 	var body map[string]any
 	if err != nil || len(raw) > 1<<20 || json.Unmarshal(raw, &body) != nil || body == nil {
 		return input, "请求体格式错误"
+	}
+	if _, supplied := body["forward_from_message_id"]; rejectForward && supplied {
+		return input, reservedChatForward
 	}
 	if value := body["content"]; value != nil {
 		text, ok := value.(string)
@@ -186,7 +191,11 @@ func chatSendID(value any) (int64, bool) {
 }
 
 func sendChatMessage(w http.ResponseWriter, r *http.Request, repository SessionRepository, config RefreshConfig, user, channel int64) {
-	input, failure := parseChatSend(r)
+	candidate := config.chatThread.enabled || config.chatGlobalSearch.enabled || config.callHistory.read || config.callHistory.record
+	input, failure := parseChatSend(r, candidate)
+	if failure == reservedChatForward {
+		w = chatReadResponseWriter{w, r.URL.EscapedPath()}
+	}
 	if failure != "" {
 		respond(w, 400, 40001, failure, nil)
 		return

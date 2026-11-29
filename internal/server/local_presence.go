@@ -20,6 +20,7 @@ type localPresenceSubscription struct {
 // One instance is shared by the HTTP presence publisher and all local sockets.
 // Remote adapters remain owned by the application and are not closed here.
 type LocalPresenceEvents struct {
+	callHistory   *durableWebRTCStore
 	source        NotificationEventSource
 	publisher     *UserEventPublisher
 	serverID      string
@@ -212,6 +213,9 @@ type directEventPublisher interface {
 }
 
 func (h *LocalPresenceEvents) webRTCCallState() webRTCStateStore {
+	if h.callHistory != nil {
+		return *h.callHistory
+	}
 	if h.publisher != nil {
 		if client, ok := h.publisher.client.(webRTCRedisClient); ok {
 			return webRTCRedisStore{client: client}
