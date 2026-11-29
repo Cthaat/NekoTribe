@@ -9,11 +9,25 @@ import sharp from 'sharp';
 
 const require=createRequire(import.meta.url);
 const source=await build({stdin:{contents:`export * from './server/storage/media-previews';
+export * from './server/storage/ordinary-delete-keys';
 export * from './server/storage/multipart-zip'; export * from './server/storage/multipart-s3';`,
   resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'cjs',packages:'external',write:false});
 const mod={exports:{}};
 new Function('module','exports','require',source.outputFiles[0].text)(mod,mod.exports,require);
 const { renderPreviews, uploadKeys, verifyZip, InvalidMedia, element }=mod.exports;
+
+test('ordinary delete replay only accepts original and derivative keys owned by the locked asset',()=>{
+  const original='posts/images/42/2026/11/123e4567-e89b-42d3-a456-426614174000.png';
+  const thumb=original+'.thumb.jpg', medium=original+'.medium.jpg';
+  const keys=mod.exports.ordinaryDeleteKeys;
+  assert.deepEqual(keys(42,'public',original,thumb,medium),[original,thumb,medium]);
+  assert.equal(keys(43,'public',original,thumb,medium),null);
+  assert.equal(keys(42,'public',original,thumb,medium+'x'),null);
+  const chat=original.replace('posts/','private/chat/');
+  assert.deepEqual(keys(42,'chat',chat,null,null),[chat]);
+  assert.equal(keys(42,'post',chat,null,null),null);
+  assert.equal(keys(42,'chat',chat,thumb,medium),null);
+});
 
 test('provider ETag character references are decoded once with XML 1.0 validation',()=>{
   const etag = text => element('<ETag>'+text+'</ETag>', 'ETag');
