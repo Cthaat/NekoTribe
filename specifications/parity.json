@@ -457,7 +457,7 @@
     ],
     "openapi": {
       "path": "doc/v2.openapi.json",
-      "sha256": "547f05c11a14f0a4bdce4985f20672a84e591db469ac44b3da21a98faabb37ac"
+      "sha256": "bd76158e76fe6880d28c435dd9290ed30cd27c02d4751137fb967b4df0db662c"
     },
     "sources": [
       {
@@ -20862,6 +20862,82 @@
           "testFiles": []
         }
       }
+    },
+    {
+      "id": "UNREAD-SUMMARY",
+      "title": "B1.2 authenticated unread and pending summary",
+      "revision": 1,
+      "review": "reviewed",
+      "definition": "specifications/requirements/unread-summary.md",
+      "sourceFiles": [],
+      "operations": [
+        "GET /api/v2/sync/unread-summary"
+      ],
+      "scenarios": [
+        {
+          "id": "UNREAD-SUMMARY-V2",
+          "file": "specifications/scenarios/unread-summary.json"
+        }
+      ],
+      "implementations": {
+        "nuxt": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Provide the authorized snapshot and post-commit user invalidation defined by the shared vectors."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        },
+        "go": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Provide the authorized snapshot and post-commit user invalidation defined by the shared vectors."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        },
+        "rust": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Provide the authorized snapshot and post-commit user invalidation defined by the shared vectors."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        }
+      },
+      "sharedDependencies": [
+        "specifications/requirements/unread-summary.md",
+        "specifications/scenarios/unread-summary.json"
+      ],
+      "clientScope": {
+        "state": "required",
+        "reason": "Web and Flutter reconcile personal badges on identity changes, invalidation and reconnect."
+      },
+      "clients": {
+        "nuxtWeb": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Replace all counts on HTTP reconciliation and discard responses from obsolete identities and backends."
+          ],
+          "sourceFiles": [],
+          "evidence": [],
+          "testFiles": []
+        },
+        "flutter": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Replace all counts on HTTP reconciliation and discard responses from obsolete identities and backends."
+          ],
+          "sourceFiles": [],
+          "evidence": [],
+          "testFiles": []
+        }
+      }
     }
   ],
   "sourceAudits": [
@@ -26248,6 +26324,28 @@
         "go": "contracts/requirements/global-search-schema-catalog.json",
         "rust": "contracts/requirements/global-search-schema-catalog.json",
         "flutter": "contracts/requirements/global-search-schema-catalog.json"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/unread-summary.md",
+        "sha256": "bcc136801a974d0a841bf8311bdee1f4a079291552570c7444e64b7564121e51"
+      },
+      "copies": {
+        "go": "contracts/requirements/unread-summary.md",
+        "rust": "contracts/requirements/unread-summary.md",
+        "flutter": "contracts/requirements/unread-summary.md"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/scenarios/unread-summary.json",
+        "sha256": "6e9bd280dc1a43aa1a5104a209f7bef69215b50dccac1800916f22a16e1620b3"
+      },
+      "copies": {
+        "go": "contracts/scenarios/unread-summary.json",
+        "rust": "contracts/scenarios/unread-summary.json",
+        "flutter": "contracts/scenarios/unread-summary.json"
       }
     }
   ],
