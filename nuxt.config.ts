@@ -1,8 +1,20 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import publicTermsCatalog from './specifications/requirements/ai-public-terms-catalog.json';
 import { parseTermsCatalog } from './server/services/ai/public-terms-source';
+
+const chatThreadsDraft = process.env.NEKO_NUXT_CHAT_THREADS_DRAFT === '1';
+if (chatThreadsDraft) {
+  const source = readFileSync(new URL('./server/database/schema-definition.mjs', import.meta.url));
+  const blob = createHash('sha1').update(`blob ${source.length}\0`).update(source).digest('hex');
+  // Authority #199 at dc9ba1cf2992a7cb4a92d9d72884629b3fca2409.
+  if (blob !== '947867b22afc6366003be06c293461dff54c592b') {
+    throw new Error('The isolated Nuxt thread candidate requires its frozen authority schema definition');
+  }
+}
 
 type ViteHmrProtocol = 'ws' | 'wss';
 
@@ -167,6 +179,11 @@ export default defineNuxtConfig({
   },
 
   nitro: {
+    ...(chatThreadsDraft ? { handlers: [{
+      route: '/api/v2/chat/channels/:channel_id/messages/:message_id/thread',
+      method: 'get' as const,
+      handler: fileURLToPath(new URL('./server/handlers/chat-threads/thread.get.ts', import.meta.url))
+    }] } : {}),
     debug: false,
     typescript: {
       tsConfig: { compilerOptions: { allowImportingTsExtensions: true } }

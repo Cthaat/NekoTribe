@@ -327,8 +327,9 @@ async function v2RequireChatChannelAccess(
   connection: oracledb.Connection,
   userId: number,
   channelId: number,
-  lockMembership = false
-): Promise<ChatChannelAccess> {
+  lockMembership = false,
+  forThread = false
+): Promise<ChatChannelAccess & { joinedAt?: string }> {
   const row = await v2One(
     connection,
     `
@@ -338,7 +339,7 @@ async function v2RequireChatChannelAccess(
       c.channel_type,
       c.is_private,
       gm.role,
-      gm.status,
+      gm.status,${forThread ? "\n      TO_CHAR(gm.joined_at, 'YYYY-MM-DD HH24:MI:SS.FF6') AS joined_at," : ''}
       CASE
         WHEN gm.role IN ('owner', 'admin', 'moderator') THEN 1
         ELSE 0
@@ -357,12 +358,16 @@ async function v2RequireChatChannelAccess(
     `,
     { user_id: userId, channel_id: channelId }
   );
-  if (!row) v2Forbidden('无权访问该聊天频道');
+  if (!row) {
+    if (forThread) v2NotFound('话题不存在');
+    v2Forbidden('无权访问该聊天频道');
+  }
 
   const role = v2String(row.ROLE, 'member') as V2GroupRole;
   const canManage = v2Boolean(row.CAN_MANAGE);
   const isPrivate = v2Boolean(row.IS_PRIVATE);
   if (isPrivate && !canManage) {
+    if (forThread) v2NotFound('话题不存在');
     v2Forbidden('无权访问私密频道');
   }
 
@@ -375,8 +380,15 @@ async function v2RequireChatChannelAccess(
     channelType: v2NormalizeChatChannelType(
       v2String(row.CHANNEL_TYPE)
     ),
-    isPrivate
+    isPrivate,
+    ...(forThread ? { joinedAt: v2String(row.JOINED_AT) } : {})
   };
+}
+
+export async function v2ChatThreadAccess(connection: oracledb.Connection, userId: number, channelId: number) {
+  const access = await v2RequireChatChannelAccess(connection, userId, channelId, false, true);
+  if (!access.joinedAt) v2ServerError();
+  return { ...access, joinedAt: access.joinedAt };
 }
 
 function v2AssertCanManage(access: ChatMembership): void {
@@ -997,7 +1009,8 @@ async function v2GetChatMessageRows(
   connection: oracledb.Connection,
   viewerId: number,
   whereClause: string,
-  binds: Record<string, number | string | null>
+  binds: Record<string, number | string | null>,
+  allowedQuoteClause = ''
 ): Promise<V2DbRecord[]> {
   return await v2Rows(
     connection,
@@ -1034,7 +1047,7 @@ async function v2GetChatMessageRows(
     JOIN v_user_profile_public u ON u.user_id = m.author_id
     LEFT JOIN n_chat_messages rm
       ON rm.message_id = m.reply_to_message_id
-     AND rm.channel_id = m.channel_id AND rm.is_deleted = 0
+     AND rm.channel_id = m.channel_id AND rm.is_deleted = 0${allowedQuoteClause ? "\n     " + allowedQuoteClause : ''}
     LEFT JOIN n_users ru ON ru.user_id = rm.author_id
     WHERE ${whereClause}
     ORDER BY m.created_at ASC, m.message_id ASC
@@ -1044,6 +1057,21 @@ async function v2GetChatMessageRows(
       viewer_id: viewerId
     }
   );
+}
+
+export async function v2HydrateChatThreadMessages(
+  connection: oracledb.Connection, viewerId: number, access: ChatChannelAccess,
+  messageIds: number[], quoteIds: number[]
+): Promise<Map<number, V2ChatMessage>> {
+  const binds: Record<string, number | string> = { channel_id: access.channelId };
+  const messages = v2InPlaceholders('thread_message', messageIds, binds);
+  const allowedQuotes = quoteIds.length
+    ? `AND rm.message_id IN (${v2InPlaceholders('thread_quote', quoteIds, binds)})`
+    : 'AND 1 = 0';
+  const rows = await v2GetChatMessageRows(connection, viewerId,
+    `m.channel_id = :channel_id AND m.message_id IN (${messages})`, binds, allowedQuotes);
+  const mapped = await v2MapChatMessages(connection, viewerId, rows, new Map([[access.channelId, access]]));
+  return new Map(mapped.map(message => [message.message_id, message]));
 }
 
 async function v2GetChatMessage(

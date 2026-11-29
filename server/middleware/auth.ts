@@ -11,6 +11,7 @@ import {
 } from 'h3';
 import { useRuntimeConfig } from '#imports';
 import { touchActiveSession } from '../utils/auth-session';
+import { isChatThreadPath } from '../utils/chat-thread-route';
 import { verifyV2SessionToken } from '../utils/auth-session-token';
 
 const runtimeConfig = useRuntimeConfig();
@@ -42,6 +43,8 @@ interface AuthEventContext {
 }
 
 type AuthPublicRoute = RegExp | { pattern: RegExp; methods: string[] };
+
+class InvalidAccessSession extends Error {}
 
 const AUTH_POLICIES: AuthVersionPolicy[] = [
   {
@@ -85,12 +88,12 @@ const AUTH_POLICIES: AuthVersionPolicy[] = [
     ],
     async updateSession(connection, payload) {
       if (payload.type !== 'access' || !payload.sessionId || !payload.jti) {
-        throw new Error('Invalid access session payload');
+        throw new InvalidAccessSession('Invalid access session payload');
       }
       const active = await touchActiveSession(connection, {
         userId: payload.userId, sessionId: payload.sessionId, jti: payload.jti
       });
-      if (!active) throw new Error('Access session is no longer active');
+      if (!active) throw new InvalidAccessSession('Access session is no longer active');
     }
   }
 ];
@@ -204,6 +207,14 @@ function authError(
   });
 }
 
+function threadAuthUnavailable(): never {
+  throw createError({
+    statusCode: 503,
+    statusMessage: 'Service temporarily unavailable',
+    data: { code: 50301, message: '服务暂不可用，请稍后重试。', data: null, meta: null }
+  });
+}
+
 export default defineEventHandler(async event => {
   const pathname = getRequestURL(event).pathname;
   // Browser and proxy caches must not retain API payloads across backend switches.
@@ -230,6 +241,9 @@ export default defineEventHandler(async event => {
     throw authError(policy, '请先登录');
   }
 
+  const strictThreadAuth = process.env.NEKO_NUXT_CHAT_THREADS_DRAFT === '1' &&
+    (event.method === 'GET' || event.method === 'HEAD') && isChatThreadPath(pathname);
+  let validatingSession = false;
   let connection: oracledb.Connection | null = null;
   let verifiedPayload: CommonAuthPayload | null = null;
   try {
@@ -241,15 +255,20 @@ export default defineEventHandler(async event => {
 
     const context =
       event.context as unknown as AuthEventContext;
+    validatingSession = true;
     connection = await context.getOracleConnection();
     await policy.updateSession(connection, payload, token);
     verifiedPayload = payload;
   } catch (error) {
+    if (strictThreadAuth && validatingSession && !(error instanceof InvalidAccessSession)) threadAuthUnavailable();
     throw authError(policy, 'Token无效或已过期');
   } finally {
     if (connection) {
       try { await connection.close(); }
-      catch { throw authError(policy, 'Token无效或已过期'); }
+      catch {
+        if (!strictThreadAuth) throw authError(policy, 'Token无效或已过期');
+        if (verifiedPayload) threadAuthUnavailable();
+      }
     }
   }
   if (verifiedPayload) {
