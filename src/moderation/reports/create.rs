@@ -207,7 +207,7 @@ pub(crate) async fn submit(State(state): State<NativeState>, request: Request<Bo
                 .map_err(|_| server_error())?;
             match outcome {
                 Outcome::Created(data) => {
-                    crate::unread_events::moderators_changed();
+                    crate::unread_events::moderators_changed(parts.extensions.get());
                     Ok(Json(
                         json!({"code":200,"message":"report created","data":data,"meta":null}),
                     ))

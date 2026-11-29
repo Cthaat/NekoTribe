@@ -78,7 +78,7 @@ pub enum Audience {
     RemovedChannel(u64),
     PublicChannelVisibility(u64),
     DissolvedGroup(u64),
-    Moderators,
+    Moderators(Arc<crate::ai::conversation_store::ModerationPolicy>),
 }
 
 pub(crate) fn profile_changed(user: u64) {
@@ -102,8 +102,12 @@ pub(crate) async fn background(
         .await;
 }
 
-pub(crate) fn moderators_changed() {
-    audience_changed(Audience::Moderators);
+pub(crate) fn moderators_changed(
+    settings: Option<&crate::ai::conversation_http::ModerationSettings>,
+) {
+    if let Some(settings) = settings {
+        audience_changed(Audience::Moderators(Arc::new(settings.policy())));
+    }
 }
 
 pub(crate) fn audience_changed(audience: Audience) {
@@ -222,8 +226,8 @@ pub(crate) async fn recipients<E: crate::auth::session_repository::SessionExecut
             );
             GROUP
         }
-        Audience::Moderators => {
-            let accounts = crate::unread_summary::current_admins().await?;
+        Audience::Moderators(ceiling) => {
+            let accounts = crate::unread_summary::current_admins(&ceiling).await?;
             binds.insert("admins".into(), DbValue::String(accounts));
             MODERATORS
         }

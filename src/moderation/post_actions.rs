@@ -290,7 +290,7 @@ async fn handle(
     private(
         async {
             let (parts, body) = request.into_parts();
-            let viewer = authorized(&state, &parts.headers, policy).await?;
+            let viewer = authorized(&state, &parts.headers, policy.clone()).await?;
             let bytes = to_bytes(body, 1 << 20)
                 .await
                 .map_err(|_| ApiError::bad_request("请求体必须是 JSON 对象"))?;
@@ -307,7 +307,7 @@ async fn handle(
                 .map_err(|_| server_error())?
             {
                 Outcome::Applied(data) => {
-                    crate::unread_events::moderators_changed();
+                    crate::unread_events::moderators_changed(policy.as_ref().map(|p| &p.0));
                     Ok(Json(
                         json!({"code":200,"message":message,"data":data,"meta":null}),
                     ))
