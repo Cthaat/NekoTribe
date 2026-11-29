@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { classifyMultipartPartsByFilename, StorageHttpError } from '~/server/storage/http';
 import type oracledb from 'oracledb';
+import { ownedPreviewKeys } from '~/server/storage/variant-keys';
 import mediaDelete from '../../../specifications/requirements/media-delete-references.json';
 import { referencedByDirectMessage } from './direct-media-links';
 import {
@@ -207,7 +208,7 @@ export async function v2DeleteMedia(
   const row = await (async () => {
     try {
       const asset = await v2One(connection, `
-        SELECT * FROM n_media_assets
+        SELECT ${process.env.NEKO_MEDIA_DRAFT_COMPILED === '1' ? '*' : 'storage_key, public_url, thumbnail_url'} FROM n_media_assets
         WHERE media_id = :media_id AND owner_user_id = :user_id FOR UPDATE
       `, binds);
       if (!asset) v2NotFound('媒体不存在');
@@ -219,7 +220,7 @@ export async function v2DeleteMedia(
         v2StringOrNull(asset.MEDIUM_STORAGE_KEY),
         asset.THUMBNAIL_URL ? managedPublicUrlToStorageKey(String(asset.THUMBNAIL_URL)) : null
       ];
-      for (const key of derivatives) {
+      for (const key of process.env.NEKO_MEDIA_DRAFT_COMPILED === '1' ? derivatives : []) {
         if (!key?.startsWith('posts/')) continue;
         // Apply the existing group/post URL and alias rules to each derivative.
         const referenceSql = mediaDelete.checkReferences.replace('FROM n_media_assets asset',
@@ -250,7 +251,9 @@ export async function v2DeleteMedia(
     publicUrl: v2StringOrNull(row.THUMBNAIL_URL)
   });
   const medium = v2StringOrNull(row.MEDIUM_STORAGE_KEY);
-  if (medium?.startsWith('posts/')) await deleteStorageReference({storageKey:medium});
+  if (medium && ownedPreviewKeys(String(row.STORAGE_KEY))?.medium === medium) {
+    await deleteStorageReference({storageKey:medium});
+  }
 
   return {
     code: 200,
