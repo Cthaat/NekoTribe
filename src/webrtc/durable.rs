@@ -10,7 +10,7 @@ use crate::{
 use serde_json::Value;
 use std::{sync::Arc, time::Duration};
 
-// Exact Lua blob from Go #210 @ 5c78993bee6d3b069c838e7afa04a49cfaed060a.
+// Exact Lua blob from Go #210 @ 8d4d0676fb30fa48450ab3c0e0cbcc1be43e2f07.
 const LUA: &str = include_str!("durable.lua");
 const PROOF: &str = "
 local t=redis.call('TIME')
@@ -172,6 +172,15 @@ pub(super) async fn transition(
     client: &redis::Client,
     request: Transition,
 ) -> Result<Outcome, StoreError> {
+    let action = request.action.redis();
+    apply(client, request, action).await
+}
+
+async fn apply(
+    client: &redis::Client,
+    request: Transition,
+    action: &str,
+) -> Result<Outcome, StoreError> {
     let mut command = redis::cmd("EVAL");
     command
         .arg(LUA)
@@ -182,7 +191,7 @@ pub(super) async fn transition(
         .arg(key(DEADLINES))
         .arg(key(TERMINAL))
         .arg(key(PENDING))
-        .arg(request.action.redis())
+        .arg(action)
         .arg(&request.call_id)
         .arg(request.conversation)
         .arg(request.actor)
@@ -251,7 +260,7 @@ async fn expiry(
         connection: record.caller_connection,
         mode: None,
     };
-    match transition(client, action).await? {
+    match apply(client, action, "recover").await? {
         Outcome::Timeout(record) => {
             publish_via(publisher, &record.metadata, "call_timeout", None, None).await
         }

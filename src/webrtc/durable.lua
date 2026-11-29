@@ -43,13 +43,17 @@ if call.call_id ~= id or call.conversation_id ~= conversation or not (caller or 
 end
 if call.history_v1 ~= true or type(call.invited_at) ~= 'number' or type(call.deadline) ~= 'number'
    or tonumber(redis.call('ZSCORE', KEYS[4], id)) ~= call.deadline
-   or redis.call('HEXISTS', KEYS[5], id) == 1 or redis.call('ZSCORE', KEYS[6], id)
-   or redis.call('GET', KEYS[2]) ~= id or redis.call('GET', KEYS[3]) ~= id then
+   or redis.call('HEXISTS', KEYS[5], id) == 1 or redis.call('ZSCORE', KEYS[6], id) then
   return out('unavailable')
 end
 local ringing = call.stage == 'ringing'
 if (not ringing and call.stage ~= 'await_offer' and call.stage ~= 'await_answer' and call.stage ~= 'connected')
    or (not ringing and type(call.answered_at) ~= 'number') then return out('unavailable') end
+if now < call.invited_at or call.deadline < call.invited_at
+   or (not ringing and (call.answered_at < call.invited_at
+   or now < call.answered_at or call.deadline < call.answered_at)) then
+  return out('unavailable')
+end
 local function finish(status, outcome, ended)
   local fact = {call_id=id, conversation_id=call.conversation_id, caller_id=call.caller_id,
     callee_id=call.callee_id, mode=call.mode, outcome=outcome,
@@ -63,37 +67,49 @@ local function finish(status, outcome, ended)
   redis.call('DEL', KEYS[1])
   return out(status, call)
 end
-if now >= call.deadline then
+-- Recovery only needs the previously persisted call and its matching deadline.
+-- finish releases each user key only if it still points to this call.
+if action == 'recover' then
+  if now < call.deadline then return out('invalid_state') end
   return finish('timeout', ringing and 'missed' or 'disconnected', call.deadline)
 end
-if action == 'expire' or action == 'recover' then return out('invalid_state') end
+if redis.call('GET', KEYS[2]) ~= id or redis.call('GET', KEYS[3]) ~= id then
+  return out('unavailable')
+end
 local caller_bound = caller and client == call.caller_client_id and connection == call.caller_connection
 local callee_bound = callee and client == call.callee_client_id and connection == call.callee_connection
 if ringing then
-  if callee and action == 'accept' then
-    call.callee_client_id, call.callee_connection = client, connection
-    call.stage, call.deadline, call.answered_at = 'await_offer', now+active, now
-    save(call)
-    return out('ok', call)
-  end
-  if callee and action == 'reject' then return finish('ok', 'declined', now) end
-  if caller_bound and (action == 'cancel' or action == 'disconnect') then
-    return finish('ok', 'canceled', now)
-  end
-  return out('invalid_state')
+  local callee_response = callee and (action == 'accept' or action == 'reject')
+  local caller_control = caller_bound and (action == 'cancel' or action == 'disconnect' or action == 'expire')
+  if not (callee_response or caller_control) then return out('invalid_state') end
+else
+  if not (caller_bound or callee_bound) then return out('forbidden') end
+  local controls = action == 'hangup' or action == 'disconnect' or action == 'ice'
+  local offer = action == 'offer' and caller_bound and call.stage == 'await_offer'
+  local answer = action == 'answer' and callee_bound and call.stage == 'await_answer'
+  if not (controls or offer or answer) then return out('invalid_state') end
 end
-if not (caller_bound or callee_bound) then return out('forbidden') end
-if action == 'hangup' or action == 'disconnect' then
+-- An ineligible socket action cannot create the first terminal fact at deadline.
+if now >= call.deadline then
+  return finish('timeout', ringing and 'missed' or 'disconnected', call.deadline)
+end
+if action == 'expire' then return out('invalid_state') end
+if action == 'accept' then
+  call.callee_client_id, call.callee_connection = client, connection
+  call.stage, call.deadline, call.answered_at = 'await_offer', now+active, now
+elseif action == 'reject' then
+  return finish('ok', 'declined', now)
+elseif ringing then
+  return finish('ok', 'canceled', now)
+elseif action == 'hangup' or action == 'disconnect' then
   local result = action == 'hangup' and call.stage == 'connected' and 'completed' or 'disconnected'
   return finish('ok', result, now)
-end
-if action == 'ice' then return out('ok', call) end
-if action == 'offer' and caller_bound and call.stage == 'await_offer' then
+elseif action == 'ice' then
+  return out('ok', call)
+elseif action == 'offer' then
   call.stage = 'await_answer'
-elseif action == 'answer' and callee_bound and call.stage == 'await_answer' then
-  call.stage = 'connected'
 else
-  return out('invalid_state')
+  call.stage = 'connected'
 end
 save(call)
 return out('ok', call)
