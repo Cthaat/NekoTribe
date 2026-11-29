@@ -1,0 +1,34 @@
+{
+  "id": "BOOKMARK-COLLECTIONS",
+  "revision": 1,
+  "cases": [
+    {
+      "id": "crud-limits-and-uniqueness",
+      "assertion": "An owner can list, create, rename/restyle, and delete bookmark collections. Duplicate names per owner and exceeding 50 collections reject with 409 / 40901 under owner lock. Invalid icon keys, blank/overlong names, or out-of-range sort_order reject with 400 / 40001."
+    },
+    {
+      "id": "many-to-many-and-auto-bookmark",
+      "assertion": "Assigning a visible post to a collection creates a primary n_post_bookmarks record if absent and allows assigning the same post to multiple collections. Foreign collections and deleted or unreadable posts return 404. Querying collections with ?post_id= reflects contains_post accurately."
+    },
+    {
+      "id": "delete-collection-vs-unbookmark-cascade",
+      "assertion": "Deleting a collection removes only its collection and item rows while keeping primary bookmarks intact. Deleting the primary bookmark via DELETE /api/v2/posts/{id}/bookmarks cascades removal of all n_bookmark_collection_items rows for that owner and post in the same transaction."
+    },
+    {
+      "id": "bookmark-list-collection-filter-and-readiness",
+      "assertion": "GET /api/v2/users/me/bookmarks filters by ?collection_id={id} or ?collection_id=unassigned, rejecting malformed values with 400 and foreign/missing collection IDs with 404. Missing t28 schema returns 503 / 50301 for collection endpoints and filtered bookmark reads while keeping unfiltered bookmarks operational."
+    },
+    {
+      "id": "authentication-and-transfer-limit",
+      "assertion": "Missing or revoked session returns 40101. The applicable exhausted tier returns 42901 and the four standard headers. Neither request changes primary bookmarks, collections or membership."
+    },
+    {
+      "id": "concurrent-assignment-and-unbookmark",
+      "assertion": "Serialise a one-post assignment against unbookmark in both commit orders. Assignment then unbookmark leaves no bookmark or mapping. Unbookmark then authorised assignment recreates exactly one bookmark and one mapping. Rollback leaves the previous committed state."
+    },
+    {
+      "id": "visibility-changes-after-assignment",
+      "assertion": "After group visibility is revoked or the post is soft deleted, exclude it from item_count, contains_post and filtered results. Multiple collections and unassigned pages use the current visibility and primary bookmark relation."
+    }
+  ]
+}

@@ -4,7 +4,7 @@
     "title": "v2",
     "description": "NekoTribe v2 final API contract for Apifox import.\nT11 source audit: explicit Nuxt routes and finite observed SentimentFlow proxy calls are inventoried. New operations marked x-schema-audit-status intentionally omit unaudited payload schemas. This document is not a claim that every implementation has passed integration acceptance.",
     "version": "2.0.0",
-    "x-contract-revision": "2026-11-28-b0-1",
+    "x-contract-revision": "draft-b2-1-bookmark-collections",
     "x-rate-limit-policy": {
       "requirement": "specifications/requirements/b0-1-rate-limit.md",
       "scope": "/api/v2/** except the retired /api/v2/integrations/sentiment-flow/** prefix",
@@ -6563,6 +6563,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "collection_id",
+            "in": "query",
+            "description": "按收藏夹筛选：传正安全整数 ID 或 unassigned（未归入任何收藏夹）",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -7177,6 +7186,52 @@
           "500": {
             "$ref": "#/components/responses/InternalError",
             "description": "服务器内部错误"
+          },
+          "503": {
+            "description": "服务所需的数据结构不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/V2HttpErrorTransport"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "integer",
+                          "enum": [
+                            50301
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {
+                          "nullable": true,
+                          "enum": [
+                            null
+                          ]
+                        },
+                        "meta": {
+                          "nullable": true,
+                          "enum": [
+                            null
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "data",
+                        "meta"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
           },
           "503": {
             "description": "服务所需的数据结构不可用",
@@ -39771,6 +39826,472 @@
         "x-implementation-kind": "native",
         "x-implementation-source": "server/routes/metrics.get.ts"
       }
+    },
+    "/api/v2/users/me/bookmark-collections": {
+      "get": {
+        "summary": "列出我的收藏夹分组",
+        "description": "返回当前登录账号创建的全部书签收藏夹，可选传入 post_id 查询帖子归属状态。",
+        "operationId": "list_my_bookmark_collections",
+        "x-implementation-source": "server/api/v2/users/me/bookmark-collections/index.get.ts",
+        "tags": [
+          "Users"
+        ],
+        "security": [
+          { "bearerAuth": [] },
+          { "accessTokenCookie": [] }
+        ],
+        "parameters": [
+          {
+            "name": "post_id",
+            "in": "query",
+            "description": "可选帖子 ID；提供时在每个收藏夹上附加 contains_post 布尔字段",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["code", "message", "data", "meta"],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 200
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/V2BookmarkCollection" }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "503": {
+            "description": "收藏夹结构尚未就绪"
+          },
+          "429": { "$ref": "#/components/responses/TierRateLimited" }
+        }
+      },
+      "post": {
+        "summary": "创建收藏夹分组",
+        "description": "为当前登录账号创建新的书签收藏夹（单账号上限 50 个，同账号下名称唯一）。",
+        "operationId": "create_my_bookmark_collection",
+        "x-implementation-source": "server/api/v2/users/me/bookmark-collections/index.post.ts",
+        "tags": [
+          "Users"
+        ],
+        "security": [
+          { "bearerAuth": [] },
+          { "accessTokenCookie": [] }
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  { "$ref": "#/components/schemas/V2BookmarkCollectionInput" },
+                  {
+                    "type": "object",
+                    "required": ["name"]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "创建成功",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["code", "message", "data", "meta"],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 200
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": { "$ref": "#/components/schemas/V2BookmarkCollection" },
+                    "meta": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": {
+            "description": "名称重复或超过收藏夹数量上限（40901）"
+          },
+          "503": {
+            "description": "收藏夹结构尚未就绪"
+          },
+          "429": { "$ref": "#/components/responses/TierRateLimited" }
+        }
+      }
+    },
+    "/api/v2/users/me/bookmark-collections/{id}": {
+      "patch": {
+        "summary": "更新收藏夹分组",
+        "description": "更新本人收藏夹的名称、简介、图标或排序权重。",
+        "operationId": "update_my_bookmark_collection",
+        "x-implementation-source": "server/api/v2/users/me/bookmark-collections/[id].patch.ts",
+        "tags": [
+          "Users"
+        ],
+        "security": [
+          { "bearerAuth": [] },
+          { "accessTokenCookie": [] }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "收藏夹 ID",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/V2BookmarkCollectionInput" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "更新成功",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["code", "message", "data", "meta"],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 200
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": { "$ref": "#/components/schemas/V2BookmarkCollection" },
+                    "meta": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": {
+            "description": "名称与本人已有收藏夹冲突（40901）"
+          },
+          "503": {
+            "description": "收藏夹结构尚未就绪"
+          },
+          "429": { "$ref": "#/components/responses/TierRateLimited" }
+        }
+      },
+      "delete": {
+        "summary": "删除收藏夹分组",
+        "description": "删除本人收藏夹及其归属关联，保留原有主书签记录。",
+        "operationId": "delete_my_bookmark_collection",
+        "x-implementation-source": "server/api/v2/users/me/bookmark-collections/[id].delete.ts",
+        "tags": [
+          "Users"
+        ],
+        "security": [
+          { "bearerAuth": [] },
+          { "accessTokenCookie": [] }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "收藏夹 ID",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "删除成功",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["code", "message", "data", "meta"],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 200
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    },
+                    "meta": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": {
+            "description": "收藏夹结构尚未就绪"
+          },
+          "429": { "$ref": "#/components/responses/TierRateLimited" }
+        }
+      }
+    },
+    "/api/v2/posts/{id}/bookmark-collections/{collection_id}": {
+      "put": {
+        "summary": "将帖子加入收藏夹",
+        "description": "幂等将可见帖子加入指定收藏夹，若尚未主收藏则同事务自动加入主书签。",
+        "operationId": "add_post_to_bookmark_collection",
+        "x-implementation-source": "server/api/v2/posts/[id]/bookmark-collections/[collection_id].put.ts",
+        "tags": [
+          "Posts"
+        ],
+        "security": [
+          { "bearerAuth": [] },
+          { "accessTokenCookie": [] }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "帖子 ID",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "description": "收藏夹 ID",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已加入收藏夹",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["code", "message", "data", "meta"],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 200
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": { "$ref": "#/components/schemas/V2BookmarkCollectionItemState" },
+                    "meta": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": {
+            "description": "收藏夹结构尚未就绪"
+          },
+          "429": { "$ref": "#/components/responses/TierRateLimited" }
+        }
+      },
+      "delete": {
+        "summary": "将帖子移出收藏夹",
+        "description": "幂等从指定收藏夹移出帖子，保留主书签。",
+        "operationId": "remove_post_from_bookmark_collection",
+        "x-implementation-source": "server/api/v2/posts/[id]/bookmark-collections/[collection_id].delete.ts",
+        "tags": [
+          "Posts"
+        ],
+        "security": [
+          { "bearerAuth": [] },
+          { "accessTokenCookie": [] }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "帖子 ID",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "description": "收藏夹 ID",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已移出收藏夹",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["code", "message", "data", "meta"],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 200
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": { "$ref": "#/components/schemas/V2BookmarkCollectionItemState" },
+                    "meta": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": {
+            "description": "收藏夹结构尚未就绪"
+          },
+          "429": { "$ref": "#/components/responses/TierRateLimited" }
+        }
+      }
     }
   },
   "components": {
@@ -47933,6 +48454,127 @@
             }
           }
         ]
+      },
+      "V2BookmarkCollection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "collection_id",
+          "name",
+          "description",
+          "icon_key",
+          "sort_order",
+          "item_count",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "collection_id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 160,
+            "nullable": true
+          },
+          "icon_key": {
+            "type": "string",
+            "enum": [
+              "bookmark",
+              "sparkles",
+              "code",
+              "book",
+              "heart",
+              "folder"
+            ]
+          },
+          "sort_order": {
+            "type": "integer",
+            "minimum": -100000,
+            "maximum": 100000
+          },
+          "item_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "contains_post": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "V2BookmarkCollectionInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 160,
+            "nullable": true
+          },
+          "icon_key": {
+            "type": "string",
+            "enum": [
+              "bookmark",
+              "sparkles",
+              "code",
+              "book",
+              "heart",
+              "folder"
+            ]
+          },
+          "sort_order": {
+            "type": "integer",
+            "minimum": -100000,
+            "maximum": 100000
+          }
+        }
+      },
+      "V2BookmarkCollectionItemState": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "post_id",
+          "collection_id",
+          "in_collection"
+        ],
+        "properties": {
+          "post_id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "collection_id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "in_collection": {
+            "type": "boolean"
+          },
+          "is_bookmarked": {
+            "type": "boolean"
+          }
+        }
       }
     },
     "responses": {

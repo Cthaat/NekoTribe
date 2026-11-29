@@ -457,7 +457,7 @@
     ],
     "openapi": {
       "path": "doc/v2.openapi.json",
-      "sha256": "89129e18441d6fb580d6ddf675389d172c7635edd086385c7bf66c4c1f799dac"
+      "sha256": "2c940ff11e10c0cede2e7bdab0c31e8c811804221814374b1f5ae890ee560993"
     },
     "sources": [
       {
@@ -1578,7 +1578,7 @@
       },
       {
         "path": "server/database/schema-definition.mjs",
-        "sha256": "2627ffbd2cc22ee2f798823a675e10454c1b8a59998e3c117875b65d1ecc25a8"
+        "sha256": "883d80ef93bf3bf738ea37f8894e709fd29bcf9cf2f68ccaab8b05294f2a23fc"
       },
       {
         "path": "server/database/schema.d.mts",
@@ -20778,6 +20778,93 @@
           "testFiles": []
         }
       }
+    },
+    {
+      "id": "BOOKMARK-COLLECTIONS",
+      "title": "B2.1 authenticated bookmark collections",
+      "revision": 1,
+      "review": "unreviewed",
+      "definition": "specifications/requirements/bookmark-collections.md",
+      "sourceFiles": [
+        "server/database/schema-definition.mjs"
+      ],
+      "operations": [
+        "GET /api/v2/users/me/bookmark-collections",
+        "POST /api/v2/users/me/bookmark-collections",
+        "PATCH /api/v2/users/me/bookmark-collections/{id}",
+        "DELETE /api/v2/users/me/bookmark-collections/{id}",
+        "PUT /api/v2/posts/{id}/bookmark-collections/{collection_id}",
+        "DELETE /api/v2/posts/{id}/bookmark-collections/{collection_id}"
+      ],
+      "scenarios": [
+        {
+          "id": "BOOKMARK-COLLECTIONS",
+          "file": "specifications/scenarios/bookmark-collections.json"
+        }
+      ],
+      "implementations": {
+        "nuxt": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Implement collection ownership, visibility and atomic primary bookmark membership.",
+            "Reuse unfiltered bookmark compatibility and read-only readiness."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        },
+        "rust": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Implement collection ownership, visibility and atomic primary bookmark membership.",
+            "Reuse unfiltered bookmark compatibility and read-only readiness."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        },
+        "go": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Implement collection ownership, visibility and atomic primary bookmark membership.",
+            "Reuse unfiltered bookmark compatibility and read-only readiness."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        }
+      },
+      "sharedDependencies": [
+        "specifications/requirements/bookmark-collections.md",
+        "specifications/scenarios/bookmark-collections.json",
+        "specifications/requirements/bookmark-collections-schema-catalog.json"
+      ],
+      "clientScope": {
+        "state": "required",
+        "reason": "Web and Flutter render collection state and filter the existing bookmarks view."
+      },
+      "clients": {
+        "nuxtWeb": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Adopt collection management and filtering while preserving unfiltered bookmarks."
+          ],
+          "sourceFiles": [],
+          "evidence": [],
+          "testFiles": []
+        },
+        "flutter": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Adopt collection management and filtering while preserving unfiltered bookmarks."
+          ],
+          "sourceFiles": [],
+          "evidence": [],
+          "testFiles": []
+        }
+      }
     }
   ],
   "sourceAudits": [
@@ -22018,7 +22105,7 @@
     {
       "source": {
         "path": "specifications/requirements/two-factor-schema-catalog.json",
-        "sha256": "8abf9dbcd8c304472275f4ac48b3b5d454c8d2d7c1bdce7b7b50b1bc3d86dd4f"
+        "sha256": "b649ba1b25db14b61d87576e3ebbddfa78faf13aec0d143f3dc946223d3b8d1c"
       },
       "copies": {
         "rust": "contracts/requirements/two-factor-schema-catalog.json",
@@ -22287,7 +22374,7 @@
     {
       "source": {
         "path": "specifications/requirements/media-schema-catalog.json",
-        "sha256": "7d3a4bf5ef97b7f967b8d6473362333251fe8ac473bf1243e2f25807a7efdb64"
+        "sha256": "01e1316d9348a6222fd453fa4c302a73148d59bb42a3db8058ef3046bdc12941"
       },
       "copies": {
         "rust": "contracts/requirements/media-schema-catalog.json",
@@ -22297,7 +22384,7 @@
     {
       "source": {
         "path": "specifications/requirements/user-settings-schema-catalog.json",
-        "sha256": "d128b786de40da26ae32cd38a768bd111f91796e2b09464521254dd047d6ab8d"
+        "sha256": "5d30ccb1086aa2cb4001bbfab8b46bceb0da462311788408c82488f793f53e25"
       },
       "copies": {
         "rust": "contracts/requirements/user-settings-schema-catalog.json",
@@ -22318,7 +22405,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-conversation-schema-catalog.json",
-        "sha256": "37720d796a532f5132a9ee69d86785b11f0c05d1025f204c3009f13e07c620bf"
+        "sha256": "05a42f249e1975f6212820d2acf8e21be1429679b63b356f08fe5a8af66c394f"
       },
       "copies": {
         "rust": "contracts/requirements/ai-conversation-schema-catalog.json",
@@ -23011,7 +23098,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-skill-schema-catalog.json",
-        "sha256": "1bfe63b00bcf65e72ca89f1da6f44c1c7aeafa23b6f124c454a5c638e71f8684"
+        "sha256": "83513734a93d275297ced78a1e0568455062057ae01f2ec6c53557c542d2cccb"
       },
       "copies": {
         "rust": "contracts/requirements/ai-skill-schema-catalog.json",
@@ -25527,7 +25614,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-user-provider-schema-catalog.json",
-        "sha256": "aa44f5a9e6420adc31ff648c25fb9ceaacdd96769ec2b1ff70226305063a3cf0"
+        "sha256": "68ee0afa48da05020d957f6cb661a50d2831f82019aa0b44902119599c2e592e"
       },
       "copies": {
         "go": "contracts/requirements/ai-user-provider-schema-catalog.json",
@@ -25571,7 +25658,7 @@
     {
       "source": {
         "path": "specifications/requirements/direct-message-extras-schema-catalog.json",
-        "sha256": "9fc5b3b6243d386883b56398c3b8fef8978a2e22abce3baae08d9136bc000263"
+        "sha256": "a80f451f9ebe2987c9d934a4882509603a58e67c6bcb767ddc8ebf23cfe9dda6"
       },
       "copies": {
         "go": "contracts/requirements/direct-message-extras-schema-catalog.json",
@@ -25725,7 +25812,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-polls-schema-catalog.json",
-        "sha256": "cc9c514d4086b084ea2c17ac2736314397d5118530fec6d9ea36dc7f6b975967"
+        "sha256": "2e713100e775c8e39bae69b71ecd13d5b60b8758df5175735332bb44caa36190"
       },
       "copies": {
         "go": "contracts/requirements/post-polls-schema-catalog.json",
@@ -25769,7 +25856,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-drafts-schema-catalog.json",
-        "sha256": "c78ca6b077363d3263267e4fc44884f6c71f6657bd4bfbd77a2283817d67f64d"
+        "sha256": "874a1e56d4d8c0656c8cf39a848401bce1a8ef9ac2b4dc1497221e776da89266"
       },
       "copies": {
         "go": "contracts/requirements/post-drafts-schema-catalog.json",
@@ -25813,7 +25900,7 @@
     {
       "source": {
         "path": "specifications/requirements/profile-pinned-post-schema-catalog.json",
-        "sha256": "64eda1c7312a79e1aaa784b8dbfbeed88c7596bd9c5e1b90152493296b354d4c"
+        "sha256": "3ed2c551223b08c3aefdaa49c0d68c35af8d6026e9834a369f6a11ff1bb6afd3"
       },
       "copies": {
         "go": "contracts/requirements/profile-pinned-post-schema-catalog.json",
@@ -25857,7 +25944,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-markdown-schema-catalog.json",
-        "sha256": "5062d63cce0d95fdaaae4017dfc240bbaf832eb9dc5efbc9d472ea3ded03ca79"
+        "sha256": "4d698c429d4801153e3af2aa787227bda03200d240a50414d613fcfb267a81b3"
       },
       "copies": {
         "go": "contracts/requirements/post-markdown-schema-catalog.json",
@@ -25989,7 +26076,7 @@
     {
       "source": {
         "path": "specifications/requirements/passkey-auth-schema-catalog.json",
-        "sha256": "13ff05453be2d4b8a96c757dc7d59fec74c8634507d240c7b73a2846e78f12bd"
+        "sha256": "eb6f1c8b8bd13f48815e2b0acddb2d3d4d8a2d2b921548a36053fcc19a383aa0"
       },
       "copies": {
         "go": "contracts/requirements/passkey-auth-schema-catalog.json",
@@ -26033,7 +26120,7 @@
     {
       "source": {
         "path": "specifications/requirements/github-oauth-schema-catalog.json",
-        "sha256": "f92c4881d253a1662f28686649d896f81f79934eccee94bd8c36dc60c8063ddb"
+        "sha256": "e355366d9b7c7de65377992a93d8811dd427f445a3cae59fbd45f110772fb08b"
       },
       "copies": {
         "go": "contracts/requirements/github-oauth-schema-catalog.json",
@@ -26127,6 +26214,39 @@
         "go": "contracts/scenarios/b0-1-rate-limit.json",
         "rust": "contracts/scenarios/b0-1-rate-limit.json",
         "flutter": "contracts/scenarios/b0-1-rate-limit.json"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/bookmark-collections.md",
+        "sha256": "a09eaccc4bef27bdf5d82fc7d28ac801437a8cfdad4b01f425e7bf1e9bef584c"
+      },
+      "copies": {
+        "go": "contracts/requirements/bookmark-collections.md",
+        "rust": "contracts/requirements/bookmark-collections.md",
+        "flutter": "contracts/requirements/bookmark-collections.md"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/scenarios/bookmark-collections.json",
+        "sha256": "20cd3bb30fb098c825813fc218ac39ac4afe36b768a926c3cc04fbf88bb432c0"
+      },
+      "copies": {
+        "go": "contracts/scenarios/bookmark-collections.json",
+        "rust": "contracts/scenarios/bookmark-collections.json",
+        "flutter": "contracts/scenarios/bookmark-collections.json"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/bookmark-collections-schema-catalog.json",
+        "sha256": "eb37893546e3764d20a1ccc29c653ced45e8670e8a1ee5bdc545b900c241c9cc"
+      },
+      "copies": {
+        "go": "contracts/requirements/bookmark-collections-schema-catalog.json",
+        "rust": "contracts/requirements/bookmark-collections-schema-catalog.json",
+        "flutter": "contracts/requirements/bookmark-collections-schema-catalog.json"
       }
     }
   ],

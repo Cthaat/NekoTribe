@@ -885,6 +885,64 @@ CONSTRAINT ck_github_oauth_flow_status CHECK (status IN ('pending','checking','v
         "sql": "CREATE INDEX idx_github_oauth_flow_expiry ON n_github_oauth_flows (expires_at)"
       }
     ]
+  },
+  {
+    "id": "bookmark-collections",
+    "steps": [
+      {
+        "id": "t28-bookmark-collections",
+        "kind": "table",
+        "name": "N_BOOKMARK_COLLECTIONS",
+        "sql": `CREATE TABLE n_bookmark_collections (
+collection_id NUMBER(19) PRIMARY KEY,
+owner_id NUMBER(10) NOT NULL,
+name VARCHAR2(40 CHAR) NOT NULL,
+description VARCHAR2(160 CHAR),
+icon_key VARCHAR2(24) DEFAULT 'bookmark' NOT NULL,
+sort_order NUMBER(10) DEFAULT 0 NOT NULL,
+created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+CONSTRAINT fk_bm_coll_owner FOREIGN KEY (owner_id) REFERENCES n_users(user_id) ON DELETE CASCADE,
+CONSTRAINT ck_bm_coll_icon CHECK (icon_key IN ('bookmark','sparkles','code','book','heart','folder')),
+CONSTRAINT uk_bm_coll_owner_name UNIQUE (owner_id, name)
+)`
+      },
+      {
+        "id": "t28-bookmark-collection-items",
+        "kind": "table",
+        "name": "N_BOOKMARK_COLLECTION_ITEMS",
+        "sql": `CREATE TABLE n_bookmark_collection_items (
+collection_id NUMBER(19) NOT NULL,
+post_id NUMBER(15) NOT NULL,
+owner_id NUMBER(10) NOT NULL,
+added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+CONSTRAINT pk_bm_coll_item PRIMARY KEY (collection_id, post_id),
+CONSTRAINT fk_bm_item_coll FOREIGN KEY (collection_id) REFERENCES n_bookmark_collections(collection_id) ON DELETE CASCADE,
+CONSTRAINT fk_bm_item_post FOREIGN KEY (post_id) REFERENCES n_posts(post_id) ON DELETE CASCADE,
+CONSTRAINT fk_bm_item_owner FOREIGN KEY (owner_id) REFERENCES n_users(user_id) ON DELETE CASCADE
+)`
+      },
+      {
+        "id": "t28-bookmark-collection-sequence",
+        "kind": "sequence",
+        "name": "SEQ_BOOKMARK_COLLECTION_ID",
+        "targetTable": "N_BOOKMARK_COLLECTIONS",
+        "targetColumn": "COLLECTION_ID",
+        "sql": "CREATE SEQUENCE seq_bookmark_collection_id START WITH 1 INCREMENT BY 1 NOCACHE NOCYCLE"
+      },
+      {
+        "id": "t28-bm-coll-owner-idx",
+        "kind": "index",
+        "name": "IDX_BM_COLL_OWNER",
+        "sql": "CREATE INDEX idx_bm_coll_owner ON n_bookmark_collections (owner_id, sort_order, collection_id)"
+      },
+      {
+        "id": "t28-bm-item-owner-post-idx",
+        "kind": "index",
+        "name": "IDX_BM_ITEM_OWNER_POST",
+        "sql": "CREATE INDEX idx_bm_item_owner_post ON n_bookmark_collection_items (owner_id, post_id, collection_id)"
+      }
+    ]
   }
 ];
 definitions.find(feature => feature.id === 'moderation').steps.push(...moderationSettings.map(setting => ({

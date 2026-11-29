@@ -571,6 +571,38 @@ COMMENT ON COLUMN n_post_bookmarks.post_id IS '帖子ID';
 COMMENT ON COLUMN n_post_bookmarks.user_id IS '用户ID';
 COMMENT ON COLUMN n_post_bookmarks.created_at IS '创建时间';
 
+CREATE TABLE n_bookmark_collections (
+collection_id NUMBER(19) PRIMARY KEY,
+owner_id NUMBER(10) NOT NULL,
+name VARCHAR2(40 CHAR) NOT NULL,
+description VARCHAR2(160 CHAR),
+icon_key VARCHAR2(24) DEFAULT 'bookmark' NOT NULL,
+sort_order NUMBER(10) DEFAULT 0 NOT NULL,
+created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+CONSTRAINT fk_bm_coll_owner FOREIGN KEY (owner_id) REFERENCES n_users(user_id) ON DELETE CASCADE,
+CONSTRAINT ck_bm_coll_icon CHECK (icon_key IN ('bookmark','sparkles','code','book','heart','folder')),
+CONSTRAINT uk_bm_coll_owner_name UNIQUE (owner_id, name)
+);
+
+CREATE TABLE n_bookmark_collection_items (
+collection_id NUMBER(19) NOT NULL,
+post_id NUMBER(15) NOT NULL,
+owner_id NUMBER(10) NOT NULL,
+added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+CONSTRAINT pk_bm_coll_item PRIMARY KEY (collection_id, post_id),
+CONSTRAINT fk_bm_item_coll FOREIGN KEY (collection_id) REFERENCES n_bookmark_collections(collection_id) ON DELETE CASCADE,
+CONSTRAINT fk_bm_item_post FOREIGN KEY (post_id) REFERENCES n_posts(post_id) ON DELETE CASCADE,
+CONSTRAINT fk_bm_item_owner FOREIGN KEY (owner_id) REFERENCES n_users(user_id) ON DELETE CASCADE
+);
+
+CREATE SEQUENCE seq_bookmark_collection_id START WITH 1 INCREMENT BY 1 NOCACHE NOCYCLE;
+
+CREATE INDEX idx_bm_coll_owner ON n_bookmark_collections (owner_id, sort_order, collection_id);
+
+CREATE INDEX idx_bm_item_owner_post ON n_bookmark_collection_items (owner_id, post_id, collection_id);
+
+
 
 -- 4.14 评论主表
 CREATE TABLE n_comments (
