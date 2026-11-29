@@ -13,6 +13,7 @@ import '../../../shared/theme/tokens.dart';
 import '../../../shared/widgets/responsive.dart';
 import '../../../shared/widgets/status_views.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
+import '../../search/presentation/global_search_results.dart';
 import '../../users/presentation/user_discovery_results.dart';
 import '../domain/post_models.dart';
 import 'post_card.dart';
@@ -322,6 +323,18 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         scrolledUnderElevation: 0,
         leading: _searchLeading(context),
         titleSpacing: 0,
+        actions: [
+          if (globalSearchEnabled)
+            TextButton(
+              onPressed: _controller.text.isEmpty
+                  ? null
+                  : () => context.push(
+                      '/discover/results',
+                      extra: _controller.text,
+                    ),
+              child: Text(l10n.t('search.global')),
+            ),
+        ],
         title: AnimatedContainer(
           duration: AppMotion.resolve(context, AppMotion.fast),
           curve: AppMotion.glideCurve,

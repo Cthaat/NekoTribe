@@ -1,0 +1,241 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nekotribe/core/auth/token_store.dart';
+import 'package:nekotribe/core/config/app_config.dart';
+import 'package:nekotribe/core/network/api_client.dart';
+import 'package:nekotribe/features/search/data/global_search_api.dart';
+import 'package:nekotribe/features/search/domain/global_search_page.dart';
+import 'package:nekotribe/features/search/presentation/global_search_results.dart';
+import 'package:nekotribe/shared/i18n/app_localizations.dart';
+import 'package:nekotribe/shared/providers/providers.dart';
+import 'package:nekotribe/shared/widgets/status_views.dart';
+
+const _cursor = 'eyJvcGFxdWUiOjF9.Xyz_-';
+const _query = '猫%_\\';
+const _label = '🐈Cat猫CAT';
+
+Map<String, Object?> _hit(String id, String label) => {
+  'id': id,
+  'label': label,
+  'highlights': [
+    if (label == _label) ...[
+      {'start': 1, 'end': 4},
+      {'start': 5, 'end': 8},
+    ],
+  ],
+};
+
+Map<String, Object?> _page({
+  String? cursor,
+  bool empty = false,
+  bool next = false,
+}) => {
+  'code': 200,
+  'message': 'OK',
+  'data': {
+    'sections': {
+      'posts': [if (!empty && !next) _hit('2', _label)],
+      'users': [if (next) _hit('2', 'Cat account')],
+      'groups': [if (next) _hit('7', 'Cat group')],
+      'tags': [if (next) _hit('cat', 'cat')],
+    },
+    'counts': {
+      for (final section in SearchSection.values) section.name: empty ? 0 : 1,
+    },
+  },
+  'meta': {'limit': 20, 'next_cursor': cursor},
+};
+
+class _Store extends TokenStore {
+  @override
+  Future<TokenPair?> read() async => null;
+
+  @override
+  Future<String> deviceFingerprint() async => 'fixture';
+}
+
+typedef _Reply = ({int status, Object? body});
+
+class _Fixture {
+  _Fixture(this.reply) {
+    final dio = Dio();
+    client = ApiClient(
+      config: const AppConfig(
+        apiBaseUrl: 'https://example.test',
+        wsBaseUrl: 'wss://example.test',
+        storageBaseUrl: 'https://example.test',
+      ),
+      tokenStore: store,
+      dio: dio,
+    );
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) async {
+          calls.add(options);
+          final response = await reply(options);
+          handler.resolve(
+            Response<Object?>(
+              requestOptions: options,
+              statusCode: response.status,
+              data: response.body,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  final Future<_Reply> Function(RequestOptions) reply;
+  final calls = <RequestOptions>[];
+  final store = _Store();
+  late final ApiClient client;
+
+  Widget screen() => ProviderScope(
+    overrides: [
+      tokenStoreProvider.overrideWithValue(store),
+      apiClientProvider.overrideWithValue(client),
+    ],
+    child: const MaterialApp(
+      locale: Locale('en'),
+      supportedLocales: AppLocalizations.supported,
+      localizationsDelegates: [
+        AppLocalizationsDelegate(),
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      home: GlobalSearchResults(query: _query),
+    ),
+  );
+}
+
+void main() {
+  test(
+    'adapter preserves literal input, cursor and scalar highlight boundaries',
+    () async {
+      final fixture = _Fixture(
+        (_) async => (status: 200, body: _page(cursor: _cursor)),
+      );
+      addTearDown(fixture.client.dispose);
+      final api = GlobalSearchApi(fixture.client);
+      final page = await api.search(_query);
+      await api.search(_query, cursor: page.nextCursor);
+      expect(fixture.calls.first.path, '/api/v2/search');
+      expect(fixture.calls.first.method, 'GET');
+      expect(fixture.calls.first.queryParameters, {
+        'q': _query,
+        'type': 'all',
+        'limit': 20,
+      });
+      expect(fixture.calls.last.queryParameters, {
+        'q': _query,
+        'type': 'all',
+        'limit': 20,
+        'cursor': _cursor,
+      });
+      expect(fixture.calls.first.headers.containsKey('Authorization'), isFalse);
+      expect(page.sections[SearchSection.posts]!.single.parts, [
+        (text: '🐈', matched: false),
+        (text: 'Cat', matched: true),
+        (text: '猫', matched: false),
+        (text: 'CAT', matched: true),
+      ]);
+      final invalid = _page()..['meta'] = {'limit': 20};
+      expect(
+        () => GlobalSearchPage.fromEnvelope(invalid, limit: 20),
+        throwsFormatException,
+      );
+    },
+  );
+
+  testWidgets(
+    'continuation failure retains rows and retries the same opaque cursor',
+    (tester) async {
+      var remainingFailures = 1;
+      final fixture = _Fixture((options) async {
+        if (!options.queryParameters.containsKey('cursor')) {
+          return (status: 200, body: _page(cursor: _cursor));
+        }
+        if (remainingFailures-- > 0) {
+          return (
+            status: 503,
+            body: {'code': 50301, 'message': 'Unavailable', 'data': null},
+          );
+        }
+        return (status: 200, body: _page(next: true));
+      });
+      await tester.pumpWidget(fixture.screen());
+      await tester.pumpAndSettle();
+      expect(find.text(_label, findRichText: true), findsOneWidget);
+      await tester.tap(find.text('Load more'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ErrorView), findsOneWidget);
+      expect(find.text(_label, findRichText: true), findsOneWidget);
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      for (final label in ['Cat account', 'Cat group', 'cat']) {
+        final tile = find.text(label, findRichText: true);
+        await tester.scrollUntilVisible(
+          tile,
+          120,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(tile, findsOneWidget);
+      }
+      expect(fixture.calls.map((c) => c.queryParameters['cursor']), [
+        null,
+        _cursor,
+        _cursor,
+      ]);
+      expect(find.text('Load more'), findsNothing);
+    },
+  );
+
+  testWidgets('first-page retry transitions from error to empty', (
+    tester,
+  ) async {
+    var retry = false;
+    final fixture = _Fixture(
+      (_) async => retry
+          ? (status: 200, body: _page(empty: true))
+          : (
+              status: 503,
+              body: {'code': 50301, 'message': 'Unavailable', 'data': null},
+            ),
+    );
+    await tester.pumpWidget(fixture.screen());
+    await tester.pumpAndSettle();
+    expect(find.byType(ErrorView), findsOneWidget);
+    retry = true;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('No results found'), findsOneWidget);
+  });
+
+  testWidgets(
+    'a changed viewer discards late results without replaying the search',
+    (tester) async {
+      final pending = Completer<_Reply>();
+      final fixture = _Fixture((_) => pending.future);
+      await tester.pumpWidget(fixture.screen());
+      await tester.pump();
+      expect(find.byType(LoadingView), findsOneWidget);
+      expect(fixture.calls, hasLength(1));
+      fixture.store.beginSessionChange();
+      pending.complete((status: 200, body: _page()));
+      await tester.pumpAndSettle();
+      expect(find.text(_label, findRichText: true), findsNothing);
+      expect(find.text(_query), findsNothing);
+      expect(
+        find.text('Your session changed. Go back to start a new search.'),
+        findsOneWidget,
+      );
+      expect(fixture.calls, hasLength(1));
+    },
+  );
+}
