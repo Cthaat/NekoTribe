@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "default": "225",
+  "versions": {
+    "225": {
+      "openapiSha256": "89129e18441d6fb580d6ddf675389d172c7635edd086385c7bf66c4c1f799dac",
+      "verifier": "23846fd8dd741a5e76f4d1a30d6bfb82022ba1db",
+      "stacks": {
+        "nuxt": {
+          "source": "23846fd8dd741a5e76f4d1a30d6bfb82022ba1db",
+          "manifestSha256": "4ba4bd21b57b207b2a50d81d9b83a464ba63e2bc2b576f3a600997ee1e2c5ff6",
+          "shared": 401
+        },
+        "go": {
+          "source": "b76b612ba839f761ca3b4b945ffce1925fb82ed5",
+          "manifestSha256": "c36401ef22c30bdd96ced8812b83e6d6d9e46ce37b7afff982dc6baf2049ef1c",
+          "shared": 401
+        },
+        "rust": {
+          "source": "e7d37fc850615f9edf01f59f667e4f88318d3f6d",
+          "manifestSha256": "c36401ef22c30bdd96ced8812b83e6d6d9e46ce37b7afff982dc6baf2049ef1c",
+          "shared": 401
+        },
+        "flutter": {
+          "source": "91648270955e94d9072c9240dfbe8f71693573ca",
+          "manifestSha256": "491bb82d36ff632b29997e28953fcac15f10dbff66e4e60250d1d594474b033f",
+          "shared": 282
+        }
+      }
+    },
+    "230": {
+      "openapiSha256": "547f05c11a14f0a4bdce4985f20672a84e591db469ac44b3da21a98faabb37ac",
+      "verifier": "9adf2cba12f92847eabfd83844dcda587a0e210a",
+      "stacks": {
+        "nuxt": {
+          "source": "9adf2cba12f92847eabfd83844dcda587a0e210a",
+          "manifestSha256": "d0389faf9c1d1cdb25803128130ab5c8a27cf17130644f83df9926a36e2c9f58",
+          "shared": 404
+        },
+        "go": {
+          "source": "d8935793be6f9612a7ec313287b12957e9b1de33",
+          "manifestSha256": "602ffa8b82947b801c3ceec8c90156c3cc474530751fe76166fbf7a827ea4220",
+          "shared": 404
+        },
+        "rust": {
+          "source": "a2012032388367b1cb520482e21022bc414051f3",
+          "manifestSha256": "602ffa8b82947b801c3ceec8c90156c3cc474530751fe76166fbf7a827ea4220",
+          "shared": 404
+        },
+        "flutter": {
+          "source": "4b3755452ddaa25ede91ceaa80676616cf322e0b",
+          "manifestSha256": "a2f474500278de5261be38ba549236f9a4619c47668972480709dfedf2bc9bad",
+          "shared": 285
+        }
+      }
+    }
+  }
+}
