@@ -62,9 +62,12 @@ func (s OracleSessions) purgePostRevisions(ctx context.Context, cfg postRevision
 // EraseApprovedPostBody is for an already-authorized management transaction.
 // Its caller owns authorization and the commit. The post lock serializes it
 // with ordinary edits, and the revision counter survives the erasure.
-func EraseApprovedPostBody(ctx context.Context, tx *sql.Tx, id int64) error {
-	cfg, _ := ctx.Value(postRevisionsContext{}).(postRevisionsConfig)
+func EraseApprovedPostBody(ctx context.Context, tx *sql.Tx, config RefreshConfig, id int64) error {
+	cfg := config.postRevisions
 	cfg.enabled = true
+	if config.bookmarkCatalog != nil {
+		ctx = context.WithValue(ctx, bookmarkCatalogContext{}, config.bookmarkCatalog)
+	}
 	var found int64
 	post := sql.Named("post_id", id)
 	err := tx.QueryRowContext(ctx, `SELECT post_id FROM n_posts WHERE post_id=:post_id FOR UPDATE`, post).Scan(&found)
