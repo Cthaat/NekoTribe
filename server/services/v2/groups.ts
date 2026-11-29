@@ -680,10 +680,18 @@ async function v2LockGroupMediaUrls(
         continue;
       }
     }
+    // Resolve a generated preview alias to its owner before locking the media row.
+    if (key && process.env.NEKO_MEDIA_DRAFT_COMPILED === '1') {
+      const owner = variantOwner(key);
+      if (key.startsWith('private/') || key.startsWith('temp/') ||
+          (key.startsWith('posts/b13/') && !multipartPublicKey(key))) v2BadRequest(missingMessage);
+      if (multipartPublicKey(key) || groupImageKey.test(owner)) { targets.set(index,key); continue; }
+    }
     if (key && groupImageKey.test(key)) targets.set(index, key);
   }
 
-  const keys = [...new Set(targets.values())];
+  const enabled = process.env.NEKO_MEDIA_DRAFT_COMPILED === '1';
+  const keys = [...new Set([...targets.values()].map(key => enabled ? variantOwner(key) : key))];
   const assets: { id: number; key: string }[] = [];
   for (let i = 0; i < keys.length; i += 2) {
     const rows = await v2Rows(connection, mediaReferences.lookupGroupImages, {
@@ -701,10 +709,21 @@ async function v2LockGroupMediaUrls(
   const lockedUrls = new Map<string, string>();
   assets.sort((a, b) => a.id - b.id);
   for (const { id, key } of assets) {
-    const locked = await v2One(connection, mediaReferences.lockGroupImage, { media_id: id, storage_key: key });
+    const locked = await v2One(connection, enabled
+      ? 'SELECT * FROM n_media_assets WHERE media_id=:media_id AND storage_key=:storage_key FOR UPDATE'
+      : mediaReferences.lockGroupImage, { media_id: id, storage_key: key });
     const url = v2StringOrNull(locked?.PUBLIC_URL);
     if (!url) v2BadRequest(missingMessage);
     lockedUrls.set(key, url);
+    if (enabled) {
+      if ((locked?.ACCESS_SCOPE && locked.ACCESS_SCOPE !== 'public') || locked?.STATUS !== 'ready') v2BadRequest(missingMessage);
+      const derivatives = ownedPreviewKeys(key);
+      if (derivatives && locked.MEDIUM_STORAGE_KEY === derivatives.medium && locked.THUMBNAIL_URL &&
+          managedPublicUrlToStorageKey(String(locked.THUMBNAIL_URL)) === derivatives.thumb) {
+        lockedUrls.set(derivatives.thumb,url);
+        lockedUrls.set(derivatives.medium,url);
+      }
+    }
   }
   return urls.map((url, index) => {
     const key = targets.get(index);
@@ -2466,3 +2485,4 @@ export async function v2AuditLogs(
   })));
   return v2Ok(logs, 'success', v2PageMeta(page.page, page.page_size, v2Number(rows[0]?.TOTAL)));
 }
+import { multipartPublicKey, variantOwner, ownedPreviewKeys } from '../../storage/variant-keys';

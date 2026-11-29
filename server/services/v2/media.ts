@@ -5,10 +5,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { classifyMultipartPartsByFilename, StorageHttpError } from '~/server/storage/http';
 import type oracledb from 'oracledb';
+import { ownedPreviewKeys } from '~/server/storage/variant-keys';
 import mediaDelete from '../../../specifications/requirements/media-delete-references.json';
 import { referencedByDirectMessage } from './direct-media-links';
 import {
   deleteStorageReference,
+  buildPublicUrlForKey,
+  managedPublicUrlToStorageKey,
   ensureStorageTempDir,
   STORAGE_MEDIA_MAX_SIZE,
   storePostMediaFile
@@ -97,7 +100,11 @@ async function v2UploadMultipartMedia(
       try { await v2One(connection, 'SELECT access_scope FROM n_media_assets WHERE 1=0'); }
       catch { mediaStorageUnavailable(); }
     }
-    storedMedia = await storePostMediaFile(auth.userId, file, privateScope);
+    const withPreviews = !privateScope && process.env.NEKO_MEDIA_DRAFT_COMPILED === '1' &&
+      await v2One(connection, 'SELECT COUNT(*) AS n FROM user_tab_columns WHERE table_name=\'N_MEDIA_ASSETS\' AND column_name IN (\'BLURHASH\',\'MEDIUM_STORAGE_KEY\')')
+        .then(row => Number(row?.N) === 2);
+    storedMedia = await storePostMediaFile(auth.userId, file, privateScope, withPreviews);
+    const preview = storedMedia.previews;
     databaseStarted = true;
     const mediaId = await v2NextId(connection, 'seq_media_id');
     if (!Number.isSafeInteger(mediaId) || mediaId <= 0) v2ServerError();
@@ -107,11 +114,11 @@ async function v2UploadMultipartMedia(
       INSERT INTO n_media_assets (
         media_id, owner_user_id, media_type, file_name, storage_key,
         public_url, file_size, mime_type, width, height, duration,
-        thumbnail_url, alt_text, description, status${privateScope ? ', access_scope' : ''}
+        thumbnail_url, alt_text, description, status${privateScope ? ', access_scope' : ''}${preview ? ', blurhash, medium_storage_key' : ''}
       ) VALUES (
         :media_id, :owner_user_id, :media_type, :file_name, :storage_key,
         :public_url, :file_size, :mime_type, :width, :height, :duration,
-        :thumbnail_url, :alt_text, :description, 'ready'${privateScope ? ', :access_scope' : ''}
+        :thumbnail_url, :alt_text, :description, 'ready'${privateScope ? ', :access_scope' : ''}${preview ? ', :blurhash, :medium_key' : ''}
       )
     `, {
       media_id: mediaId, owner_user_id: auth.userId,
@@ -122,6 +129,7 @@ async function v2UploadMultipartMedia(
       duration: storedMedia.metadata.duration, thumbnail_url: privateScope ? null : storedMedia.thumbnailUrl,
       alt_text: altText,
       description,
+      ...(preview ? {blurhash:preview.blurhash, medium_key:preview.medium.key} : {}),
       ...(privateScope ? {access_scope: privateScope} : {})
     }, false).catch((error: unknown) => {
       if (privateScope && typeof error === 'object' && error !== null && (
@@ -150,6 +158,9 @@ async function v2UploadMultipartMedia(
       catch { rollbackConfirmed = false; }
     }
     if (storedMedia && !commitAttempted && rollbackConfirmed) {
+      for (const derivative of [storedMedia.previews?.thumb, storedMedia.previews?.medium]) {
+        if (derivative) await deleteStorageReference({storageKey:derivative.key}).catch(() => console.warn('owned preview cleanup pending'));
+      }
       try { await deleteStorageReference({storageKey: storedMedia.key}); }
       catch { console.warn('media upload object cleanup unavailable'); }
     }
@@ -197,7 +208,7 @@ export async function v2DeleteMedia(
   const row = await (async () => {
     try {
       const asset = await v2One(connection, `
-        SELECT storage_key, public_url, thumbnail_url FROM n_media_assets
+        SELECT ${process.env.NEKO_MEDIA_DRAFT_COMPILED === '1' ? '*' : 'storage_key, public_url, thumbnail_url'} FROM n_media_assets
         WHERE media_id = :media_id AND owner_user_id = :user_id FOR UPDATE
       `, binds);
       if (!asset) v2NotFound('媒体不存在');
@@ -205,6 +216,19 @@ export async function v2DeleteMedia(
       // A fresh read after acquiring the lock sees references committed by other writers.
       const reference = await v2One(connection, mediaDelete.checkReferences, { media_id: mediaId });
       if (reference || await referencedByDirectMessage(connection,mediaId)) v2Conflict('媒体正在使用');
+      const derivatives = [
+        v2StringOrNull(asset.MEDIUM_STORAGE_KEY),
+        asset.THUMBNAIL_URL ? managedPublicUrlToStorageKey(String(asset.THUMBNAIL_URL)) : null
+      ];
+      for (const key of process.env.NEKO_MEDIA_DRAFT_COMPILED === '1' ? derivatives : []) {
+        if (!key?.startsWith('posts/')) continue;
+        // Apply the existing group/post URL and alias rules to each derivative.
+        const referenceSql = mediaDelete.checkReferences.replace('FROM n_media_assets asset',
+          'FROM (SELECT media_id, :variant_key AS storage_key, :variant_url AS public_url, thumbnail_url FROM n_media_assets) asset');
+        if (await v2One(connection,referenceSql,{media_id:mediaId,variant_key:key,variant_url:buildPublicUrlForKey(key)})) {
+          v2Conflict('媒体正在使用');
+        }
+      }
 
       const deleted = await v2Execute(connection, `
         DELETE FROM n_media_assets WHERE media_id = :media_id AND owner_user_id = :user_id
@@ -223,9 +247,19 @@ export async function v2DeleteMedia(
     storageKey: v2StringOrNull(row.STORAGE_KEY),
     publicUrl: v2StringOrNull(row.PUBLIC_URL)
   });
-  await deleteStorageReference({
-    publicUrl: v2StringOrNull(row.THUMBNAIL_URL)
-  });
+  const medium = v2StringOrNull(row.MEDIUM_STORAGE_KEY);
+  const thumbnail = v2StringOrNull(row.THUMBNAIL_URL);
+  const owned = ownedPreviewKeys(String(row.STORAGE_KEY));
+  if (medium || row.BLURHASH || (owned && thumbnail && managedPublicUrlToStorageKey(thumbnail) === owned.thumb)) {
+    if (!owned || medium !== owned.medium || !thumbnail || managedPublicUrlToStorageKey(thumbnail) !== owned.thumb) {
+      console.warn('media derivative ownership requires reconciliation', {mediaId});
+      return v2Ok(null,'media deleted');
+    }
+    await deleteStorageReference({storageKey:owned.thumb});
+    await deleteStorageReference({storageKey:medium});
+  } else {
+    await deleteStorageReference({publicUrl:thumbnail});
+  }
 
   return {
     code: 200,

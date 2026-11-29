@@ -100,4 +100,5 @@ export interface StoredManagedMedia extends StoredManagedFile {
   mediaType: ManagedMediaType;
   metadata: FileMetadata;
   thumbnailUrl: string | null;
+  previews?: {thumb:StoredObject; medium:StoredObject; blurhash:string} | null;
 }

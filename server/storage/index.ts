@@ -8,6 +8,7 @@ import ffprobe from 'ffprobe-static';
 import { getStorageConfig } from './config';
 import { pcmWaveDuration, probeRichMedia } from './media-probe';
 import { StorageHttpError } from './http';
+import { renderPreviews } from './media-previews';
 import { LocalStorageProvider } from './providers/local';
 import {ensureLocalStorageDirectory, normalizeLocalStorageKey, reservedStoragePrefix} from './local-path';
 import { S3StorageProvider } from './providers/s3';
@@ -15,6 +16,8 @@ import type {
   FileMetadata,
   ManagedMediaType,
   StorageProvider,
+  StorageSaveInput,
+  StoredObject,
   StoredManagedFile,
   StoredManagedMedia,
   ValidatedAvatarFile,
@@ -231,7 +234,7 @@ function buildPostMediaStorageKey(
   );
 }
 
-function buildPublicUrlForKey(key: string): string {
+export function buildPublicUrlForKey(key: string): string {
   const config = getStorageConfig();
   const relativeUrl = `${config.publicBasePath}/${normalizeStorageKey(key)}`;
   const baseUrl = config.cdnBaseUrl || config.publicBaseUrl;
@@ -575,25 +578,76 @@ export async function storeValidatedAvatarFile(
 export async function storePostMediaFile(
   userId: number,
   file: File,
-  privateScope?: 'chat' | 'post'
+  privateScope?: 'chat' | 'post',
+  withPreviews = false
 ): Promise<StoredManagedMedia> {
   const provider = getProvider();
   const validated = await validateMediaFile(file);
   const publicKey = buildPostMediaStorageKey(userId, validated.mediaType, validated.extension);
-  const stored = await provider.saveFromPath({
+  const preview = !privateScope && withPreviews &&
+    ['image/png','image/jpeg'].includes(validated.mimeType)
+    ? await renderPreviews(file.filepath,path.dirname(file.filepath)) : null;
+  const original: StorageSaveInput = {
     key: privateScope ? `private/${privateScope}/${publicKey.slice('posts/'.length)}` : publicKey,
     visibility: privateScope ? 'private' : 'public',
     sourcePath: file.filepath,
     contentType: validated.mimeType
-  });
-
+  };
+  const { stored, variants } = preview
+    ? await storePreviewSet(provider, original, preview).catch(() => { throw new StorageHttpError(503,'媒体存储暂不可用'); })
+    : { stored: await provider.saveFromPath(original), variants: null };
   return {
     ...stored,
     originalName: validated.originalName,
     mediaType: validated.mediaType,
     metadata: validated.metadata,
-    thumbnailUrl: null
+    thumbnailUrl: variants?.thumb.url ?? null,
+    previews: variants
   };
+}
+
+async function storePreviewSet(
+  provider: StorageProvider,
+  original: StorageSaveInput,
+  preview: NonNullable<Awaited<ReturnType<typeof renderPreviews>>>
+) {
+  const owned: StoredObject[] = [];
+  const dir = await ensureLocalStorageDirectory(getStorageConfig().rootPath, 'temp/media-reconciliation');
+  const record = path.join(dir, randomUUID() + '.jsonl');
+  const journal = await fs.promises.open(record, 'wx', 0o600);
+  const append = async (entry: object) => {
+    await journal.writeFile(JSON.stringify(entry) + '\n');
+    await journal.sync();
+  };
+  const save = async (input: StorageSaveInput) => {
+    await append({ attempt: input.key });
+    const result = await provider.saveFromPath(input);
+    owned.push(result);
+    await append({ created: result.key });
+    return result;
+  };
+  let finished = false;
+  try {
+    await append({ provider: provider.type, store: process.env.STORAGE_S3_STORE_ID ?? null, original: original.key });
+    const stored = await save(original);
+    const thumb = await save({key: original.key + '.thumb.jpg', sourcePath: preview.thumb, contentType: 'image/jpeg'});
+    const medium = await save({key: original.key + '.medium.jpg', sourcePath: preview.medium, contentType: 'image/jpeg'});
+    finished = true;
+    return {stored, variants: {thumb, medium, blurhash: preview.blurhash}};
+  } catch {
+    // No Oracle work has started. Both providers create exclusively. Only a
+    // successful save proves ownership; preserve an unacknowledged PUT.
+    for (const item of owned.reverse()) {
+      try {
+        await provider.deleteObject(item.key);
+        await append({ removed: item.key });
+      } catch { console.warn('media cleanup pending', {record: path.basename(record)}); }
+    }
+    throw new StorageHttpError(503,'媒体存储暂不可用');
+  } finally {
+    await journal.close().catch(() => console.warn('media journal close pending', {record: path.basename(record)}));
+    if (finished) await fs.promises.unlink(record).catch(() => console.warn('media journal cleanup pending', {record: path.basename(record)}));
+  }
 }
 
 export async function discardUploadedFile(
