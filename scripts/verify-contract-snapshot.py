@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tarfile
@@ -18,6 +19,11 @@ STACKS = ("nuxt", "go", "rust", "flutter")
 RECORD = "scripts/fixtures/b11-offline-snapshots.json"
 DOCS = ("v2.openapi.json", "runtime-addresses.md")
 GATES = ("scripts/contracts.mjs", "scripts/parity.mjs")
+# Local imports of the two gates at both frozen verifier commits (other imports are node: builtins).
+GATE_MODULES = (*GATES, "scripts/lib/parity.mjs", "scripts/lib/ai-public-terms-catalog.mjs")
+RETAINED = {"nuxt": (), "go": ("contracts/.gitattributes", "contracts/public_terms.go",
+                               "contracts/schema_catalog.go"),
+            "rust": ("contracts/.gitattributes",), "flutter": ("contracts/.gitattributes",)}
 ENV = {**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1",
        "GIT_TERMINAL_PROMPT": "0"}
 
@@ -128,9 +134,9 @@ def source_pack(repo, stack, pin, ledger):
         for name in (*DOCS, "contracts.manifest.json"):
             entries["doc/" + name] = top[name]
     else:
-        # Other tracked files in contracts (notably Go embed source) are source, not pack inputs.
         top = "source.json" if stack == "flutter" else "manifest.json"
         selected = set(shared) | {"contracts/" + n for n in (*DOCS, top)}
+        exact_paths(set(entries), selected | set(RETAINED[stack]), stack + " source template")
         entries = {p: entries[p] for p in sorted(selected)}
     for p, entry in entries.items():
         require(entry.mode in ("100644", "100755"), f"{stack}: non-regular source: {p}")
@@ -152,9 +158,13 @@ def verify_stage(repo, stack, stage, openapi, expected):
     return raw, blobs(repo, raw.values())
 
 
-def export_source(repo, source, target, pack):
-    # Like the frozen four-tree script, read the trusted source archive. Omit all pack
-    # inputs up front so the source template cannot silently fill a missing staged file.
+def domains(stack):
+    return ("specifications", "doc") if stack == "nuxt" else ("contracts",)
+
+
+def export_source(repo, source, target, stack):
+    # Start with empty data roots. Historical doc archives are not verifier inputs.
+    # Only the exact non-data paths above may survive in these namespaces.
     target.mkdir()
     with tempfile.TemporaryFile() as archive:
         subprocess.run(["git", "-C", str(repo), "-c", "core.autocrlf=false", "archive", "--format=tar", source],
@@ -163,10 +173,50 @@ def export_source(repo, source, target, pack):
         with tarfile.open(fileobj=archive) as tar:
             for member in tar:
                 safe_path(member.name)
-                if member.name in pack:
+                if member.name.split("/")[0] in domains(stack) and member.name not in RETAINED[stack]:
                     continue
                 require(member.isdir() or member.isfile(), f"unsupported archive entry: {member.name}")
                 tar.extract(member, target, filter="data")
+
+
+def check_disk_file(root, path, entry, contents, label):
+    dest = root / path
+    mode = dest.lstat().st_mode
+    require(stat.S_ISREG(mode) and stat.S_IMODE(mode) == int(entry.mode[-3:], 8),
+            f"{label}: file type/mode: {path}")
+    require(dest.read_bytes() == contents[entry.blob], f"{label}: bytes: {path}")
+
+
+def verify_materialized(root, stack, entries, contents):
+    label = stack + " materialized"
+    expected_dirs = {str(parent) for path in entries for parent in Path(path).parents if parent != Path(".")}
+    files = set()
+    pending = list(domains(stack))
+    while pending:
+        path = pending.pop()
+        dest = root / path
+        if stat.S_ISDIR(dest.lstat().st_mode):
+            require(path in expected_dirs, f"{label}: extra directory: {path}")
+            pending.extend(sorted((p.relative_to(root).as_posix() for p in dest.iterdir()), reverse=True))
+        else:
+            files.add(path)
+    exact_paths(files, set(entries), label)
+    for path, entry in sorted(entries.items()):
+        check_disk_file(root, path, entry, contents, label)
+
+
+def pinned_files(repo, source, paths):
+    if not paths:
+        return {}, {}
+    entries = {}
+    for row in git(repo, "ls-tree", "-rz", source, "--", *paths).split(b"\0"):
+        if row:
+            header, path = row.split(b"\t", 1)
+            mode, kind, oid = header.decode("ascii").split()
+            require(kind == "blob" and mode in ("100644", "100755"), "non-regular pinned source")
+            entries[path.decode()] = Entry(mode, oid)
+    exact_paths(set(entries), set(paths), "pinned source")
+    return entries, blobs(repo, entries.values())
 
 
 def validate(repo, record_commit, version, stages):
@@ -204,24 +254,25 @@ def validate(repo, record_commit, version, stages):
         root = Path(tmp)
         for stack, (entries, contents) in packs.items():
             target = root / stack
-            export_source(repo, pins[stack]["source"], target, entries)
+            source = pins[stack]["source"]
+            export_source(repo, source, target, stack)
             for path, entry in entries.items():
                 dest = target / path
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 with dest.open("xb") as out:
                     out.write(contents[entry.blob])
                 dest.chmod(int(entry.mode[-3:], 8))
-            for path, entry in entries.items():
-                dest = target / path
-                require(dest.stat().st_mode & 0o777 == int(entry.mode[-3:], 8)
-                        and dest.read_bytes() == contents[entry.blob],
-                        f"{stack}: materialized file mismatch: {path}")
-        # Pin the complete scripts tree, including all transitive verifier modules.
+            retained, retained_bytes = pinned_files(repo, source, RETAINED[stack])
+            verify_materialized(target, stack, entries | retained, contents | retained_bytes)
         require(git(repo, "rev-parse", verifier + ":scripts") == git(repo, "rev-parse", authority + ":scripts"),
                 "verifier scripts tree differs from materialized source")
+        modules, module_bytes = pinned_files(repo, verifier, GATE_MODULES)
+        for path, entry in modules.items():
+            check_disk_file(root / "nuxt", path, entry, module_bytes, "exported verifier")
+        node_env = {k: v for k, v in os.environ.items() if k not in ("NODE_OPTIONS", "NODE_PATH")}
         for script in GATES:
             run = subprocess.run(["node", script, "check", "--workspace-root", ".."], cwd=root / "nuxt",
-                                 stdout=subprocess.PIPE, text=True, check=True)
+                                 env=node_env, stdout=subprocess.PIPE, text=True, check=True)
             report = json.loads(run.stdout)
             require(report["operations"] == int(version), f"{script}: operation count")
             receipt[Path(script).stem] = {k: report[k] for k in ("operations", "sharedFiles", "sha256")
