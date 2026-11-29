@@ -1589,6 +1589,10 @@
         "sha256": "9335ded9fb0293c43e44976d36be79b266851e7082f64939666f95e480c7bd3a"
       },
       {
+        "path": "server/handlers/unread-summary.get.ts",
+        "sha256": "ec61858fc72297b4ad9623c8c0a6f8ccf0777dbe3fbbb3a31834317fb37084f5"
+      },
+      {
         "path": "server/middleware/00-cors.ts",
         "sha256": "8db0de5ced423c205ef4d15f2877a90becfcae7bd8149459c033879f7dfa7b07"
       },
@@ -1598,7 +1602,7 @@
       },
       {
         "path": "server/middleware/auth.ts",
-        "sha256": "03a3dbe047e67d5a6e6677f092bfb14f0b3e5eb6514eb33c8639ca92f700c414"
+        "sha256": "096b02549fca2e9dae5ae4fea629bd695c251e9f8e5aade172ddf5387fd948db"
       },
       {
         "path": "server/middleware/rate-limit.ts",
@@ -1902,7 +1906,7 @@
       },
       {
         "path": "server/services/v2/moderation.ts",
-        "sha256": "62f538d1189787eb91308e9e7e6d89a9619cbe2a1f95dc439b8c8250b4ee1658"
+        "sha256": "9cb9b4130ff77e23d469b9f2fcce2dbae6629ae235471713561c26760ea032cf"
       },
       {
         "path": "server/services/v2/notifications.ts",
@@ -1951,6 +1955,14 @@
       {
         "path": "server/services/v2/recommendation-feedback.ts",
         "sha256": "155ebdfa11edea94ffbaa0e52bde8f19f29942487312c87beaa4da58dbdff592"
+      },
+      {
+        "path": "server/services/v2/unread-policy.ts",
+        "sha256": "c1d95df1c8cbb0f0f71d8aabb16732a6835a675af2f7116fdacbe50024d03755"
+      },
+      {
+        "path": "server/services/v2/unread-summary.ts",
+        "sha256": "7fa67a7a3f82ca0fdd3b6587be5fa32b7a5c429d4f7ae440a1c85e3e86f7762d"
       },
       {
         "path": "server/services/v2/user-avatar.ts",
@@ -21304,6 +21316,13 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-handlers-unread-summary.get.ts",
+      "source": "server/handlers/unread-summary.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.2 build-gated HTTP handler validates GET input and returns a private, no-store snapshot. Handler fixtures use substituted auth and database boundaries."
+    },
+    {
       "id": "SOURCE-server-middleware-00-cors.ts",
       "source": "server/middleware/00-cors.ts",
       "disposition": "unreviewed",
@@ -21315,7 +21334,7 @@
       "source": "server/middleware/auth.ts",
       "disposition": "unreviewed",
       "featureIds": [],
-      "reason": ""
+      "reason": "B1.2 gated GET retains 401 for confirmed inactive sessions and reports 503 for session store failures. The middleware fixture covers a failing close after both touch outcomes."
     },
     {
       "id": "SOURCE-server-middleware-rate-limit.ts",
@@ -21466,6 +21485,20 @@
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-unread-policy.ts",
+      "source": "server/services/v2/unread-policy.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.2 reads the live moderator list per request and rejects grants outside the platform allowlist. Cross-instance policy delivery and revocation await deployment evidence."
+    },
+    {
+      "id": "SOURCE-server-services-v2-unread-summary.ts",
+      "source": "server/services/v2/unread-summary.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.2 reads viewer eligibility and six counts in one Oracle statement and compares invite expiry at database wall-clock precision. Oracle and cross-backend acceptance are pending."
     },
     {
       "id": "SOURCE-server-services-v2-users.ts",
