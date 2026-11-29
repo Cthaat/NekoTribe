@@ -105,9 +105,14 @@ export async function requireModerationAccess(
 
 export async function hasPlatformModerationAccess(
   connection: oracledb.Connection,
-  userId: number
+  userId: number,
+  currentAccounts?: ReadonlySet<string>
 ): Promise<boolean> {
   const allowedAccounts = moderationAdminAccounts();
+  if (currentAccounts) {
+    if ([...currentAccounts].some(account => !allowedAccounts.has(account))) return false;
+    if (currentAccounts.size === 0) return false;
+  }
   if (allowedAccounts.size === 0) return false;
 
   const row = await v2One(
@@ -123,7 +128,9 @@ export async function hasPlatformModerationAccess(
   );
   const username = v2String(row?.USERNAME).toLowerCase();
   const email = v2String(row?.EMAIL).toLowerCase();
-  return allowedAccounts.has(username) || allowedAccounts.has(email);
+  return [username, email].some(account =>
+    allowedAccounts.has(account) && (!currentAccounts || currentAccounts.has(account))
+  );
 }
 
 function ensureValue<T extends readonly string[]>(

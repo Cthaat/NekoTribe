@@ -1,3 +1,5 @@
+import { readFile, stat } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
 import { getRequestURL, setResponseHeader, type H3Event } from 'h3';
 import oracledb, { type Connection } from 'oracledb';
 import { requireFeatureSchema } from '~/server/database/readiness';
@@ -30,6 +32,40 @@ function revisionQuery(event: H3Event) {
   return values;
 }
 
+async function currentReviewerAccounts(): Promise<ReadonlySet<string>> {
+  const path = process.env.NEKO_UNREAD_MODERATOR_ACCOUNTS_FILE;
+  const maxBytes = 64 * 1024;
+  try {
+    if (path && isAbsolute(path)) {
+      const file = await stat(path);
+      if (file.isFile() && file.size <= maxBytes) {
+        const text = await readFile(path, { encoding: 'utf8', signal: AbortSignal.timeout(1000) });
+        if (Buffer.byteLength(text) <= maxBytes && !text.includes('\0')) {
+          return new Set(text.split(',').map(account => account.trim().toLowerCase()).filter(Boolean));
+        }
+      }
+    }
+  } catch {
+    // Unavailable live policy grants no reviewer access.
+  }
+  return new Set();
+}
+
+async function canReviewTarget(connection: Connection, postId: number, userId: number): Promise<boolean> {
+  if (!await hasPlatformModerationAccess(connection, userId, await currentReviewerAccounts())) return false;
+  try {
+    return !!await v2One(connection, `
+      SELECT 1 FROM n_moderation_cases
+      WHERE target_type = 'post' AND target_id = :post_id AND assigned_to = :viewer_id
+        AND status IN ('pending', 'flagged') AND ROWNUM = 1
+    `, { post_id: postId, viewer_id: userId });
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'errorNum' in error &&
+        (error.errorNum === 904 || error.errorNum === 942)) return false;
+    throw error;
+  }
+}
+
 export async function v2ReadPostRevisions(event: H3Event, connection: Connection, postId: number) {
   setResponseHeader(event, 'Cache-Control', 'private, no-store');
   const { userId } = v2Auth(event);
@@ -43,7 +79,7 @@ export async function v2ReadPostRevisions(event: H3Event, connection: Connection
       WHERE post_id = :post_id AND post_type = 'post' AND is_deleted = 0
         AND fn_can_view_post(:viewer_id, post_id) = 1
     `, { post_id: postId, viewer_id: userId });
-    if (!target || (target.AUTHOR_ID !== userId && !await hasPlatformModerationAccess(connection, userId))) {
+    if (!target || (target.AUTHOR_ID !== userId && !await canReviewTarget(connection, postId, userId))) {
       v2NotFound('帖子不存在');
     }
     if (typeof target.SNAPSHOT_UTC !== 'string') v2ServiceUnavailable();
