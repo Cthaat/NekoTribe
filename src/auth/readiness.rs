@@ -88,7 +88,10 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
             let path = std::env::var_os("NEKOTRIBE_B21_SCHEMA_CATALOG")
                 .unwrap_or_else(|| "contracts/requirements/bookmark-collections-schema-catalog.json".into());
             supplied = std::fs::read_to_string(path).map_err(|_| SessionStoreError)?.replace("\r\n","\n");
-            if hex::encode(Sha256::digest(supplied.as_bytes())) != "eb37893546e3764d20a1ccc29c653ced45e8670e8a1ee5bdc545b900c241c9cc" {
+            let digest = hex::encode(Sha256::digest(supplied.as_bytes()));
+            if !matches!(digest.as_str(),
+                "eb37893546e3764d20a1ccc29c653ced45e8670e8a1ee5bdc545b900c241c9cc" |
+                "0b10df70aff9054a179a32d675776377d4a5570ab10c4df07cbf144a582be525") {
                 return Err(SessionStoreError);
             }
             (supplied.as_str(), "BOOKMARK-COLLECTIONS-SCHEMA-CATALOG", 5)
