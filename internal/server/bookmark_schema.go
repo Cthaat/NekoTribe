@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"strings"
 )
 
-const bookmarkCatalogSHA = "eb37893546e3764d20a1ccc29c653ced45e8670e8a1ee5bdc545b900c241c9cc"
+const (
+	bookmarkCatalogSHA            = "eb37893546e3764d20a1ccc29c653ced45e8670e8a1ee5bdc545b900c241c9cc"
+	bookmarkCatalogWithHistorySHA = "0b10df70aff9054a179a32d675776377d4a5570ab10c4df07cbf144a582be525"
+)
 
 var errBookmarkSchema = errors.New("bookmark collections unavailable")
 
@@ -23,7 +25,8 @@ func loadBookmarkCatalog(path string) *schemaCatalog {
 	}
 	raw, err := os.ReadFile(path)
 	sum := sha256.Sum256(raw)
-	if err != nil || hex.EncodeToString(sum[:]) != bookmarkCatalogSHA {
+	digest := hex.EncodeToString(sum[:])
+	if err != nil || (digest != bookmarkCatalogSHA && digest != bookmarkCatalogWithHistorySHA) {
 		return nil
 	}
 	var catalog schemaCatalog
@@ -71,12 +74,14 @@ func bookmarkSchemaAbsent(ctx context.Context, tx *sql.Tx) (bool, error) {
 }
 
 func matchingBookmarkStep(ctx context.Context, id, checksum string) bool {
-	if !strings.HasPrefix(id, "t28-") {
-		return false
-	}
 	catalog, _ := ctx.Value(bookmarkCatalogContext{}).(*schemaCatalog)
 	if catalog == nil {
 		return false
+	}
+	switch id {
+	case "b21-post-revision-seq", "b21-post-revisions", "b21-post-revisions-expiry":
+		expected, known := catalog.MigrationChecksums[id]
+		return known && checksum == expected
 	}
 	for _, step := range catalog.Feature.Steps {
 		if id == step.ID && checksum == catalog.MigrationChecksums[id] {
