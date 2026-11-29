@@ -96,6 +96,7 @@ fn write<T: PostCreateTransaction>(
         .get("POST_TYPE")
         .and_then(DbValue::as_str)
         .unwrap_or_default();
+    let history = history.filter(|_| kind == "post");
     if input.markdown.is_some() {
         if kind != "post" {
             return Ok(PostUpdate::MarkdownNotAllowed);

@@ -81,7 +81,7 @@ pub(super) fn archive(
     };
     let sql = format!(
         "SELECT p.post_revision_seq,p.content,{body}
-        FROM n_posts p{join} WHERE p.post_id=:post_id"
+        FROM n_posts p{join} WHERE p.post_id=:post_id AND p.post_type='post'"
     );
     let binds = bind_values(post_id(post));
     let refs = bind_refs(&binds);
@@ -116,7 +116,7 @@ pub(super) fn archive(
     let snapshot = format!(
         "INSERT INTO n_post_revisions(post_id,revision_no,content,markdown,archived_at)
         SELECT p.post_id,:revision,p.content,{body},SYS_EXTRACT_UTC(SYSTIMESTAMP)
-        FROM n_posts p{join} WHERE p.post_id=:post_id"
+        FROM n_posts p{join} WHERE p.post_id=:post_id AND p.post_type='post'"
     );
     if tx.execute(&snapshot, insert.clone())? != 1
         || tx.execute(
@@ -150,7 +150,7 @@ fn erase(tx: &impl Transaction, id: i64) -> Result<bool, DbError> {
     let binds = post_id(id);
     if tx
         .query(
-            "SELECT post_id FROM n_posts WHERE post_id=:post_id FOR UPDATE",
+            "SELECT post_id FROM n_posts WHERE post_id=:post_id AND post_type='post' FOR UPDATE",
             binds.clone(),
         )?
         .is_empty()
