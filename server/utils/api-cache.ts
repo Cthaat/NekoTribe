@@ -402,6 +402,10 @@ function cacheCandidate(event: H3Event) {
   // without invalidating this Nuxt response cache.
   if (['/api/v2/auth/sessions', '/api/v2/users', '/api/v2/users/recommendations', '/api/v2/users/me', '/api/v2/users/me/settings'].includes(url.pathname.replace(/\/+$/, ''))) return null;
   const segments = pathSegments(url.pathname);
+  if (segments[0] === 'users' && segments[1] === 'me' &&
+      (segments[2] === 'bookmark-collections' ||
+       (process.env.NEKO_BOOKMARK_COLLECTIONS_COMPILED === '1' && segments[2] === 'bookmarks' &&
+        url.searchParams.has('collection_id')))) return null;
   if (segments[0] === 'users' && segments[1] === 'me' && segments[2] === 'oauth' && segments[3] === 'github') return null;
   if (segments[0] === 'feed' && segments[1] === 'groups') return null;
   if (segments[0] === 'groups' && (segments.length <= 2 || segments[2] === 'posts' ||
