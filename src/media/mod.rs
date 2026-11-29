@@ -11,6 +11,8 @@ pub mod upload_transaction;
 pub mod vision;
 mod wav_duration;
 mod zip_detection;
+mod blurhash;
+pub(crate) mod preview;
 pub(crate) mod publish;
 
 use crate::auth::storage_urls::StorageUrlPolicy;
@@ -32,6 +34,17 @@ pub(crate) fn normalize_attachment_urls(
         (policy.normalize_avatar(url)?, thumbnail)
     };
     let object = item.as_object_mut().ok_or(())?;
+    if canonical.as_deref()==Some(public.as_str()) {
+        object.remove("blurhash");
+        object.remove("variants");
+    } else if object.contains_key("variants") && (policy.managed_key(&public)?.is_none()
+        || policy.managed_key(thumbnail.as_str().unwrap_or_default())?.is_none()) {
+        object.remove("blurhash");
+        object.remove("variants");
+    } else if let Some(variants)=object.get_mut("variants") {
+        let medium=policy.normalize_avatar(variants["medium"].as_str().ok_or(())?)?;
+        *variants=serde_json::json!({"thumb":thumbnail,"medium":medium,"original":public});
+    }
     object.insert("public_url".into(), public.into());
     object.insert("thumbnail_url".into(), thumbnail);
     Ok(())

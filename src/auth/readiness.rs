@@ -16,12 +16,22 @@ use crate::{
 pub type SchemaSnapshot = Value;
 
 fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
+    let supplied;
     let (content, expected_id, count) = match feature {
         "two-factor" => (
             include_str!("../../contracts/requirements/two-factor-schema-catalog.json"),
             "AUTH-2FA-SCHEMA-CATALOG",
             9,
         ),
+        "media-multipart" => {
+            // The contract owner supplies the frozen catalog until the formal sync lands.
+            use sha2::{Digest, Sha256};
+            let path = std::env::var_os("NEKOTRIBE_B13_SCHEMA_CATALOG")
+                .unwrap_or_else(|| "contracts/requirements/media-multipart-schema-catalog.json".into());
+            supplied = std::fs::read_to_string(path).map_err(|_| SessionStoreError)?.replace("\r\n","\n");
+            if hex::encode(Sha256::digest(supplied.as_bytes())) != "f74daa8ba317348ca0688b68be97033d1caeceef7dc8c3ee7400a3ba902719df" { return Err(SessionStoreError); }
+            (supplied.as_str(),"MEDIA-MULTIPART-SCHEMA-CATALOG",4)
+        }
         "media" => (
             include_str!("../../contracts/requirements/media-schema-catalog.json"),
             "MEDIA-SCHEMA-CATALOG",
@@ -431,6 +441,21 @@ fn bind(key: &str, value: &str) -> BindMap {
 /// Collects only public Oracle dictionary metadata and ledger checksums; no DDL.
 pub(crate) fn collect_snapshot(connection: &::oracle::Connection) -> Result<Value, DbError> {
     collect_feature_with("two-factor", |sql, binds| query(connection, sql, binds))
+}
+pub(crate) fn check_preview_columns(conn: &::oracle::Connection) -> Result<(), DbError> {
+    let rows = query(conn, "SELECT column_name, data_type, char_length, nullable, data_default, char_used FROM user_tab_columns WHERE USER=SYS_CONTEXT('USERENV','CURRENT_SCHEMA') AND table_name='N_MEDIA_ASSETS' AND column_name IN ('BLURHASH','MEDIUM_STORAGE_KEY')", BindMap::new())?;
+    let spec = catalog("media-multipart").map_err(|_| DbError::SchemaNotReady)?;
+    for step in array(&spec["feature"], "steps").ok_or(DbError::SchemaNotReady)? {
+        if text(step, "kind") == Some("column") && !matches_table(step, &json!({"columns":rows,"constraints":[]})) {
+            return Err(DbError::SchemaNotReady);
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn check_multipart(conn: &::oracle::Connection) -> Result<(), DbError> {
+    let snapshot=collect_feature_with("media-multipart", |sql, binds| query(conn,sql,binds))?;
+    validate_feature_snapshot(&snapshot,"media-multipart").map_err(|_|DbError::SchemaNotReady)
 }
 pub(crate) fn collect_media_snapshot(connection: &::oracle::Connection) -> Result<Value, DbError> {
     collect_feature_with("media", |sql, binds| query(connection, sql, binds))

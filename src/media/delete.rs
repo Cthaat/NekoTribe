@@ -43,6 +43,7 @@ pub struct MediaDelete {
     pub key: Option<String>,
     pub public_url: Option<String>,
     pub thumbnail_url: Option<String>,
+    pub medium_key: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,11 +95,13 @@ pub(crate) async fn remove(
 }
 
 async fn remove_references(config: LocalStorageConfig, policy: crate::auth::storage_urls::StorageUrlPolicy, record: MediaDelete) -> Result<(), ()> {
+    let owned_thumb = record.medium_key.as_ref().and_then(|_| record.key.as_deref()).map(|key| super::preview::variant_keys(key).0);
     if let Some(s3) = config.s3 {
         return tokio::spawn(async move {
             for (key, public_url) in [
                 (record.key.as_deref(), record.public_url.as_deref()),
-                (None, record.thumbnail_url.as_deref()),
+                (owned_thumb.as_deref(), record.thumbnail_url.as_deref()),
+                (record.medium_key.as_deref(),None),
             ] {
                 if let Some(key) = resolve_reference(&policy, key, public_url)? {
                     s3.delete(&key).await.map_err(|_| ())?;
@@ -109,7 +112,8 @@ async fn remove_references(config: LocalStorageConfig, policy: crate::auth::stor
     }
     tokio::task::spawn_blocking(move || {
         remove_reference(&config,&policy,record.key.as_deref(),record.public_url.as_deref())?;
-        remove_reference(&config,&policy,None,record.thumbnail_url.as_deref())
+        remove_reference(&config,&policy,owned_thumb.as_deref(),record.thumbnail_url.as_deref())?;
+        remove_reference(&config,&policy,record.medium_key.as_deref(),None)
     }).await.map_err(|_|())?
 }
 
@@ -141,7 +145,8 @@ fn remove_row<T: Transaction>(tx: &T, user: i64, id: f64) -> Result<MediaDeleteO
             ("user_id".into(), DbValue::I64(user)),
         ])
     };
-    let rows = tx.query("SELECT storage_key, public_url, thumbnail_url FROM n_media_assets WHERE media_id=:media_id AND owner_user_id=:user_id FOR UPDATE", bindings())?;
+    let sql=if super::preview::enabled() {"SELECT * FROM n_media_assets WHERE media_id=:media_id AND owner_user_id=:user_id FOR UPDATE"} else {"SELECT storage_key, public_url, thumbnail_url FROM n_media_assets WHERE media_id=:media_id AND owner_user_id=:user_id FOR UPDATE"};
+    let rows=tx.query(sql,bindings())?;
     let Some(row) = rows.first() else {
         return Ok(MediaDeleteOutcome::Missing);
     };
@@ -163,7 +168,22 @@ fn remove_row<T: Transaction>(tx: &T, user: i64, id: f64) -> Result<MediaDeleteO
         key: value("STORAGE_KEY")?,
         public_url: value("PUBLIC_URL")?,
         thumbnail_url: value("THUMBNAIL_URL")?,
+        medium_key: if super::preview::enabled() && row.contains_key("MEDIUM_STORAGE_KEY"){value("MEDIUM_STORAGE_KEY")?}else{None},
     };
+    if super::preview::enabled(){
+        if record.medium_key.is_some() || row.get("BLURHASH").and_then(DbValue::as_str).is_some() {
+            let keys = super::preview::published_variants(row).ok_or(DbError::SchemaNotReady)?;
+            let original = record.key.as_deref().ok_or(DbError::SchemaNotReady)?;
+            let url = record.public_url.as_deref().ok_or(DbError::SchemaNotReady)?;
+            let sql=reference_contract().check_references.replace("asset.storage_key",":variant_key")
+                .replace("asset.public_url",":variant_url");
+            for key in [&keys.0,&keys.1] {
+                let variant_url=url.strip_suffix(original).map(|prefix|format!("{prefix}{key}")).unwrap_or_else(||format!("/storage/{key}"));
+                let refs=tx.query(&sql, BindMap::from([("media_id".into(),DbValue::F64(id)),("variant_key".into(),DbValue::String(key.clone())),("variant_url".into(),DbValue::String(variant_url))]))?;
+                if !refs.is_empty(){return Ok(MediaDeleteOutcome::InUse)}
+            }
+        }
+    }
     match tx
         .execute(
             "DELETE FROM n_media_assets WHERE media_id=:media_id AND owner_user_id=:user_id",

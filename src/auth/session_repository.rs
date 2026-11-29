@@ -44,6 +44,11 @@ fn profile_update_sql(mask: usize) -> &'static str {
 }
 pub const PUBLIC_PROFILE_SQL: &str = "SELECT u.user_id,u.username,u.avatar_url,u.display_name,u.bio,u.location,u.website,u.is_verified,u.followers_count,u.following_count,u.posts_count,u.likes_count,CASE WHEN NVL(us.show_online_status,1)=0 THEN 'hidden' WHEN EXISTS (SELECT 1 FROM n_auth_sessions s WHERE s.user_id=u.user_id AND s.revoked_at IS NULL AND s.last_accessed_at >= CURRENT_TIMESTAMP - NUMTODSINTERVAL(90,'SECOND')) THEN 'online' ELSE 'offline' END AS online_status,CASE WHEN NVL(us.show_online_status,1)=0 THEN NULL ELSE (SELECT MAX(s.last_accessed_at) FROM n_auth_sessions s WHERE s.user_id=u.user_id AND s.revoked_at IS NULL) END AS last_seen_at,fn_get_user_relationship(:viewer_id,u.user_id) AS relation FROM v_user_profile_public u LEFT JOIN n_user_settings us ON us.user_id=u.user_id WHERE u.user_id=:user_id AND u.is_active=1";
 pub const POST_DETAIL_SQL: &str = "SELECT v.post_id,v.author_id,DBMS_LOB.SUBSTR(v.content,4000,1) AS content,v.post_type,v.visibility,v.language,v.location,v.reply_to_post_id,v.repost_of_post_id,v.quoted_post_id,v.likes_count,v.comments_count,v.replies_count,v.retweets_count,v.views_count,v.engagement_score,CASE WHEN EXISTS (SELECT 1 FROM n_post_likes pl WHERE pl.post_id=v.post_id AND pl.user_id=:viewer_id) THEN 1 ELSE 0 END AS is_liked,CASE WHEN EXISTS (SELECT 1 FROM n_post_bookmarks pb WHERE pb.post_id=v.post_id AND pb.user_id=:viewer_id) THEN 1 ELSE 0 END AS is_bookmarked,v.created_at,v.updated_at FROM v_post_feed_item v WHERE fn_can_view_post(:viewer_id,v.post_id)=1 AND v.post_id=:post_id";
+pub(crate) fn post_media_sql() -> &'static str {
+    if crate::media::preview::enabled() {
+        "SELECT ma.* FROM n_post_media pm JOIN n_media_assets ma ON ma.media_id=pm.media_id WHERE pm.post_id=:post_id ORDER BY pm.sort_order"
+    } else {POST_MEDIA_SQL}
+}
 pub const POST_MEDIA_SQL: &str = "SELECT ma.media_id,ma.media_type,ma.file_name,ma.public_url,ma.file_size,ma.mime_type,ma.width,ma.height,ma.duration,ma.thumbnail_url,ma.alt_text,ma.description,ma.status,ma.created_at FROM n_post_media pm JOIN n_media_assets ma ON ma.media_id=pm.media_id WHERE pm.post_id=:post_id ORDER BY pm.sort_order";
 pub const POST_TAGS_SQL: &str = "SELECT t.name FROM n_post_tags pt JOIN n_tags t ON t.tag_id=pt.tag_id WHERE pt.post_id=:post_id ORDER BY t.name";
 pub const POST_MENTIONS_SQL: &str = "SELECT u.user_id,u.username,u.avatar_url,u.display_name,u.bio,u.location,u.website,u.is_verified,u.followers_count,u.following_count,u.posts_count,u.likes_count,fn_get_user_relationship(:viewer_id,u.user_id) AS relation FROM n_post_mentions pm JOIN v_user_profile_public u ON u.user_id=pm.mentioned_user_id WHERE pm.post_id=:post_id ORDER BY u.username";
@@ -3137,7 +3142,7 @@ impl<E: SessionExecutor> SessionRepository for OracleSessions<E> {
         Box::pin(async move {
             Ok(self
                 .executor
-                .query(POST_MEDIA_SQL, post_id_bind(id))
+                .query(post_media_sql(), post_id_bind(id))
                 .await?
                 .iter()
                 .map(media_json)
@@ -4484,7 +4489,14 @@ fn post_json(row: &DbRow, viewer: Option<u64>) -> serde_json::Value {
     serde_json::json!({"post_id":row_number(row,"POST_ID"),"author":{"user_id":author},"content":row_text(row,"CONTENT"),"post_type":row_text(row,"POST_TYPE"),"visibility":row_text(row,"VISIBILITY"),"language":row_text(row,"LANGUAGE"),"location":row_text(row,"LOCATION"),"reply_to_post_id":nullable_number(row,"REPLY_TO_POST_ID"),"repost_of_post_id":nullable_number(row,"REPOST_OF_POST_ID"),"quoted_post_id":nullable_number(row,"QUOTED_POST_ID"),"media":[],"tags":[],"mentions":[],"stats":{"likes_count":row_float(row,"LIKES_COUNT"),"comments_count":row_float(row,"COMMENTS_COUNT"),"replies_count":row_float(row,"REPLIES_COUNT"),"retweets_count":row_float(row,"RETWEETS_COUNT"),"views_count":row_float(row,"VIEWS_COUNT"),"engagement_score":row_float(row,"ENGAGEMENT_SCORE")},"viewer_state":{"is_liked":row_number(row,"IS_LIKED")==1,"is_bookmarked":row_number(row,"IS_BOOKMARKED")==1,"can_delete":viewer.is_some_and(|v|v as i64==author)},"created_at":date("CREATED_AT"),"updated_at":date("UPDATED_AT")})
 }
 pub(crate) fn media_json(row: &DbRow) -> serde_json::Value {
-    serde_json::json!({"media_id":row_number(row,"MEDIA_ID"),"media_type":row_text(row,"MEDIA_TYPE"),"file_name":row_text(row,"FILE_NAME"),"public_url":row_text(row,"PUBLIC_URL"),"file_size":row_number(row,"FILE_SIZE"),"mime_type":row_text(row,"MIME_TYPE"),"width":nullable_number(row,"WIDTH"),"height":nullable_number(row,"HEIGHT"),"duration":nullable_number(row,"DURATION"),"thumbnail_url":nullable_text(row,"THUMBNAIL_URL"),"alt_text":nullable_text(row,"ALT_TEXT"),"description":nullable_text(row,"DESCRIPTION"),"status":row_text(row,"STATUS"),"created_at":nullable_text(row,"CREATED_AT").map(|x|profile_date(&x)).unwrap_or_default()})
+    let mut item=serde_json::json!({"media_id":row_number(row,"MEDIA_ID"),"media_type":row_text(row,"MEDIA_TYPE"),"file_name":row_text(row,"FILE_NAME"),"public_url":row_text(row,"PUBLIC_URL"),"file_size":row_number(row,"FILE_SIZE"),"mime_type":row_text(row,"MIME_TYPE"),"width":nullable_number(row,"WIDTH"),"height":nullable_number(row,"HEIGHT"),"duration":nullable_number(row,"DURATION"),"thumbnail_url":nullable_text(row,"THUMBNAIL_URL"),"alt_text":nullable_text(row,"ALT_TEXT"),"description":nullable_text(row,"DESCRIPTION"),"status":row_text(row,"STATUS"),"created_at":nullable_text(row,"CREATED_AT").map(|x|profile_date(&x)).unwrap_or_default()});
+    if crate::media::preview::enabled() {
+        if let Some((_, medium)) = crate::media::preview::published_variants(row) {
+            item["blurhash"] = row_text(row, "BLURHASH").into();
+            item["variants"] = serde_json::json!({"thumb":item["thumbnail_url"],"medium":format!("/storage/{medium}"),"original":item["public_url"]});
+        }
+    }
+    item
 }
 fn upload_media_json(
     row: &DbRow,
@@ -4497,10 +4509,7 @@ fn upload_media_json(
     }
     let mut result = media_json(row);
     if let Some(policy) = public_policy {
-        result["public_url"] = policy.normalize_avatar(&public_url)?.into();
-        if let Some(thumbnail) = nullable_text(row, "THUMBNAIL_URL") {
-            result["thumbnail_url"] = policy.normalize_avatar(&thumbnail)?.into();
-        }
+        crate::media::normalize_attachment_urls(policy,&mut result)?;
     } else {
         if crate::media::private_read::content_url(id).as_deref() != Some(public_url.as_str()) {
             return Err(());
