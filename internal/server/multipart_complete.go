@@ -148,6 +148,19 @@ func finishClaim(ctx context.Context, store multipartCompleteStore, c RefreshCon
 	if e != nil {
 		return empty, e
 	}
+	if u.Scope == "public" {
+		in.PublicURL, e = normalizeAvatarURL(c.Storage, in.PublicURL)
+		if e != nil {
+			return empty, e
+		}
+		if in.ThumbnailURL != nil {
+			canonical, e := normalizeAvatarURL(c.Storage, *in.ThumbnailURL)
+			if e != nil {
+				return empty, e
+			}
+			in.ThumbnailURL = &canonical
+		}
+	}
 	media, e := store.commitUpload(ctx, u, in, c.Storage)
 	if e != nil {
 		return empty, e

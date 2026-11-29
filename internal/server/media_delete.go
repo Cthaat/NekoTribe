@@ -90,7 +90,11 @@ func deleteMedia(w http.ResponseWriter, r *http.Request, codec *auth.TokenManage
 		respond(w, 500, 50001, "服务器内部错误", nil)
 		return
 	}
-	record, err := store.DeleteMedia(r.Context(), user, id)
+	ctx := r.Context()
+	if config.LocalStorage.mediaDraft {
+		ctx = context.WithValue(ctx, mediaDeleteURLContext{}, config.Storage)
+	}
+	record, err := store.DeleteMedia(ctx, user, id)
 	if errors.Is(err, errMediaSchema) {
 		uploadError(w, 503)
 		return
@@ -171,6 +175,11 @@ func (s OracleSessions) DeleteMedia(ctx context.Context, user int64, id float64)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return mediaDeleteRecord{}, errSessionStore
+	}
+	if policy, ok := ctx.Value(mediaDeleteURLContext{}).(StorageURLPolicy); ok && medium.Valid {
+		if err := checkPublishedURLs(ctx, tx, policy, key.String, medium.String, thumbnail.String); err != nil {
+			return mediaDeleteRecord{}, err
+		}
 	}
 	linked, err := directAssetLinked(ctx, tx, mediaID)
 	if err != nil {
