@@ -130,7 +130,11 @@ func run() (err error) {
 		}
 	}()
 	preflight, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	e = (server.OracleSessions{DB: db}).Preflight(preflight)
+	repo := server.OracleSessions{DB: db}
+	e = repo.Preflight(preflight)
+	if e == nil {
+		e = localPresence.ConfigureCallHistory(preflight, repo, config.Refresh)
+	}
 	cancel()
 	if e != nil {
 		return e
@@ -140,7 +144,8 @@ func run() (err error) {
 		return errors.New("listener unavailable")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	repo := server.OracleSessions{DB: db}
+	callHistoryDone := make(chan struct{})
+	go func() { defer close(callHistoryDone); localPresence.RunCallHistory(ctx, repo, config.Refresh) }()
 	sweeperDone := make(chan struct{})
 	draftSweeperDone := make(chan struct{})
 	go func() {
@@ -155,6 +160,7 @@ func run() (err error) {
 		stop()
 		<-sweeperDone
 		<-draftSweeperDone
+		<-callHistoryDone
 	}()
 	handler := server.NewHandlerWithConfig(codec, repo, config.Cors, config.Refresh)
 	handler = server.WithReadiness(handler, config.Cors, db.PingContext, redisEvents.Ping)
