@@ -123,6 +123,11 @@
     "compose": "Write a post"
   },
   "globalSearch": {
+    "allResults": "All search results",
+    "sections": { "posts": "Posts", "users": "Users", "groups": "Groups", "tags": "Tags" },
+    "noResults": "No matching results",
+    "resultsFailed": "Could not load these search results.",
+    "queryLength": "Enter 1 to 100 characters to search.",
     "recommended": "Recommended",
     "noRecommendations": "No recommended users right now.",
     "signIn": "Sign in to search for users.",
