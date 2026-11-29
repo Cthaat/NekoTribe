@@ -354,6 +354,7 @@ class RealtimeService {
       return;
     }
     _needsRecovery |= _connectedBefore;
+    final retryGeneration = ++_generation;
     unawaited(_releaseChannel());
     _reconnectAttempts += 1;
     final delay = Duration(
@@ -365,7 +366,7 @@ class RealtimeService {
     _reconnectTimer?.cancel();
     _reconnectTimer = Timer(delay, () {
       _reconnectTimer = null;
-      if (_isCurrent(generation, revision)) {
+      if (_isCurrent(retryGeneration, revision)) {
         _opening = null;
         _openingRevision = null;
         unawaited(connect());

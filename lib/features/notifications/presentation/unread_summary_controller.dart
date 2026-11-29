@@ -135,11 +135,11 @@ class UnreadSummaryController extends StateNotifier<AsyncValue<UnreadSummary>>
   /// account's permission result must not invalidate the new account.
   VoidCallback capturePermissionChange() {
     final owner = store.revision;
-    final connection = service.connectionGeneration;
     return () {
       if (!mounted ||
           owner != store.revision ||
-          connection != service.connectionGeneration) {
+          store.isSessionChanging ||
+          _endpoint != store.endpointRevision) {
         return;
       }
       _clear();
