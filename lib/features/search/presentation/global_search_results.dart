@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/network/api_exception.dart';
 import '../../../shared/i18n/app_localizations.dart';
 import '../../../shared/providers/providers.dart';
 import '../../../shared/routing/auth_navigation.dart';
@@ -24,10 +23,9 @@ class GlobalSearchResults extends ConsumerStatefulWidget {
 }
 
 class _GlobalSearchResultsState extends ConsumerState<GlobalSearchResults> {
-  final _sections = <SearchSection, Map<String, SearchHit>>{};
-  Map<SearchSection, int> _counts = {};
+  GlobalSearchPage? _page;
   late final VoidCallback _stop;
-  String? _cursor;
+  String? _requestCursor;
   Object? _error;
   bool _loading = false;
   bool _expired = false;
@@ -39,7 +37,7 @@ class _GlobalSearchResultsState extends ConsumerState<GlobalSearchResults> {
     _expired = store.isSessionChanging;
     _stop = store.listenSessionChanges(_expire);
     ref.listenManual(globalSearchApiProvider, (_, _) => _expire());
-    _load();
+    _load(null);
   }
 
   @override
@@ -52,54 +50,44 @@ class _GlobalSearchResultsState extends ConsumerState<GlobalSearchResults> {
     if (!mounted || _expired) return;
     setState(() {
       _expired = true;
-      _sections.clear();
-      _counts = {};
-      _cursor = null;
+      _page = null;
+      _requestCursor = null;
       _error = null;
     });
   }
 
-  Future<void> _load() async {
+  Future<void> _load(String? cursor) async {
     if (_expired || _loading) return;
     setState(() {
       _loading = true;
+      _requestCursor = cursor;
+      // Each response confirms visibility only for the hits on that page.
+      _page = null;
       _error = null;
     });
     try {
       final result = await ref
           .read(globalSearchApiProvider)
-          .search(widget.query, cursor: _cursor);
+          .search(widget.query, cursor: cursor);
       if (!mounted || _expired) return;
-      if (_cursor != null && _cursor == result.nextCursor) {
+      if (cursor != null && cursor == result.nextCursor) {
         throw const FormatException('Repeated search cursor');
       }
-      setState(() {
-        _cursor = result.nextCursor;
-        _counts = result.counts;
-        for (final section in SearchSection.values) {
-          final rows = _sections.putIfAbsent(section, () => {});
-          for (final hit in result.sections[section]!) {
-            rows[hit.id] = hit;
-          }
-        }
-      });
+      setState(() => _page = result);
     } catch (error) {
       if (!mounted || _expired) return;
-      setState(() {
-        _error = error;
-        if (error is ApiException &&
-            (error.isUnauthorized || error.isForbidden)) {
-          _sections.clear();
-          _counts = {};
-        }
-      });
+      setState(() => _error = error);
     } finally {
       if (mounted && !_expired) setState(() => _loading = false);
     }
   }
 
-  Future<void> _open(SearchSection section, SearchHit hit) async {
-    if (_expired) return;
+  Future<void> _open(
+    GlobalSearchPage page,
+    SearchSection section,
+    SearchHit hit,
+  ) async {
+    if (!identical(page, _page)) return;
     final id = Uri.encodeComponent(hit.id);
     switch (section) {
       case SearchSection.posts:
@@ -114,12 +102,14 @@ class _GlobalSearchResultsState extends ConsumerState<GlobalSearchResults> {
           final group = await ref
               .read(groupsApiProvider)
               .getGroupById(int.parse(hit.id));
-          if (!mounted || _expired || group.groupId.toString() != hit.id) {
+          if (!mounted ||
+              !identical(page, _page) ||
+              group.groupId.toString() != hit.id) {
             return;
           }
           context.push('/groups/${Uri.encodeComponent(group.slug)}');
         } catch (error) {
-          if (mounted && !_expired) {
+          if (mounted && identical(page, _page)) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(content: Text(ErrorView.describe(context, error))),
             );
@@ -148,30 +138,30 @@ class _GlobalSearchResultsState extends ConsumerState<GlobalSearchResults> {
 
   Widget _body(AppLocalizations l10n) {
     if (_expired) return EmptyView(message: l10n.t('search.session_changed'));
-    if (_sections.values.every((rows) => rows.isEmpty)) {
-      if (_loading) return const LoadingView();
-      if (_error != null) return ErrorView(error: _error!, onRetry: _load);
+    if (_loading) return const LoadingView();
+    if (_error != null) {
+      return ErrorView(error: _error!, onRetry: () => _load(_requestCursor));
+    }
+    final page = _page;
+    if (page == null || page.sections.values.every((rows) => rows.isEmpty)) {
       return EmptyView(message: l10n.t('search.empty'));
     }
 
     final entries = <(SearchSection, SearchHit?)>[
       for (final section in SearchSection.values)
-        if (_sections[section]?.isNotEmpty ?? false) ...[
+        if (page.sections[section]!.isNotEmpty) ...[
           (section, null),
-          for (final hit in _sections[section]!.values) (section, hit),
+          for (final hit in page.sections[section]!) (section, hit),
         ],
     ];
     return ListView.builder(
       padding: const EdgeInsets.all(16),
-      itemCount: entries.length + 1,
+      itemCount: entries.length + (page.nextCursor == null ? 0 : 1),
       itemBuilder: (context, index) {
         if (index == entries.length) {
-          if (_loading) return const Center(child: CircularProgressIndicator());
-          if (_error != null) return ErrorView(error: _error!, onRetry: _load);
-          if (_cursor == null) return const SizedBox.shrink();
           return TextButton(
-            onPressed: _load,
-            child: Text(l10n.t('feed.load_more')),
+            onPressed: () => _load(page.nextCursor),
+            child: Text(MaterialLocalizations.of(context).nextPageTooltip),
           );
         }
         final (section, hit) = entries[index];
@@ -187,7 +177,7 @@ class _GlobalSearchResultsState extends ConsumerState<GlobalSearchResults> {
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 10),
               child: Text(
-                '${l10n.t(key)} (${_counts[section]})',
+                '${l10n.t(key)} (${page.counts[section]})',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
             ),
@@ -195,7 +185,7 @@ class _GlobalSearchResultsState extends ConsumerState<GlobalSearchResults> {
         }
         return SurfaceCard(
           margin: const EdgeInsets.only(bottom: 8),
-          onTap: () => _open(section, hit),
+          onTap: () => _open(page, section, hit),
           child: Text.rich(
             TextSpan(
               children: [

@@ -39,7 +39,9 @@ Map<String, Object?> _page({
   'message': 'OK',
   'data': {
     'sections': {
-      'posts': [if (!empty && !next) _hit('2', _label)],
+      'posts': [
+        if (!empty) next ? _hit('3', 'Cat now visible') : _hit('2', _label),
+      ],
       'users': [if (next) _hit('2', 'Cat account')],
       'groups': [if (next) _hit('7', 'Cat group')],
       'tags': [if (next) _hit('cat', 'cat')],
@@ -99,12 +101,15 @@ class _Fixture {
 }
 
 class _PendingSearch implements GlobalSearchApi {
+  _PendingSearch({required this.firstPage});
+  final GlobalSearchPage? firstPage;
   final response = Completer<GlobalSearchPage>();
-  final queries = <String>[];
+  final requests = <(String, String?)>[];
 
   @override
   Future<GlobalSearchPage> search(String query, {String? cursor}) {
-    queries.add(query);
+    requests.add((query, cursor));
+    if (cursor == null && firstPage != null) return Future.value(firstPage!);
     return response.future;
   }
 }
@@ -167,7 +172,7 @@ void main() {
   );
 
   testWidgets(
-    'continuation failure retains rows and retries the same opaque cursor',
+    'continuation hides prior hits and retries with the same opaque cursor',
     (tester) async {
       var remainingFailures = 1;
       final fixture = _Fixture((options) async {
@@ -185,13 +190,20 @@ void main() {
       await tester.pumpWidget(fixture.screen());
       await tester.pumpAndSettle();
       expect(find.text(_label, findRichText: true), findsOneWidget);
-      await tester.tap(find.text('Load more'));
+      await tester.tap(find.text('Next page'));
       await tester.pumpAndSettle();
       expect(find.byType(ErrorView), findsOneWidget);
-      expect(find.text(_label, findRichText: true), findsOneWidget);
+      expect(find.text(_label, findRichText: true), findsNothing);
       await tester.tap(find.text('Retry'));
       await tester.pumpAndSettle();
-      for (final label in ['Cat account', 'Cat group', 'cat']) {
+      expect(find.text('Posts (1)'), findsOneWidget);
+      expect(find.text(_label, findRichText: true), findsNothing);
+      for (final label in [
+        'Cat now visible',
+        'Cat account',
+        'Cat group',
+        'cat',
+      ]) {
         final tile = find.text(label, findRichText: true);
         await tester.scrollUntilVisible(
           tile,
@@ -205,7 +217,29 @@ void main() {
         _cursor,
         _cursor,
       ]);
-      expect(find.text('Load more'), findsNothing);
+      expect(find.text('Next page'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'a continuation with zero visible results clears the first page',
+    (tester) async {
+      final fixture = _Fixture(
+        (options) async => (
+          status: 200,
+          body: options.queryParameters.containsKey('cursor')
+              ? _page(empty: true)
+              : _page(cursor: _cursor),
+        ),
+      );
+      await tester.pumpWidget(fixture.screen());
+      await tester.pumpAndSettle();
+      expect(find.text(_label, findRichText: true), findsOneWidget);
+      await tester.tap(find.text('Next page'));
+      await tester.pumpAndSettle();
+      expect(find.text(_label, findRichText: true), findsNothing);
+      expect(find.text('No results found'), findsOneWidget);
+      expect(find.text('Next page'), findsNothing);
     },
   );
 
@@ -230,27 +264,42 @@ void main() {
     expect(find.text('No results found'), findsOneWidget);
   });
 
-  testWidgets(
-    'a changed viewer discards late results without replaying the search',
-    (tester) async {
-      final api = _PendingSearch();
-      final store = _Store();
-      await tester.pumpWidget(_screen(store, api));
-      // MaterialApp's asynchronous localization delegate builds the route on
-      // the next frame. The controlled search stays pending across this pump.
-      await tester.pump();
-      expect(find.byType(LoadingView), findsOneWidget);
-      expect(api.queries, [_query]);
-      store.beginSessionChange();
-      api.response.complete(GlobalSearchPage.fromEnvelope(_page(), limit: 20));
-      await tester.pumpAndSettle();
-      expect(find.text(_label, findRichText: true), findsNothing);
-      expect(find.text(_query), findsNothing);
-      expect(
-        find.text('Your session changed. Go back to start a new search.'),
-        findsOneWidget,
-      );
-      expect(api.queries, [_query]);
-    },
-  );
+  for (final continuation in [false, true]) {
+    testWidgets(
+      'a changed viewer discards a late ${continuation ? 'continuation' : 'first page'}',
+      (tester) async {
+        final api = _PendingSearch(
+          firstPage: continuation
+              ? GlobalSearchPage.fromEnvelope(_page(cursor: _cursor), limit: 20)
+              : null,
+        );
+        final store = _Store();
+        await tester.pumpWidget(_screen(store, api));
+        // MaterialApp's asynchronous localization delegate builds the route on
+        // the next frame. The controlled search stays pending across this pump.
+        await tester.pump();
+        if (continuation) {
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Next page'));
+          await tester.pump();
+          expect(find.text(_label, findRichText: true), findsNothing);
+        }
+        expect(find.byType(LoadingView), findsOneWidget);
+        final expected = [(_query, null), if (continuation) (_query, _cursor)];
+        expect(api.requests, expected);
+        store.beginSessionChange();
+        api.response.complete(
+          GlobalSearchPage.fromEnvelope(_page(), limit: 20),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(_label, findRichText: true), findsNothing);
+        expect(find.text(_query), findsNothing);
+        expect(
+          find.text('Your session changed. Go back to start a new search.'),
+          findsOneWidget,
+        );
+        expect(api.requests, expected);
+      },
+    );
+  }
 }
