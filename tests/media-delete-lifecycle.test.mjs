@@ -10,6 +10,7 @@ import {build} from 'esbuild';
 const root=fileURLToPath(new URL('../',import.meta.url)),require=createRequire(import.meta.url);
 const {sql:directSql}=JSON.parse(readFileSync(new URL('../specifications/requirements/direct-message-extras.json',import.meta.url),'utf8'));
 const stubs={
+ './media-delete-outbox':`export const enqueueOrdinaryDelete=(db,...args)=>db.enqueue(...args); export const recoverOrdinaryDeletes=(db,media)=>db.recover(media);`,
  '~/server/storage':`export const buildPublicUrlForKey=key=>"/storage/"+key; export const managedPublicUrlToStorageKey=url=>url.startsWith("/storage/")?url.slice(9):null; export const STORAGE_MEDIA_MAX_SIZE=32; export const ensureStorageTempDir=async()=>{}; export const storePostMediaFile=async()=>{}; export const deleteStorageReference=input=>globalThis.__mediaDelete.remove(input);`,
  '~/server/models/v2':`export const v2EnsureMediaDescriptionColumn=async()=>{}; export const v2MapMedia=()=>({});`,
  './api-cache':`export const readApiResponseCache=async()=>({status:'disabled'}),writeApiResponseCache=async()=>{},invalidateApiResponseCache=async()=>{},shouldInvalidateApiResponseCache=()=>false;`,
@@ -49,6 +50,44 @@ test('successful owned deletion cleans up after exactly one committed row',async
  assert.deepEqual(state.calls[3].binds,{media_id:7,user_id:42});
  assert.deepEqual(state.calls[4],{commit:true});
  assert.deepEqual(state.removed,[{storageKey:'post/42/a.png',publicUrl:'/storage/post/42/a.png'},{publicUrl:null}]);
+});
+test('enabled ordinary DELETE never cleans up on an unconfirmed commit or failed outbox insert',async()=>{
+ const previous=process.env.NEKO_MEDIA_DRAFT_COMPILED;
+ process.env.NEKO_MEDIA_DRAFT_COMPILED='1';
+ try {
+  for (const outcome of ['insert failure','rolled back','committed lost ack','committed']) {
+   const state=fixture();
+   const execute=state.execute.bind(state);
+   const marks=[];
+   let durable=false, staged=false;
+   state.execute=(sql,...args)=>execute(sql.replace('SELECT * FROM n_media_assets','SELECT storage_key FROM n_media_assets'),...args);
+   state.enqueue=async()=>{
+    marks.push('enqueue');
+    if(outcome==='insert failure') throw Error();
+    staged=true;
+    return 'queued';
+   };
+   state.commit=async()=>{
+    marks.push('commit');
+    if(outcome!=='rolled back') durable=staged;
+    if(outcome!=='committed') throw Error('commit acknowledgement unavailable');
+   };
+   state.rollback=async()=>{staged=false;};
+   state.recover=async()=>{assert.ok(durable);marks.push('recover');};
+   if(outcome==='committed') {
+    await invoke(state);
+    assert.deepEqual(marks,['enqueue','commit','recover']);
+   } else {
+    await assert.rejects(invoke(state));
+    assert.equal(marks.includes('recover'),false);
+    assert.equal(durable,outcome==='committed lost ack');
+   }
+   assert.deepEqual(state.removed,[]);
+  }
+ } finally {
+  if(previous===undefined) delete process.env.NEKO_MEDIA_DRAFT_COMPILED;
+  else process.env.NEKO_MEDIA_DRAFT_COMPILED=previous;
+ }
 });
 test('reference check runs under the asset lock and rolls back without deleting',async()=>{
  const state=fixture({reference:true});

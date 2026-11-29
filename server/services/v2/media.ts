@@ -207,6 +207,7 @@ export async function v2DeleteMedia(
   const auth = v2Auth(event);
   const binds = { media_id: mediaId, user_id: auth.userId };
   let multipartStore: string | undefined;
+  let ordinary = false;
   const row = await (async () => {
     try {
       const asset = await v2One(connection, `
@@ -241,6 +242,12 @@ export async function v2DeleteMedia(
         }
       }
 
+      ordinary = !multipartStore && process.env.NEKO_MEDIA_DRAFT_COMPILED === '1';
+      if (ordinary) {
+        const {enqueueOrdinaryDelete} = await import('./media-delete-outbox');
+        const status=await enqueueOrdinaryDelete(connection,asset,auth.userId,mediaId).catch(mediaStorageUnavailable);
+        if (status==='referenced') v2Conflict('媒体正在使用');
+      }
       const deleted = await v2Execute(connection, `
         DELETE FROM n_media_assets WHERE media_id = :media_id AND owner_user_id = :user_id
       `, binds, false);
@@ -254,6 +261,13 @@ export async function v2DeleteMedia(
     }
   })();
 
+  if (ordinary) {
+    // Only the confirmed commit reaches here. Lost acknowledgements are
+    // reconciled separately from committed Oracle intents by the same worker.
+    const {recoverOrdinaryDeletes} = await import('./media-delete-outbox');
+    await recoverOrdinaryDeletes(connection,mediaId).catch(() => console.warn('media cleanup pending',{mediaId}));
+    return v2Ok(null,'media deleted');
+  }
   if (multipartStore) { try { storeBinding(multipartStore); } catch { mediaStorageUnavailable(); } }
   await deleteStorageReference({
     storageKey: v2StringOrNull(row.STORAGE_KEY),

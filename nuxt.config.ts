@@ -7,15 +7,15 @@ import publicTermsCatalog from './specifications/requirements/ai-public-terms-ca
 import { parseTermsCatalog } from './server/services/ai/public-terms-source';
 
 // The opt-in integration build uses the two runtime sources listed in the
-// frozen R2 catalog. A migrated Oracle alone cannot register a Nuxt feature.
+// frozen R3 catalog. A migrated Oracle alone cannot register a Nuxt feature.
 if (process.env.NEKO_NUXT_MEDIA_DRAFT === '1') {
   for (const [source,digest] of Object.entries({
-    'schema-definition.mjs':'685260b5790d47eca3df065c1a9349ca09208bc2e7b39a0920811df67e0babe0',
+    'schema-definition.mjs':'bb9b692653c284e9d2a22e7765d5e39419cb6ccde54e2695bda5fb76c7cdc68a',
     'schema.mjs':'5d5339e77aabf1f90de8b7e7a11c5752496665ba38ba0a6bf9ff121faf119161'
   })) {
     const text = readFileSync(new URL('./server/database/'+source,import.meta.url),'utf8');
     if (createHash('sha256').update(text.replace(/\r\n/g,'\n')).digest('hex') !== digest) {
-      throw new Error('Isolated media build requires the #169 R2 server/database/'+source);
+      throw new Error('Isolated media build requires the #169 R3 server/database/'+source);
     }
   }
 }

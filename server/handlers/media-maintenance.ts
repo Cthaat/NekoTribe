@@ -5,6 +5,7 @@ import { abortUpload, storeBinding, uploadKeys, type Scope } from '../storage/mu
 import { requestS3 } from '../storage/providers/s3-request';
 import { requireFeatureSchema } from '../database/readiness';
 import type { SchemaFeature } from '../database/schema.mjs';
+import { recoverOrdinaryDeletes } from '../services/v2/media-delete-outbox';
 
 // Operator-invoked on an isolated instance; never expire verifying or purge a final object here.
 export default defineTask({
@@ -14,6 +15,7 @@ export default defineTask({
     let cleaned=0, pending=0;
     try {
       await requireFeatureSchema(db,'media-multipart' as SchemaFeature);
+      await recoverOrdinaryDeletes(db).catch(() => { pending++; });
       const rows=await v2Rows(db,`SELECT upload_id,owner_id,media_id,access_scope,staging_key,store_id,provider_upload_id
         FROM n_media_upload_sessions WHERE state IN ('expired','rejected') OR
         (state='open' AND expires_at<=SYS_EXTRACT_UTC(SYSTIMESTAMP))
