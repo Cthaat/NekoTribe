@@ -45,7 +45,8 @@ export function provenChannelClock() {
   // Verify a fixed offset for each legacy writer and that joined_at denotes
   // the effective grant of the current membership. A shared offset is valid
   // only when the deployment has proved it for both sources.
-  if (process.env.NEKO_NUXT_CHAT_THREAD_JOIN_SOURCE !== 'verified-joined-at') v2ServiceUnavailable();
+  if (process.env.NEKO_NUXT_CHAT_THREAD_JOIN_SOURCE !== 'verified-joined-at' ||
+      process.env.NEKO_NUXT_CHAT_THREAD_ACCESS_WINDOWS !== 'verified-current-channel-grants') v2ServiceUnavailable();
   const channelOffset = requireChatOffset(process.env.NEKO_NUXT_CHAT_THREAD_UTC_OFFSET);
   const memberOffset = requireChatOffset(process.env.NEKO_NUXT_CHAT_MEMBER_UTC_OFFSET);
   return { channelOffset, memberOffset };

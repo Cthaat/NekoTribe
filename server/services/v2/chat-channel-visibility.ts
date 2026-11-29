@@ -25,6 +25,6 @@ export const readableChannelMessages = `
   SELECT e.* FROM eligible_channel e
   WHERE e.thread_root_id IS NULL OR EXISTS (
     SELECT 1 FROM eligible_channel parent
-    WHERE parent.message_id = e.thread_root_id AND parent.channel_id = e.channel_id
+    WHERE parent.message_id = e.thread_root_id AND parent.channel_id = e.channel_id AND parent.group_id = e.group_id
       AND parent.thread_root_id IS NULL
   )`;

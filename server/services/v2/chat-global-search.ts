@@ -68,7 +68,7 @@ const channelCtes = `
     WHERE ${channelMemberEligibility}
       AND (c.is_private = 0 OR gm.role IN (${channelManagementRoles}))
   ), eligible_channel AS (
-    SELECT m.message_id, m.channel_id, m.author_id AS sender_id, m.content, ${channelMessageUtc} AS created_utc, m.thread_root_id
+    SELECT m.message_id, m.channel_id, m.group_id, m.author_id AS sender_id, m.content, ${channelMessageUtc} AS created_utc, m.thread_root_id
     FROM n_chat_messages m
     JOIN membership ON membership.channel_id = m.channel_id AND membership.group_id = m.group_id
     WHERE ${channelMessageEligibility}
