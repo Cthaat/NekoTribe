@@ -15,9 +15,11 @@ import (
 )
 
 type LocalStorageConfig struct {
-	Root        string
-	Unsupported bool
-	s3          *s3Storage
+	mediaDraft   bool
+	mediaCatalog *schemaCatalog
+	Root         string
+	Unsupported  bool
+	s3           *s3Storage
 }
 
 func localStorageConfig(lookup func(string) (string, bool)) LocalStorageConfig {
@@ -29,7 +31,10 @@ func localStorageConfig(lookup func(string) (string, bool)) LocalStorageConfig {
 	if root == "" {
 		root = "./storage"
 	}
-	config := LocalStorageConfig{Root: root}
+	config := LocalStorageConfig{Root: root, mediaDraft: get("NEKOTRIBE_MEDIA_CONTRACT") == "233"}
+	if config.mediaDraft {
+		config.mediaCatalog = loadMediaCatalog(get("NEKOTRIBE_MEDIA_CATALOG"))
+	}
 	if get("STORAGE_TYPE") == "s3" {
 		config.s3 = configuredS3(get)
 		config.Unsupported = config.s3 == nil

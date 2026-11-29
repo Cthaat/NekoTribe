@@ -363,6 +363,7 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 	valid = valid || feature == "post-markdown" && catalog.ID == "POST-MARKDOWN-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1
 	valid = valid || feature == "passkey-auth" && catalog.ID == "PASSKEY-AUTH-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 4
 	valid = valid || feature == "github-oauth" && catalog.ID == "GITHUB-OAUTH-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
+	valid = valid || feature == "media-multipart" && catalog.ID == "MEDIA-MULTIPART-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 4
 	revision := 1
 	if feature == "ai-conversations" {
 		revision = 4
@@ -387,7 +388,13 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 		}
 		for _, record := range records {
 			id := schemaText(record["STEP_ID"])
-			if expected, ok := catalog.MigrationChecksums[id]; !ok || expected != schemaText(record["CHECKSUM"]) {
+			expected, known := catalog.MigrationChecksums[id]
+			if !known {
+				if cfg, ok := ctx.Value(mediaDraftContext{}).(LocalStorageConfig); ok && cfg.mediaCatalog != nil {
+					expected, known = cfg.mediaCatalog.MigrationChecksums[id]
+				}
+			}
+			if !known || expected != schemaText(record["CHECKSUM"]) {
 				return errSessionStore
 			}
 		}
