@@ -497,7 +497,59 @@ where
     collect_catalog_with(&spec, read)
 }
 
+pub(crate) fn load_b22_catalog(env: &str, digest: &str) -> Option<Value> {
+    use sha2::{Digest, Sha256};
+    use std::{fs::File, io::Read, path::PathBuf};
+
+    fn load(path: PathBuf) -> Option<Vec<u8>> {
+        const LIMIT: usize = 512 * 1024;
+        if !path.is_absolute() {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        File::open(path)
+            .ok()?
+            .take((LIMIT + 1) as u64)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        (bytes.len() <= LIMIT).then_some(bytes)
+    }
+
+    let bytes = load(PathBuf::from(std::env::var_os(env)?))?;
+    if format!("{:x}", Sha256::digest(&bytes)) != digest {
+        return None;
+    }
+    let mut spec: Value = serde_json::from_slice(&bytes).ok()?;
+    if let Some(path) = std::env::var_os("NEKOTRIBE_B22_COMBINED_LEDGER") {
+        const PIN: &str = "a42ea01611d3ff00c3bc666242b2785999c1b273ff574a4211d5d5541c6705d3";
+        let combined: Value = serde_json::from_slice(&load(PathBuf::from(path))?).ok()?;
+        let checksums: BTreeMap<String, String> =
+            serde_json::from_value(combined.get("migrationChecksums")?.clone()).ok()?;
+        let mut hash = Sha256::new();
+        for (id, checksum) in &checksums {
+            hash.update(format!("{id}\t{checksum}\n"));
+        }
+        if checksums.len() != 80 || format!("{:x}", hash.finalize()) != PIN {
+            return None;
+        }
+        if !spec.get("migrationChecksums")?.as_object()?.iter().all(|(id, checksum)| {
+            checksums.get(id).is_some_and(|value| checksum.as_str() == Some(value.as_str()))
+        }) {
+            return None;
+        }
+        spec["migrationChecksums"] = serde_json::to_value(checksums).ok()?;
+    }
+    Some(spec)
+}
+
 pub(crate) fn check_chat_threads(
+    connection: &::oracle::Connection,
+    spec: &Value,
+) -> Result<(), DbError> {
+    check_b22_catalog(connection, spec)
+}
+
+pub(crate) fn check_b22_catalog(
     connection: &::oracle::Connection,
     spec: &Value,
 ) -> Result<(), DbError> {
