@@ -127,6 +127,7 @@ func advanceDirectReadOn(ctx context.Context, db directTxBeginner, actor, conver
 	}
 	var advance directReadAdvance
 	if changed {
+		unreadCommitted(ctx, actor)
 		advance = directReadAdvance{target, message}
 	}
 	return status, advance, nil
