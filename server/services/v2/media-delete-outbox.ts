@@ -2,7 +2,7 @@ import type { Connection } from 'oracledb';
 import { buildPublicUrlForKey, managedPublicUrlToStorageKey } from '~/server/storage';
 import { normalizeLocalStorageKey } from '../../storage/local-path';
 import { isOrdinaryTarget, ordinaryDeleteKeys } from '../../storage/ordinary-delete-keys';
-import { binding, deleteIfOwned, identity, reserveObject, unavailable, type ObjectRole, type ObjectTuple } from '../../storage/ordinary-delete-guard';
+import { binding, deleteIfOwned, identity, reserveObject, unavailable, type ObjectIdentity, type ObjectRole, type ObjectTuple } from '../../storage/ordinary-delete-guard';
 import { v2Execute, v2One, v2Rows, type V2DbRecord } from '../../utils/v2';
 import { requireFeatureSchema } from '../../database/readiness';
 import type { SchemaFeature } from '../../database/schema.mjs';
@@ -56,8 +56,8 @@ function candidates(row: V2DbRecord, owner: number): DeleteCandidate[] {
     if (!ordinaryDeleteKeys(owner,scope,key,thumb,medium)) throw unavailable();
   }
   const result: DeleteCandidate[] = [{role:'original',key,historicalUrl:publicUrl.historicalUrl}];
-  if (thumb && thumb !== key) result.push({role:'thumb',key:thumb,historicalUrl:thumbUrl.historicalUrl});
-  if (medium && medium !== key && medium !== thumb) result.push({role:'medium',key:medium});
+  if (thumb) result.push({role:'thumb',key:thumb,historicalUrl:thumbUrl.historicalUrl});
+  if (medium) result.push({role:'medium',key:medium});
   if (result.some(({role,key})=>!isOrdinaryTarget(owner,key,role==='original'))) throw unavailable();
   return result;
 }
@@ -72,13 +72,21 @@ export async function enqueueOrdinaryDelete(db: Connection, row: V2DbRecord, own
     for (const {key} of objects) {
       if (await stillReferenced(db,media,key,true)) return 'referenced';
     }
-    const reservations = [];
+    if (!objects.length) return 'queued';
+    const store = binding();
+    const reservations = new Map<string,ObjectTuple & ObjectIdentity>();
     for (const {role,key,historicalUrl} of objects) {
-      const tuple: ObjectTuple = {...binding(),object_key:key,owner_id:owner,media_id:media,object_role:role};
+      const tuple: ObjectTuple = {...store,object_key:key,owner_id:owner,media_id:media,object_role:role};
       const proof = await reserveObject(tuple,historicalUrl);
-      reservations.push({...tuple,...proof});
+      const sameKey = reservations.get(key);
+      if (sameKey) {
+        if (sameKey.identity_kind !== proof.identity_kind || sameKey.identity_value !== proof.identity_value)
+          throw unavailable();
+      } else {
+        reservations.set(key,{...tuple,...proof});
+      }
     }
-    for (const reservation of reservations) {
+    for (const reservation of reservations.values()) {
       const count = await v2Execute(db,'INSERT INTO n_media_delete_outbox '+
         '(media_id,object_role,owner_id,store_kind,store_id,object_key,identity_kind,identity_value,state,lease_epoch,next_attempt_at) '+
         "VALUES (:media_id,:object_role,:owner_id,:store_kind,:store_id,:object_key,:identity_kind,:identity_value,'pending',0,"+utc+')',

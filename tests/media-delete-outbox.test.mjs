@@ -138,6 +138,34 @@ test('an unrelated external thumbnail produces no deletion intent',async()=>{
   assert.deepEqual(db.pending.map(intent=>intent.OBJECT_KEY),[original]);
 });
 
+test('same keys on a historical origin deduplicate only after independent matching proofs',async()=>{
+  const historicalUrl='https://old-cdn.example.test/upload/'+original;
+  const asset={...row,THUMBNAIL_URL:historicalUrl};
+  for (const proof of ['unknown-binding','different-generation','same-generation']) {
+    const db=fixture();
+    const reserve=db.reserve.bind(db);
+    const proofs=[];
+    db.reserve=async(tuple,hint)=>{
+      proofs.push([tuple.object_role,tuple.object_key,hint]);
+      if (tuple.object_role==='thumb' && proof==='unknown-binding') throw Error('historical binding unknown');
+      const result=await reserve(tuple);
+      return tuple.object_role==='thumb' && proof==='different-generation'
+        ? {...result,identity_value:'1'.repeat(64)} : result;
+    };
+    if (proof==='same-generation') {
+      assert.equal(await enqueueOrdinaryDelete(db,asset,42,9),'queued');
+      assert.deepEqual(db.pending.map(intent=>[intent.OBJECT_ROLE,intent.OBJECT_KEY]),[['original',original]]);
+    } else {
+      await assert.rejects(enqueueOrdinaryDelete(db,asset,42,9),{statusCode:503});
+      await recoverOrdinaryDeletes(db);
+      assert.ok(db.asset);
+      assert.deepEqual(db.pending,[]);
+      assert.equal(db.calls.some(([operation])=>operation==='remove'),false);
+    }
+    assert.deepEqual(proofs,[['original',original,undefined],['thumb',original,historicalUrl]]);
+  }
+});
+
 test('maintenance counts pending, claimed and held objects separately',async()=>{
   const db=fixture();
   db.rows=async sql=>{
