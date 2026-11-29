@@ -3,7 +3,22 @@ package server
 import (
 	"context"
 	"database/sql"
+	"errors"
 )
+
+var postRevisionMarkdownPresenceSQL = optionalSchemaPresenceSQL("'N_POST_MARKDOWN'")
+
+func postRevisionMarkdownTable(ctx context.Context, q schemaQueryer) (bool, error) {
+	objects, recorded, err := optionalSchemaPresence(ctx, q, postRevisionMarkdownPresenceSQL, "t25-post-markdown")
+	if err == nil && len(objects) == 0 && !recorded {
+		return false, nil
+	}
+	if err != nil || len(objects) != 1 || schemaText(objects[0]["OBJECT_TYPE"]) != "TABLE" ||
+		checkPostMarkdownSchema(ctx, q) != nil {
+		return false, errPostRevisionsUnavailable
+	}
+	return true, nil
+}
 
 type postRevisionChange struct {
 	content  sql.NullString
@@ -22,12 +37,25 @@ func planPostRevision(ctx context.Context, tx *sql.Tx, id int64, input PostUpdat
 	if input.Content == nil && input.markdown == nil {
 		return change, nil
 	}
-	oldMarkdown, err := readPostMarkdown(ctx, tx, id, false)
+	hasMarkdown, err := postRevisionMarkdownTable(ctx, tx)
 	if err != nil {
+		return change, err
+	}
+	if !hasMarkdown && input.markdown != nil {
 		return change, errPostRevisionsUnavailable
 	}
-	change.markdown = oldMarkdown
-	change.changed = postRevisionBodyChanged(change.content, oldMarkdown, input)
+	if hasMarkdown {
+		var body string
+		err := tx.QueryRowContext(ctx, `SELECT markdown_body FROM n_post_markdown WHERE post_id=:post_id`,
+			sql.Named("post_id", id)).Scan(&body)
+		switch {
+		case err == nil:
+			change.markdown = &body
+		case !errors.Is(err, sql.ErrNoRows):
+			return change, errPostRevisionsUnavailable
+		}
+	}
+	change.changed = postRevisionBodyChanged(change.content, change.markdown, input)
 	return change, nil
 }
 

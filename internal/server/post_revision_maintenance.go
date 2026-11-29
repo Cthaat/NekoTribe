@@ -98,6 +98,7 @@ func RunApprovedPostErasure(ctx context.Context, args []string, lookup func(stri
 func EraseApprovedPostBody(ctx context.Context, tx *sql.Tx, config RefreshConfig, id int64) error {
 	cfg := config.postRevisions
 	cfg.enabled = true
+	ctx = context.WithValue(ctx, postRevisionsContext{}, cfg)
 	if config.bookmarkCatalog != nil {
 		ctx = context.WithValue(ctx, bookmarkCatalogContext{}, config.bookmarkCatalog)
 	}
@@ -113,13 +114,14 @@ func EraseApprovedPostBody(ctx context.Context, tx *sql.Tx, config RefreshConfig
 	if err := readyPostRevisions(ctx, tx, cfg); err != nil {
 		return err
 	}
-	markdown, err := readPostMarkdown(ctx, tx, id, false)
+	hasMarkdown, err := postRevisionMarkdownTable(ctx, tx)
 	if err != nil {
-		return errPostRevisionsUnavailable
+		return err
 	}
-	if markdown != nil {
-		if err := writeOneChatRow(ctx, tx, postMarkdown.SQL["remove"], post); err != nil {
-			return err
+	if hasMarkdown {
+		removed, err := postTxExecute(ctx, tx, postMarkdown.SQL["remove"], post)
+		if err != nil || removed < 0 || removed > 1 {
+			return errPostRevisionsUnavailable
 		}
 	}
 	if err := writeOneChatRow(ctx, tx, `UPDATE n_posts SET content=NULL,updated_at=CURRENT_TIMESTAMP WHERE post_id=:post_id`, post); err != nil {
