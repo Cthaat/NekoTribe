@@ -1902,7 +1902,7 @@
       },
       {
         "path": "server/services/v2/moderation.ts",
-        "sha256": "62f538d1189787eb91308e9e7e6d89a9619cbe2a1f95dc439b8c8250b4ee1658"
+        "sha256": "e2f7106dfdc362a89eab2502adfa0f55ad59d476cf1ab609c0852783e0ba862e"
       },
       {
         "path": "server/services/v2/notifications.ts",
@@ -2018,7 +2018,7 @@
       },
       {
         "path": "server/types/v2.d.ts",
-        "sha256": "ebc7108013ee3f93aebaa5aa180fd44edb386110f470cb583c5af947e0ad3d16"
+        "sha256": "d86ea8051a4e409f9d2951734192424c6816ad24c47d5928f332121f1353558e"
       },
       {
         "path": "server/utils/ai-model-quota.ts",
@@ -2026,7 +2026,7 @@
       },
       {
         "path": "server/utils/api-cache.ts",
-        "sha256": "bf20b744adac6efca02c9b37d0e6ad85c2d3b55fca457bda3d1b78d551e98ade"
+        "sha256": "4cda86d5dd90cac8a373576b4e132a111321250d5cf046c15106e9112a3a81e2"
       },
       {
         "path": "server/utils/auth-entry-errors.ts",
@@ -2307,6 +2307,14 @@
       {
         "path": "server/services/v2/post-interaction-access.ts",
         "sha256": "bb7b595a251f392324ee074890e29fd9a3ff937d7ccc76cc6363e1b815509005"
+      },
+      {
+        "path": "server/handlers/post-revisions/list.get.ts",
+        "sha256": "01325d59fd26b8d4074bbecbe9c3f1a96d378a705d0e3911f07cac5a38062c79"
+      },
+      {
+        "path": "server/services/v2/post-revision-read.ts",
+        "sha256": "c42457b5f17a739821471ed3dfaf104180cbfc0483d34a39c5b943fe1f7be3de"
       }
     ]
   },
@@ -21860,6 +21868,20 @@
     {
       "id": "SOURCE-server-services-v2-post-interaction-access.ts",
       "source": "server/services/v2/post-interaction-access.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-post-revisions-list.get.ts",
+      "source": "server/handlers/post-revisions/list.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-post-revision-read.ts",
+      "source": "server/services/v2/post-revision-read.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
