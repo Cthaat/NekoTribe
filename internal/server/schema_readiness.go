@@ -354,6 +354,10 @@ func schemaOwnerMatches(ctx context.Context, q schemaQueryer) bool {
 }
 
 func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaCatalog, feature string) error {
+	outboxOnly := feature == "media-delete-outbox"
+	if outboxOnly {
+		feature = "media-multipart"
+	}
 	valid := feature == "two-factor" && catalog.ID == "AUTH-2FA-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 9 || feature == "media" && catalog.ID == "MEDIA-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1 || feature == "user-settings" && catalog.ID == "USER-SETTINGS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 5 || feature == "ai-conversations" && catalog.ID == "AI-CONVERSATION-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 6 || feature == "ai-skills" && catalog.ID == "AI-SKILL-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1
 	valid = valid || feature == "ai-user-provider" && catalog.ID == "AI-USER-PROVIDER-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1
 	valid = valid || feature == "direct-message-extras" && catalog.ID == "DIRECT-MESSAGE-EXTRAS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
@@ -363,8 +367,11 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 	valid = valid || feature == "post-markdown" && catalog.ID == "POST-MARKDOWN-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1
 	valid = valid || feature == "passkey-auth" && catalog.ID == "PASSKEY-AUTH-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 4
 	valid = valid || feature == "github-oauth" && catalog.ID == "GITHUB-OAUTH-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
-	valid = valid || feature == "media-multipart" && catalog.ID == "MEDIA-MULTIPART-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 4
+	valid = valid || feature == "media-multipart" && catalog.ID == "MEDIA-MULTIPART-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 6
 	revision := 1
+	if feature == "media-multipart" {
+		revision = 2
+	}
 	if feature == "ai-conversations" {
 		revision = 4
 	}
@@ -400,6 +407,9 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 		}
 	}
 	for _, step := range catalog.Feature.Steps {
+		if outboxOnly && step.Table != "N_MEDIA_DELETE_OUTBOX" && step.Table != "N_MEDIA_ASSETS" {
+			continue
+		}
 		switch step.Kind {
 		case "table", "column":
 			if checkSchemaTable(ctx, q, step) != nil {

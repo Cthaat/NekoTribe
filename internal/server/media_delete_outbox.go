@@ -1,0 +1,134 @@
+package server
+
+import (
+	"context"
+	"database/sql"
+	"os"
+	"strings"
+	"unicode/utf8"
+)
+
+// MediaDeleteObject is the complete provenance lookup tuple shared by R3.
+type MediaDeleteObject struct {
+	MediaID, OwnerID              int64
+	Role, StoreKind, StoreID, Key string
+}
+
+type MediaDeleteIdentity struct {
+	Kind, Value string
+}
+
+type MediaDeleteIntent struct {
+	MediaDeleteObject
+	MediaDeleteIdentity
+	Epoch int64
+}
+
+// The deployment capability owns historical provenance, fencing across all
+// writers, and its protected tuple/epoch audit. Reserve must acquire the
+// namespace/key exclusion and hand it off to a durable reservation in tx.
+// An ambiguous commit must not release a committed reservation.
+// WithClaim verifies continuity and live binding, fences the epoch across
+// all writers, then runs act under the exclusion and audits the result. For
+// local it supplies the verified, pinned volume; for S3 it attests the exact
+// configured provider namespace and protection against exposing old versions.
+// The adapter cannot declare removal without a corresponding act observation.
+type MediaDeleteAdapter interface {
+	Reserve(context.Context, *sql.Tx, MediaDeleteObject) (MediaDeleteIdentity, error)
+	WithClaim(ctx context.Context, tx *sql.Tx, intent MediaDeleteIntent, act func(*os.Root) (MediaDeleteDecision, error)) (MediaDeleteDecision, error)
+}
+
+type MediaDeleteDecision string
+
+const (
+	DeleteRemoved   MediaDeleteDecision = "removed"
+	DeleteAbsent    MediaDeleteDecision = "already-absent"
+	DeleteShared    MediaDeleteDecision = "changed/shared"
+	DeleteUnknown   MediaDeleteDecision = "unknown"
+	DeleteTransient MediaDeleteDecision = "transient"
+)
+
+func (cfg LocalStorageConfig) cleanupBinding() (kind, id string) {
+	switch {
+	case cfg.Unsupported:
+		return "", ""
+	case cfg.provider == "s3" && cfg.s3 != nil:
+		kind, id = "s3", cfg.storeID
+	case (cfg.provider == "" || cfg.provider == "local") && cfg.s3 == nil:
+		kind, id = "local", cfg.localStoreID
+	}
+	if !storeIDPattern.MatchString(id) {
+		return "", ""
+	}
+	return kind, id
+}
+
+func checkDeleteOutbox(ctx context.Context, q schemaQueryer, c *schemaCatalog) error {
+	if c == nil {
+		return errMediaSchema
+	}
+	return validateFeatureSchema(ctx, q, *c, "media-delete-outbox")
+}
+
+func validCleanupIdentity(kind string, identity MediaDeleteIdentity) bool {
+	if identity.Kind == "fenced-sha256" {
+		return uploadSHA.MatchString(identity.Value)
+	}
+	return kind == "s3" && identity.Kind == "s3-version" && identity.Value != "" &&
+		strings.TrimSpace(identity.Value) == identity.Value && identity.Value != "null" &&
+		len(identity.Value) <= 1024 && utf8.ValidString(identity.Value) && !strings.ContainsAny(identity.Value, "\r\n\x00")
+}
+
+// Keys are taken exclusively from the locked asset. A historical recorded
+// thumbnail may have a different name; its generation still needs proof.
+func enqueueMediaDelete(ctx context.Context, tx *sql.Tx, cfg LocalStorageConfig, policy StorageURLPolicy, media, owner int64, original, public, thumb, medium string) error {
+	if original == "" && public == privateMediaContentPath(media) {
+		return errMediaSchema
+	}
+	if original == "" {
+		var err error
+		original, err = mediaManagedKey(policy, public)
+		if err != nil {
+			return errMediaSchema
+		}
+	}
+	thumbnail, err := mediaManagedKey(policy, thumb)
+	if err != nil || medium != "" && (!ownedPreviewKey(original, medium, "medium") || !ownedPreviewKey(original, thumbnail, "thumb")) {
+		return errMediaSchema
+	}
+	if isPrivateStorageKey(original) && (thumbnail != "" || medium != "") {
+		return errMediaSchema
+	}
+	kind, storeID := cfg.cleanupBinding()
+	var targets []MediaDeleteObject
+	seen := make(map[string]bool)
+	for _, object := range []struct{ role, key string }{{"original", original}, {"thumb", thumbnail}, {"medium", medium}} {
+		if object.key == "" || seen[object.key] {
+			continue
+		}
+		seen[object.key] = true
+		key, err := normalizeLocalFileKey(object.key)
+		if err != nil || key != object.key || len(key) > 500 || reservedMediaKey(key) ||
+			!(strings.HasPrefix(key, "posts/") || strings.HasPrefix(key, "avatars/") || object.role == "original" && isPrivateStorageKey(key)) ||
+			kind == "" || cfg.DeleteAdapter == nil {
+			return errMediaSchema
+		}
+		if err := checkPublishedURLs(ctx, tx, policy, key, "", ""); err != nil {
+			return err
+		}
+		targets = append(targets, MediaDeleteObject{media, owner, object.role, kind, storeID, key})
+	}
+	for _, target := range targets {
+		identity, err := cfg.DeleteAdapter.Reserve(ctx, tx, target)
+		if err != nil || !validCleanupIdentity(kind, identity) {
+			return errMediaSchema
+		}
+		const insert = `INSERT INTO n_media_delete_outbox
+(media_id,object_role,owner_id,store_kind,store_id,object_key,identity_kind,identity_value,state,lease_epoch,next_attempt_at,lease_until)
+VALUES (:media,:role,:owner,:kind,:store_id,:object_key,:identity_kind,:identity_value,'pending',0,` + dbUTC + `,NULL)`
+		if err := writeOneChatRow(ctx, tx, insert, media, target.Role, owner, kind, storeID, target.Key, identity.Kind, identity.Value); err != nil {
+			return errMediaSchema
+		}
+	}
+	return nil
+}

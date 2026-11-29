@@ -19,7 +19,7 @@ func mediaDraftEnabled(ctx context.Context) bool {
 }
 func loadMediaCatalog(path string) *schemaCatalog {
 	data, err := os.ReadFile(path)
-	if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != "f74daa8ba317348ca0688b68be97033d1caeceef7dc8c3ee7400a3ba902719df" {
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != "1b90dbb99f7e57b4a9c0baad20841750ad73927ea212ea2a1a54c8840868005a" {
 		return nil
 	}
 	var c schemaCatalog

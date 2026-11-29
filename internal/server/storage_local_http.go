@@ -16,6 +16,8 @@ import (
 
 type LocalStorageConfig struct {
 	provider, storeID   string
+	localStoreID        string
+	DeleteAdapter       MediaDeleteAdapter
 	credentialExpiry    time.Time
 	credentialExpirySet bool
 	mediaDraft          bool
@@ -40,6 +42,7 @@ func localStorageConfig(lookup func(string) (string, bool)) LocalStorageConfig {
 	}
 	config.provider = get("STORAGE_TYPE")
 	config.storeID, _ = lookup("STORAGE_S3_STORE_ID")
+	config.localStoreID, _ = lookup("STORAGE_LOCAL_STORE_ID")
 	expiry := get("STORAGE_S3_CREDENTIAL_EXPIRES_AT")
 	config.credentialExpirySet = expiry != ""
 	config.credentialExpiry, _ = time.Parse(time.RFC3339, expiry)
