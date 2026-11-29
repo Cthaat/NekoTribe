@@ -31,6 +31,8 @@ type chatMessage struct {
 	UpdatedAt string         `json:"updated_at"`
 	EditedAt  *string        `json:"edited_at"`
 	DeletedAt *string        `json:"deleted_at"`
+	ThreadRootID *int64 `json:"thread_root_id,omitempty"`
+	ThreadReplyCount *int64 `json:"thread_reply_count,omitempty"`
 }
 
 type chatReply struct {
@@ -128,6 +130,28 @@ func scanChatMessage(row notificationScanner, viewer int64, manage bool, extra .
 	return message, nil
 }
 
+func scanLegacyChatMessage(row notificationScanner, viewer int64, manage, paginated, threaded bool) (chatMessage, error) {
+	var rank int64
+	var root sql.NullInt64
+	var count int64
+	var fields []any
+	if paginated {
+		fields = append(fields, &rank)
+	}
+	if threaded {
+		fields = append(fields, &root, &count)
+	}
+	message, err := scanChatMessage(row, viewer, manage, fields...)
+	if err != nil || !threaded {
+		return message, err
+	}
+	if root.Valid {
+		message.ThreadRootID = &root.Int64
+	}
+	message.ThreadReplyCount = &count
+	return message, nil
+}
+
 func timestampOrEmpty(value sql.NullTime) string {
 	if date := profileDate(value); date != nil {
 		return *date
@@ -150,15 +174,23 @@ func (s OracleSessions) ListChatMessages(ctx context.Context, viewer, channel in
 	if err := tx.QueryRowContext(ctx, chatMessageAccessSQL, userBind, channelBind).Scan(&manage); err != nil {
 		return nil, 0, chatChannelAccessError(err)
 	}
+	threaded, err := chatThreadColumn(ctx, tx)
+	if err != nil {
+		return nil, 0, err
+	}
+	countSQL := chatMessageCountSQL
+	if threaded {
+		countSQL += chatThreadRootGuard("m")
+	}
 	predicates, filterBinds := search.predicates("m", "channel_sender")
 	binds := append([]any{channelBind}, filterBinds...)
-	if err := tx.QueryRowContext(ctx, chatMessageCountSQL+predicates, binds...).Scan(&total); err != nil {
+	if err := tx.QueryRowContext(ctx, countSQL+predicates, binds...).Scan(&total); err != nil {
 		return nil, 0, errSessionStore
 	}
 	args := append([]any{sql.Named("viewer_id", viewer)}, binds...)
 	args = append(args, sql.Named("start_row", page.Start), sql.Named("end_row", page.End))
-	items, err := collectChatRows(ctx, tx, chatMessagePageSQL+predicates+chatMessageSearchWindowSQL, args, func(rows *sql.Rows) (chatMessage, error) {
-		message, err := scanChatMessage(rows, viewer, manage == 1)
+	items, err := collectChatRows(ctx, tx, chatThreadLegacyMessageSQL(chatMessagePageSQL, threaded)+predicates+chatMessageSearchWindowSQL, args, func(rows *sql.Rows) (chatMessage, error) {
+		message, err := scanLegacyChatMessage(rows, viewer, manage == 1, true, threaded)
 		if err == nil {
 			message.Author.AvatarURL, err = normalizeAvatarURL(storage, message.Author.AvatarURL)
 		}
@@ -276,6 +308,8 @@ func chatMessageRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenM
 	}
 	items, total, err := store.ListChatMessages(r.Context(), user, channel, page, search, config.Storage)
 	switch {
+	case errors.Is(err, errChatThreadUnavailable):
+		respond(w, 503, 50301, "聊天暂不可用", nil)
 	case errors.Is(err, errChatGroupForbidden):
 		respond(w, 403, 40301, "无权访问该聊天频道", nil)
 	case err != nil:

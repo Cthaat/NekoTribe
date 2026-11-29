@@ -81,8 +81,17 @@ func (s OracleSessions) SetChatChannelRead(ctx context.Context, user, channel, t
 		return out, err
 	}
 	channelBind, userBind := sql.Named("channel_id", channel), sql.Named("user_id", user)
+	threaded, err := chatThreadColumn(ctx, tx)
+	if err != nil {
+		return out, err
+	}
+	targetSQL, resultSQL := chatReadTargetSQL, chatReadResultSQL
+	if threaded {
+		targetSQL = strings.Replace(targetSQL, "FROM n_chat_messages", "FROM n_chat_messages m", 1) + chatThreadRootGuard("m")
+		resultSQL = strings.Replace(resultSQL, "m.is_deleted=0", "m.is_deleted=0"+chatThreadRootGuard("m"), 1)
+	}
 	var candidate, current sql.NullInt64
-	if err := tx.QueryRowContext(ctx, chatReadTargetSQL, channelBind, sql.Named("target", target)).Scan(&candidate); err != nil {
+	if err := tx.QueryRowContext(ctx, targetSQL, channelBind, sql.Named("target", target)).Scan(&candidate); err != nil {
 		return out, errSessionStore
 	}
 	if target != 0 && !candidate.Valid {
@@ -91,7 +100,7 @@ func (s OracleSessions) SetChatChannelRead(ctx context.Context, user, channel, t
 	if _, err := tx.ExecContext(ctx, mergeChatReadSQL, channelBind, userBind, sql.Named("message_id", candidate)); err != nil {
 		return out, errSessionStore
 	}
-	if err := tx.QueryRowContext(ctx, chatReadResultSQL, channelBind, userBind).Scan(&current, &out.Unread); err != nil || tx.Commit() != nil {
+	if err := tx.QueryRowContext(ctx, resultSQL, channelBind, userBind).Scan(&current, &out.Unread); err != nil || tx.Commit() != nil {
 		return out, errSessionStore
 	}
 	if current.Valid {
@@ -166,6 +175,8 @@ func chatChannelStatusRoute(w http.ResponseWriter, r *http.Request, codec *auth.
 		message = "chat channel mute status updated"
 	}
 	switch {
+	case errors.Is(err, errChatThreadUnavailable):
+		respond(w, 503, 50301, "聊天暂不可用", nil)
 	case errors.Is(err, errChatGroupForbidden):
 		respond(w, 403, 40301, "无权访问该聊天频道", nil)
 	case errors.Is(err, errChatReadMessage):
