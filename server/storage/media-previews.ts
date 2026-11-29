@@ -42,17 +42,24 @@ export function thumbnailHash(rgb: Buffer, width: number, height: number) {
     coefficients.map(([x,y,z]) => base83(ac(x!)*361 + ac(y!)*19 + ac(z!),2)).join('');
 }
 
-async function staticPng(source: string) {
+async function permitsPreview(source: string) {
   const file = await open(source, 'r');
   try {
     const header = Buffer.alloc(8);
+    if ((await file.read(header,0,8,0)).bytesRead !== 8) return false;
+    if (header.toString('hex') !== '89504e470d0a1a0a') return true;
+    const size = (await file.stat()).size;
+    let sawData = false;
     let offset = 8;
     for (let i = 0; i < 4096; i++) {
       if ((await file.read(header,0,8,offset)).bytesRead !== 8) return false;
       const chunk = header.toString('ascii',4);
+      const length = header.readUInt32BE(0);
+      if (offset + 12 + length > size) return false;
       if (chunk === 'acTL') return false;
-      if (chunk === 'IDAT') return true;
-      offset += 12 + header.readUInt32BE(0);
+      if (chunk === 'IEND') return sawData && length === 0;
+      if (chunk === 'IDAT') sawData ||= length > 0;
+      offset += 12 + length;
     }
     return false;
   } finally { await file.close(); }
@@ -79,12 +86,12 @@ async function decode<T>(operation: () => Promise<T>): Promise<T | null> {
 }
 
 async function renderImage(source: string, dir: string) {
+  if (!await permitsPreview(source)) return null;
   const input = sharp(source, {limitInputPixels: 40_000_000, failOn:'warning'});
   const meta = await decode(() => input.metadata());
   if (!meta) return null;
   if (!['png','jpeg'].includes(meta.format ?? '') || (meta.pages ?? 1) !== 1 || !meta.width || !meta.height) return null;
   const rotated = (meta.orientation ?? 1) >= 5;
-  if (meta.format === 'png' && !await staticPng(source)) return null;
   const width = rotated ? meta.height : meta.width, height = rotated ? meta.width : meta.height;
   const pipeline = (limit: number) => {
     const scale = Math.min(1, limit / Math.max(width, height));
