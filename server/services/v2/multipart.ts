@@ -16,7 +16,7 @@ function limited(value:unknown,max:number) {
   if(typeof value!=='string' || Buffer.byteLength(value)>max) return v2BadRequest();
   return value;
 }
-export function multipartHandler<T>(operation:(db:oracledb.Connection,owner:number,body:Record<string,unknown>,event:H3Event)=>Promise<T>) {
+export function multipartHandler<T>(operation:(db:oracledb.Connection,owner:number,body:Record<string,unknown>,event:H3Event)=>Promise<T>, message:'upload initialized'|'media uploaded') {
   return defineEventHandler(async event=>{
     setResponseHeader(event,'Cache-Control','private, no-store');
     const {userId}=v2Auth(event);
@@ -31,7 +31,7 @@ export function multipartHandler<T>(operation:(db:oracledb.Connection,owner:numb
     try {
       // The authority branch owns the feature catalog; an absent feature fails closed.
       await requireFeatureSchema(db,'media-multipart' as SchemaFeature);
-      return v2Ok(await operation(db,userId,body,event));
+      return v2Ok(await operation(db,userId,body,event), message);
     } catch(error) {
       failed=true;
       if (isError(error) && error.data && typeof error.data === 'object' && 'code' in error.data &&

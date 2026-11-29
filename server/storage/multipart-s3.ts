@@ -35,9 +35,15 @@ export function element(xml:string,name:string) {
   const matches = [...xml.matchAll(new RegExp('<'+name+'>([^<]*)</'+name+'>','g'))];
   if (matches.length !== 1) throw s3Unavailable();
   const data = matches[0]![1]!;
-  if (/&(?!amp;|lt;|gt;|quot;|apos;)/.test(data)) throw s3Unavailable();
   const entities:Record<string,string> = {amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"};
-  return data.replace(/&(amp|lt|gt|quot|apos);/g,(_,tag:string)=>entities[tag]!);
+  return data.replace(/&(?:(amp|lt|gt|quot|apos|#[0-9]+|#x[0-9a-fA-F]+);)?/g, (_, tag?: string) => {
+    if (!tag) throw s3Unavailable();
+    if (tag[0] !== '#') return entities[tag]!;
+    const code = tag.startsWith('#x') ? Number.parseInt(tag.slice(2),16) : Number(tag.slice(1));
+    if (!(code === 9 || code === 10 || code === 13 || (code >= 0x20 && code <= 0xd7ff) ||
+      (code >= 0xe000 && code <= 0xfffd) || (code >= 0x10000 && code <= 0x10ffff))) throw s3Unavailable();
+    return String.fromCodePoint(code);
+  });
 }
 export function signedPlan(key:string,size:number,upload:string,millis=Date.now()) {
   const config=configuration();
