@@ -197,7 +197,7 @@ export async function v2DeliverStoredNotification(
   connection: oracledb.Connection,
   stored: StoredNotification
 ): Promise<void> {
-  if (stored.pendingHint) await hintUser(stored.userId);
+  if (stored.pendingHint) hintUser(stored.userId);
   if (!stored.notification || !stored.canPush) return;
   await v2PublishNotificationEvent(connection, stored.userId, 'notification_created', {
     notification: stored.notification,
@@ -269,7 +269,7 @@ export async function v2StoreNotification(
     },
     autoCommit
   );
-  if (autoCommit) await hintUser(input.userId);
+  if (autoCommit) hintUser(input.userId);
 
   const notification = await v2MapNotificationById(
     connection,
@@ -379,7 +379,7 @@ export async function v2SetNotificationReadStatus(
     }
   );
   if (updated === 0) v2NotFound('通知不存在');
-  await hintUser(auth.userId);
+  hintUser(auth.userId);
   const row = await v2One(
     connection,
     `
@@ -436,7 +436,7 @@ export async function v2BatchSetNotificationReadStatus(
       `,
       { is_read: isRead, user_id: auth.userId }
     );
-    if (updated) await hintUser(auth.userId);
+    if (updated) hintUser(auth.userId);
     await v2PublishNotificationEvent(
       connection,
       auth.userId,
@@ -468,7 +468,7 @@ export async function v2BatchSetNotificationReadStatus(
       }
     );
     updated += affected;
-    if (affected) await hintUser(auth.userId);
+    if (affected) hintUser(auth.userId);
   }
   await v2PublishNotificationEvent(
     connection,
@@ -504,7 +504,7 @@ export async function v2DeleteNotification(
     }
   );
   if (updated === 0) v2NotFound('通知不存在');
-  await hintUser(auth.userId);
+  hintUser(auth.userId);
   const row = await v2One(
     connection,
     `
@@ -552,7 +552,7 @@ export async function v2RestoreNotification(
     }
   );
   if (updated === 0) v2NotFound('通知不存在');
-  await hintUser(auth.userId);
+  hintUser(auth.userId);
   const data = {
     notification_id: notificationId,
     deleted_at: null

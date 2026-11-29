@@ -79,7 +79,7 @@ async function apply<T>(
     }
     const result = await readResult(ids,viewer_id);
     await connection.commit();
-    await hintAudience(connection, 'moderation');
+    hintAudience('moderation');
     return result;
   } catch (error) {
     try { await connection.rollback(); } catch { v2ServerError(); }
