@@ -48,7 +48,7 @@ func searchSourceStatement(kind string, narrow bool) string {
 	case "groups":
 		id = "g.group_id"
 		body = `SELECT TO_CHAR(g.group_id,'TM9'),g.group_name,NULL,CASE WHEN g.privacy='public' THEN 1 ELSE 0 END
- FROM n_groups g JOIN n_users u ON u.user_id=g.owner_id CROSS JOIN viewer v
+ FROM v_group_details g JOIN n_users u ON u.user_id=g.owner_id CROSS JOIN viewer v
  WHERE g.is_active=1 AND g.is_deleted=0 AND (g.privacy='public' OR EXISTS
  (SELECT 1 FROM n_group_members m WHERE m.group_id=g.group_id AND m.user_id=v.id AND m.status='active'))
  AND ` + searchActorFilter + " AND " + searchCandidate("g.group_name")
@@ -115,7 +115,7 @@ func (s OracleSessions) SearchSessionForbidden(ctx context.Context, c auth.Claim
 	const query = `SELECT 1 FROM n_auth_sessions a JOIN n_users u ON u.user_id=a.user_id
  WHERE a.user_id=:user_id AND a.session_id=:session_id AND a.access_jti=:jti
  AND a.revoked_at IS NULL AND a.access_token_expires_at>CURRENT_TIMESTAMP
- AND (u.is_active<>1 OR u.status<>'active')`
+ AND (NVL(u.is_active,0)<>1 OR NVL(u.status,'disabled')<>'active')`
 	var one int
 	err := s.DB.QueryRowContext(ctx, query, sql.Named("user_id", c.UserID), sql.Named("session_id", c.SessionID), sql.Named("jti", c.JTI)).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
