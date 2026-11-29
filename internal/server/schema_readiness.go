@@ -364,6 +364,7 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 	valid = valid || feature == "passkey-auth" && catalog.ID == "PASSKEY-AUTH-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 4
 	valid = valid || feature == "github-oauth" && catalog.ID == "GITHUB-OAUTH-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
 	valid = valid || feature == "bookmark-collections" && catalog.ID == "BOOKMARK-COLLECTIONS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 5
+	valid = valid || feature == "post-revisions" && catalog.ID == "POST-REVISIONS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
 	revision := 1
 	if feature == "ai-conversations" {
 		revision = 4

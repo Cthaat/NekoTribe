@@ -59,13 +59,19 @@ func bookmarkSchemaAbsent(ctx context.Context, tx *sql.Tx) (bool, error) {
 
 func matchingBookmarkStep(ctx context.Context, id, checksum string) bool {
 	catalog, _ := ctx.Value(bookmarkCatalogContext{}).(*schemaCatalog)
-	if catalog == nil {
-		return false
-	}
 	switch id {
 	case "b21-post-revision-seq", "b21-post-revisions", "b21-post-revisions-expiry":
+		if revisions, _ := ctx.Value(postRevisionsContext{}).(postRevisionsConfig); revisions.catalog != nil {
+			catalog = revisions.catalog
+		}
+		if catalog == nil {
+			return false
+		}
 		expected, known := catalog.MigrationChecksums[id]
 		return known && checksum == expected
+	}
+	if catalog == nil {
+		return false
 	}
 	for _, step := range catalog.Feature.Steps {
 		if id == step.ID && checksum == catalog.MigrationChecksums[id] {
