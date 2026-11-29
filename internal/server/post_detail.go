@@ -19,6 +19,7 @@ type PostMedia struct {
 	BlurHash     string         `json:"blurhash,omitempty"`
 	Variants     *mediaVariants `json:"variants,omitempty"`
 	mediumKey    string
+	originalKey  string
 	MediaID      int64    `json:"media_id"`
 	MediaType    string   `json:"media_type"`
 	FileName     string   `json:"file_name"`
@@ -219,13 +220,22 @@ func normalizePostMedia(storage StorageURLPolicy, media *PostMedia) error {
 		media.ThumbnailURL = nil
 		return nil
 	}
+	if hash != "" || media.mediumKey != "" {
+		thumb, err := mediaManagedKey(storage, *media.ThumbnailURL)
+		original, origErr := mediaManagedKey(storage, public)
+		if err != nil || origErr != nil || original != media.originalKey || media.Status != "ready" ||
+			!validPreviewSet(media.originalKey, thumb, media.mediumKey, hash) {
+			media.ThumbnailURL = nil
+			return nil
+		}
+	}
 	thumbnail, err := normalizeAvatarURL(storage, *media.ThumbnailURL)
 	if err != nil {
 		return err
 	}
 	media.ThumbnailURL = &thumbnail
-	if key, ok := s3ManagedKey(media.mediumKey); ok && len(hash) == 28 && strings.Trim(hash, previewAlphabet) == "" {
-		medium, e := normalizeAvatarURL(storage, "/storage/"+key)
+	if hash != "" {
+		medium, e := normalizeAvatarURL(storage, "/storage/"+media.mediumKey)
 		if e != nil {
 			return e
 		}

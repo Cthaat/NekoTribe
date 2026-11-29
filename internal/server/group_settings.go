@@ -50,12 +50,15 @@ func lockGroupMediaURLs(ctx context.Context, tx *sql.Tx, urls []string, storage 
 	keys := make([]string, 0, len(urls))
 	targets := make(map[int]string)
 	for index, url := range urls {
-		key := managedGroupImageKey(storage, url)
-		if mediaDraftEnabled(ctx) && key == "" {
-			raw := previewAliasKey(storage, url)
-			if raw != "" && (strings.HasPrefix(raw, "posts/") || strings.HasPrefix(raw, "private/") || strings.HasPrefix(raw, "temp/")) {
-				key = raw
+		var key string
+		if mediaDraftEnabled(ctx) {
+			var err error
+			key, err = previewAliasKey(storage, url)
+			if err != nil {
+				return errGroupImageMissing
 			}
+		} else {
+			key = managedGroupImageKey(storage, url)
 		}
 		if key != "" {
 			targets[index] = key
