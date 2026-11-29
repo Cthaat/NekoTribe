@@ -66,6 +66,9 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 				return
 			}
 		}
+		if refresh.bookmarkCollections && bookmarkCollectionsRoute(w, r, codec, repository) {
+			return
+		}
 		if privateMedia {
 			switch r.Method {
 			case http.MethodGet, http.MethodHead:
@@ -481,6 +484,10 @@ func accessToken(r *http.Request) string {
 	return strings.TrimSpace(bearerPrefix.ReplaceAllString(r.Header.Get("Authorization"), ""))
 }
 func respond(w http.ResponseWriter, status, code int, message string, data interface{}) {
+	if transport, ok := w.(bookmarkJSONWriter); ok && status >= 400 {
+		transport.writeError(status, code, message)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(struct {
