@@ -76,7 +76,7 @@ func TestSearchHistoryTransactionBoundaries(t *testing.T) {
 	table := snapshot["tables"].(map[string]any)["N_USER_SEARCH_HISTORY"].(map[string]any)
 	extra := map[string]any{"COLUMN_NAME": "EXTENSION", "NULLABLE": "N"}
 	table["columns"] = append(table["columns"].([]any), extra)
-	for _, def := range []any{nil, "(NULL)", "''"} {
+	for _, def := range []any{nil, "(NULL)", "''", "CAST(NULL AS NUMBER)", "NULLIF(1,1)"} {
 		extra["DATA_DEFAULT"] = def
 		if repo.SaveSearch(ctx, 42, "dog", "Dog") == nil {
 			t.Fatal("insert-incompatible extension accepted on save")
@@ -91,7 +91,7 @@ func TestSearchHistoryTransactionBoundaries(t *testing.T) {
 	if f.commits != 2 || f.attempts != 2 {
 		t.Fatal("unready schema allowed mutation")
 	}
-	for _, column := range []schemaRow{{"NULLABLE": "Y"}, {"NULLABLE": "N", "DATA_DEFAULT": "'x'"}} {
+	for _, column := range []schemaRow{{"NULLABLE": "Y"}, {"NULLABLE": "N", "DATA_DEFAULT": "'x'"}, {"NULLABLE": "N", "DATA_DEFAULT": "-1.5e+2"}, {"NULLABLE": "N", "DATA_DEFAULT": "CURRENT_TIMESTAMP"}} {
 		if !historyExtraColumnOK(column) {
 			t.Fatal("compatible extension rejected", column)
 		}

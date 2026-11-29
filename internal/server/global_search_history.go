@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"regexp"
 	"strings"
 )
 
@@ -58,11 +59,21 @@ func checkHistoryIndex(ctx context.Context, conn *sql.Conn, name, uniqueness, co
 	return nil
 }
 
-// INSERT names only the four contracted columns. Oracle supplies values for
-// generated columns and usable defaults; nullable extensions may be omitted.
+// INSERT omits extension columns. An arbitrary expression, even a valid
+// DEFAULT, can evaluate to NULL. Accept nullable columns and defaults whose
+// non-null result is known without evaluating application SQL.
+var historyLiteralDefault = regexp.MustCompile(`^(?:'(?:[^']|'')+'|[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?)$`)
+
 func historyExtraColumnOK(row schemaRow) bool {
-	value := normalizeSchemaExpression(schemaText(row["DATA_DEFAULT"]))
-	return schemaText(row["NULLABLE"]) == "Y" || (value != "" && value != "NULL" && value != "''")
+	if schemaText(row["NULLABLE"]) == "Y" {
+		return true
+	}
+	value := strings.TrimSpace(schemaText(row["DATA_DEFAULT"]))
+	switch strings.ToUpper(value) {
+	case "SYSDATE", "SYSTIMESTAMP", "CURRENT_TIMESTAMP", "CURRENT_DATE", "LOCALTIMESTAMP":
+		return true
+	}
+	return historyLiteralDefault.MatchString(value)
 }
 
 func (s OracleSessions) searchHistoryConnection(ctx context.Context) (*sql.Conn, error) {
