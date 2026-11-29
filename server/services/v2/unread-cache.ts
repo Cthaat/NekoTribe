@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Connection } from 'oracledb';
 import { getRedisClient } from '../../utils/redis';
+import { unreadRedisCommand } from '../../utils/unread-redis';
 import { v2One, type V2DbRecord } from '../../utils/v2';
 
 // Include the base tables of both views as well as the tables named directly
@@ -20,13 +21,28 @@ const check = `SELECT 1 AS usable FROM dual WHERE
   AND (:expiry IS NULL OR CAST(SYSTIMESTAMP AS TIMESTAMP(9)) <= TO_TIMESTAMP(:expiry,${timeFormat}))
   AND NOT EXISTS (${changes})`;
 
+// TEXT_VC can be truncated by Oracle. Only fingerprint complete definitions
+// owned by the current schema. Synonyms, missing metadata and longer views
+// use the authoritative read. Every hit also reads with current privileges.
+const stateSQL = `SELECT DBMS_FLASHBACK.GET_SYSTEM_CHANGE_NUMBER AS scn,
+  SYS_CONTEXT('USERENV','DB_UNIQUE_NAME') AS dbname, SYS_CONTEXT('USERENV','CON_ID') AS container,
+  SYS_CONTEXT('USERENV','CURRENT_SCHEMA') AS owner,
+  RAWTOHEX(STANDARD_HASH(p.text_vc,'SHA256')) AS profile_hash,
+  RAWTOHEX(STANDARD_HASH(i.text_vc,'SHA256')) AS invite_hash
+  FROM all_views p JOIN all_views i ON i.owner=p.owner
+  WHERE p.owner=SYS_CONTEXT('USERENV','CURRENT_SCHEMA') AND p.view_name='V_USER_PROFILE_PUBLIC'
+  AND i.view_name='V_GROUP_INVITE_DETAILS' AND p.text_length=LENGTHB(p.text_vc)
+  AND i.text_length=LENGTHB(i.text_vc)`;
+
+const counters = ['NOTIFICATIONS_UNREAD','DM_UNREAD','CHANNEL_UNREAD','MENTIONS_UNREAD',
+  'GROUP_INVITES_PENDING','MODERATION_PENDING'];
+
 interface Entry { scn: number; row: V2DbRecord }
 async function valid(db: Connection, entry: Entry): Promise<boolean> {
   const {row, scn} = entry;
   if (!Number.isSafeInteger(scn) || scn < 1 || typeof row?.SAMPLED !== 'string' ||
       !(row.EXPIRY === null || typeof row.EXPIRY === 'string')) return false;
-  const counts = [row.NOTIFICATIONS_UNREAD,row.DM_UNREAD,row.CHANNEL_UNREAD,
-    row.MENTIONS_UNREAD,row.GROUP_INVITES_PENDING,row.MODERATION_PENDING];
+  const counts = counters.map(field => row[field]);
   if (!counts.every(value => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) ||
       typeof row.UPDATED_AT !== 'string' || row.UPDATED_AT !== row.SAMPLED.slice(0,23) + 'Z') return false;
   return !!await v2One(db, check, {scn, sampled: row.SAMPLED, expiry: row.EXPIRY});
@@ -45,26 +61,33 @@ export async function reuseVerifiedRow(db: Connection, viewer: number, admins: s
   if (!redis || redis.status !== 'ready') return fresh();
   let key: string, scn: number, prior: string | null;
   try {
-    const state = await v2One(db, `SELECT DBMS_FLASHBACK.GET_SYSTEM_CHANGE_NUMBER AS scn,
-      SYS_CONTEXT('USERENV','DB_UNIQUE_NAME') AS dbname, SYS_CONTEXT('USERENV','CON_ID') AS container,
-      SYS_CONTEXT('USERENV','CURRENT_SCHEMA') AS owner FROM dual`);
-    if (!state || ![state.DBNAME,state.CONTAINER,state.OWNER].every(x => typeof x==='string' && x.length)) return fresh();
+    const state = await v2One(db, stateSQL);
+    if (!state) return fresh();
+    const identity = [state.DBNAME,state.CONTAINER,state.OWNER,state.PROFILE_HASH,state.INVITE_HASH];
+    if (!identity.every(x => typeof x === 'string' && x.length > 0)) return fresh();
     scn = Number(state.SCN);
     if (!Number.isSafeInteger(scn) || scn < 1) return fresh();
-    const domain = JSON.stringify([state.DBNAME,state.CONTAINER,state.OWNER,viewer,admins]);
+    const domain = JSON.stringify([...identity,viewer,admins]);
     key = 'nuxt:unread:v1:' + createHash('sha256').update(domain).digest('hex');
-    prior = await redis.get(key);
-    if (prior) {
-      const entry: Entry = JSON.parse(prior);
-      if (await valid(db, entry)) return entry.row;
-    }
+    const result = await unreadRedisCommand(redis, 'get', [key]);
+    if (result !== null && typeof result !== 'string') return fresh();
+    prior = result;
   } catch { return fresh(); }
   const row = await fresh();
-  if (row) {
+  if (!row) return null;
+  try {
+    if (prior) {
+      const old: Entry = JSON.parse(prior);
+      if (old?.row && counters.every(field => row[field] === old.row[field]) &&
+          row.EXPIRY === old.row.EXPIRY && await valid(db, old)) {
+        // Retain only the verified sample time; all six counts and current
+        // access came from this request's authoritative statement.
+        return {...row, UPDATED_AT: old.row.UPDATED_AT};
+      }
+    }
     const entry = {scn, row};
-    try {
-      if (await valid(db, entry)) await redis.eval(replace, 1, key, prior ?? '', JSON.stringify(entry));
-    } catch { /* The complete Oracle sample remains authoritative. */ }
-  }
+    if (await valid(db, entry))
+      await unreadRedisCommand(redis, 'eval', [replace, '1', key, prior ?? '', JSON.stringify(entry)]);
+  } catch { /* Redis, Flashback or malformed metadata cannot mask the fresh row. */ }
   return row;
 }
