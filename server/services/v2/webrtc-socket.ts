@@ -7,6 +7,8 @@ import {
   type CallClientEventType, type CallEvent, type CallEventData, type CallMode, type CallPayload, type CallServerEventType,
 } from '~/server/utils/webrtc-signaling';
 
+import { currentDurableCall, durableCallsRequested, runDurableTransition, type DurableCall } from './call-redis-wire';
+
 type Action = typeof callActions[CallClientEventType] | 'expire' | 'disconnect';
 interface StoredCall {
   call_id: string;
@@ -46,6 +48,11 @@ async function relay(message: CallEvent, recipients: number[]) {
   }));
 }
 
+export async function relayDurableCallTimeout(call: DurableCall) {
+  const frame = event('call_timeout', call);
+  if (frame) await relay(frame, [Number(call.caller_id), Number(call.callee_id)]);
+}
+
 export function createWebRtcSocket(options: {
   userId: number;
   sessionId: string;
@@ -59,6 +66,10 @@ export function createWebRtcSocket(options: {
   let ringTimer: ReturnType<typeof setTimeout> | undefined;
 
   async function run(action: Action, payload: CallPayload, peer: number) {
+    if (durableCallsRequested()) return runDurableTransition({
+      action, callId: payload.call_id, conversationId: payload.conversation_id, actorId: userId,
+      peerId: peer, clientId: payload.client_id, connectionId: sessionId, mode: payload.mode
+    });
     const redis = getRedisClient();
     if (!redis) throw new Error('Call state unavailable');
     const result = await redis.eval(script, 3, callKey(payload.call_id), userKey(userId), userKey(peer),
@@ -82,7 +93,7 @@ export function createWebRtcSocket(options: {
       const frame = event(type, state.call);
       if (frame) await relay(frame,[userId,call.peer]);
       stopOwned(call);
-    } catch { /* The Redis expiry also releases the call if the connection is gone. */ }
+    } catch { /* Durable deadlines remain indexed for the background worker. */ }
   }
 
   async function handle(type: CallClientEventType, value: unknown) {
@@ -130,7 +141,9 @@ export function createWebRtcSocket(options: {
     if (await options.findPeer(data.conversation_id) !== peer) return false;
     if (!isMediaSignal(type) && type !== 'call_invite' && type !== 'call_accept') return true;
     const redis = getRedisClient();
-    const call = redis && decodeStoredCall(await redis.get(callKey(data.call_id)));
+    const call = durableCallsRequested()
+      ? await currentDurableCall(data.call_id)
+      : redis && decodeStoredCall(await redis.get(callKey(data.call_id)));
     const exact = !!call && Number(call.conversation_id) === data.conversation_id && Number(call.caller_id) === data.caller_id &&
       Number(call.callee_id) === data.callee_id && call.caller_client_id === data.caller_client_id &&
       call.callee_client_id === data.callee_client_id;

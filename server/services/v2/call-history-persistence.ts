@@ -12,7 +12,7 @@ class CallHistoryConflict extends Error {
 async function lockedConversation(connection: Connection, fact: CallTerminalFact) {
   const row = await v2One(connection, `
     SELECT user_low_id, user_high_id, is_deleted FROM n_direct_conversations
-    WHERE conversation_id = :conversation_id FOR UPDATE
+    WHERE conversation_id = :conversation_id FOR UPDATE WAIT 2
   `, { conversation_id: fact.conversationId });
   if (!row) return null;
   if (row.USER_LOW_ID !== Math.min(fact.callerId, fact.calleeId) ||
