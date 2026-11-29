@@ -14,7 +14,8 @@ GIT_ALTERNATE_OBJECT_DIRECTORIES=$(git --git-dir="$repo" rev-parse --path-format
 export GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1 GIT_TERMINAL_PROMPT=0
 export GIT_AUTHOR_NAME=fixture GIT_AUTHOR_EMAIL=fixture@example.invalid
 export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
-export GIT_AUTHOR_DATE='2000-01-01T00:00:00Z' GIT_COMMITTER_DATE="$GIT_AUTHOR_DATE"
+export GIT_AUTHOR_DATE='2000-01-01T00:00:00Z'
+export GIT_COMMITTER_DATE="$GIT_AUTHOR_DATE"
 g() { git --git-dir="$db" "$@"; }
 g show "$record:scripts/verify-contract-snapshot.py" >"$work/verify.py"
 g show "$record:scripts/fixtures/b11-offline-snapshots.json" >"$work/record.json"
