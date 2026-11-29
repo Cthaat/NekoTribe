@@ -72,7 +72,7 @@ export async function v2CreateReport(event: H3Event, connection: Connection) {
     if (!row) v2ServerError();
     const report = await mapReport(connection, viewer_id, row);
     await connection.commit();
-    await hintAudience(connection, 'moderation');
+    hintAudience('moderation');
     return v2Ok(report, 'report created');
   } catch (error) {
     try { await connection.rollback(); } catch { v2ServerError(); }

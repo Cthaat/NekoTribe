@@ -1,20 +1,31 @@
-import type { Connection } from 'oracledb';
-
 type Audience = 'channel' | 'channelTransition' | 'group' | 'moderation';
-type Delivery = {
-  user: (id: number) => Promise<void>;
-  audience: (db: Connection, scope: Audience, id?: number) => Promise<void>;
-};
-let delivery: Delivery | undefined;
+type Hint = {scope: 'user', id: number} | {scope: Audience, id?: number};
+let publish: ((hint: Hint) => Promise<void>) | undefined;
+const pending = new Map<string, Hint>();
+let scheduled = false;
 
-// Only the explicit draft build installs a publisher. Failed hint delivery
-// cannot undo a committed mutation. HTTP remains authoritative.
-export function installUnreadDelivery(value: Delivery) { delivery = value; }
-export async function hintUser(id: number) {
-  if (!delivery) return;
-  try { await delivery.user(id); } catch { /* Best effort. */ }
+export function installUnreadDelivery(deliver: (hint: Hint) => Promise<void>) {
+  publish = deliver;
 }
-export async function hintAudience(db: Connection, scope: Audience, id?: number) {
-  if (!delivery) return;
-  try { await delivery.audience(db, scope, id); } catch { /* Best effort. */ }
+
+async function drain() {
+  try {
+    for (const [key, hint] of pending) {
+      pending.delete(key);
+      try { await publish?.(hint); } catch { /* HTTP reconciles missed hints. */ }
+    }
+  } finally { scheduled = false; }
 }
+
+function enqueue(hint: Hint) {
+  if (!publish || pending.size >= 256) return;
+  pending.set(hint.scope + '/' + (hint.id ?? ''), hint);
+  if (!scheduled) {
+    scheduled = true;
+    setImmediate(() => { void drain(); });
+  }
+}
+
+// Writers enqueue only identities after commit. The publisher owns its reads.
+export function hintUser(id: number) { enqueue({scope: 'user', id}); }
+export function hintAudience(scope: Audience, id?: number) { enqueue({scope, id}); }

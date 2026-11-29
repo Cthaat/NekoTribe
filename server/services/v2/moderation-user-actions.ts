@@ -85,7 +85,7 @@ export async function v2ModerateUser(event: H3Event, connection: Connection) {
     const {items:[user]} = await readModerationUsers(connection,{userId:user_id,start:1,end:1});
     if (!user) v2ServerError();
     await connection.commit();
-    await hintAudience(connection, 'moderation');
+    hintAudience('moderation');
     return v2Ok(user,'user moderation action applied');
   } catch (error) {
     try { await connection.rollback(); } catch { v2ServerError(); }
