@@ -16,16 +16,33 @@ const historicalRefs = mediaRefs.checkReferences.replace('FROM n_media_assets as
   'FROM (SELECT :media_id media_id,:key storage_key,:url public_url,:url thumbnail_url FROM dual) asset');
 
 const asKey = (x: unknown) => typeof x === 'string' && x.length ? x : null;
-function candidates(row: V2DbRecord, owner: number): [ObjectRole,string][] {
+function mediaUrl(value: unknown): {key: string | null; historicalUrl?: string; external?: boolean} {
+  const url = asKey(value)?.trim();
+  if (!url) return {key:null};
+  const key = managedPublicUrlToStorageKey(url);
+  if (key) return {key};
+  if (!/^https?:\/\//i.test(url)) return {key:null};
+  const parsed = new URL(url);
+  const alias = /^\/(?:storage|uploads|upload)\/(.*)$/.exec(parsed.pathname);
+  if (!alias) return {key:null, external:true};
+  if (!alias[1] || parsed.username || parsed.password) throw unavailable();
+  // An old origin using a known alias supplies a candidate, not proof.
+  // Query strings, fragments and credentials never reach the guard.
+  return {key:alias[1], historicalUrl:parsed.origin+parsed.pathname};
+}
+
+type DeleteCandidate = {role: ObjectRole; key: string; historicalUrl?: string};
+function candidates(row: V2DbRecord, owner: number): DeleteCandidate[] {
   const original = asKey(row.STORAGE_KEY);
-  const publicKey = typeof row.PUBLIC_URL === 'string' ? managedPublicUrlToStorageKey(row.PUBLIC_URL) : null;
-  const thumb = typeof row.THUMBNAIL_URL === 'string' ? managedPublicUrlToStorageKey(row.THUMBNAIL_URL) : null;
+  const publicUrl = mediaUrl(row.PUBLIC_URL);
+  const thumbUrl = mediaUrl(row.THUMBNAIL_URL);
+  const publicKey = publicUrl.key;
+  const thumb = thumbUrl.key;
   const medium = asKey(row.MEDIUM_STORAGE_KEY);
   if (!original && !publicKey && !thumb && !medium) {
     // A protected content URL or a missing key cannot prove that there are
     // no owned bytes. Only an explicitly external URL needs no intent.
-    if (typeof row.PUBLIC_URL === 'string' && /^https?:\/\//i.test(row.PUBLIC_URL) &&
-        !row.BLURHASH && (!row.THUMBNAIL_URL || /^https?:\/\//i.test(String(row.THUMBNAIL_URL)))) return [];
+    if (publicUrl.external && !row.BLURHASH && (!row.THUMBNAIL_URL || thumbUrl.external)) return [];
     throw unavailable();
   }
   const key = original ?? publicKey;
@@ -38,10 +55,10 @@ function candidates(row: V2DbRecord, owner: number): [ObjectRole,string][] {
   if (medium || row.BLURHASH) {
     if (!ordinaryDeleteKeys(owner,scope,key,thumb,medium)) throw unavailable();
   }
-  const result: [ObjectRole,string][] = [['original',key]];
-  if (thumb && thumb !== key) result.push(['thumb',thumb]);
-  if (medium && medium !== key && medium !== thumb) result.push(['medium',medium]);
-  if (result.some(([role,k])=>!isOrdinaryTarget(owner,k,role==='original'))) throw unavailable();
+  const result: DeleteCandidate[] = [{role:'original',key,historicalUrl:publicUrl.historicalUrl}];
+  if (thumb && thumb !== key) result.push({role:'thumb',key:thumb,historicalUrl:thumbUrl.historicalUrl});
+  if (medium && medium !== key && medium !== thumb) result.push({role:'medium',key:medium});
+  if (result.some(({role,key})=>!isOrdinaryTarget(owner,key,role==='original'))) throw unavailable();
   return result;
 }
 
@@ -52,16 +69,20 @@ export async function enqueueOrdinaryDelete(db: Connection, row: V2DbRecord, own
     await requireFeatureSchema(db,'media-multipart' as SchemaFeature);
     const objects=candidates(row,owner);
     // Complete the reference pass before inserting even the first intent.
-    for (const [,key] of objects) {
+    for (const {key} of objects) {
       if (await stillReferenced(db,media,key,true)) return 'referenced';
     }
-    for (const [role,key] of objects) {
+    const reservations = [];
+    for (const {role,key,historicalUrl} of objects) {
       const tuple: ObjectTuple = {...binding(),object_key:key,owner_id:owner,media_id:media,object_role:role};
-      const proof = await reserveObject(tuple);
+      const proof = await reserveObject(tuple,historicalUrl);
+      reservations.push({...tuple,...proof});
+    }
+    for (const reservation of reservations) {
       const count = await v2Execute(db,'INSERT INTO n_media_delete_outbox '+
         '(media_id,object_role,owner_id,store_kind,store_id,object_key,identity_kind,identity_value,state,lease_epoch,next_attempt_at) '+
         "VALUES (:media_id,:object_role,:owner_id,:store_kind,:store_id,:object_key,:identity_kind,:identity_value,'pending',0,"+utc+')',
-        {...tuple,...proof},false);
+        reservation,false);
       if (count !== 1) throw unavailable();
     }
     return 'queued';
@@ -113,4 +134,18 @@ export async function recoverOrdinaryDeletes(db: Connection, media?: number) {
     (media === undefined ? '' : ' AND media_id=:media')+' ORDER BY next_attempt_at,media_id,object_role FETCH FIRST 50 ROWS ONLY',
     media === undefined ? {} : {media});
   for (const row of rows) await recoverOne(db,row);
+}
+
+export async function ordinaryDeleteBacklog(db: Connection) {
+  const rows = await v2Rows(db,`SELECT state, COUNT(*) AS object_count FROM n_media_delete_outbox
+    WHERE state IN ('pending','claimed','held') GROUP BY state`);
+  const counts = {pending:0, claimed:0, held:0};
+  for (const row of rows) {
+    const state = row.STATE;
+    const count = Number(row.OBJECT_COUNT);
+    if ((state !== 'pending' && state !== 'claimed' && state !== 'held') ||
+        !Number.isSafeInteger(count) || count < 0) throw unavailable();
+    counts[state] = count;
+  }
+  return counts;
 }

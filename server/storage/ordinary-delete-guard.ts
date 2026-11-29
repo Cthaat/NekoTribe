@@ -81,8 +81,9 @@ async function guard(op: 'reserve'|'delete-if-owned', tuple: ObjectTuple, extra:
   return r;
 }
 
-export async function reserveObject(tuple: ObjectTuple) {
-  const actual = await guard('reserve',tuple,{}).catch(()=>{throw unavailable();});
+export async function reserveObject(tuple: ObjectTuple, historicalUrl?: string) {
+  const hint = historicalUrl ? {historical_url:historicalUrl} : {};
+  const actual = await guard('reserve',tuple,hint).catch(()=>{throw unavailable();});
   const proof = identity(tuple.store_kind, actual.identity_kind, actual.identity_value);
   if (actual.result !== 'proven' || !proof ||
       (proof.identity_kind==='s3-version' && actual.prior_versions_protected!==true)) throw unavailable();

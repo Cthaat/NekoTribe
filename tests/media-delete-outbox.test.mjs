@@ -9,7 +9,7 @@ const stubs={
   '../../database/readiness':'export const requireFeatureSchema=db=>db.ready();',
   './direct-media-links':'export const referencedByDirectMessage=async()=>false;',
   '~/server/storage':'export const buildPublicUrlForKey=k=>"/storage/"+k,managedPublicUrlToStorageKey=u=>u.startsWith("/storage/")?u.slice(9):null;',
-  '../../storage/ordinary-delete-guard':'export const binding=()=>state().binding, reserveObject=t=>state().reserve(t), deleteIfOwned=(...args)=>state().remove(...args),identity=(k,t,v)=>({identity_kind:t,identity_value:v}),unavailable=()=>Object.assign(new Error("unavailable"),{statusCode:503});const state=()=>globalThis.__ordinaryOutbox;'
+  '../../storage/ordinary-delete-guard':'export const binding=()=>state().binding, reserveObject=(...args)=>state().reserve(...args), deleteIfOwned=(...args)=>state().remove(...args),identity=(k,t,v)=>({identity_kind:t,identity_value:v}),unavailable=()=>Object.assign(new Error("unavailable"),{statusCode:503});const state=()=>globalThis.__ordinaryOutbox;'
 };
 const compiled=await build({entryPoints:['server/services/v2/media-delete-outbox.ts'],bundle:true,write:false,
   platform:'node',format:'cjs',packages:'external',plugins:[{name:'guard-and-oracle',setup(builder){
@@ -18,7 +18,7 @@ const compiled=await build({entryPoints:['server/services/v2/media-delete-outbox
   }}]});
 const mod={exports:{}};
 new Function('module','exports','require',compiled.outputFiles[0].text)(mod,mod.exports,require);
-const {enqueueOrdinaryDelete,recoverOrdinaryDeletes}=mod.exports;
+const {enqueueOrdinaryDelete,recoverOrdinaryDeletes,ordinaryDeleteBacklog}=mod.exports;
 const original='posts/images/42/2026/11/123e4567-e89b-42d3-a456-426614174000.png';
 const row={STORAGE_KEY:original,PUBLIC_URL:'/storage/'+original,ACCESS_SCOPE:'public'};
 
@@ -101,4 +101,48 @@ test('an obsolete acknowledgement cannot finish a newer claim',async()=>{
   db.remove=async()=>{db.intents[0].LEASE_EPOCH++;return 'done';};
   await recoverOrdinaryDeletes(db);
   assert.equal(db.intents[0].STATE,'claimed');
+});
+
+test('historical CDN thumbnail needs its own ownership proof before any insert',async()=>{
+  const thumb=original+'.thumb.jpg';
+  const historicalUrl='https://old-cdn.example.test/uploads/'+thumb;
+  const asset={...row,THUMBNAIL_URL:historicalUrl+'?retired=1#old'};
+  for (const proven of [false,true]) {
+    const db=fixture();
+    const reserve=db.reserve.bind(db);
+    db.reserve=async(tuple,hint)=>{
+      if (tuple.object_role==='thumb') {
+        assert.equal(hint,historicalUrl);
+        assert.equal(tuple.object_key,thumb);
+        assert.equal(tuple.owner_id,42);
+        if (!proven) throw Error('historical binding unknown');
+      }
+      return reserve(tuple);
+    };
+    if (proven) {
+      assert.equal(await enqueueOrdinaryDelete(db,asset,42,9),'queued');
+      assert.deepEqual(db.pending.map(intent=>intent.OBJECT_KEY),[original,thumb]);
+    } else {
+      await assert.rejects(enqueueOrdinaryDelete(db,asset,42,9),{statusCode:503});
+      await recoverOrdinaryDeletes(db);
+      assert.ok(db.asset);
+      assert.deepEqual(db.pending,[]);
+      assert.equal(db.calls.some(([operation])=>operation==='remove'),false);
+    }
+  }
+});
+
+test('an unrelated external thumbnail produces no deletion intent',async()=>{
+  const db=fixture();
+  await enqueueOrdinaryDelete(db,{...row,THUMBNAIL_URL:'https://external.example.test/images/thumbnail.png'},42,9);
+  assert.deepEqual(db.pending.map(intent=>intent.OBJECT_KEY),[original]);
+});
+
+test('maintenance counts pending, claimed and held objects separately',async()=>{
+  const db=fixture();
+  db.rows=async sql=>{
+    assert.match(sql,/GROUP BY state/);
+    return [{STATE:'held',OBJECT_COUNT:2},{STATE:'pending',OBJECT_COUNT:3}];
+  };
+  assert.deepEqual(await ordinaryDeleteBacklog(db),{pending:3,claimed:0,held:2});
 });

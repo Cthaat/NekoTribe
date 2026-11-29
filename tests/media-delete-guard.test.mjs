@@ -39,13 +39,16 @@ test('local IPC binds historical proof, verified absence and audit witness to th
   try {
     Object.assign(process.env,env);
     await new Promise((resolve,reject)=>{guard.once('error',reject);guard.listen(socket,resolve);});
-    const proof=await reserveObject(tuple);
+    const historicalUrl='https://old-cdn.example.test/uploads/'+tuple.object_key;
+    const proof=await reserveObject(tuple,historicalUrl);
     assert.equal(await deleteIfOwned(tuple,proof,7),'done');
     for(const r of requests){
       for(const [k,v] of Object.entries(tuple)) assert.equal(r[k],v);
       assert.ok(r.namespace.root);
     }
     assert.deepEqual(requests.map(r=>r.op),['reserve','delete-if-owned']);
+    assert.equal(requests[0].historical_url,historicalUrl);
+    assert.equal(requests[1].historical_url,undefined);
     process.env.STORAGE_LOCAL_STORE_ID='other-volume';
     await assert.rejects(reserveObject(tuple),{statusCode:503});
     assert.equal(requests.length,2);
