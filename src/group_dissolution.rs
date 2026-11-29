@@ -83,7 +83,10 @@ pub(crate) async fn delete(
             .await
             .map_err(|_| ApiError::server_error("服务器内部错误"))?
         {
-            Outcome::Dissolved => Ok(Json(V2Response::null("group deleted"))),
+            Outcome::Dissolved => {
+                crate::unread_events::audience_changed(crate::unread_events::Audience::DissolvedGroup(group));
+                Ok(Json(V2Response::null("group deleted")))
+            },
             Outcome::MissingGroup => Err(ApiError::not_found("群组不存在")),
             Outcome::Forbidden => Err(ApiError::unprocessable("只有群主可以解散群组")),
         }

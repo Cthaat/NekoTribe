@@ -306,9 +306,12 @@ async fn handle(
                 .await
                 .map_err(|_| server_error())?
             {
-                Outcome::Applied(data) => Ok(Json(
+                Outcome::Applied(data) => {
+                    crate::unread_events::moderators_changed();
+                    Ok(Json(
                     json!({"code":200,"message":message,"data":data,"meta":null}),
-                )),
+                ))
+                },
                 Outcome::Missing => Err(ApiError::not_found("帖子不存在")),
                 Outcome::NoteRequired => Err(ApiError::bad_request("请填写审核备注")),
                 Outcome::ClaimDisabled => Err(ApiError::forbidden("审核领取已关闭")),

@@ -205,6 +205,7 @@ async fn route(
             .map_err(|_| ApiError::server_error("服务器内部错误"))?
         {
             Outcome::Joined(member) => {
+                crate::unread_events::owner_changed(user);
                 let label = if member["status"] == "pending" {
                     "pending approval"
                 } else {
@@ -212,7 +213,10 @@ async fn route(
                 };
                 Ok(Json(V2Response::ok_with_message(member, label)))
             }
-            Outcome::Left => Ok(Json(V2Response::ok_with_message(Value::Null, "left group"))),
+            Outcome::Left => {
+                crate::unread_events::owner_changed(user);
+                Ok(Json(V2Response::ok_with_message(Value::Null, "left group")))
+            },
             Outcome::MissingGroup => Err(ApiError::not_found("群组不存在")),
             Outcome::MissingMember => Err(ApiError::not_found("成员不存在")),
             Outcome::AlreadyMember => Err(ApiError::unprocessable("您已经是群组成员")),

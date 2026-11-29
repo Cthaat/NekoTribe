@@ -170,6 +170,15 @@ pub(crate) fn valid_chat_event(channel_id: u64, body: &[u8]) -> bool {
         .is_ok_and(|data| positive_socket_id(&data["channel_id"]) == Some(channel_id))
 }
 
+fn summary_hint(event: &NotificationEnvelope<'_>, body: &[u8]) -> bool {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Source { server_id: String }
+    event.kind == crate::unread_events::KIND
+        && strict_detail_data(event, body).is_some()
+        && serde_json::from_str::<Source>(event.data.get()).is_ok_and(|source| !source.server_id.is_empty())
+}
+
 fn is_notification(kind: &str) -> bool {
     matches!(
         kind,
@@ -255,7 +264,7 @@ pub(crate) fn event_matches_channel(channel: &str, user_channel: &str, body: &[u
     if event.kind.starts_with("call_") {
         return channel == user_channel && crate::webrtc::valid_on_user_channel(channel, body);
     }
-    (channel == user_channel && (is_notification(&event.kind) || direct_message_ids(&event).is_some()
+    (channel == user_channel && (summary_hint(&event, body) || is_notification(&event.kind) || direct_message_ids(&event).is_some()
         || direct_read_ids(&event, body).is_some() || matches!(typing_event(&event, body), Some((TypingTarget::Direct(_), _)))))
         || (channel == "ws:presence" && valid_presence_frame(&event))
 }
@@ -619,7 +628,8 @@ async fn handle(
                     _ => None,
                 };
                 if !valid_timestamp(&value.timestamp)
-                    || !(is_notification(&value.kind) || valid_presence_frame(&value) || direct.is_some()
+                    || !((crate::unread_summary::enabled() && summary_hint(&value, &body))
+                        || is_notification(&value.kind) || valid_presence_frame(&value) || direct.is_some()
                         || receipt.is_some() || typing.is_some() || valid_realtime_status(&value, user))
                     || !value.data.get().trim_start().starts_with('{') { continue; }
                 if !alive(&state, &token, user, &session).await { break; }

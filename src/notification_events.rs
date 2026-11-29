@@ -73,6 +73,12 @@ pub(crate) fn encode_typing(scope: TypingScope, user: u64, kind: &'static str, s
 }
 
 pub trait NotificationPublisher: Send + Sync {
+    fn publish_summary(&self, user: u64) -> PublishFuture<'_> {
+        Box::pin(async move {
+            self.publish(user, crate::unread_events::KIND, &Map::new()).await
+        })
+    }
+
     fn call_store(&self) -> Option<std::sync::Arc<dyn crate::webrtc::Store>> {
         None
     }
@@ -381,6 +387,13 @@ pub fn encode_notification_event(
 ) -> Result<(String, String), EventError> {
     if user == 0 || user > 9_007_199_254_740_991 || server_id.is_empty() {
         return Err(EventError);
+    }
+    if kind == crate::unread_events::KIND {
+        if !data.is_empty() || !(0..=9_007_199_254_740_991).contains(&timestamp) {
+            return Err(EventError);
+        }
+        let wire = json!({"type":kind, "data":{"server_id":server_id}, "timestamp":timestamp});
+        return Ok((format!("{}{user}", REDIS_CHANNELS.user_prefix), wire.to_string()));
     }
     if !matches!(
         kind,

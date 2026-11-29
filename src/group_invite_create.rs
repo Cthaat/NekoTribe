@@ -319,13 +319,16 @@ pub(crate) async fn create(
         let body = to_bytes(body, 1 << 20)
             .await
             .map_err(|_| ApiError::bad_request("请求体必须是 JSON 对象"))?;
+        let input = parse(&body)?;
+        let invitee = input.target;
         match state
             .repository
-            .create_group_invite(viewer, group, parse(&body)?)
+            .create_group_invite(viewer, group, input)
             .await
             .map_err(|_| ApiError::server_error("服务器内部错误"))?
         {
             Outcome::Created { data, push } => {
+                if let Some(id) = invitee { crate::unread_events::owner_changed(id as u64); }
                 if let Some((target, id)) = push {
                     push_notice(&state, target, id).await;
                 }

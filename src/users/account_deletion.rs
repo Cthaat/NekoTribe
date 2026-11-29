@@ -79,6 +79,7 @@ pub(crate) async fn delete(
     {
         return Err(ApiError::conflict("账号已变更，请重新验证"));
     }
+    crate::unread_events::audience_changed(crate::unread_events::Audience::DirectPeers(claims.user_id));
     if let Ok(presence) = state.repository.user_presence(claims.user_id).await {
         if let (Some(data), Some(publisher)) =
             (presence.as_object(), state.notification_publisher.as_ref())
