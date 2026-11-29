@@ -457,7 +457,7 @@
     ],
     "openapi": {
       "path": "doc/v2.openapi.json",
-      "sha256": "33408923ef437df759056ef09dde3f7899cf8eddd022e74c4e770db59b77a725"
+      "sha256": "db70871a9687172d14c683929dda449a1222fa90e88174d8c0154dda690c4152"
     },
     "sources": [
       {
@@ -1578,7 +1578,7 @@
       },
       {
         "path": "server/database/schema-definition.mjs",
-        "sha256": "883d80ef93bf3bf738ea37f8894e709fd29bcf9cf2f68ccaab8b05294f2a23fc"
+        "sha256": "d5c0a808e253bb88fc7ed501e7b4ef617ed6bbc06d0c668cab53203dfa303ca6"
       },
       {
         "path": "server/database/schema.d.mts",
@@ -20865,6 +20865,85 @@
           "testFiles": []
         }
       }
+    },
+    {
+      "id": "POST-REVISIONS",
+      "title": "B2.1 scoped ordinary post revision history",
+      "revision": 1,
+      "review": "unreviewed",
+      "definition": "specifications/requirements/post-revisions.md",
+      "sourceFiles": [
+        "server/database/schema-definition.mjs"
+      ],
+      "operations": [
+        "GET /api/v2/posts/{id}/revisions"
+      ],
+      "scenarios": [
+        {
+          "id": "POST-REVISIONS",
+          "file": "specifications/scenarios/post-revisions.json"
+        }
+      ],
+      "implementations": {
+        "nuxt": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Enforce current visibility and identity, retain complete old body atomically, and verify 90-day retention and erase semantics."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        },
+        "rust": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Enforce current visibility and identity, retain complete old body atomically, and verify 90-day retention and erase semantics."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        },
+        "go": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Enforce current visibility and identity, retain complete old body atomically, and verify 90-day retention and erase semantics."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        }
+      },
+      "sharedDependencies": [
+        "specifications/requirements/post-revisions.md",
+        "specifications/scenarios/post-revisions.json",
+        "specifications/requirements/post-revisions-schema-catalog.json"
+      ],
+      "clientScope": {
+        "state": "required",
+        "reason": "Offer an authorized history view with descending continuation and hide state on revoked access."
+      },
+      "clients": {
+        "nuxtWeb": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Consume protected history without caching content or retaining it after targeted access loss."
+          ],
+          "sourceFiles": [],
+          "evidence": [],
+          "testFiles": []
+        },
+        "flutter": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Consume protected history without caching content or retaining it after targeted access loss."
+          ],
+          "sourceFiles": [],
+          "evidence": [],
+          "testFiles": []
+        }
+      }
     }
   ],
   "sourceAudits": [
@@ -22105,7 +22184,7 @@
     {
       "source": {
         "path": "specifications/requirements/two-factor-schema-catalog.json",
-        "sha256": "b649ba1b25db14b61d87576e3ebbddfa78faf13aec0d143f3dc946223d3b8d1c"
+        "sha256": "b441169c9935cdfdd0684e3ded331e4762003ed2eba9b02ba89abf6bbd10c4d9"
       },
       "copies": {
         "rust": "contracts/requirements/two-factor-schema-catalog.json",
@@ -22374,7 +22453,7 @@
     {
       "source": {
         "path": "specifications/requirements/media-schema-catalog.json",
-        "sha256": "01e1316d9348a6222fd453fa4c302a73148d59bb42a3db8058ef3046bdc12941"
+        "sha256": "4b23a38ba8f1dc9416596d71650eaa78c5e58b54a033708ac1ce9cae59b25a1b"
       },
       "copies": {
         "rust": "contracts/requirements/media-schema-catalog.json",
@@ -22384,7 +22463,7 @@
     {
       "source": {
         "path": "specifications/requirements/user-settings-schema-catalog.json",
-        "sha256": "5d30ccb1086aa2cb4001bbfab8b46bceb0da462311788408c82488f793f53e25"
+        "sha256": "26efabb5db7ce5a54af597b48484f4fb5d806adaca52837f7dbd059a848455da"
       },
       "copies": {
         "rust": "contracts/requirements/user-settings-schema-catalog.json",
@@ -22405,7 +22484,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-conversation-schema-catalog.json",
-        "sha256": "05a42f249e1975f6212820d2acf8e21be1429679b63b356f08fe5a8af66c394f"
+        "sha256": "e738f6e8765008cb45845d9ab132827064ee4cebb1198996a7193c45b018bc7a"
       },
       "copies": {
         "rust": "contracts/requirements/ai-conversation-schema-catalog.json",
@@ -23098,7 +23177,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-skill-schema-catalog.json",
-        "sha256": "83513734a93d275297ced78a1e0568455062057ae01f2ec6c53557c542d2cccb"
+        "sha256": "1fafb6d71c5d0823a7ece83c1aa36bb86eaf77c36f5580ebe59df88284e02f7b"
       },
       "copies": {
         "rust": "contracts/requirements/ai-skill-schema-catalog.json",
@@ -25614,7 +25693,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-user-provider-schema-catalog.json",
-        "sha256": "68ee0afa48da05020d957f6cb661a50d2831f82019aa0b44902119599c2e592e"
+        "sha256": "77c3c53310f266d2d5dadb7a53c179f227d050990ae196bdfb9c8d9f913baae2"
       },
       "copies": {
         "go": "contracts/requirements/ai-user-provider-schema-catalog.json",
@@ -25658,7 +25737,7 @@
     {
       "source": {
         "path": "specifications/requirements/direct-message-extras-schema-catalog.json",
-        "sha256": "a80f451f9ebe2987c9d934a4882509603a58e67c6bcb767ddc8ebf23cfe9dda6"
+        "sha256": "90178cb95e305d4192965e99634c241d2a0610fe4f82eff71db4a531b0b4c938"
       },
       "copies": {
         "go": "contracts/requirements/direct-message-extras-schema-catalog.json",
@@ -25812,7 +25891,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-polls-schema-catalog.json",
-        "sha256": "2e713100e775c8e39bae69b71ecd13d5b60b8758df5175735332bb44caa36190"
+        "sha256": "6c3718dbdcbf60415f0f8be31664cf5767c835b60674a01064a48e55d9d4f5e7"
       },
       "copies": {
         "go": "contracts/requirements/post-polls-schema-catalog.json",
@@ -25856,7 +25935,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-drafts-schema-catalog.json",
-        "sha256": "874a1e56d4d8c0656c8cf39a848401bce1a8ef9ac2b4dc1497221e776da89266"
+        "sha256": "ef7be5a3aa100ca295991bd9aea16a6b6a5542510ad6b1856e934baf4e5dda0a"
       },
       "copies": {
         "go": "contracts/requirements/post-drafts-schema-catalog.json",
@@ -25900,7 +25979,7 @@
     {
       "source": {
         "path": "specifications/requirements/profile-pinned-post-schema-catalog.json",
-        "sha256": "3ed2c551223b08c3aefdaa49c0d68c35af8d6026e9834a369f6a11ff1bb6afd3"
+        "sha256": "2e02c47f1a32841d0096fd6f4d26288347beb005d6174bf7085826faa1168964"
       },
       "copies": {
         "go": "contracts/requirements/profile-pinned-post-schema-catalog.json",
@@ -25944,7 +26023,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-markdown-schema-catalog.json",
-        "sha256": "4d698c429d4801153e3af2aa787227bda03200d240a50414d613fcfb267a81b3"
+        "sha256": "c6022ce15801e19172bc09b89eeebb694d7efac8382f0f50d9944b45ae5563a7"
       },
       "copies": {
         "go": "contracts/requirements/post-markdown-schema-catalog.json",
@@ -26076,7 +26155,7 @@
     {
       "source": {
         "path": "specifications/requirements/passkey-auth-schema-catalog.json",
-        "sha256": "eb6f1c8b8bd13f48815e2b0acddb2d3d4d8a2d2b921548a36053fcc19a383aa0"
+        "sha256": "bba2dbb5c7030ccd7147c76456146a82608ff83454df8cf50ab2feddd613c034"
       },
       "copies": {
         "go": "contracts/requirements/passkey-auth-schema-catalog.json",
@@ -26120,7 +26199,7 @@
     {
       "source": {
         "path": "specifications/requirements/github-oauth-schema-catalog.json",
-        "sha256": "e355366d9b7c7de65377992a93d8811dd427f445a3cae59fbd45f110772fb08b"
+        "sha256": "f13a8d571209223305b5b71e8d8434453353e5d057c7a160d4af025ca190e941"
       },
       "copies": {
         "go": "contracts/requirements/github-oauth-schema-catalog.json",
@@ -26219,7 +26298,7 @@
     {
       "source": {
         "path": "specifications/requirements/bookmark-collections.md",
-        "sha256": "b1acafd8543af2552e57f97370887510112b2bd918cfd7e33b26855904483d9e"
+        "sha256": "25dcd1f1a31579d8b4d3e33ae9a46b1ff1e13ba4e677fe220f32626ea433ced1"
       },
       "copies": {
         "go": "contracts/requirements/bookmark-collections.md",
@@ -26230,7 +26309,7 @@
     {
       "source": {
         "path": "specifications/scenarios/bookmark-collections.json",
-        "sha256": "9e7da442e4f336102d9097621ce22066a38f05b86fd777bafc65ceb8d302188a"
+        "sha256": "fda416f0e74c1bd53f99eefb487854fb2f79e577b641e98cf4e16adf6495452e"
       },
       "copies": {
         "go": "contracts/scenarios/bookmark-collections.json",
@@ -26241,12 +26320,45 @@
     {
       "source": {
         "path": "specifications/requirements/bookmark-collections-schema-catalog.json",
-        "sha256": "eb37893546e3764d20a1ccc29c653ced45e8670e8a1ee5bdc545b900c241c9cc"
+        "sha256": "0b10df70aff9054a179a32d675776377d4a5570ab10c4df07cbf144a582be525"
       },
       "copies": {
         "go": "contracts/requirements/bookmark-collections-schema-catalog.json",
         "rust": "contracts/requirements/bookmark-collections-schema-catalog.json",
         "flutter": "contracts/requirements/bookmark-collections-schema-catalog.json"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/post-revisions.md",
+        "sha256": "3acd8986a7ce3bbb21f1e217f20e2809ef3b9742a6af4a25e1360d76d0143635"
+      },
+      "copies": {
+        "go": "contracts/requirements/post-revisions.md",
+        "rust": "contracts/requirements/post-revisions.md",
+        "flutter": "contracts/requirements/post-revisions.md"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/scenarios/post-revisions.json",
+        "sha256": "28e630ff204b371008d12279dcc791bb0c3b2204a6e6d30b3ea7bd5972046869"
+      },
+      "copies": {
+        "go": "contracts/scenarios/post-revisions.json",
+        "rust": "contracts/scenarios/post-revisions.json",
+        "flutter": "contracts/scenarios/post-revisions.json"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/post-revisions-schema-catalog.json",
+        "sha256": "70c02725476b667e0e8232cbf5966fc40c4657442ddde5486ddef2e433f3e3ad"
+      },
+      "copies": {
+        "go": "contracts/requirements/post-revisions-schema-catalog.json",
+        "rust": "contracts/requirements/post-revisions-schema-catalog.json",
+        "flutter": "contracts/requirements/post-revisions-schema-catalog.json"
       }
     }
   ],

@@ -41,6 +41,10 @@
     {
       "id": "hidden-detach-and-rollout",
       "assertion": "A hidden or already absent assignment returns the same receipt without disclosing is_bookmarked. Under mixed-write deployment leave collection writes disabled until bookmark writers share the owner lock and the catalogue has propagated before administering T28."
+    },
+    {
+      "id": "single-post-assignment-boundary",
+      "assertion": "Repeated one-post assignment/removal is idempotent. Every post has its own request and transaction. No cross-post atomic receipt or batch endpoint is published."
     }
   ]
 }

@@ -943,6 +943,37 @@ CONSTRAINT fk_bm_item_owner FOREIGN KEY (owner_id) REFERENCES n_users(user_id) O
         "sql": "CREATE INDEX idx_bm_item_owner_post ON n_bookmark_collection_items (owner_id, post_id, collection_id)"
       }
     ]
+  },
+  {
+    "id": "post-revisions",
+    "steps": [
+      {
+        "id": "b21-post-revision-seq",
+        "kind": "column",
+        "name": "N_POSTS.POST_REVISION_SEQ",
+        "sql": `ALTER TABLE n_posts ADD (post_revision_seq NUMBER(15) DEFAULT 0 NOT NULL)`
+      },
+      {
+        "id": "b21-post-revisions",
+        "kind": "table",
+        "name": "N_POST_REVISIONS",
+        "sql": `CREATE TABLE n_post_revisions (
+post_id NUMBER(15) NOT NULL,
+revision_no NUMBER(15) NOT NULL,
+content CLOB,
+markdown CLOB,
+archived_at TIMESTAMP NOT NULL,
+CONSTRAINT pk_post_revisions PRIMARY KEY (post_id, revision_no),
+CONSTRAINT fk_post_revisions_post FOREIGN KEY (post_id) REFERENCES n_posts(post_id) ON DELETE CASCADE
+)`
+      },
+      {
+        "id": "b21-post-revisions-expiry",
+        "kind": "index",
+        "name": "IDX_POST_REVISIONS_EXPIRY",
+        "sql": `CREATE INDEX idx_post_revisions_expiry ON n_post_revisions (archived_at, post_id, revision_no)`
+      }
+    ]
   }
 ];
 definitions.find(feature => feature.id === 'moderation').steps.push(...moderationSettings.map(setting => ({

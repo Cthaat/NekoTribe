@@ -4,7 +4,7 @@
     "title": "v2",
     "description": "NekoTribe v2 final API contract for Apifox import.\nT11 source audit: explicit Nuxt routes and finite observed SentimentFlow proxy calls are inventoried. New operations marked x-schema-audit-status intentionally omit unaudited payload schemas. This document is not a claim that every implementation has passed integration acceptance.",
     "version": "2.0.0",
-    "x-contract-revision": "draft-b2-1-bookmark-collections",
+    "x-contract-revision": "draft-b2-1-post-revisions",
     "x-rate-limit-policy": {
       "requirement": "specifications/requirements/b0-1-rate-limit.md",
       "scope": "/api/v2/** except the retired /api/v2/integrations/sentiment-flow/** prefix",
@@ -40309,6 +40309,127 @@
           "429": { "$ref": "#/components/responses/TierRateLimited" }
         }
       }
+    },
+    "/api/v2/posts/{id}/revisions": {
+      "get": {
+        "summary": "Read an authorized ordinary post revision page",
+        "description": "Valid session, current body visibility and author or current review scope are required on every page. Missing, soft-deleted, invisible or out-of-scope posts return 40401. Expired revisions are excluded. All responses use private, no-store. No view counter mutation.",
+        "operationId": "list_post_revisions",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessTokenCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "description": "Positive safe ordinary post identifier."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            },
+            "description": "One ASCII decimal key without leading zeros."
+          },
+          {
+            "name": "before_revision_no",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "description": "Exclusive revision boundary; one ASCII decimal key without leading zeros."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Only unexpired revisions in the current authorization snapshot.",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        200
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/V2PostRevision" }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "has_next",
+                        "next_before_revision_no"
+                      ],
+                      "properties": {
+                        "has_next": {
+                          "type": "boolean"
+                        },
+                        "next_before_revision_no": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991,
+                          "nullable": true,
+                          "description": "Last returned revision number when has_next is true; otherwise null."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/TierRateLimited" },
+          "503": { "$ref": "#/components/responses/PostRevisionsUnavailable" }
+        }
+      }
     }
   },
   "components": {
@@ -48592,6 +48713,36 @@
             "type": "boolean"
           }
         }
+      },
+      "V2PostRevision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision_no",
+          "content",
+          "markdown",
+          "archived_at"
+        ],
+        "properties": {
+          "revision_no": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "content": {
+            "type": "string",
+            "nullable": true
+          },
+          "markdown": {
+            "type": "string",
+            "nullable": true
+          },
+          "archived_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC time when this snapshot replaced the prior current value."
+          }
+        }
       }
     },
     "responses": {
@@ -49011,6 +49162,115 @@
                 {
                   "type": "object",
                   "required": ["code", "message", "data", "meta"],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        50301
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    },
+                    "meta": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "PostRevisionsUnavailable": {
+        "description": "Required post revision metadata is unavailable to an authorized request.",
+        "headers": {
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "private, no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "oneOf": [
+                {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/V2HttpErrorTransport" },
+                    {
+                      "type": "object",
+                      "required": [
+                        "data"
+                      ],
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "enum": [
+                            503
+                          ]
+                        },
+                        "data": {
+                          "type": "object",
+                          "required": [
+                            "code",
+                            "message",
+                            "data",
+                            "meta"
+                          ],
+                          "properties": {
+                            "code": {
+                              "type": "integer",
+                              "enum": [
+                                50301
+                              ]
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "data": {
+                              "type": "object",
+                              "nullable": true,
+                              "enum": [
+                                null
+                              ]
+                            },
+                            "meta": {
+                              "type": "object",
+                              "nullable": true,
+                              "enum": [
+                                null
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "meta"
+                  ],
                   "properties": {
                     "code": {
                       "type": "integer",

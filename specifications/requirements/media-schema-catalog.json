@@ -5,7 +5,7 @@
   "sources": [
     {
       "path": "server/database/schema-definition.mjs",
-      "sha256": "883d80ef93bf3bf738ea37f8894e709fd29bcf9cf2f68ccaab8b05294f2a23fc"
+      "sha256": "d5c0a808e253bb88fc7ed501e7b4ef617ed6bbc06d0c668cab53203dfa303ca6"
     },
     {
       "path": "server/database/schema.mjs",
@@ -117,7 +117,10 @@
     "t28-bookmark-collection-items": "37dbfdd7d93828a9646024c09c7fa5e82f633ba8802032f60d766be88a658c6f",
     "t28-bookmark-collection-sequence": "957bd405e1e8593759c57d1e77e08310b24666c805617bc65a08f324c007e3b2",
     "t28-bm-coll-owner-idx": "d995200776601bba393e8ba14ab6b1a6eaf4b24853e8897cf5f73412866f2e8e",
-    "t28-bm-item-owner-post-idx": "592ed83d016cef959ba4373d0718610fb7ee22e2893d5036200943757ec9d9ac"
+    "t28-bm-item-owner-post-idx": "592ed83d016cef959ba4373d0718610fb7ee22e2893d5036200943757ec9d9ac",
+    "b21-post-revision-seq": "c35a81301c6dac8f87b12bc800a505a61b931c5791de39a15443720a554b1550",
+    "b21-post-revisions": "e8c80e45845896e887f80326f6fba2fa204c980d83fbb0786d9e35f0b9ca5adb",
+    "b21-post-revisions-expiry": "a509f0c9878132cc0703036585449879fbdb21aa55f25c02844e24c71df860b2"
   },
   "feature": {
     "id": "media",
