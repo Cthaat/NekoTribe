@@ -1,15 +1,15 @@
 # Rust B1.3 公开向量导出
 
-候选 [#183](https://github.com/Cthaat/NekoTribe/pull/183) 固定为 `1f02e43631d4c225e30cd8afd60ced97c8e0aca9`。权威 [#169 R3](https://github.com/Cthaat/NekoTribe/pull/169) 固定为 `4968b38d58bf231b8fe93e31eb4c2f7385b97d87`。
+候选 [#183](https://github.com/Cthaat/NekoTribe/pull/183) 固定为 `c416672fcde82bf925a44c05290173dbb8cc0ce2`。权威 [#169 R3](https://github.com/Cthaat/NekoTribe/pull/169) 固定为 `4968b38d58bf231b8fe93e31eb4c2f7385b97d87`。
 
 | 同目录文件 | SHA-256 |
 | --- | --- |
-| `rust_b13_public_exports.py` | `9d0515c03d7626977a43e2f451c7247d1f10c372753e861eb702a0b68abe5dc6` |
+| `rust_b13_public_exports.py` | `896d0a923009572a0ace0b5a1c290261a006e76aa9eb9e425d22a6048bae85b4` |
 | `rust-b13-public-exports.patch` | `0468f88c93c037faef12869b671d6834959e107611ff6e8f6c5758e7f675b759` |
 
 ## 执行与接入
 
-由整棒管理员在候选工作树已核对且干净时运行以下命令。需要 Python 3.10+、Git、候选适用的 Rust 工具链、可用的离线 Cargo 缓存。
+由整棒管理员在候选工作树已核对且干净时运行以下命令。需要 Python 3.10+、Git、候选适用的 Rust 工具链、可用的离线 Cargo 缓存。请在同一最终批次的依赖准备阶段，对固定 Rust 检出执行 cargo fetch --locked，并保留结果。后续导出保持 --offline。
 
 ```sh
 python3 rust_b13_public_exports.py --candidate /path/to/trees/rust > rust-b13-public-exports.json

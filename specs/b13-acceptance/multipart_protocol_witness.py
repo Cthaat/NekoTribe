@@ -1,4 +1,5 @@
 """Validate the isolated operator's multipart HTTP, Oracle, provider and edge witnesses."""
+import base64
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -13,6 +14,7 @@ from cross_read import Blocked, require
 AUTHORITY = "4968b38d58bf231b8fe93e31eb4c2f7385b97d87"
 PROTOCOL = "b13-multipart-observation/1"
 LIMIT = 131072
+PART = 8388608
 VARIANTS = {
     "verify-bytes": ("wrong-assembled-size",),
     "provider-parts": ("wrong-part-length", "extra-part"),
@@ -113,7 +115,7 @@ def http(data, status, code, upload_id=None):
     return reply
 
 
-def session(data, owner, uploads, media_ids):
+def session(data, owner, uploads, media_ids, fixture):
     row = field(data, "session", dict)
     media = field(row, "mediaId", int)
     uid = field(row, "uploadId", str)
@@ -121,6 +123,9 @@ def session(data, owner, uploads, media_ids):
     require(uuid4_value(uid) and uid not in uploads and media > 0 and media not in media_ids and
             field(row, "ownerId", int) == owner and SHA.fullmatch(receipt) is not None and
             receipt == field(row, "requestReceiptSha256", str), "fresh session, owner and exact submitted receipt")
+    require(field(row, "expectedBytes", int) == fixture["bytes"] and
+            field(row, "expectedSha256", str) == fixture["sha256"] and
+            field(row, "scope", str) == "public", "admitted public isolated fixture identity")
     uploads.add(uid)
     media_ids.add(media)
     return row, f"temp/b13/v1/{owner}/{media}/{uid}/source"
@@ -134,8 +139,8 @@ def provider(data):
 
 
 def wrong_assembled(data, case, row, canonical_stage):
-    storage, _ = provider(data)
-    require(field(storage, "inventoryMatched", bool) and
+    storage, calls = provider(data)
+    require(calls > 0 and field(storage, "inventoryMatched", bool) and
             field(storage, "assembledByteCheckReached", bool), "valid inventory and observed assembled-body read")
     expected = field(storage, "declaredBytes", int)
     actual = field(storage, "observedAssembledBytes", int)
@@ -149,17 +154,19 @@ def wrong_assembled(data, case, row, canonical_stage):
             "staging and all three prospective finals were probed")
     require(field(data, "readyIds", list) == [] and field(data, "visibleKeys", list) == [] and
             field(data, "oracleState", str) == "rejected", "bad bytes did not publish and session was rejected")
+    return {"declaredBytes":expected, "observedAssembledBytes":actual,
+            "providerCalls":calls, "visibilityProbes":len(checked)}
 
 
 def inventory_conflict(data, name, case, row, canonical_stage):
-    storage, _ = provider(data)
-    require(field(storage, "listPartsObserved", bool), "provider inventory recorded")
+    storage, calls = provider(data)
+    require(calls > 0 and field(storage, "listPartsObserved", bool), "provider inventory recorded")
     submitted = field(storage, "submittedParts", list)
     listed = field(storage, "listedParts", list)
     planned = field(storage, "plannedBytes", list)
     planned_size = field(row, "expectedBytes", int)
     require(all(type(x) is int for x in submitted + planned) and submitted == [1, 2] and
-            8388608 < planned_size <= 16777216 and planned == [8388608, planned_size - 8388608] and
+            PART < planned_size <= 2 * PART and planned == [PART, planned_size - PART] and
             field(storage, "listedKey", str) == canonical_stage, "valid submitted two-part plan and stage")
     require(field(storage, "firstTwoETagsMatch", bool), "inventory fault isolated from ETag mismatch")
     sizes = [field(item, "bytes", int) for item in listed]
@@ -173,6 +180,8 @@ def inventory_conflict(data, name, case, row, canonical_stage):
                 all(part > 2 for part in parts[2:]), "extra provider part with valid submitted inventory")
     http(data, case["expect"]["status"], case["expect"]["code"], row["uploadId"])
     require(field(data, "readyIds", list) == [], "inventory conflict produced no ready row")
+    return {"submittedParts":len(submitted), "providerParts":len(parts),
+            "plannedPartBytes":planned, "listedPartBytes":sizes, "providerCalls":calls}
 
 
 def binding_case(data, name, case, row, expected_stage):
@@ -197,9 +206,23 @@ def binding_case(data, name, case, row, expected_stage):
         http(data, code // 100, code, row["uploadId"])
         require(calls == case["expect"]["callsOnMismatch"] and ready == [],
                 "mismatched binding stopped before all provider calls")
+    return {"providerCalls":calls, "readyRows":len(ready)}
 
 
-def observe_faults(site, heads, case, target, trace, *, run, trial):
+def frozen_fixture(authority, scenario):
+    if scenario == "provider-parts":
+        payload = bytes(PART) + b"b"
+        fixture_id = "zero-first-part-ascii-b-last-part"
+    else:
+        path = authority / "specifications/scenarios/media-container-samples.json"
+        samples = json.loads(path.read_bytes())["cases"]
+        sample = next(item for item in samples if item["id"] == "large-png")
+        payload = base64.b64decode(sample["base64"], validate=True)
+        fixture_id = sample["id"]
+    return {"id":fixture_id, "bytes":len(payload), "sha256":hashlib.sha256(payload).hexdigest()}
+
+
+def observe_faults(site, heads, case, target, trace, *, run, trial, authority):
     scenario = case["id"]
     config = site.get("multipartProtocol", {}).get("faultWitness", {}).get(target, {})
     owner = site.get("trialOwner")
@@ -210,10 +233,12 @@ def observe_faults(site, heads, case, target, trace, *, run, trial):
     expected_variants = VARIANTS[scenario]
     need(set(deployments) == set(expected_variants) and all(TOKEN.fullmatch(x) if isinstance(x, str) else False
          for x in deployments.values()), "expected variant-specific pinned deployment receipts required")
+    fixture = frozen_fixture(authority, scenario)
     request = {"protocol": PROTOCOL, "authority": AUTHORITY, "run": run, "trial": trial,
                "case": scenario, "target": target, "head": heads[target], "ownerId": owner,
                "siteBinding": token(config, "siteBinding"), "variants": list(expected_variants),
-               "deploymentReceipts": deployments, "requestedAt": datetime.now(timezone.utc).isoformat()}
+               "deploymentReceipts": deployments, "fixture":fixture,
+               "requestedAt": datetime.now(timezone.utc).isoformat()}
     reply = read_collector(config, request)
     records = field(reply, "observations", list)
     need(len(records) == len(expected_variants), "one observation is required for each variant")
@@ -237,19 +262,22 @@ def observe_faults(site, heads, case, target, trace, *, run, trial):
             _, calls = provider(data)
             require("configuredStore" in data and data["configuredStore"] in ("", None) and
                     field(response, "plan", dict) == {"mode":"local", "upload_path":"/api/v2/media"} and
+                    field(response, "requestedBytes", int) == fixture["bytes"] and
+                    field(response, "requestedSha256", str) == fixture["sha256"] and
                     calls == 0 and field(data, "readyIds", list) == [] and field(data, "sessionRows", int) == 0,
                     "local control used no S3 binding, provider, upload session or published asset")
+            metrics = {"providerCalls":calls, "readyRows":0, "sessionRows":data["sessionRows"]}
         else:
-            row, stage = session(data, owner, uploads, media_ids)
+            row, stage = session(data, owner, uploads, media_ids, fixture)
             linked = {**context, "uploadId":row["uploadId"], "mediaId":row["mediaId"],
                       "receiptSha256":row["receiptSha256"]}
             witnesses(record, bindings, sources, linked, window, seen)
             if scenario == "verify-bytes":
-                wrong_assembled(data, case, row, stage)
+                metrics = wrong_assembled(data, case, row, stage)
             elif scenario == "provider-parts":
-                inventory_conflict(data, name, case, row, stage)
+                metrics = inventory_conflict(data, name, case, row, stage)
             else:
-                binding_case(data, name, case, row, stage)
+                metrics = binding_case(data, name, case, row, stage)
         trace["faultObservations"].append({"variant":name, "requestId":request_id,
-                                            "evidenceId":token(record, "evidenceId")})
+                                            "evidenceId":token(record, "evidenceId"), **metrics})
     trace["phase"] = "done"

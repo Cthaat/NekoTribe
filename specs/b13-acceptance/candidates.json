@@ -2,8 +2,8 @@
   "status": "frozen",
   "authority": "4968b38d58bf231b8fe93e31eb4c2f7385b97d87",
   "heads": {
-    "nuxt": "d818b3873c2a7db9082c043d80525e80f4bc55a5",
-    "rust": "1f02e43631d4c225e30cd8afd60ced97c8e0aca9",
+    "nuxt": "2b48776108163c62decd0a4aedc4b1871011e65a",
+    "rust": "c416672fcde82bf925a44c05290173dbb8cc0ce2",
     "go": "3943a7afd988137b05864e67eaf2a461b7bd133f"
   },
   "artifacts": {
@@ -58,7 +58,8 @@
     "4dc352168ead225d51ecb1957589b9f8f6288be1",
     "72ad57bc45cec8f869b626af6e3f7fed580f0485",
     "8d388df53f9084efd862dba046b65bb5f423b895",
-    "3c6ae76f06c8bcd0806f89f26e1a13b20df09f61"
+    "3c6ae76f06c8bcd0806f89f26e1a13b20df09f61",
+    "d818b3873c2a7db9082c043d80525e80f4bc55a5"
   ],
   "goAncestors": [
     "5fa0c62bd23f85a485a79a48b574096b998998dd",
@@ -69,7 +70,8 @@
   "contractBase": "aadb1a0929a30cfd0226e3fdeecb79df5e925cb0",
   "goBase": "2ba7c47f8a801e76e884a1d73ae716aa4b040ef1",
   "rustAncestors": [
-    "b4dacd94843b53e0a02afb0fce33b3ebeb6ad14c"
+    "b4dacd94843b53e0a02afb0fce33b3ebeb6ad14c",
+    "1f02e43631d4c225e30cd8afd60ced97c8e0aca9"
   ],
   "normalMediaWitnessSha256": "79fac69f78b7e91c6c5f33f46afe435c6ea69ee8e036837ee0c8f70956e0218c",
   "adapters": {
@@ -84,11 +86,12 @@
     "protocol": {
       "module": "multipart_protocol",
       "files": {
-        "multipart_protocol.py": "fbf3a813e024d95b584bfc7c4fc43c98510b4685b3a6ff5f0bc9d78c8e598dd7",
-        "multipart-protocol-coverage.md": "ef6b7f1286906149a77c251ccc8bb26c5cf19faf3ea797eff2086f4c5edb2d26",
+        "multipart_protocol.py": "ff426d9e6c20fa247eae218c4e468c81b6ce91778b73f7de0cf986cde0824377",
+        "multipart-protocol-coverage.md": "02788bed9240c65de67fda3a6e5ca94903459094fb755d0f83934a7c5d5386da",
         "cross_read.py": "af9d2a9313eb8d969e58d49d071c034f393d594976df7b3a699bcd612afd1ec2",
-        "batch_checks.py": "b5b7156702d9a9817a963237bb24643b4765ed7f3909e2938b707a9fb885beba",
-        "multipart_protocol_witness.py": "a38522604ed7c6d6536be0e17588aac1d44f8d4d17652a6f864a63279ac1c1a2"
+        "batch_checks.py": "160f6810ffff881d200102a64d2a17c9ea84eb93bb13adf1d37f1b0290f3d977",
+        "multipart_protocol_witness.py": "e33bb7be67b30700f7b59234d45030508736ebf6f78b73a0ee79ab9486ab5029",
+        "NUXT-MULTIPART-EXPORT.md": "48764b6992d0b65b9dbc4b7cf597a4849fd7d342380639aff050fc095d0c2eb5"
       },
       "offlineCases": [
         "cross-stack-object-keys",
@@ -116,11 +119,12 @@
     }
   },
   "publicExportArtifacts": {
-    "rust_b13_public_exports.py": "9d0515c03d7626977a43e2f451c7247d1f10c372753e861eb702a0b68abe5dc6",
+    "rust_b13_public_exports.py": "896d0a923009572a0ace0b5a1c290261a006e76aa9eb9e425d22a6048bae85b4",
     "rust-b13-public-exports.patch": "0468f88c93c037faef12869b671d6834959e107611ff6e8f6c5758e7f675b759",
-    "rust-b13-public-exports.md": "af3bfa8d44792d02bb6077945dabbd18bbd308cd6b475e00d70b163d770f2d7b",
+    "rust-b13-public-exports.md": "eb5e8c0837f588b583cfaa5535c4813ae16e461ce026ddf56f94d50449475bd7",
     "export_go_multipart.py": "7db7ca147cef46d5f64802f7615f299f21daafcd37999fe2d8931928e01c4154",
     "go_vectors_fixture.go.txt": "8b8ebcc46f4f671c782669ac13dcfd163f7f5d19aaa1070eac8ce2264832a77b",
-    "GO-PROTOCOL-EXPORT.md": "62d9c6c28ce21ee4e0e6f9f5746cece68979f599600ac110cdc8cb97cfed1105"
+    "GO-PROTOCOL-EXPORT.md": "62d9c6c28ce21ee4e0e6f9f5746cece68979f599600ac110cdc8cb97cfed1105",
+    "export_nuxt_multipart.mjs": "79e1856462ddb23c00233f2ac990a2603d93b03508b9848d069a4e8d2f03fa35"
   }
 }

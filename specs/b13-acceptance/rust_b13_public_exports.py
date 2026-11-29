@@ -9,7 +9,7 @@ import sys
 import tempfile
 import zipfile
 
-HEAD = "1f02e43631d4c225e30cd8afd60ced97c8e0aca9"
+HEAD = "c416672fcde82bf925a44c05290173dbb8cc0ce2"
 AUTHORITY = "4968b38d58bf231b8fe93e31eb4c2f7385b97d87"
 PATCH = Path(__file__).with_name("rust-b13-public-exports.patch")
 CASES = {"sigv4", "cross-stack-object-keys"}

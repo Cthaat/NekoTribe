@@ -271,7 +271,7 @@ def observe(site, heads, case, target, trace, *, run, trial, authority, reposito
         raise Blocked("missing isolated site")
     config = site.get("multipartProtocol", {})
     if scenario == "store-binding":
-        return observe_faults(site, heads, case, target, trace, run=run, trial=trial)
+        return observe_faults(site, heads, case, target, trace, run=run, trial=trial, authority=authority)
     from playwright.sync_api import sync_playwright
 
     tag = "b13-" + UUID(trial).hex
@@ -319,5 +319,5 @@ def observe(site, heads, case, target, trace, *, run, trial, authority, reposito
             else:
                 verify_bytes(api, cur, storage, site, public_fixture_data(authority), tag, trace)
     if scenario in VARIANTS:
-        observe_faults(site, heads, case, target, trace, run=run, trial=trial)
+        observe_faults(site, heads, case, target, trace, run=run, trial=trial, authority=authority)
     trace["phase"] = "done"
