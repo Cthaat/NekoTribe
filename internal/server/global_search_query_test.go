@@ -10,6 +10,9 @@ import (
 )
 
 func TestSearchPreviewCursorBindings(t *testing.T) {
+	if !validSearchTerm(searchFold(searchText("J\u030c"))) {
+		t.Fatal("lost legitimate ASCII-folded history key")
+	}
 	key := make([]byte, 32)
 	for i := range key {
 		key[i] = byte(i)

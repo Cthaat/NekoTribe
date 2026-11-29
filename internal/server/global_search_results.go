@@ -196,7 +196,7 @@ func (q searchRequest) trends(ctx context.Context, s searchSources, events searc
 	terms := map[string]int{}
 	for source, count := range counts {
 		term, kind, id := source[0], source[1], source[2]
-		if term == "" || term != searchFold(searchText(term)) || utf8.RuneCountInString(term) > 100 || !slices.Contains(searchKinds, kind) || !validSearchID(kind, id) {
+		if !validSearchTerm(term) || !slices.Contains(searchKinds, kind) || !validSearchID(kind, id) {
 			continue
 		}
 		err = s.VisitSearch(ctx, viewer, kind, term, id, func(actual, primary, alternate string, public bool) {

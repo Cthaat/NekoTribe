@@ -37,6 +37,24 @@ func searchFold(s string) string {
 	}, s)
 }
 
+// ASCII folding can make an NFC segment composable (e.g. J + caron).
+func validSearchTerm(s string) bool {
+	if s == "" || strings.TrimSpace(s) != s || searchFold(s) != s || utf8.RuneCountInString(s) > 100 {
+		return false
+	}
+	for len(s) > 0 {
+		n := norm.NFC.NextBoundaryInString(s, true)
+		part := s[:n]
+		if !norm.NFC.IsNormalString(part) {
+			if part[0] < 'a' || part[0] > 'z' || !norm.NFC.IsNormalString(string(part[0]-32)+part[1:]) {
+				return false
+			}
+		}
+		s = s[n:]
+	}
+	return true
+}
+
 type searchPosition struct {
 	kind, id, stamp, term string
 	class                 int
@@ -144,20 +162,10 @@ func (q searchRequest) readCursor(token string, secret []byte) (*searchPosition,
 	if !valid || !utf8.Valid(b) || json.Unmarshal(b, &fields) != nil || len(fields) != 7 {
 		return nil, errSearchQuery
 	}
-	for i, want := range []any{1, q.resource, q.viewer, q.term, q.kind, q.limit} {
+	for i, want := range []any{float64(1), q.resource, q.viewer, q.term, q.kind, float64(q.limit)} {
 		var value any
-		if json.Unmarshal(fields[i], &value) != nil {
+		if json.Unmarshal(fields[i], &value) != nil || value != want {
 			return nil, errSearchQuery
-		}
-		switch expected := want.(type) {
-		case int:
-			if value != float64(expected) {
-				return nil, errSearchQuery
-			}
-		case string:
-			if value != expected {
-				return nil, errSearchQuery
-			}
 		}
 	}
 	var last []json.RawMessage
@@ -170,7 +178,7 @@ func (q searchRequest) readCursor(token string, secret []byte) (*searchPosition,
 			return nil, errSearchQuery
 		}
 		t, err := time.Parse(historyTimeLayout, p.stamp)
-		if err != nil || t.Format(historyTimeLayout) != p.stamp || p.term == "" || utf8.RuneCountInString(p.term) > 100 || p.term != searchFold(searchText(p.term)) {
+		if err != nil || t.Format(historyTimeLayout) != p.stamp || !validSearchTerm(p.term) {
 			return nil, errSearchQuery
 		}
 	} else {
