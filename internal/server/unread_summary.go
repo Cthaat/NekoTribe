@@ -21,6 +21,8 @@ type unreadSummary struct {
 	Invitations   int64  `json:"group_invites_pending"`
 	Moderation    int64  `json:"moderation_pending"`
 	UpdatedAt     string `json:"updated_at"`
+	sampledUTC    string
+	nextExpiry    sql.NullString
 }
 
 type unreadSummaryReader interface {
@@ -36,6 +38,13 @@ const unreadSummarySQL = `WITH viewer AS (
  SELECT COUNT(*) AS notifications, COUNT(CASE WHEN n.type='mention' THEN 1 END) AS mentions
  FROM n_notifications n JOIN viewer v ON v.user_id=n.user_id
  WHERE n.deleted_at IS NULL AND n.is_read=0
+), invitations AS (
+ SELECT COUNT(*) AS pending, MIN(inv.expires_at) AS next_expiry
+ FROM v_group_invite_details inv JOIN n_groups g ON g.group_id=inv.group_id
+ JOIN viewer v ON inv.invitee_id=v.user_id
+ WHERE inv.status='pending' AND g.is_active=1 AND g.is_deleted=0
+ AND (inv.max_uses IS NULL OR NVL(inv.used_count,0)<inv.max_uses)
+ AND (inv.expires_at IS NULL OR inv.expires_at>=CAST(v.sampled AS TIMESTAMP(9)))
 )
 SELECT i.notifications, i.mentions,
  (SELECT COUNT(*) FROM n_direct_conversations c
@@ -51,15 +60,14 @@ SELECT i.notifications, i.mentions,
   LEFT JOIN n_chat_channel_reads r ON r.channel_id=c.channel_id AND r.user_id=gm.user_id
   WHERE gm.user_id=v.user_id AND gm.status IN ('active','muted')
   AND (c.is_private=0 OR gm.role IN ('owner','admin','moderator')) AND m.message_id>NVL(r.last_read_message_id,0)),
- (SELECT COUNT(*) FROM v_group_invite_details inv JOIN n_groups g ON g.group_id=inv.group_id
-  WHERE inv.invitee_id=v.user_id AND inv.status='pending' AND g.is_active=1 AND g.is_deleted=0
-  AND (inv.max_uses IS NULL OR NVL(inv.used_count,0)<inv.max_uses)
-  AND (inv.expires_at IS NULL OR inv.expires_at>=CAST(v.sampled AS TIMESTAMP(9)))),
+ inv.pending,
  CASE WHEN EXISTS (SELECT 1 FROM JSON_TABLE(:admins,'$[*]' COLUMNS (account VARCHAR2(4000) PATH '$')) a
   WHERE a.account=LOWER(v.username) OR a.account=LOWER(v.email))
  THEN (SELECT COUNT(*) FROM n_moderation_cases WHERE status='pending') ELSE 0 END,
- TO_CHAR(SYS_EXTRACT_UTC(v.sampled),'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"')
-FROM viewer v CROSS JOIN inbox i`
+ TO_CHAR(SYS_EXTRACT_UTC(v.sampled),'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"'),
+ TO_CHAR(SYS_EXTRACT_UTC(v.sampled),'YYYY-MM-DD"T"HH24:MI:SS.FF9"Z"'),
+ TO_CHAR(inv.next_expiry,'YYYY-MM-DD"T"HH24:MI:SS.FF9')
+FROM viewer v CROSS JOIN inbox i CROSS JOIN invitations inv`
 
 func unreadAdminJSON(accounts string) (string, error) {
 	admins := make([]string, 0)
@@ -78,7 +86,7 @@ func (s OracleSessions) readUnreadSummary(ctx context.Context, viewer int64, acc
 	var result unreadSummary
 	err = s.DB.QueryRowContext(ctx, unreadSummarySQL, sql.Named("viewer", viewer), sql.Named("admins", string(encoded))).Scan(
 		&result.Notifications, &result.Mentions, &result.Direct, &result.Channels,
-		&result.Invitations, &result.Moderation, &result.UpdatedAt)
+		&result.Invitations, &result.Moderation, &result.UpdatedAt, &result.sampledUTC, &result.nextExpiry)
 	return result, err
 }
 
@@ -169,6 +177,9 @@ func getUnreadSummary(w http.ResponseWriter, r *http.Request, codec *auth.TokenM
 	if r.URL.RawQuery != "" || hasBody {
 		unreadError(w, r, http.StatusBadRequest)
 		return
+	}
+	if config.unreadSamples != nil {
+		reader = config.unreadSamples
 	}
 	sample, err := authorizedUnreadSample(r.Context(), reader, claims.UserID, config.unreadPolicy)
 	if errors.Is(err, sql.ErrNoRows) {

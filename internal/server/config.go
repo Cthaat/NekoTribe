@@ -85,6 +85,7 @@ func LoadConfig(lookup func(string) (string, bool)) (Config, error) {
 	c.Refresh.unreadSummary = get("NEKO_GO_UNREAD_SUMMARY") == "1"
 	if c.Refresh.unreadSummary {
 		c.Refresh.unreadPolicy = unreadPolicyFile(get("NEKO_UNREAD_MODERATION_ACCOUNTS_FILE"))
+		c.Refresh.unreadCacheEnabled = get("NEKO_GO_UNREAD_COHERENT_CACHE") == "1"
 	}
 	c.Refresh.ModerationAdminAccounts = get("MODERATION_ADMIN_ACCOUNTS")
 	c.Refresh.AIModelConfig = get("AI_MODEL_CONFIG_JSON")
