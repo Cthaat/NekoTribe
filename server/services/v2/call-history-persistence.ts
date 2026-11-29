@@ -5,18 +5,24 @@ import { requireRecordedCallHistory } from './call-history-schema';
 import { callHistoryRetention, oracleCallClock } from './call-history-values';
 import { decodeCallTerminal, type CallTerminalFact } from './call-terminal-fact';
 
+// Exact Oracle integer text, independent of JavaScript's safe integer range.
+const idFormat = 'FM9999999999999999999';
+
 class CallHistoryConflict extends Error {
   constructor() { super('Call history evidence is unavailable or inconsistent'); }
 }
 
 async function lockedConversation(connection: Connection, fact: CallTerminalFact) {
   const row = await v2One(connection, `
-    SELECT user_low_id, user_high_id, is_deleted FROM n_direct_conversations
-    WHERE conversation_id = :conversation_id FOR UPDATE WAIT 2
+    SELECT TO_CHAR(user_low_id, '${idFormat}') AS user_low_id,
+           TO_CHAR(user_high_id, '${idFormat}') AS user_high_id, is_deleted
+    FROM n_direct_conversations
+    WHERE conversation_id = TO_NUMBER(:conversation_id) FOR UPDATE WAIT 2
   `, { conversation_id: fact.conversationId });
   if (!row) return null;
-  if (row.USER_LOW_ID !== Math.min(fact.callerId, fact.calleeId) ||
-      row.USER_HIGH_ID !== Math.max(fact.callerId, fact.calleeId) ||
+  const callerFirst = BigInt(fact.callerId) < BigInt(fact.calleeId);
+  const [lowId, highId] = callerFirst ? [fact.callerId, fact.calleeId] : [fact.calleeId, fact.callerId];
+  if (row.USER_LOW_ID !== lowId || row.USER_HIGH_ID !== highId ||
       (row.IS_DELETED !== 0 && row.IS_DELETED !== 1)) throw new CallHistoryConflict();
   return row;
 }
@@ -36,7 +42,9 @@ async function eventWindow(connection: Connection, fact: CallTerminalFact) {
 
 function storedCall(connection: Connection, callId: string) {
   return v2One(connection, `
-    SELECT conversation_id, caller_id, callee_id, mode, outcome,
+    SELECT TO_CHAR(conversation_id, '${idFormat}') AS conversation_id,
+           TO_CHAR(caller_id, '${idFormat}') AS caller_id,
+           TO_CHAR(callee_id, '${idFormat}') AS callee_id, mode, outcome,
            TO_CHAR(invited_at, '${chatUtcFormat}') AS invited_at,
            TO_CHAR(answered_at, '${chatUtcFormat}') AS answered_at,
            TO_CHAR(ended_at, '${chatUtcFormat}') AS ended_at
@@ -90,7 +98,7 @@ export function persistCallTerminal(connection: Connection, fact: CallTerminalFa
     const wrote = await v2Execute(connection, `
       INSERT INTO n_call_history (call_id, conversation_id, caller_id, callee_id, mode, outcome,
                                   invited_at, answered_at, ended_at)
-      VALUES (:call_id, :conversation_id, :caller_id, :callee_id, :mode, :outcome,
+      VALUES (:call_id, TO_NUMBER(:conversation_id), TO_NUMBER(:caller_id), TO_NUMBER(:callee_id), :mode, :outcome,
               TO_TIMESTAMP(:invited_at, '${chatUtcFormat}'), TO_TIMESTAMP(:answered_at, '${chatUtcFormat}'),
               TO_TIMESTAMP(:ended_at, '${chatUtcFormat}'))
     `, {
@@ -126,7 +134,7 @@ export function eraseApprovedCallHistory(connection: Connection, originalTermina
     }
     if (existing) {
       const removed = await v2Execute(connection, `
-        DELETE FROM n_call_history WHERE call_id = :call_id AND conversation_id = :conversation_id
+        DELETE FROM n_call_history WHERE call_id = :call_id AND conversation_id = TO_NUMBER(:conversation_id)
       `, { call_id: fact.callId, conversation_id: fact.conversationId }, false);
       if (removed !== 1) throw new CallHistoryConflict();
     }

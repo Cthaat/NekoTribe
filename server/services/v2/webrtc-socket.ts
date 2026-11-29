@@ -67,8 +67,8 @@ export function createWebRtcSocket(options: {
 
   async function run(action: Action, payload: CallPayload, peer: number) {
     if (durableCallsRequested()) return runDurableTransition({
-      action, callId: payload.call_id, conversationId: payload.conversation_id, actorId: userId,
-      peerId: peer, clientId: payload.client_id, connectionId: sessionId, mode: payload.mode
+      action, callId: payload.call_id, conversationId: String(payload.conversation_id), actorId: String(userId),
+      peerId: String(peer), clientId: payload.client_id, connectionId: sessionId, mode: payload.mode
     });
     const redis = getRedisClient();
     if (!redis) throw new Error('Call state unavailable');

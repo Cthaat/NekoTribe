@@ -6,7 +6,7 @@ import settings from '../../../specifications/requirements/webrtc-calls.json';
 import { logWarn } from '~/server/utils/logging';
 import { getRedisClient } from '~/server/utils/redis';
 import { isCallId, isCallMode } from './call-history-values';
-import { decodeCallTerminal } from './call-terminal-fact';
+import { decodeCallTerminal, exactCallWireId } from './call-terminal-fact';
 
 const prefix = settings.redis_key_prefix;
 const queueKeys = {
@@ -15,8 +15,9 @@ const queueKeys = {
   pending: prefix + 'history:v1:pending'
 } as const;
 const callKey = (id: string) => prefix + 'call:' + id;
-const userKey = (id: number) => prefix + 'user:' + id;
-const contractBlob = '79b7b55e58be9a408eb47bd2185da040d0b16889';
+const userKey = (id: string) => prefix + 'user:' + id;
+// #199 R4, shared original Lua bytes from Go #210.
+const contractBlob = 'a78d67530750e5e7d74b9972bc2331209008b464';
 const expectedStages = new Set(['ringing', 'await_offer', 'await_answer', 'connected']);
 
 export interface DurableCall {
@@ -36,9 +37,9 @@ export interface DurableCall {
 export interface DurableTransition {
   action: string;
   callId: string;
-  conversationId: number;
-  actorId: number;
-  peerId: number;
+  conversationId: string;
+  actorId: string;
+  peerId: string;
   clientId: string;
   connectionId: string;
   mode?: 'voice' | 'video';
@@ -87,7 +88,7 @@ async function evalCall(script: string, keys: string[], args: string[]): Promise
   }
 }
 
-function parseId(value: unknown): number | null {
+function parseMillis(value: unknown): number | null {
   if (typeof value !== 'string' || value.trim() !== value || !/^[1-9][0-9]*$/.test(value)) return null;
   const id = Number(value);
   return Number.isSafeInteger(id) ? id : null;
@@ -98,7 +99,7 @@ function decodeDurableCall(raw: string): DurableCall | null {
   try {
     const value = JSON.parse(raw);
     if (!value || value.history_v1 !== true || !isCallId(value.call_id) ||
-        !parseId(value.conversation_id) || !parseId(value.caller_id) || !parseId(value.callee_id) ||
+        !exactCallWireId(value.conversation_id) || !exactCallWireId(value.caller_id, 10) || !exactCallWireId(value.callee_id, 10) ||
         value.caller_id === value.callee_id || !isCallMode(value.mode) || !isCallId(value.caller_client_id) ||
         typeof value.caller_connection !== 'string' || !value.caller_connection || value.caller_connection.length > 256 ||
         !expectedStages.has(value.stage) || !Number.isSafeInteger(value.deadline) || value.deadline <= 0) return null;
@@ -123,16 +124,15 @@ async function readProof(id: string) {
     throw new Error('Invalid durable call evidence');
   }
   const [raw, terminal, clock] = result as string[];
-  const now = parseId(clock);
+  const now = parseMillis(clock);
   const call = raw ? decodeDurableCall(raw) : null;
   if (!now || (raw && (!call || call.call_id !== id))) throw new Error('Invalid durable call identity');
   return { call, now, terminal: terminal ?? '' };
 }
 
 function transitionMatches(call: DurableCall, step: DurableTransition): boolean {
-  const actor = String(step.actorId);
-  const peer = String(step.peerId);
-  return call.call_id === step.callId && call.conversation_id === String(step.conversationId) &&
+  const { actorId: actor, peerId: peer } = step;
+  return call.call_id === step.callId && call.conversation_id === step.conversationId &&
     ((call.caller_id === actor && call.callee_id === peer) || (call.caller_id === peer && call.callee_id === actor));
 }
 
@@ -141,7 +141,7 @@ function checkedTransition(result: unknown, step: DurableTransition) {
     throw new Error('Invalid durable call response');
   }
   const [status, entry, clock] = result as [string, string, string];
-  if (!parseId(clock)) throw new Error('Invalid durable call clock');
+  if (!parseMillis(clock)) throw new Error('Invalid durable call clock');
   if (status === 'ok' || status === 'timeout') {
     const call = decodeDurableCall(entry);
     if (!call || !transitionMatches(call, step)) throw new Error('Invalid durable call identity');
@@ -157,14 +157,14 @@ export async function runDurableTransition(step: DurableTransition) {
   try {
     const result = await evalCall(script,
       [callKey(step.callId), userKey(step.actorId), userKey(step.peerId), queueKeys.deadlines, queueKeys.terminal, queueKeys.pending],
-      [step.action, step.callId, String(step.conversationId), String(step.actorId), String(step.peerId),
+      [step.action, step.callId, step.conversationId, step.actorId, step.peerId,
         step.clientId, step.connectionId, step.mode ?? '', String(settings.ring_ms), String(settings.active_ms)]);
     return checkedTransition(result, step);
   } catch {
     const evidence = await readProof(step.callId);
     const { call, now, terminal } = evidence;
     if (step.action === 'invite' && !terminal && call && transitionMatches(call, step) &&
-        call.caller_id === String(step.actorId) && call.caller_connection === step.connectionId &&
+        call.caller_id === step.actorId && call.caller_connection === step.connectionId &&
         call.caller_client_id === step.clientId && call.mode === step.mode &&
         call.stage === 'ringing' && call.deadline > now) return { status: 'ok', call };
     const fact = decodeCallTerminal(terminal);
@@ -220,7 +220,7 @@ export async function claimCallFact(id: string) {
   const [raw, score] = result as [string, string];
   if (!raw && !score) return null;
   const fact = decodeCallTerminal(raw);
-  if (!fact || fact.callId !== id || fact.endedMs !== parseId(score)) throw new Error('Unverified durable call fact');
+  if (!fact || fact.callId !== id || fact.endedMs !== parseMillis(score)) throw new Error('Unverified durable call fact');
   return { fact, raw };
 }
 
@@ -235,12 +235,9 @@ export async function recoverCallDeadline(id: string) {
     if (terminal) return null;
     throw new Error('No authoritative call behind deadline');
   }
-  const actorId = parseId(call.caller_id);
-  const peerId = parseId(call.callee_id);
-  const conversationId = parseId(call.conversation_id);
-  if (!actorId || !peerId || !conversationId) throw new Error('Invalid durable call deadline identity');
   const result = await runDurableTransition({
-    action: 'recover', callId: id, actorId, peerId, conversationId,
+    action: 'recover', callId: id, actorId: call.caller_id,
+    peerId: call.callee_id, conversationId: call.conversation_id,
     clientId: call.caller_client_id, connectionId: call.caller_connection
   });
   return result.status === 'timeout' ? result.call : null;

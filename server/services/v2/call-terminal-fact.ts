@@ -6,9 +6,9 @@ const fields = new Set(['call_id', 'conversation_id', 'caller_id', 'callee_id', 
 
 export interface CallTerminalFact {
   callId: string;
-  conversationId: number;
-  callerId: number;
-  calleeId: number;
+  conversationId: string;
+  callerId: string;
+  calleeId: string;
   mode: 'voice' | 'video';
   outcome: CallOutcome;
   invitedAt: string;
@@ -17,10 +17,9 @@ export interface CallTerminalFact {
   endedMs: number;
 }
 
-function redisId(value: unknown): number | null {
-  if (typeof value !== 'string' || !/^[1-9][0-9]*$/.test(value) || value.trim() !== value) return null;
-  const id = Number(value);
-  return chatPositiveId(id) ? id : null;
+export function exactCallWireId(value: unknown, maxDigits = 19): string | null {
+  return typeof value === 'string' && value.length <= maxDigits && value.trim() === value &&
+    /^[1-9][0-9]*$/.test(value) ? value : null;
 }
 
 function isEventMs(value: unknown): value is number {
@@ -44,11 +43,11 @@ export function decodeCallTerminal(raw: string): CallTerminalFact | null {
   }
   const row = decoded as Record<string, unknown>;
   const { call_id: callId, mode, outcome, invited_at: invited, answered_at: answered, ended_at: ended } = row;
-  const conversationId = redisId(row.conversation_id);
-  const callerId = redisId(row.caller_id);
-  const calleeId = redisId(row.callee_id);
+  const conversationId = exactCallWireId(row.conversation_id);
+  const callerId = exactCallWireId(row.caller_id, 10);
+  const calleeId = exactCallWireId(row.callee_id, 10);
   if (!isCallId(callId) || conversationId === null || callerId === null || calleeId === null ||
-      callerId === calleeId || callerId > 9_999_999_999 || calleeId > 9_999_999_999 ||
+      callerId === calleeId ||
       !isCallMode(mode) || !isCallOutcome(outcome) || !isEventMs(invited) || !isEventMs(ended) || invited > ended) {
     return null;
   }
