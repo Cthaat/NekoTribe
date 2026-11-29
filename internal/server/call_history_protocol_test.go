@@ -1,9 +1,23 @@
 package server
 
 import (
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+func TestR3ForwardReservationRejectsBeforeChannelWrites(t *testing.T) {
+	for _, raw := range []string{`{"content":"draft","forward_from_message_id":9}`, `{"content":"draft","forward_from_message_id":null}`} {
+		r := httptest.NewRequest("POST", "/api/v2/chat/channels/2/messages", strings.NewReader(raw))
+		if _, failure := parseChatSend(r, true); failure != reservedChatForward {
+			t.Fatal(failure)
+		}
+		r = httptest.NewRequest("POST", "/api/v2/chat/channels/2/messages", strings.NewReader(raw))
+		if _, failure := parseChatSend(r, false); failure != "" {
+			t.Fatal(failure)
+		}
+	}
+}
 
 func TestCallHistoryTerminalWireRejectsExtraStateAndLossyIdentity(t *testing.T) {
 	raw := `{"call_id":"e69d4567-e89b-42d3-a456-426614174000","conversation_id":"9007199254740991","caller_id":"42","callee_id":"19","mode":"voice","outcome":"missed","invited_at":1795950000000,"answered_at":null,"ended_at":1795950030000}`

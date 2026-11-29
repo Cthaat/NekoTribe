@@ -50,6 +50,11 @@ end
 local ringing = call.stage == 'ringing'
 if (not ringing and call.stage ~= 'await_offer' and call.stage ~= 'await_answer' and call.stage ~= 'connected')
    or (not ringing and type(call.answered_at) ~= 'number') then return out('unavailable') end
+if now < call.invited_at or call.deadline < call.invited_at
+   or (not ringing and (call.answered_at < call.invited_at
+   or now < call.answered_at or call.deadline < call.answered_at)) then
+  return out('unavailable')
+end
 local function finish(status, outcome, ended)
   local fact = {call_id=id, conversation_id=call.conversation_id, caller_id=call.caller_id,
     callee_id=call.callee_id, mode=call.mode, outcome=outcome,
