@@ -86,6 +86,9 @@ func retiredStorageRoute(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func serveLocalStorage(w http.ResponseWriter, r *http.Request, config LocalStorageConfig) {
+	serveLocalStorageWithRepo(w, r, config, nil)
+}
+func serveLocalStorageWithRepo(w http.ResponseWriter, r *http.Request, config LocalStorageConfig, repo SessionRepository) {
 	key, err := normalizeLocalFileKey(strings.TrimPrefix(r.URL.Path, "/storage/"))
 	if err != nil {
 		http.Error(w, "Invalid storage path", http.StatusBadRequest)
@@ -102,6 +105,10 @@ func serveLocalStorage(w http.ResponseWriter, r *http.Request, config LocalStora
 			return
 		}
 		storageHTTPError(w, false, http.StatusServiceUnavailable, "Storage unavailable")
+		return
+	}
+	if reservedMediaKey(key) {
+		serveVerifiedMedia(w, r, repo, config, key, false)
 		return
 	}
 	serveStorageObject(w, r, config, key, false)

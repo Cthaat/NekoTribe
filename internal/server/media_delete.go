@@ -90,7 +90,15 @@ func deleteMedia(w http.ResponseWriter, r *http.Request, codec *auth.TokenManage
 		respond(w, 500, 50001, "服务器内部错误", nil)
 		return
 	}
-	record, err := store.DeleteMedia(r.Context(), user, id)
+	ctx := r.Context()
+	if config.LocalStorage.mediaDraft {
+		ctx = context.WithValue(ctx, mediaDeleteURLContext{}, config.Storage)
+	}
+	record, err := store.DeleteMedia(ctx, user, id)
+	if errors.Is(err, errMediaSchema) {
+		uploadError(w, 503)
+		return
+	}
 	if errors.Is(err, errMediaInUse) {
 		respond(w, 409, 40901, "媒体正在使用", nil)
 		return
@@ -103,21 +111,18 @@ func deleteMedia(w http.ResponseWriter, r *http.Request, codec *auth.TokenManage
 		respond(w, 404, 40401, "媒体不存在", nil)
 		return
 	}
-	if record.MediumKey != "" && ownedPreviewKey(record.Key, record.MediumKey, "medium") {
-		err = deleteMediaReference(config.LocalStorage, config.Storage, record.MediumKey, "")
-	}
-	if err == nil {
-		err = deleteMediaReference(config.LocalStorage, config.Storage, record.Key, record.PublicURL)
-	}
-	if err == nil {
-		if record.MediumKey != "" {
-			key, _ := mediaManagedKey(config.Storage, record.ThumbnailURL)
-			if ownedPreviewKey(record.Key, key, "thumb") {
-				err = deleteMediaReference(config.LocalStorage, config.Storage, key, "")
-			}
-		} else {
-			err = deleteMediaReference(config.LocalStorage, config.Storage, "", record.ThumbnailURL)
+	err = deleteMediaReference(config.LocalStorage, config.Storage, record.Key, record.PublicURL)
+	if record.MediumKey != "" {
+		// Attempt each owned sibling even when a preceding removal failed.
+		if ownedPreviewKey(record.Key, record.MediumKey, "medium") {
+			err = errors.Join(err, deleteMediaReference(config.LocalStorage, config.Storage, record.MediumKey, ""))
 		}
+		thumb, _ := mediaManagedKey(config.Storage, record.ThumbnailURL)
+		if ownedPreviewKey(record.Key, thumb, "thumb") {
+			err = errors.Join(err, deleteMediaReference(config.LocalStorage, config.Storage, thumb, ""))
+		}
+	} else if err == nil {
+		err = deleteMediaReference(config.LocalStorage, config.Storage, "", record.ThumbnailURL)
 	}
 	if err != nil {
 		respond(w, 500, 50001, "服务器内部错误", nil)
@@ -150,6 +155,12 @@ func (s OracleSessions) DeleteMedia(ctx context.Context, user int64, id float64)
 	if err != nil {
 		return mediaDeleteRecord{}, errSessionStore
 	}
+	if reservedMediaKey(key.String) {
+		cfg, _ := ctx.Value(mediaDraftContext{}).(LocalStorageConfig)
+		if _, err := verifyPublished(ctx, tx, cfg, key.String); err != nil {
+			return mediaDeleteRecord{}, errMediaSchema
+		}
+	}
 	var inUse int
 	refs := mediaReferences.CheckReferences
 	if mediaDraftEnabled(ctx) {
@@ -161,6 +172,11 @@ func (s OracleSessions) DeleteMedia(ctx context.Context, user int64, id float64)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return mediaDeleteRecord{}, errSessionStore
+	}
+	if policy, ok := ctx.Value(mediaDeleteURLContext{}).(StorageURLPolicy); ok && medium.Valid {
+		if err := checkPublishedURLs(ctx, tx, policy, int64(id), key.String, medium.String, thumbnail.String); err != nil {
+			return mediaDeleteRecord{}, err
+		}
 	}
 	linked, err := directAssetLinked(ctx, tx, mediaID)
 	if err != nil {
