@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"strings"
 
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
@@ -52,7 +54,7 @@ SELECT i.notifications, i.mentions,
  (SELECT COUNT(*) FROM v_group_invite_details inv JOIN n_groups g ON g.group_id=inv.group_id
   WHERE inv.invitee_id=v.user_id AND inv.status='pending' AND g.is_active=1 AND g.is_deleted=0
   AND (inv.max_uses IS NULL OR NVL(inv.used_count,0)<inv.max_uses)
-  AND (inv.expires_at IS NULL OR inv.expires_at>=v.sampled)),
+  AND (inv.expires_at IS NULL OR inv.expires_at>=CAST(v.sampled AS TIMESTAMP(9)))),
  CASE WHEN EXISTS (SELECT 1 FROM JSON_TABLE(:admins,'$[*]' COLUMNS (account VARCHAR2(4000) PATH '$')) a
   WHERE a.account=LOWER(v.username) OR a.account=LOWER(v.email))
  THEN (SELECT COUNT(*) FROM n_moderation_cases WHERE status='pending') ELSE 0 END,
@@ -73,6 +75,53 @@ func (s OracleSessions) readUnreadSummary(ctx context.Context, viewer int64, acc
 		&result.Notifications, &result.Mentions, &result.Direct, &result.Channels,
 		&result.Invitations, &result.Moderation, &result.UpdatedAt)
 	return result, err
+}
+
+// All isolated instances must read the same deployment-owned, atomically
+// replaced administrator list. A startup copy cannot establish current grants.
+func unreadPolicyFile(path string) func() (string, error) {
+	return func() (string, error) {
+		f, err := os.Open(path)
+		if err != nil {
+			return "", err
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil || !info.Mode().IsRegular() {
+			return "", errSessionStore
+		}
+		const limit = 1 << 16
+		data, err := io.ReadAll(io.LimitReader(f, limit+1))
+		if err != nil || len(data) > limit {
+			return "", errSessionStore
+		}
+		return strings.TrimSpace(string(data)), nil
+	}
+}
+
+func authorizedUnreadSample(ctx context.Context, read unreadSummaryReader, user int64, policy func() (string, error)) (unreadSummary, error) {
+	if policy == nil {
+		return unreadSummary{}, errSessionStore
+	}
+	accounts, err := policy()
+	if err != nil {
+		return unreadSummary{}, errSessionStore
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		sample, err := read.readUnreadSummary(ctx, user, accounts)
+		if err != nil {
+			return unreadSummary{}, err
+		}
+		current, err := policy()
+		if err != nil {
+			return unreadSummary{}, errSessionStore
+		}
+		if current == accounts {
+			return sample, nil
+		}
+		accounts = current
+	}
+	return unreadSummary{}, errSessionStore
 }
 
 func unreadError(w http.ResponseWriter, r *http.Request, status int) {
@@ -116,7 +165,7 @@ func getUnreadSummary(w http.ResponseWriter, r *http.Request, codec *auth.TokenM
 		unreadError(w, r, http.StatusBadRequest)
 		return
 	}
-	sample, err := reader.readUnreadSummary(r.Context(), claims.UserID, config.ModerationAdminAccounts)
+	sample, err := authorizedUnreadSample(r.Context(), reader, claims.UserID, config.unreadPolicy)
 	if errors.Is(err, sql.ErrNoRows) {
 		unreadError(w, r, http.StatusForbidden)
 		return

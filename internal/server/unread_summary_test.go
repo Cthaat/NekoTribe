@@ -39,7 +39,7 @@ func TestUnreadSummaryRoute(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := &summaryRouteFixture{memorySessions: store(), fail: tc.fail}
-			handler := NewHandlerWithConfig(codec, repo, CorsPolicy{}, RefreshConfig{unreadSummary: tc.enabled})
+			handler := NewHandlerWithConfig(codec, repo, CorsPolicy{}, RefreshConfig{unreadSummary: tc.enabled, unreadPolicy: func() (string, error) { return "", nil }})
 			r := httptest.NewRequest("GET", "/api/v2/sync/unread-summary"+tc.query, strings.NewReader(tc.body))
 			if tc.credential {
 				r.Header.Set("Authorization", "Bearer "+tokens["access-hs256"])
