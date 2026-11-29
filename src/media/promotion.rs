@@ -248,6 +248,8 @@ pub(crate) async fn validate(
             }
         }
     }
+    let invalid = || if from_final { down() } else { bad() };
+    let stored_mime = source.headers().get("content-type").and_then(|h| h.to_str().ok()).map(str::to_owned);
     let (mut bytes, len, hash) = download(source, s.size, !from_final).await?;
     if len != s.size || hash != s.digest {
         return Err(if from_final { down() } else { bad() });
@@ -257,15 +259,18 @@ pub(crate) async fn validate(
         .map_err(|e| match e.kind() {
             std::io::ErrorKind::InvalidData
             | std::io::ErrorKind::UnexpectedEof
-            | std::io::ErrorKind::Unsupported => bad(),
+            | std::io::ErrorKind::Unsupported => invalid(),
             _ => down(),
         })?
-        .ok_or_else(bad)?;
+        .ok_or_else(invalid)?;
     let selected = select_media_file_type("", "", Some(&detected));
     if !selected.supported || detected.mime.is_empty() {
-        return Err(bad());
+        return Err(invalid());
     }
-    verify_container(&mut bytes, &selected.mime_type, len).await?;
+    if from_final && stored_mime.as_deref() != Some(selected.mime_type.as_str()) {
+        return Err(down());
+    }
+    verify_container(&mut bytes, &selected.mime_type, len).await.map_err(|err| if from_final { down() } else { err })?;
     let mut asset = s.upload(selected.mime_type, selected.media_type, policy)?;
     if matches!(asset.media_type.as_str(), "image" | "gif") {
         if let Some((w, h)) = super::upload::image_dimensions(&mut bytes).await {

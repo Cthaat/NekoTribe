@@ -62,7 +62,7 @@ pub(crate) async fn complete(
                         // Known stale inventory may be replaced; bad content is terminal. Preserve uncertain provider state.
                         let target = match err.status().as_u16() {
                             400 => "rejected",
-                            409 => "open",
+                            409 if !session.recovering => "open",
                             _ => return Err(err),
                         };
                         pool.run_blocking(move |db| {

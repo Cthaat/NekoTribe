@@ -32,7 +32,7 @@ pub(super) fn namespace(row: &DbRow) -> Result<Namespace, DbError> {
     }
     Ok(ns)
 }
-const ASSET:&str="SELECT s.*,a.media_id live_id,a.storage_key asset_key,a.status asset_status,a.thumbnail_url thumb,a.medium_storage_key medium FROM n_media_upload_sessions s LEFT JOIN n_media_assets a ON a.media_id=s.media_id AND a.owner_user_id=s.owner_id WHERE s.upload_id=:id AND s.state='complete'";
+const ASSET:&str="SELECT s.*,a.media_id live_id,a.storage_key asset_key,a.status asset_status FROM n_media_upload_sessions s LEFT JOIN n_media_assets a ON a.media_id=s.media_id AND a.owner_user_id=s.owner_id WHERE s.upload_id=:id AND s.state='complete'";
 pub(crate) async fn published(
     pool: &OraclePool,
     key: &str,
@@ -59,12 +59,16 @@ pub(crate) async fn published(
         if row_text(row, "ASSET_KEY") != ns.original || row_text(row, "ASSET_STATUS") != "ready" {
             return Ok(false);
         }
-        let (thumb, medium) = super::preview::variant_keys(&ns.original);
-        Ok(key == ns.original
-            || (ns.public
-                && row_text(row, "MEDIUM") == medium
-                && !row_text(row, "THUMB").is_empty()
-                && (key == thumb || key == medium)))
+        let asset = query(db, "SELECT * FROM n_media_assets WHERE media_id=:id AND owner_user_id=:owner AND status='ready'", BindMap::from([
+            ("id".into(), DbValue::I64(row_number(row, "LIVE_ID"))), ("owner".into(), DbValue::I64(row_number(row, "OWNER_ID")))
+        ]))?;
+        Ok(asset.first().is_some_and(|a| {
+            let scope_matches = if a.contains_key("ACCESS_SCOPE") {
+                row_text(a, "ACCESS_SCOPE") == row_text(row, "ACCESS_SCOPE")
+            } else { ns.public };
+            scope_matches && row_text(a, "STORAGE_KEY") == ns.original && (key == ns.original || ns.public
+                && super::preview::published_variants(a).is_some_and(|(thumb, medium)| key == thumb || key == medium))
+        }))
     })
     .await
 }
@@ -93,18 +97,18 @@ async fn clean(s3: &S3Storage, row: &DbRow, ns: &Namespace) -> io::Result<()> {
         keys.extend([(t, "thumb"), (m, "medium")]);
     }
     for (key, role) in keys {
-        let request = |method| {
+        let request = |method, headers| {
             s3.signed_object(
                 ns,
                 method,
                 &key,
                 &[],
-                BTreeMap::new(),
+                headers,
                 hex::encode(Sha256::digest([])),
                 None,
             )
         };
-        let head = request(Method::HEAD).await?;
+        let head = request(Method::HEAD, BTreeMap::new()).await?;
         if head.status() == 404 {
             continue;
         }
@@ -123,7 +127,15 @@ async fn clean(s3: &S3Storage, row: &DbRow, ns: &Namespace) -> io::Result<()> {
                 return Err(unavailable());
             }
         }
-        let deleted = request(Method::DELETE).await?;
+        let header = |name: &str| head.headers().get(name).and_then(|v| v.to_str().ok());
+        let digest = header("x-amz-meta-b13-object-sha256").ok_or_else(unavailable)?;
+        if digest.len() != 64 || !digest.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+            || (role == "original" && digest != row_text(row, "EXPECTED_SHA256"))
+            || (role != "original" && header("x-amz-meta-b13-transform") != Some("jpeg-v1")) {
+            return Err(unavailable());
+        }
+        let etag = header("etag").filter(|v| v.starts_with('"') && v.ends_with('"') && v.len() > 2).ok_or_else(unavailable)?;
+        let deleted = request(Method::DELETE, BTreeMap::from([("if-match".into(), etag.into())])).await?;
         if !deleted.status().is_success() && deleted.status() != 404 {
             return Err(unavailable());
         }
