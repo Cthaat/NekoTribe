@@ -223,7 +223,8 @@ void main() {
       final pending = Completer<_Reply>();
       final fixture = _Fixture((_) => pending.future);
       await tester.pumpWidget(fixture.screen());
-      await tester.pump();
+      // Dispatch Dio's queued interceptors while the HTTP response stays pending.
+      await tester.pump(Duration.zero);
       expect(find.byType(LoadingView), findsOneWidget);
       expect(fixture.calls, hasLength(1));
       fixture.store.beginSessionChange();
