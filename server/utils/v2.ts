@@ -1,5 +1,5 @@
 import type { H3Event } from 'h3';
-import { searchRequestKey } from './global-search-context';
+import { searchRequestKey, searchUnavailable } from './global-search-context';
 import {
   createError,
   defineEventHandler,
@@ -228,6 +228,11 @@ export async function v2Connection(
   return await context.getOracleConnection();
 }
 
+function connectionFailure(event: H3Event): never {
+  if (searchRequestKey(event)) throw searchUnavailable();
+  return v2ServerError();
+}
+
 export async function v2WithConnection<T>(
   event: H3Event,
   handler: (
@@ -238,7 +243,7 @@ export async function v2WithConnection<T>(
   const cookiesBeforeHandler = Array.isArray(existingCookies) ? [...existingCookies] : existingCookies;
   let connection: oracledb.Connection;
   try { connection = await v2Connection(event); }
-  catch { v2ServerError(); }
+  catch { connectionFailure(event); }
   try {
     return await handler(connection);
   } finally {
@@ -248,7 +253,7 @@ export async function v2WithConnection<T>(
       // publishing additional client cookie state with the error response.
       if (cookiesBeforeHandler === undefined) removeResponseHeader(event, 'set-cookie');
       else setResponseHeader(event, 'set-cookie', cookiesBeforeHandler);
-      v2ServerError();
+      connectionFailure(event);
     }
   }
 }

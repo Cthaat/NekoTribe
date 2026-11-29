@@ -1,4 +1,4 @@
-import { searchRequestKey } from '../utils/global-search-context';
+import { searchRequestKey, searchUnavailable } from '../utils/global-search-context';
 import jwt from 'jsonwebtoken';
 import type { JwtPayload } from 'jsonwebtoken';
 import type oracledb from 'oracledb';
@@ -242,17 +242,20 @@ export default defineEventHandler(async event => {
     throw authError(policy, '请先登录');
   }
 
-  let connection: oracledb.Connection | null = null;
-  let verifiedPayload: CommonAuthPayload | null = null;
+  let payload: CommonAuthPayload | null;
   try {
     const secret = String(runtimeConfig.accessSecret ?? '');
-    const payload = policy.version === 'v2'
+    payload = policy.version === 'v2'
       ? verifyV2SessionToken(token, secret, 'access')
       : normalizeAuthPayload(jwt.verify(token, secret));
-    if (!payload) throw authError(policy, 'Token无效或已过期');
+  } catch {
+    throw authError(policy, 'Token无效或已过期');
+  }
+  if (!payload) throw authError(policy, 'Token无效或已过期');
 
-    const context =
-      event.context as unknown as AuthEventContext;
+  const context = event.context as unknown as AuthEventContext;
+  let connection: oracledb.Connection | null = null;
+  try {
     connection = await context.getOracleConnection();
     try {
       await policy.updateSession(connection, payload, token);
@@ -268,20 +271,21 @@ export default defineEventHandler(async event => {
       }
       throw error;
     }
-    verifiedPayload = payload;
   } catch (error) {
     if (error instanceof ForbiddenSearchAccount) {
       const message = '账号不可用';
       throw createError({ statusCode: 403, message, data: { code: 40301, message, data: null, meta: null } });
     }
+    if (searchRequest && !(error instanceof InactiveAccessSession)) throw searchUnavailable();
     throw authError(policy, 'Token无效或已过期');
   } finally {
     if (connection) {
       try { await connection.close(); }
-      catch { throw authError(policy, 'Token无效或已过期'); }
+      catch {
+        if (searchRequest) throw searchUnavailable();
+        throw authError(policy, 'Token无效或已过期');
+      }
     }
   }
-  if (verifiedPayload) {
-    (event.context as unknown as AuthEventContext).auth = verifiedPayload;
-  }
+  context.auth = payload;
 });

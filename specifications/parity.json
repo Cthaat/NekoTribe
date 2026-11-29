@@ -1598,7 +1598,7 @@
       },
       {
         "path": "server/middleware/auth.ts",
-        "sha256": "acf6a935d7b0ebbc67eaa3878f12707723a8bc0d0ece742c5fc214b27e388d2d"
+        "sha256": "fc741385d49a8c8af1c0d30cf26563a5c14235ebe498994365ad0de9734d0c8e"
       },
       {
         "path": "server/middleware/rate-limit.ts",
@@ -2170,7 +2170,7 @@
       },
       {
         "path": "server/utils/v2.ts",
-        "sha256": "aadc52d4c45379dfb95cdbd9ddcb5a8210c00768f90ac4e4ca2217e80c5b0c98"
+        "sha256": "786b70bcc1815ea13b85eabc8d620e56fdd076362b6e7627b376229f2497890d"
       },
       {
         "path": "server/utils/webrtc-signaling.ts",
@@ -2318,7 +2318,7 @@
       },
       {
         "path": "server/utils/global-search-context.ts",
-        "sha256": "c4f692000be35b86bcfd0d751cc16a7011cd8b9ec8e9237a52dd52bb16f46b7f"
+        "sha256": "8ae9965f3da13933bd125a49a4aeb7944d8d139fd170dbf6908e28ee4c6a8265"
       }
     ]
   },
