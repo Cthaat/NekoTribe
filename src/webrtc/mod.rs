@@ -1,4 +1,5 @@
 pub(crate) mod ice;
+pub mod persistence;
 pub(crate) mod history;
 mod protocol;
 mod store;
