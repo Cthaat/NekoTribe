@@ -126,6 +126,7 @@ fn native_router(
         ),
     )
     .layer(axum::Extension(options.local_storage.clone()))
+    .layer(axum::Extension(pool.clone()))
     .layer(axum::Extension(crate::auth::otp_send_limit::OtpSendLimit(otp_limiter.clone())))
     .layer(axum::Extension(crate::auth::otp_attempt_limit::OtpAttemptLimit(otp_limiter)))
     .layer(axum::Extension(admission))

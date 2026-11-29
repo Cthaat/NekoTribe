@@ -324,7 +324,13 @@ pub fn validate_feature_snapshot(
     snapshot: &SchemaSnapshot,
     feature_name: &str,
 ) -> Result<(), SessionStoreError> {
-    let spec = catalog(feature_name)?;
+    validate_catalog_snapshot(snapshot, &catalog(feature_name)?)
+}
+
+fn validate_catalog_snapshot(
+    snapshot: &SchemaSnapshot,
+    spec: &Value,
+) -> Result<(), SessionStoreError> {
     let owner = snapshot.get("owner").ok_or(SessionStoreError)?;
     let user = text(owner, "user")
         .filter(|s| !s.is_empty())
@@ -483,11 +489,39 @@ where
 {
     collect_feature_with("two-factor", read)
 }
-pub fn collect_feature_with<F>(feature: &str, mut read: F) -> Result<Value, DbError>
+pub fn collect_feature_with<F>(feature: &str, read: F) -> Result<Value, DbError>
 where
     F: FnMut(&'static str, BindMap) -> Result<Vec<Value>, DbError>,
 {
     let spec = catalog(feature).map_err(|_| DbError::SchemaNotReady)?;
+    collect_catalog_with(&spec, read)
+}
+
+pub(crate) fn check_chat_threads(
+    connection: &::oracle::Connection,
+    spec: &Value,
+) -> Result<(), DbError> {
+    let snapshot = collect_catalog_with(spec, |sql, binds| query(connection, sql, binds))?;
+    let records = snapshot["records"]
+        .as_array()
+        .ok_or(DbError::SchemaNotReady)?;
+    let steps = spec["feature"]["steps"]
+        .as_array()
+        .ok_or(DbError::SchemaNotReady)?;
+    if snapshot["ledgerPresent"] != true
+        || steps
+            .iter()
+            .any(|step| !records.iter().any(|record| record["STEP_ID"] == step["id"]))
+    {
+        return Err(DbError::SchemaNotReady);
+    }
+    validate_catalog_snapshot(&snapshot, spec).map_err(|_| DbError::SchemaNotReady)
+}
+
+fn collect_catalog_with<F>(spec: &Value, mut read: F) -> Result<Value, DbError>
+where
+    F: FnMut(&'static str, BindMap) -> Result<Vec<Value>, DbError>,
+{
     let steps = spec["feature"]["steps"]
         .as_array()
         .ok_or(DbError::SchemaNotReady)?;
