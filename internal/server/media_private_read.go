@@ -39,16 +39,24 @@ func (s OracleSessions) ReadPrivateMedia(ctx context.Context, viewer, media int6
 	}
 	var key, scope sql.NullString
 	args := []any{sql.Named("viewer_id", viewer), sql.Named("media_id", media)}
+	view := threadViewer(ctx, viewer)
 	query := func(base string) string {
 		if !threaded {
 			return base
 		}
 		const channelPredicate = "cm.media_id = a.media_id AND m.is_deleted = 0"
-		return strings.Replace(base, channelPredicate, channelPredicate+chatThreadRootGuard("m"), 1)
+		return strings.Replace(base, channelPredicate, channelPredicate+view.guard("m"), 1)
 	}
-	err = conn.QueryRowContext(ctx, query(directExtrasContract.SQL["private_media_read"]), args...).Scan(&key, &scope)
+	read := func(base string) error {
+		statement := query(base)
+		if threaded && statement == base {
+			return errChatThreadUnavailable
+		}
+		return conn.QueryRowContext(ctx, statement, view.binds(statement, args...)...).Scan(&key, &scope)
+	}
+	err = read(directExtrasContract.SQL["private_media_read"])
 	if directExtrasAbsent(ctx, conn, "attachment_table_present", err) {
-		err = conn.QueryRowContext(ctx, query(privateMediaReadQuery), args...).Scan(&key, &scope)
+		err = read(privateMediaReadQuery)
 	}
 	return key.String, scope.String, err
 }

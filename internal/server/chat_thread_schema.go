@@ -18,16 +18,15 @@ type chatThreadConfig struct {
 func loadChatThreadConfig(lookup func(string) (string, bool), usedBySearch bool) chatThreadConfig {
 	flag, _ := lookup("NEKOTRIBE_CHAT_THREADS")
 	write, _ := lookup("NEKOTRIBE_CHAT_THREAD_WRITES")
-	if flag != "1" && write != "1" && !usedBySearch {
-		return chatThreadConfig{}
-	}
 	path, _ := lookup("NEKOTRIBE_CHAT_THREADS_CATALOG")
 	messageOffset, _ := lookup("NEKOTRIBE_CHAT_THREAD_MESSAGE_OFFSET")
 	membershipOffset, _ := lookup("NEKOTRIBE_CHAT_THREAD_MEMBERSHIP_OFFSET")
 	joinBasis, _ := lookup("NEKOTRIBE_CHAT_THREAD_JOIN_BASIS")
 	cfg := chatThreadConfig{enabled: flag == "1", writeEnabled: write == "1", messageOffset: messageOffset, membershipOffset: membershipOffset,
 		effectiveJoinVerified: joinBasis == "verified-effective-joined-at"}
-	cfg.catalog = loadB22Catalog(path, chatThreadCatalogSHA)
+	if cfg.enabled || cfg.writeEnabled || usedBySearch {
+		cfg.catalog = loadB22Catalog(path, chatThreadCatalogSHA)
+	}
 	return cfg
 }
 

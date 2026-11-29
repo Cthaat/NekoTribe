@@ -413,10 +413,13 @@ func notificationWebSocket(w http.ResponseWriter, r *http.Request, codec *auth.T
 			}
 			if !isTypingEvent(event.Type) {
 				checkCtx, finish := context.WithTimeout(ctx, 5*time.Second)
-				body = chatThreadDeliveryBody(checkCtx, chatDelivery, claims.UserID, delivery.room.id, event, body)
+				body = chatThreadDeliveryBody(checkCtx, chatDelivery, claims.UserID, delivery.room.id, event, body, config.Storage)
 				finish()
 				if body == nil {
 					continue
+				}
+				if !alive() {
+					return
 				}
 			}
 			if !writeBody(body) {

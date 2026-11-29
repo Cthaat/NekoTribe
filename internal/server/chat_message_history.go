@@ -14,25 +14,25 @@ import (
 )
 
 type chatMessage struct {
-	ID        int64          `json:"message_id"`
-	ChannelID int64          `json:"channel_id"`
-	GroupID   int64          `json:"group_id"`
-	Kind      string         `json:"message_type"`
-	Content   string         `json:"content"`
-	Author    PublicUser     `json:"author"`
-	Reply     *chatReply     `json:"reply_to"`
-	Media     []PostMedia    `json:"media"`
-	Reactions []chatReaction `json:"reactions"`
-	Pinned    bool           `json:"is_pinned"`
-	Deleted   bool           `json:"is_deleted"`
-	CanDelete bool           `json:"can_delete"`
-	CanPin    bool           `json:"can_pin"`
-	CreatedAt string         `json:"created_at"`
-	UpdatedAt string         `json:"updated_at"`
-	EditedAt  *string        `json:"edited_at"`
-	DeletedAt *string        `json:"deleted_at"`
-	ThreadRootID *int64 `json:"thread_root_id,omitempty"`
-	ThreadReplyCount *int64 `json:"thread_reply_count,omitempty"`
+	ID               int64          `json:"message_id"`
+	ChannelID        int64          `json:"channel_id"`
+	GroupID          int64          `json:"group_id"`
+	Kind             string         `json:"message_type"`
+	Content          string         `json:"content"`
+	Author           PublicUser     `json:"author"`
+	Reply            *chatReply     `json:"reply_to"`
+	Media            []PostMedia    `json:"media"`
+	Reactions        []chatReaction `json:"reactions"`
+	Pinned           bool           `json:"is_pinned"`
+	Deleted          bool           `json:"is_deleted"`
+	CanDelete        bool           `json:"can_delete"`
+	CanPin           bool           `json:"can_pin"`
+	CreatedAt        string         `json:"created_at"`
+	UpdatedAt        string         `json:"updated_at"`
+	EditedAt         *string        `json:"edited_at"`
+	DeletedAt        *string        `json:"deleted_at"`
+	ThreadRootID     *int64         `json:"thread_root_id,omitempty"`
+	ThreadReplyCount *int64         `json:"thread_reply_count,omitempty"`
 }
 
 type chatReply struct {
@@ -178,18 +178,20 @@ func (s OracleSessions) ListChatMessages(ctx context.Context, viewer, channel in
 	if err != nil {
 		return nil, 0, err
 	}
+	view := threadViewer(ctx, viewer)
 	countSQL := chatMessageCountSQL
 	if threaded {
-		countSQL += chatThreadRootGuard("m")
+		countSQL += view.guard("m")
 	}
 	predicates, filterBinds := search.predicates("m", "channel_sender")
 	binds := append([]any{channelBind}, filterBinds...)
-	if err := tx.QueryRowContext(ctx, countSQL+predicates, binds...).Scan(&total); err != nil {
+	if err := tx.QueryRowContext(ctx, countSQL+predicates, view.binds(countSQL, binds...)...).Scan(&total); err != nil {
 		return nil, 0, errSessionStore
 	}
 	args := append([]any{sql.Named("viewer_id", viewer)}, binds...)
 	args = append(args, sql.Named("start_row", page.Start), sql.Named("end_row", page.End))
-	items, err := collectChatRows(ctx, tx, chatThreadLegacyMessageSQL(chatMessagePageSQL, threaded)+predicates+chatMessageSearchWindowSQL, args, func(rows *sql.Rows) (chatMessage, error) {
+	query := chatThreadLegacyMessageSQL(chatMessagePageSQL, threaded, view) + predicates + chatMessageSearchWindowSQL
+	items, err := collectChatRows(ctx, tx, query, view.binds(query, args...), func(rows *sql.Rows) (chatMessage, error) {
 		message, err := scanLegacyChatMessage(rows, viewer, manage == 1, true, threaded)
 		if err == nil {
 			message.Author.AvatarURL, err = normalizeAvatarURL(storage, message.Author.AvatarURL)

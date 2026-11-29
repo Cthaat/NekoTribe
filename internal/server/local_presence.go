@@ -29,6 +29,7 @@ type LocalPresenceEvents struct {
 	closed        bool
 	next          uint64
 	subscriptions map[uint64]*localPresenceSubscription
+	chatRooms     map[int64]map[*localPresenceSubscription]struct{}
 	running       sync.WaitGroup
 }
 
@@ -48,7 +49,7 @@ func NewLocalPresenceEvents(source NotificationEventSource, publisher *UserEvent
 		}
 		id = "go_" + value
 	}
-	return &LocalPresenceEvents{source: source, publisher: publisher, serverID: id, clock: clock, subscriptions: map[uint64]*localPresenceSubscription{}}, nil
+	return &LocalPresenceEvents{source: source, publisher: publisher, serverID: id, clock: clock, subscriptions: map[uint64]*localPresenceSubscription{}, chatRooms: make(map[int64]map[*localPresenceSubscription]struct{})}, nil
 }
 
 func (h *LocalPresenceEvents) Subscribe(parent context.Context, user int64) (<-chan []byte, func(), error) {
@@ -376,6 +377,11 @@ func (h *LocalPresenceEvents) Close() error {
 	h.closed = true
 	for _, sub := range h.subscriptions {
 		sub.cancel()
+	}
+	for _, room := range h.chatRooms {
+		for sub := range room {
+			sub.cancel()
+		}
 	}
 	h.mu.Unlock()
 	h.running.Wait()
