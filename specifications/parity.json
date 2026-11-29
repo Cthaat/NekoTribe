@@ -1961,6 +1961,10 @@
         "sha256": "155ebdfa11edea94ffbaa0e52bde8f19f29942487312c87beaa4da58dbdff592"
       },
       {
+        "path": "server/services/v2/unread-cache.ts",
+        "sha256": "da0d409a2d5077163d724640ff05ff879d9ce25bf4024e380d8773810383b97d"
+      },
+      {
         "path": "server/services/v2/unread-hints.ts",
         "sha256": "a30306045a9409f445797e930c3e21b64beaa4e2ba84c307a5a11bf7f23b47ae"
       },
@@ -1970,7 +1974,7 @@
       },
       {
         "path": "server/services/v2/unread-summary.ts",
-        "sha256": "7fa67a7a3f82ca0fdd3b6587be5fa32b7a5c429d4f7ae440a1c85e3e86f7762d"
+        "sha256": "50ec9e6350fae95ddcbdc1afee7662de5f2971520a91e29e5a32633cac111dae"
       },
       {
         "path": "server/services/v2/user-avatar.ts",
@@ -21504,6 +21508,13 @@
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-unread-cache.ts",
+      "source": "server/services/v2/unread-cache.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Opt-in cache keeps the verified sample time only after reading current Oracle counts and eligibility. Redis timeouts, view identity and cross-instance expiry await runtime acceptance."
     },
     {
       "id": "SOURCE-server-services-v2-unread-hints.ts",
