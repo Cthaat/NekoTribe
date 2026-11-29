@@ -22,12 +22,14 @@ g show "$record:scripts/fixtures/b11-offline-snapshots.json" >"$work/record.json
 check() { python3 "$work/verify.py" --repo "$db" --record-commit "$record" "$@"; }
 
 # Construct the packs using independent Git plumbing, without importing the verifier.
+authority=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["versions"]["230"]["stacks"]["nuxt"]["source"])' "$work/record.json")
 openapi=547f05c11a14f0a4bdce4985f20672a84e591db469ac44b3da21a98faabb37ac
 file=contracts/v2.openapi.json
 suite=${3:-full}
 case "$suite" in full|--incremental) ;; *) echo 'expected full or --incremental' >&2; exit 2 ;; esac
 stage() {
   local stack=$1 change=$2 src index_tree prefix root oid mode path
+  local -a shared
   src=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["versions"]["230"]["stacks"][sys.argv[2]]["source"])' "$work/record.json" "$stack")
   export GIT_INDEX_FILE="$db/fixture.index"
   g read-tree --empty
@@ -37,7 +39,15 @@ stage() {
   else
     path=contracts/manifest.json
     if [[ "$stack" == flutter ]]; then path=contracts/source.json; fi
-    g ls-tree -rz "$src" -- contracts/requirements contracts/scenarios "$file" contracts/runtime-addresses.md "$path" |
+    g show "$authority:specifications/parity.json" | python3 -c '
+import json, sys
+stack = sys.argv[1]
+for row in json.load(sys.stdin)["sharedFiles"]:
+    if stack in row["copies"]:
+        print(row["copies"][stack])
+' "$stack" >"$work/shared-paths" || return 1
+    mapfile -t shared <"$work/shared-paths"
+    g ls-tree -rz "$src" -- "${shared[@]}" "$file" contracts/runtime-addresses.md "$path" |
       g update-index -z --index-info
   fi
   case "$change" in

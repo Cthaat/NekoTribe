@@ -128,6 +128,15 @@ def source_pack(repo, stack, pin, ledger):
     shared = mapping(ledger, stack)
     require(len(shared) == pin["shared"], f"{stack}: shared mapping count")
     domain = (location + "/requirements/", location + "/scenarios/")
+    if stack != "nuxt":
+        # A pinned source checkout can carry a historical copy mapped only to peers.
+        # This distinction applies to source selection, never to a stage or the projection.
+        peer_only = {path for row in ledger["sharedFiles"] if stack not in row["copies"]
+                     for path in row["copies"].values()} - set(shared)
+        for path in entries.keys() & peer_only:
+            require(path.startswith(domain) and entries[path].mode in ("100644", "100755"),
+                    f"{stack}: invalid peer copy in source template: {path}")
+            del entries[path]
     exact_paths({p for p in entries if p.startswith(domain)}, set(shared), stack + " ledger")
     if stack == "nuxt":
         top = listing(repo, source + ":doc")
