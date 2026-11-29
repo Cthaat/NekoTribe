@@ -602,6 +602,20 @@ CREATE INDEX idx_bm_coll_owner ON n_bookmark_collections (owner_id, sort_order, 
 
 CREATE INDEX idx_bm_item_owner_post ON n_bookmark_collection_items (owner_id, post_id, collection_id);
 
+ALTER TABLE n_posts ADD (post_revision_seq NUMBER(15) DEFAULT 0 NOT NULL);
+
+CREATE TABLE n_post_revisions (
+post_id NUMBER(15) NOT NULL,
+revision_no NUMBER(15) NOT NULL,
+content CLOB,
+markdown CLOB,
+archived_at TIMESTAMP NOT NULL,
+CONSTRAINT pk_post_revisions PRIMARY KEY (post_id, revision_no),
+CONSTRAINT fk_post_revisions_post FOREIGN KEY (post_id) REFERENCES n_posts(post_id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_post_revisions_expiry ON n_post_revisions (archived_at, post_id, revision_no);
+
 
 
 -- 4.14 评论主表
