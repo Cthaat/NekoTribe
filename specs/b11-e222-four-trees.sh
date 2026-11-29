@@ -28,9 +28,9 @@ while read -r stack base head; do
   done
   printf '%s base=%s head=%s joint_tree=%s official=%s\n' "$stack" "$base" "$head" "$tree" "$official"
 done <<'FROZEN'
-nuxt 70cd5a490b3cf633a62b0e45c38905879888f8fd d1fb57ba766676d0e085846664e334ef9e2314b1
-go 28f5d4eb8f56e889ed444caed90ec660c86b8709 36f074f21d154e35267b4a35f21bf5d1f0dddcfc
-rust c1f352748415d8da0ebc31af127f99e2c9738de8 26596e774a0c577d9f4da09fa059346ca7fc5ede
+nuxt 408ff9a423001f330e5ce1816e82ffc2477081ac 9adf2cba12f92847eabfd83844dcda587a0e210a
+go b76b612ba839f761ca3b4b945ffce1925fb82ed5 d8935793be6f9612a7ec313287b12957e9b1de33
+rust e7d37fc850615f9edf01f59f667e4f88318d3f6d a2012032388367b1cb520482e21022bc414051f3
 flutter 91648270955e94d9072c9240dfbe8f71693573ca 4b3755452ddaa25ede91ceaa80676616cf322e0b
 FROZEN
 for layout in official joint; do
