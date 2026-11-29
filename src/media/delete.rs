@@ -69,29 +69,55 @@ pub(crate) async fn remove(
         let id = crate::posts::create_request::string_number(crate::auth::login::js_trim(&decoded))
             .filter(|v| v.is_finite() && *v > 0.0)
             .ok_or_else(|| ApiError::bad_request("id 参数错误"))?;
-        let record = match state
-            .repository
-            .delete_media(user, id)
-            .await
-            .map_err(|_| ApiError::server_error("服务器内部错误"))?
-        {
+        let durable = super::preview::enabled();
+        if durable && config.is_none() {
+            return Err(super::private_read::unavailable());
+        }
+        let config = config.map(|x| x.0)
+            .unwrap_or_else(|| LocalStorageConfig::from_lookup(|_| None));
+        let policy = state.storage_urls.clone();
+        let outcome = if durable {
+            let pool = pool.as_ref().ok_or_else(super::private_read::unavailable)?;
+            let ctx = super::delete_outbox::Context {
+                config: config.clone(),
+                policy: policy.clone(),
+            };
+            let result = pool.run_blocking(move |db| {
+                crate::auth::readiness::check_multipart(db)?;
+                run_with(&crate::db::tx::OracleTx::new(db), user, id, Some(&ctx))
+            }).await;
+            match result {
+                Ok(outcome) => outcome,
+                Err(_) => {
+                    // An Oracle close or commit acknowledgement can fail after the
+                    // business transaction committed. Only a fresh committed intent
+                    // for this owner and an absent row can confirm an ordinary delete.
+                    if super::delete_outbox::confirmed(pool, user, id).await.unwrap_or(false) {
+                        return Ok(Json(V2Response::null("media deleted")).into_response());
+                    }
+                    return Err(super::private_read::unavailable());
+                }
+            }
+        } else {
+            state.repository.delete_media(user, id).await
+                .map_err(|_| ApiError::server_error("服务器内部错误"))?
+        };
+        let record = match outcome {
             MediaDeleteOutcome::Unavailable => return Err(super::private_read::unavailable()),
             MediaDeleteOutcome::Missing => return Err(ApiError::not_found("媒体不存在")),
             MediaDeleteOutcome::InUse => return Err(ApiError::conflict("媒体正在使用")),
             MediaDeleteOutcome::Deleted(record) => record,
         };
-        let config = config
-            .map(|x| x.0)
-            .unwrap_or_else(|| LocalStorageConfig::from_lookup(|_| None));
-        let policy = state.storage_urls.clone();
         if let Some(key)=record.key.as_deref().filter(|k|super::reconcile::direct_key(k)){
             let pool=pool.ok_or_else(super::private_read::unavailable)?;
             let s3=config.s3.as_ref().ok_or_else(super::private_read::unavailable)?;
             super::reconcile::after_delete(&pool,s3,key).await.map_err(|_|super::private_read::unavailable())?;
             return Ok(Json(V2Response::null("media deleted")).into_response());
         }
-        remove_references(config,policy,record).await
-            .map_err(|_| ApiError::server_error("服务器内部错误"))?;
+        if !durable {
+            remove_references(config,policy,record).await
+                .map_err(|_| ApiError::server_error("服务器内部错误"))?;
+        }
         Ok(Json(V2Response::null("media deleted")).into_response())
     }
     .await;
@@ -131,8 +157,17 @@ pub fn run<T: Transaction>(
     user: u64,
     id: f64,
 ) -> Result<MediaDeleteOutcome, DbError> {
+    run_with(tx, user, id, None)
+}
+
+fn run_with<T: Transaction>(
+    tx: &T,
+    user: u64,
+    id: f64,
+    outbox: Option<&super::delete_outbox::Context>,
+) -> Result<MediaDeleteOutcome, DbError> {
     let user = i64::try_from(user).map_err(|_| DbError::ExpectedNumber("user_id".into()))?;
-    match remove_row(tx, user, id) {
+    match remove_row(tx, user, id, outbox) {
         Ok(MediaDeleteOutcome::Deleted(record)) => {
             if let Err(error) = tx.commit() {
                 let _ = tx.rollback();
@@ -147,7 +182,12 @@ pub fn run<T: Transaction>(
     }
 }
 
-fn remove_row<T: Transaction>(tx: &T, user: i64, id: f64) -> Result<MediaDeleteOutcome, DbError> {
+fn remove_row<T: Transaction>(
+    tx: &T,
+    user: i64,
+    id: f64,
+    outbox: Option<&super::delete_outbox::Context>,
+) -> Result<MediaDeleteOutcome, DbError> {
     let bindings = || {
         BindMap::from([
             ("media_id".into(), DbValue::F64(id)),
@@ -197,6 +237,13 @@ fn remove_row<T: Transaction>(tx: &T, user: i64, id: f64) -> Result<MediaDeleteO
                 let refs=tx.query(&sql, BindMap::from([("media_id".into(),DbValue::F64(id)),("variant_key".into(),DbValue::String(key.clone())),("variant_url".into(),DbValue::String(variant_url))]))?;
                 if !refs.is_empty(){return Ok(MediaDeleteOutcome::InUse)}
             }
+        }
+    }
+    if super::preview::enabled() && !record.key.as_deref().is_some_and(super::reconcile::direct_key) {
+        let ctx = outbox.ok_or(DbError::SchemaNotReady)?;
+        let media = row.get("MEDIA_ID").and_then(DbValue::as_i64).ok_or(DbError::SchemaNotReady)?;
+        if !super::delete_outbox::enqueue(tx, ctx, user, media, &record)? {
+            return Ok(MediaDeleteOutcome::InUse);
         }
     }
     match tx

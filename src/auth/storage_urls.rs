@@ -31,6 +31,16 @@ impl StorageUrlPolicy {
         &self.base_url
     }
 
+    pub(crate) fn external_delete_reference(&self, input: &str) -> bool {
+        let Ok(url) = Url::parse(input) else { return false };
+        if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some() {
+            return false;
+        }
+        [&self.base_url, &self.cdn_base_url].iter()
+            .filter_map(|base| Url::parse(base).ok())
+            .all(|base| base.origin() != url.origin())
+    }
+
     pub(crate) fn managed_key(&self, reference: &str) -> Result<Option<String>, ()> {
         if reference.is_empty() {
             return Ok(None);
