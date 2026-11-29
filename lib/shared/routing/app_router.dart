@@ -29,6 +29,7 @@ import '../../features/posts/presentation/feed_screen.dart';
 import '../../features/posts/presentation/post_detail_screen.dart';
 import '../../features/posts/presentation/search_screen.dart';
 import '../../features/posts/presentation/tag_screen.dart';
+import '../../features/search/presentation/global_search_results.dart';
 import '../../features/posts/presentation/tweet_timeline_screen.dart';
 import '../../features/users/presentation/about_screen.dart';
 import '../../features/users/presentation/account_analytics_screen.dart';
@@ -56,6 +57,7 @@ import 'tab_transition.dart';
 const productionRoutePaths = <String>{
   '/feed',
   '/discover',
+  if (globalSearchEnabled) '/discover/results',
   '/notifications',
   '/chat',
   '/me',
@@ -131,6 +133,7 @@ bool isPublicRoutePath(String path) {
   if (uriPath.startsWith('/auth')) return true;
   return uriPath == '/feed' ||
       uriPath == '/discover' ||
+      (globalSearchEnabled && uriPath == '/discover/results') ||
       uriPath == '/about' ||
       uriPath == '/settings/endpoint' ||
       uriPath.startsWith('/posts/') ||
@@ -262,6 +265,18 @@ final routerProvider = Provider<GoRouter>((ref) {
           // Keep discover in the shell so desktop side rail stays visible.
           // Mobile hides bottom NavigationBar for /discover (see AppShell).
           GoRoute(path: '/discover', builder: (_, __) => const SearchScreen()),
+          if (globalSearchEnabled)
+            GoRoute(
+              path: '/discover/results',
+              redirect: (_, state) =>
+                  state.extra is String && (state.extra as String).isNotEmpty
+                      ? null
+                      : '/discover',
+              builder: (_, state) {
+                final query = state.extra as String;
+                return GlobalSearchResults(key: ValueKey(query), query: query);
+              },
+            ),
           tabRoute('/notifications', (_, __) => const NotificationsScreen()),
           tabRoute('/chat', (_, __) => const ChatHomeScreen()),
           GoRoute(

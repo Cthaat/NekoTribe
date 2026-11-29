@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:nekotribe/core/auth/token_store.dart';
 import 'package:nekotribe/core/config/app_config.dart';
 import 'package:nekotribe/core/network/api_client.dart';
@@ -13,6 +14,7 @@ import 'package:nekotribe/features/auth/data/auth_repository.dart';
 import 'package:nekotribe/features/posts/data/posts_api.dart';
 import 'package:nekotribe/features/posts/domain/post_models.dart';
 import 'package:nekotribe/features/posts/presentation/search_screen.dart';
+import 'package:nekotribe/features/search/presentation/global_search_results.dart';
 import 'package:nekotribe/features/users/data/users_api.dart';
 import 'package:nekotribe/features/users/data/users_repository.dart';
 import 'package:nekotribe/features/users/domain/user_models.dart';
@@ -21,6 +23,46 @@ import 'package:nekotribe/shared/providers/providers.dart';
 import 'package:nekotribe/shared/widgets/status_views.dart';
 
 void main() {
+  testWidgets('global search is opt-in and uses the explicit discovery action', (
+    tester,
+  ) async {
+    final fixture = _DiscoveryFixture();
+    String? submitted;
+    final router = GoRouter(
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => const SearchScreen()),
+        GoRoute(
+          path: '/discover/results',
+          builder: (_, state) {
+            submitted = state.extra as String;
+            return const SizedBox.shrink();
+          },
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(fixture.screen(router: router));
+    await tester.pumpAndSettle();
+    final action = find.widgetWithText(TextButton, '全站搜索');
+    if (globalSearchEnabled) {
+      expect(tester.widget<TextButton>(action).onPressed, isNull);
+    }
+    const query = '  猫%_  ';
+    await tester.enterText(find.byType(TextField), query);
+    if (globalSearchEnabled) {
+      // The controller listener schedules a rebuild of the disabled button.
+      await tester.pump();
+      expect(tester.widget<TextButton>(action).onPressed, isNotNull);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(submitted, query);
+    } else {
+      expect(action, findsNothing);
+      expect(submitted, isNull);
+    }
+    expect(fixture.posts.lastSearchQuery, isNull);
+  });
+
   testWidgets(
     'post search shows matching tags and clears them with the query',
     (tester) async {
@@ -192,7 +234,7 @@ class _DiscoveryFixture {
   late final client = ApiClient(config: _testConfig, tokenStore: store);
   late final users = _FakeUsersRepository(UsersApi(client));
 
-  Widget screen() => ProviderScope(
+  Widget screen({GoRouter? router}) => ProviderScope(
     overrides: [
       postsApiProvider.overrideWithValue(posts),
       usersRepositoryProvider.overrideWithValue(users),
@@ -203,7 +245,9 @@ class _DiscoveryFixture {
         (ref) => AuthSessionController(store)..markLoggedIn(),
       ),
     ],
-    child: const MaterialApp(home: SearchScreen()),
+    child: router == null
+        ? const MaterialApp(home: SearchScreen())
+        : MaterialApp.router(routerConfig: router),
   );
 }
 
