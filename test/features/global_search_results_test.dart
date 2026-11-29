@@ -95,24 +95,37 @@ class _Fixture {
   final store = _Store();
   late final ApiClient client;
 
-  Widget screen() => ProviderScope(
-    overrides: [
-      tokenStoreProvider.overrideWithValue(store),
-      apiClientProvider.overrideWithValue(client),
-    ],
-    child: const MaterialApp(
-      locale: Locale('en'),
-      supportedLocales: AppLocalizations.supported,
-      localizationsDelegates: [
-        AppLocalizationsDelegate(),
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      home: GlobalSearchResults(query: _query),
-    ),
-  );
+  Widget screen() => _screen(store, GlobalSearchApi(client));
 }
+
+class _PendingSearch implements GlobalSearchApi {
+  final response = Completer<GlobalSearchPage>();
+  final queries = <String>[];
+
+  @override
+  Future<GlobalSearchPage> search(String query, {String? cursor}) {
+    queries.add(query);
+    return response.future;
+  }
+}
+
+Widget _screen(TokenStore store, GlobalSearchApi api) => ProviderScope(
+  overrides: [
+    tokenStoreProvider.overrideWithValue(store),
+    globalSearchApiProvider.overrideWithValue(api),
+  ],
+  child: const MaterialApp(
+    locale: Locale('en'),
+    supportedLocales: AppLocalizations.supported,
+    localizationsDelegates: [
+      AppLocalizationsDelegate(),
+      GlobalMaterialLocalizations.delegate,
+      GlobalWidgetsLocalizations.delegate,
+      GlobalCupertinoLocalizations.delegate,
+    ],
+    home: GlobalSearchResults(query: _query),
+  ),
+);
 
 void main() {
   test(
@@ -220,15 +233,13 @@ void main() {
   testWidgets(
     'a changed viewer discards late results without replaying the search',
     (tester) async {
-      final pending = Completer<_Reply>();
-      final fixture = _Fixture((_) => pending.future);
-      await tester.pumpWidget(fixture.screen());
-      // Dispatch Dio's queued interceptors while the HTTP response stays pending.
-      await tester.pump(Duration.zero);
+      final api = _PendingSearch();
+      final store = _Store();
+      await tester.pumpWidget(_screen(store, api));
       expect(find.byType(LoadingView), findsOneWidget);
-      expect(fixture.calls, hasLength(1));
-      fixture.store.beginSessionChange();
-      pending.complete((status: 200, body: _page()));
+      expect(api.queries, [_query]);
+      store.beginSessionChange();
+      api.response.complete(GlobalSearchPage.fromEnvelope(_page(), limit: 20));
       await tester.pumpAndSettle();
       expect(find.text(_label, findRichText: true), findsNothing);
       expect(find.text(_query), findsNothing);
@@ -236,7 +247,7 @@ void main() {
         find.text('Your session changed. Go back to start a new search.'),
         findsOneWidget,
       );
-      expect(fixture.calls, hasLength(1));
+      expect(api.queries, [_query]);
     },
   );
 }
