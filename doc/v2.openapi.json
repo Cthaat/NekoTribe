@@ -4,7 +4,7 @@
     "title": "v2",
     "description": "NekoTribe v2 final API contract for Apifox import.\nT11 source audit: explicit Nuxt routes and finite observed SentimentFlow proxy calls are inventoried. New operations marked x-schema-audit-status intentionally omit unaudited payload schemas. This document is not a claim that every implementation has passed integration acceptance.",
     "version": "2.0.0",
-    "x-contract-revision": "2026-11-28-b1-1-global-search",
+    "x-contract-revision": "2026-11-29-b1-2-unread-summary-r2",
     "x-rate-limit-policy": {
       "requirement": "specifications/requirements/b0-1-rate-limit.md",
       "scope": "/api/v2/** except the retired /api/v2/integrations/sentiment-flow/** prefix",
@@ -71,6 +71,61 @@
     }
   ],
   "paths": {
+    "/api/v2/sync/unread-summary": {
+      "get": {
+        "operationId": "getUnreadSummary",
+        "summary": "Read the authenticated account’s unread and pending counts.",
+        "description": "One read-only sample across six overlapping counters. No pagination, query parameters or request body. The caller identity comes from the verified session. Read freshness, visibility and reconnect rules are defined in specifications/requirements/unread-summary.md.",
+        "x-contract-first": "UNREAD-SUMMARY",
+        "security": [{"bearerAuth": []}, {"accessTokenCookie": []}],
+        "responses": {
+          "200": {
+            "description": "All six counters sampled at updated_at. Reading the summary does not acknowledge any item.",
+            "headers": {"Cache-Control": {"required": true, "schema": {"type": "string", "enum": ["private, no-store"]}}},
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "required": ["code", "message", "data", "meta"],
+              "properties": {
+                "code": {"type": "integer", "enum": [200]},
+                "message": {"type": "string"},
+                "data": {"$ref": "#/components/schemas/UnreadSummary"},
+                "meta": {"type": "object", "nullable": true, "enum": [null]}
+              },
+              "additionalProperties": false
+            }}}
+          },
+          "400": {
+            "description": "Authenticated and admitted request has a query key or nonempty body bytes received by the service.",
+            "content": {"application/json": {"schema": {"allOf": [
+              {"$ref": "#/components/schemas/UnreadSummaryBusinessError"},
+              {"type": "object", "properties": {"statusCode": {"type": "integer", "enum": [400]}, "data": {"type": "object", "properties": {"code": {"type": "integer", "enum": [40001]}}}}}
+            ]}}}
+          },
+          "401": {
+            "description": "No valid credential or no current, unrevoked matching session.",
+            "content": {"application/json": {"schema": {"allOf": [
+              {"$ref": "#/components/schemas/UnreadSummaryBusinessError"},
+              {"type": "object", "properties": {"statusCode": {"type": "integer", "enum": [401]}, "data": {"type": "object", "properties": {"code": {"type": "integer", "enum": [40101]}}}}}
+            ]}}}
+          },
+          "403": {
+            "description": "Session authentication succeeded, then the account was confirmed prohibited at authorization.",
+            "content": {"application/json": {"schema": {"allOf": [
+              {"$ref": "#/components/schemas/UnreadSummaryBusinessError"},
+              {"type": "object", "properties": {"statusCode": {"type": "integer", "enum": [403]}, "data": {"type": "object", "properties": {"code": {"type": "integer", "enum": [40301]}}}}}
+            ]}}}
+          },
+          "503": {
+            "description": "Required authorization or snapshot dependency unavailable; no complete authorized sample.",
+            "content": {"application/json": {"schema": {"allOf": [
+              {"$ref": "#/components/schemas/UnreadSummaryBusinessError"},
+              {"type": "object", "properties": {"statusCode": {"type": "integer", "enum": [503]}, "data": {"type": "object", "properties": {"code": {"type": "integer", "enum": [50301]}}}}}
+            ]}}}
+          },
+          "429": {"$ref": "#/components/responses/TierRateLimited"}
+        }
+      }
+    },
     "/api/v2/search": {
       "get": {
         "operationId": "globalSearch",
@@ -27149,7 +27204,9 @@
             }
           }
         ],
+        "x-contract-first-server-events": {"unread_summary_invalidated": {"$ref": "#/components/schemas/UnreadSummaryInvalidatedEvent"}},
         "x-websocket-server-events": [
+          "unread_summary_invalidated",
           "system_notification",
           "pong",
           "chat_message",
@@ -40052,6 +40109,36 @@
   },
   "components": {
     "schemas": {
+      "UnreadSummaryBusinessError": {
+        "allOf": [
+          {"$ref": "#/components/schemas/V2HttpErrorTransport"},
+          {"type": "object", "required": ["data"], "properties": {"data": {"type": "object", "properties": {"message": {"type": "string", "minLength": 1}}}}}
+        ]
+      },
+      "UnreadSummaryInvalidatedEvent": {
+        "type": "object",
+        "required": ["type", "data", "timestamp"],
+        "additionalProperties": false,
+        "properties": {
+          "type": {"type": "string", "enum": ["unread_summary_invalidated"]},
+          "data": {"type": "object", "required": ["server_id"], "additionalProperties": false, "properties": {"server_id": {"type": "string", "minLength": 1}}},
+          "timestamp": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
+        }
+      },
+      "UnreadSummary": {
+        "type": "object",
+        "required": ["notifications_unread", "dm_unread", "channel_unread", "mentions_unread", "group_invites_pending", "moderation_pending", "updated_at"],
+        "properties": {
+          "notifications_unread": {"type": "integer", "minimum": 0, "description": "Unread, undeleted notification rows in the caller’s inbox."},
+          "dm_unread": {"type": "integer", "minimum": 0, "description": "Undeleted incoming messages beyond the caller’s cursor in listable conversations."},
+          "channel_unread": {"type": "integer", "minimum": 0, "description": "Undeleted messages beyond the caller’s cursor across visible channels, including own messages and muted channels."},
+          "mentions_unread": {"type": "integer", "minimum": 0, "description": "Unread mention notification rows, a subset of notifications_unread."},
+          "group_invites_pending": {"type": "integer", "minimum": 0, "description": "Currently valid pending invitation rows directed to the caller."},
+          "moderation_pending": {"type": "integer", "minimum": 0, "description": "Pending platform cases for an explicitly authorized active moderation administrator; zero for other authorized summary readers."},
+          "updated_at": {"type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$", "description": "UTC database sample time in milliseconds, preserved on cache hits."}
+        },
+        "additionalProperties": false
+      },
       "SearchHighlight": {
         "type": "object",
         "required": ["start", "end"],
