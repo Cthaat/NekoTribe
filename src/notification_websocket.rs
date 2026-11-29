@@ -3,6 +3,7 @@ use crate::{
         sessions::{named_cookie, CorsPolicy, NativeState},
         TokenKind,
     },
+    db::pool::OraclePool,
     httpx::errors::ApiError,
     notification_events::{typing_kind, TypingScope},
 };
@@ -13,6 +14,7 @@ use axum::{
     },
     http::{HeaderMap, StatusCode, Uri},
     response::Response,
+    Extension,
 };
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc, time::Duration};
@@ -315,6 +317,7 @@ pub(crate) async fn upgrade(
     ws: WebSocketUpgrade,
     State(state): State<NativeState>,
     OriginalUri(uri): OriginalUri,
+    pool: Option<Extension<OraclePool>>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     if !origin_allowed(&headers, &state.cors, state.storage_urls.site_base_url()) {
@@ -356,6 +359,7 @@ pub(crate) async fn upgrade(
                 claims.user_id,
                 claims.session_id,
                 events,
+                pool.map(|Extension(pool)| pool),
             )
         }))
 }
@@ -463,6 +467,7 @@ async fn handle(
     user: u64,
     session: String,
     mut events: mpsc::Receiver<Vec<u8>>,
+    pool: Option<OraclePool>,
 ) {
     let metrics = crate::observability::metrics();
     let _socket = metrics.socket();
@@ -592,11 +597,21 @@ async fn handle(
                     },"timestamp":now()})).await { break; }
                     continue;
                 };
-                if let Ok(event) = serde_json::from_slice::<NotificationEnvelope<'_>>(&body) {
-                    if let Some((TypingTarget::Channel(_), actor)) = typing_event(&event, &body) {
-                        if actor == user || room_access(&state, actor, delivery.channel).await != Ok(true) { continue; }
-                    }
-                }
+                let Ok(event) = serde_json::from_slice::<NotificationEnvelope<'_>>(&body) else { continue; };
+                let body = if let Some((TypingTarget::Channel(_), actor)) = typing_event(&event, &body) {
+                    if actor == user || room_access(&state, actor, delivery.channel).await != Ok(true) { continue; }
+                    body
+                } else if let Some(pool) = pool.as_ref() {
+                    let Some(checked) = crate::chat_room_delivery::authorize(
+                        pool, &state.storage_urls, user, delivery.channel, body,
+                    ).await else { continue; };
+                    if !alive(&state, &token, user, &session).await { break; }
+                    checked
+                } else if crate::chat_visibility::candidate_enabled() {
+                    continue;
+                } else {
+                    body
+                };
                 let Ok(text) = String::from_utf8(body) else { continue };
                 if !send_text(&mut socket, text).await { break; }
             },

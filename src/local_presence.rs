@@ -1,6 +1,6 @@
 use crate::{
     notification_events::{
-        encode_presence_event, encode_typing, typing_kind, EventError, NotificationPublisher, PublishFuture, TypingScope,
+        encode_chat_room_event, encode_presence_event, encode_typing, typing_kind, EventError, NotificationPublisher, PublishFuture, TypingScope,
     },
     notification_source::{NotificationSource, SubscriptionFuture},
     notification_websocket::event_matches_channel,
@@ -384,10 +384,20 @@ impl NotificationPublisher for LocalPresenceEvents {
         message: &'a Value,
     ) -> PublishFuture<'a> {
         Box::pin(async move {
-            let publisher = self.inner.publisher.as_ref().ok_or(EventError)?;
-            publisher
-                .publish_chat_room_event(channel, kind, id, message)
-                .await
+            let payload = encode_chat_room_event(channel, kind, id, message, &self.inner.server_id)?;
+            {
+                let mut registry = self.inner.registry.lock().map_err(|_| EventError)?;
+                if registry.closed {
+                    return Err(EventError);
+                }
+                if let Some(room) = registry.rooms.get_mut(&channel) {
+                    room.retain(|_, sender| sender.try_send(payload.clone()).is_ok());
+                }
+            }
+            if let Some(publisher) = &self.inner.publisher {
+                publisher.publish_chat_room_event(channel, kind, id, message).await?;
+            }
+            Ok(())
         })
     }
     fn publish_direct_event(

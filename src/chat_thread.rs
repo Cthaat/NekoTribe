@@ -169,20 +169,21 @@ WITH channel_access AS (
     JOIN n_users viewer ON viewer.user_id=gm.user_id AND viewer.is_active=1 AND viewer.status='active'
     WHERE (:channel_id IS NULL OR c.channel_id=:channel_id) AND c.is_deleted=0 AND gm.status IN ('active','muted')
       AND (c.is_private=0 OR gm.role IN ('owner','admin','moderator'))
-), visible_messages AS (
+), eligible_messages AS (
     SELECT m.message_id,m.channel_id,m.group_id,m.author_id,m.message_type,m.content,
       m.is_pinned,m.is_deleted,m.reply_to_message_id,m.thread_root_id,m.created_at,
       m.updated_at,m.edited_at,m.deleted_at,a.can_manage
     FROM n_chat_messages m
     JOIN channel_access a ON a.channel_id=m.channel_id AND a.group_id=m.group_id
-    WHERE m.is_deleted=0
-      AND m.created_at>=a.joined_at+NUMTODSINTERVAL(:membership_delta,'MINUTE')
+    WHERE m.created_at>=a.joined_at+NUMTODSINTERVAL(:membership_delta,'MINUTE')
       AND EXISTS (SELECT 1 FROM v_user_profile_public u WHERE u.user_id=m.author_id)
       AND NOT EXISTS (
         SELECT 1 FROM n_user_blocks b
         WHERE (b.user_id=:viewer_id AND b.target_user_id=m.author_id)
            OR (b.user_id=m.author_id AND b.target_user_id=:viewer_id)
       )
+), visible_messages AS (
+    SELECT * FROM eligible_messages WHERE is_deleted=0
 ), readable AS (
     SELECT m.* FROM visible_messages m
     WHERE m.thread_root_id IS NULL OR EXISTS (
@@ -207,7 +208,7 @@ SELECT m.message_id,m.channel_id,m.group_id,m.author_id AS user_id,m.message_typ
   COALESCE(ru.display_name,ru.username) AS reply_author_name
 FROM readable m
 JOIN v_user_profile_public u ON u.user_id=m.author_id
-LEFT JOIN readable rm ON rm.message_id=m.reply_to_message_id
+LEFT JOIN readable rm ON rm.message_id=m.reply_to_message_id AND rm.channel_id=m.channel_id AND rm.group_id=m.group_id
 LEFT JOIN n_users ru ON ru.user_id=rm.author_id
 "#;
 const ROOT: &str = " WHERE m.message_id=:root AND m.thread_root_id IS NULL";
