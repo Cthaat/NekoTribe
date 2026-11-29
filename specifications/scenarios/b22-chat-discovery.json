@@ -1,6 +1,6 @@
 {
   "id": "B22-CHAT-DISCOVERY",
-  "revision": 3,
+  "revision": 4,
   "cases": [
     {
       "id": "mixed-sources-stable-page",
@@ -69,8 +69,8 @@
     },
     {
       "id": "terminal-replay-unknown-commit",
-      "given": "进程和连接任务中止、跨原 TTL 重启，独立 sweep；原子 Redis 应答丢失，Oracle 故障或提交丢应答，重复、冲突、队列拥塞，另一通话已占用原参与者。",
-      "expected": "同槽同时留下首个终态及待确认记录，只释放仍归当前 call_id 的占线。队列无未确认驱逐，终态只含白名单，迟到扫尾保留权威时间。Oracle 读回相同事实才能 ACK；冲突留证。Redis 无证据不声称历史完成，不改写已证实的信令成功。"
+      "given": "进程与连接任务中止后跨原 TTL 重启，某个占线键已绑定另一通话，未绑定套接字在截止等点发动作，随后可信 sweep。三栈扫描和非排他认领同一终态，试半边记录、错分数、改写 JSON 后 ACK、Oracle 提交丢答及 ACK 丢答。",
+      "expected": "未绑定动作不改状态；可信 sweep 落首终态，只释放仍归旧 call_id 的占线且保留新归属。三端同槽只见九字段原字节，半边或错分数保留；改写字节的 ACK 返回 0。Oracle 同事实已确认后用认领原字节 ACK 返回 1，丢答重试返回 2，仅留 done。Redis 未知结果保留证据，与信令结果分别验收。"
     },
     {
       "id": "call-retention-and-revocation",

@@ -26,6 +26,8 @@
 
 ### 终态、占线与补偿
 
+三端同槽物理键、原始字节认领和确认见 [Redis 交接](b22-call-redis-wire.md)。
+
 由同槽 Redis 原子状态转换取 Redis TIME 的 UTC 毫秒。应答时间取合法 ACCEPT，成功接收 SDP ANSWER 才进入 connected。到期判定先于同一毫秒的客户端动作，超时的 ended_at 取权威截止时点，迟到扫描使用原时点。已接受后延续同一 active 截止，SDP 与 ICE 不续期。正常终止映射如下。
 
 | 合法触发 | outcome |
@@ -52,5 +54,7 @@
 Oracle T13 追加 chat-threads 两步，call-history 六步，后两步为防重放标记和清扫索引。保留全部历史校验和。迁移只能由显式管理 CLI 应用，运行时只读字典和账本；带扩展的读取/写入缺需要的结构统一 50301，原选项关闭时行为保持。全局检索沿原消息表和索引起步，需在真实数据量按授权集合及 LIMIT 检查执行计划。后续若加索引另行冻结迁移。B2.1 与本稿的精确目录并集见 [组合账本](b22-combined-ledger.md)。
 
 显式候选为独立 B2.2 增量，基于正式 225，对应 228 个操作。既有 B1/B2.1 草稿的发布与严格门禁仍是前序部署约束，组合后重新核对实际操作数、严格账本目录与 Go/Rust/Flutter 副本。新端点的 40001、40101、40401、42901、50301 与可达发言 40301 均使用 v2 信封。任何数据缺口或未知等待由现场逐项记证。
+
+Nuxt #206 的固定候选发现用 `node scripts/b22-nitro-discovery.mjs CANDIDATE_TREE off|on`。先在独立工作树检出 `9e283c5259b6c8d9ff1b42c59e70063bdcae13dc` 并安装锁定依赖。关闭模式用原始树。开启模式只从本契约固定提交装配 `server/database/schema-definition.mjs`，blob 为 `8077d7f3296746f2cf324550765bd119bac3ba59`。脚本加载真实 Nuxt 配置，比对 OpenAPI 路径、实际 GET 和 Git handler。该候选开启时只证明搜索和线程两路，`GET /api/v2/calls/history` 仍缺 Nuxt handler。探测输出带 `complete:false`，四树严格门禁仍须以实际完整候选通过。
 
 事项 #26 e530 确认首版的本人隐藏、复授权窗口、转发与通话保留规则。硬删根级联及运维能力仍须通过向量验收。
