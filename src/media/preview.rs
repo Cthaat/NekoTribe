@@ -126,6 +126,36 @@ pub(crate) fn variant_keys(original: &str) -> (String, String) {
     }
 }
 
+/// All B1.3 writers persist either a canonical URL or a relative storage alias.
+fn url_prefix<'a>(url: &'a str, key: &str) -> Option<&'a str> {
+    url.strip_suffix(key).filter(|prefix| prefix.ends_with('/') && !prefix.contains(['?', '#']))
+}
+
+pub(crate) fn public_row(row: &crate::db::row::DbRow) -> bool {
+    use crate::auth::session_repository::row_text;
+    // Before T19 there are only public rows. A present scope must be explicit.
+    (!row.contains_key("ACCESS_SCOPE") || row_text(row, "ACCESS_SCOPE") == "public")
+        && row_text(row, "STATUS") == "ready"
+}
+
+pub(crate) fn published_variants(row: &crate::db::row::DbRow) -> Option<(String, String)> {
+    use crate::auth::session_repository::row_text;
+    let key = row_text(row, "STORAGE_KEY");
+    let url = row_text(row, "PUBLIC_URL");
+    let thumb_url = row_text(row, "THUMBNAIL_URL");
+    if !public_row(row) || !key.starts_with("posts/")
+        || crate::storage::local_policy::normalize_local_key(&key).as_deref() != Ok(key.as_str())
+        || !super::blurhash::valid(&row_text(row, "BLURHASH")) {
+        return None;
+    }
+    let origin_prefix = url_prefix(&url, &key)?;
+    let (thumb, medium) = variant_keys(&key);
+    let thumb_prefix = url_prefix(&thumb_url, &thumb)?;
+    (row_text(row, "MEDIUM_STORAGE_KEY") == medium
+        && (thumb_prefix == origin_prefix || matches!(thumb_prefix, "/storage/" | "/upload/" | "/uploads/")))
+        .then_some((thumb, medium))
+}
+
 pub(crate) async fn store(
     config: &LocalStorageConfig,
     policy: &StorageUrlPolicy,

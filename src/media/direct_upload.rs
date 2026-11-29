@@ -173,7 +173,7 @@ pub(crate) async fn ready(pool: &OraclePool, private: bool) -> Result<(), ApiErr
     pool.run_blocking(move |db| {
         readiness::check_multipart(db)?;
         if private {
-            db.query(super::upload_transaction::PRIVATE_SCOPE_PREFLIGHT_SQL, &[])?;
+            readiness::check_private_scope(db)?;
         }
         Ok(())
     })
