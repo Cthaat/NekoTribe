@@ -1589,6 +1589,10 @@
         "sha256": "9335ded9fb0293c43e44976d36be79b266851e7082f64939666f95e480c7bd3a"
       },
       {
+        "path": "server/handlers/chat-threads/thread.get.ts",
+        "sha256": "f7443c53ef1876ddec72569f59779930d82d1b551af2dd0a1156c29d2a87d63f"
+      },
+      {
         "path": "server/middleware/00-cors.ts",
         "sha256": "8db0de5ced423c205ef4d15f2877a90becfcae7bd8149459c033879f7dfa7b07"
       },
@@ -1598,7 +1602,7 @@
       },
       {
         "path": "server/middleware/auth.ts",
-        "sha256": "03a3dbe047e67d5a6e6677f092bfb14f0b3e5eb6514eb33c8639ca92f700c414"
+        "sha256": "e33554d3b951884c026386d23d5f65ff19fe2229eb0e3b411e1c8a537fd8386b"
       },
       {
         "path": "server/middleware/rate-limit.ts",
@@ -1845,8 +1849,12 @@
         "sha256": "7c5d856d2917fe8ecfa77b10dc5b8cd5be72329c5a03cd3342d516f935a4282b"
       },
       {
+        "path": "server/services/v2/chat-thread-read.ts",
+        "sha256": "77dbf9ba83ae252b98dc66748d968013459184f83adc3a90c455978abced8c95"
+      },
+      {
         "path": "server/services/v2/chat.ts",
-        "sha256": "5495837f221a3536d2f09e163738b6fc21c68a6164c23656baaf2e337d5685aa"
+        "sha256": "0144bd6e0860d84d3396c156213ce3f3117b9f3f256a9d85bd9bcf61b74460dd"
       },
       {
         "path": "server/services/v2/content-analytics.ts",
@@ -2026,7 +2034,7 @@
       },
       {
         "path": "server/utils/api-cache.ts",
-        "sha256": "5d37f3b226a66a4408e9cd9bc9b443a55fa93455fd9e0956a3d569eb305ec3ea"
+        "sha256": "266478135b0dcc7e566554bcee7f09c5c605d621bcf48e9ff292e47c18774353"
       },
       {
         "path": "server/utils/auth-entry-errors.ts",
@@ -2079,6 +2087,10 @@
       {
         "path": "server/utils/chat-realtime-details.ts",
         "sha256": "b747e8514fee08c480118541ddcd9fbe37a88d4cb29260e2ac5d115739e43dd5"
+      },
+      {
+        "path": "server/utils/chat-thread-route.ts",
+        "sha256": "0038f4d362cab8271db1d1c7ec829d3d3b49946b2f9bc5c516e47fd22304e413"
       },
       {
         "path": "server/utils/client-ip.ts",
@@ -21304,6 +21316,13 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-handlers-chat-threads-thread.get.ts",
+      "source": "server/handlers/chat-threads/thread.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-middleware-00-cors.ts",
       "source": "server/middleware/00-cors.ts",
       "disposition": "unreviewed",
@@ -21417,6 +21436,13 @@
         "B0.1-RATE-LIMIT-LOGIN-ALERT"
       ],
       "reason": "B0.1 covers the common admission or post-login alert boundary."
+    },
+    {
+      "id": "SOURCE-server-services-v2-chat-thread-read.ts",
+      "source": "server/services/v2/chat-thread-read.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
     },
     {
       "id": "SOURCE-server-services-v2-chat.ts",
@@ -21604,6 +21630,13 @@
     {
       "id": "SOURCE-server-utils-auth-verifyCode.ts",
       "source": "server/utils/auth/verifyCode.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-utils-chat-thread-route.ts",
+      "source": "server/utils/chat-thread-route.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
