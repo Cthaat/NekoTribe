@@ -97,6 +97,50 @@ test('authenticated zero-hit searches persist display spelling, private hits nev
   }
 });
 
+test('suggestions deduplicate visible normalized labels and do not write', async () => {
+  const db = database();
+  db.sources = [
+    {kind:'users', id:'1', labels:['catalog','CAT'], anonymous:true},
+    {kind:'users', id:'2', labels:['cat','scattered'], anonymous:true}
+  ];
+  const response = await api.searchEntry(api.suggestions)(request('/suggest?q=Cat'),db);
+  assert.deepEqual(response.data.map(item=>item.text), ['CAT','catalog']);
+  assert.deepEqual(response.data[0].highlights, [{start:0,end:3}]);
+  assert.equal(response.meta, null);
+  assert.deepEqual(db.calls, []);
+});
+
+test('owner history returns its cursor and both delete selectors pass only the session owner', async () => {
+  const db = database();
+  const next = ['2026-11-28T12:00:00.123456Z','猫'];
+  db.list = () => ({ entries:[{query:'猫',updated_at:next[0]}], next });
+  const page = await api.searchEntry(api.history)(request('/history?limit=1',17),db);
+  assert.deepEqual(api.historyPosition(Buffer.alloc(32),page.meta.next_cursor,['history','17','','all',1]),next);
+  await assert.rejects(api.searchEntry(api.history)(request('/history?limit=1&cursor='+page.meta.next_cursor,18),db),{statusCode:400});
+  db.remove = (owner, selector) => { db.calls.push([owner,selector]); return 1; };
+  for (const query of ['q=Cat', 'clear=true']) {
+    const reply = await api.searchEntry(api.removeHistory)(request('/history?'+query,17),db);
+    assert.deepEqual(reply.data,{deleted:1});
+    assert.equal(reply.meta,null);
+  }
+  assert.deepEqual(db.calls,['ready','ready',[17,{term:'cat'}],'ready',[17,{clear:true}]]);
+});
+
+test('a failed history commit or incomplete HTTP response cannot emit a public event', async t => {
+  globalThis.searchTrendWrites = [];
+  t.after(()=>{delete globalThis.searchTrendWrites});
+  const db = database();
+  const first = request('/search?q=cat',17);
+  db.write = () => { throw Error('unavailable'); };
+  await assert.rejects(api.searchEntry(api.search)(first,db),{statusCode:503});
+  assert.equal(first.pending,undefined);
+  const interrupted = request('/search?q=cat');
+  await api.searchEntry(api.search)(interrupted,db);
+  interrupted.node.res.emit('close');
+  await interrupted.pending;
+  assert.deepEqual(globalThis.searchTrendWrites,[]);
+});
+
 test('optional integration input consumes the frozen three-backend golden cursors',
   {skip:!process.env.NEKO_SEARCH_SCENARIOS}, () => {
     const vectors=JSON.parse(readFileSync(process.env.NEKO_SEARCH_SCENARIOS,'utf8'));

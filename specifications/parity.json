@@ -1598,7 +1598,7 @@
       },
       {
         "path": "server/middleware/auth.ts",
-        "sha256": "03a3dbe047e67d5a6e6677f092bfb14f0b3e5eb6514eb33c8639ca92f700c414"
+        "sha256": "acf6a935d7b0ebbc67eaa3878f12707723a8bc0d0ece742c5fc214b27e388d2d"
       },
       {
         "path": "server/middleware/rate-limit.ts",
@@ -1618,7 +1618,7 @@
       },
       {
         "path": "server/plugins/02-oracle.ts",
-        "sha256": "05ebf683d3f29ebc50f2239e97fd69738549f12091a490a812ef03bf9ad3ba28"
+        "sha256": "dca8ea1e3ac5ba2180e01c8cc545636f8ed68ea5e6de22805a8a0734e1ee3021"
       },
       {
         "path": "server/plugins/03-log.ts",
@@ -2018,7 +2018,7 @@
       },
       {
         "path": "server/types/v2.d.ts",
-        "sha256": "ebc7108013ee3f93aebaa5aa180fd44edb386110f470cb583c5af947e0ad3d16"
+        "sha256": "310aae24bf092cab34cfc5ac47a6b42d18e16a0afb5e389be0201cd6ac847481"
       },
       {
         "path": "server/utils/ai-model-quota.ts",
@@ -2026,7 +2026,7 @@
       },
       {
         "path": "server/utils/api-cache.ts",
-        "sha256": "5d37f3b226a66a4408e9cd9bc9b443a55fa93455fd9e0956a3d569eb305ec3ea"
+        "sha256": "6a44859ead362a73e7fc729070c4530c3b1519ab1f152e10f379a4448557cd42"
       },
       {
         "path": "server/utils/auth-entry-errors.ts",
@@ -2098,7 +2098,7 @@
       },
       {
         "path": "server/utils/logging.ts",
-        "sha256": "cadb3666d45b8f9faf02d167ed90f2951bfa017449c1085dae5311157eee0355"
+        "sha256": "38220957899cd7396f3d884cbd312dfbde17bd9ad2d586c791aa07608645c1b3"
       },
       {
         "path": "server/utils/login-region.ts",
@@ -2170,7 +2170,7 @@
       },
       {
         "path": "server/utils/v2.ts",
-        "sha256": "84df31a9ab036b1ac0c14ef55ba3edcb3322391fd9d736dbf95dccd0470dcd70"
+        "sha256": "aadc52d4c45379dfb95cdbd9ddcb5a8210c00768f90ac4e4ca2217e80c5b0c98"
       },
       {
         "path": "server/utils/webrtc-signaling.ts",
@@ -2287,6 +2287,38 @@
       {
         "path": "server/services/v2/global-search/trending.ts",
         "sha256": "0805f2432f037acb070282d93399f22eedfa37290621a2465305d924fc177d5d"
+      },
+      {
+        "path": "server/handlers/global-search/delete-history.ts",
+        "sha256": "9a6a9cdfc2b77f0f9551971692b6d8c0c1f99e35950daf2c6267abfa612c43ec"
+      },
+      {
+        "path": "server/handlers/global-search/history.ts",
+        "sha256": "9dead3997b0888b4abf1d578fad0f2c0b0190900228298c6f9fd838ebb82df3f"
+      },
+      {
+        "path": "server/handlers/global-search/search.ts",
+        "sha256": "ccb7cd35fe2a0c6e45ee9fd688ec5b10f8e82e228b5d29c51f871aa14ab00dbf"
+      },
+      {
+        "path": "server/handlers/global-search/startup.ts",
+        "sha256": "7218943745959429989084fb0d7da0829039dca565147b5ab7e149357ed6cff5"
+      },
+      {
+        "path": "server/handlers/global-search/suggestions.ts",
+        "sha256": "1cb8c9e069a2ca0de73764a7dbc8e54b546cc3f2c9ad67330d58091324e4877d"
+      },
+      {
+        "path": "server/handlers/global-search/trending.ts",
+        "sha256": "af4b4b3c8e59e6533253fc1d7763341d7300b40e2ba87f1dd1335cb039df9ad2"
+      },
+      {
+        "path": "server/services/v2/global-search/http.ts",
+        "sha256": "993514fb4252a237d455ddbc19d42b99cf48e5fcffa10c0014246f155a6ecf58"
+      },
+      {
+        "path": "server/utils/global-search-context.ts",
+        "sha256": "c4f692000be35b86bcfd0d751cc16a7011cd8b9ec8e9237a52dd52bb16f46b7f"
       }
     ]
   },
@@ -21799,6 +21831,62 @@
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": "B1.1 candidate shared popularity events and visibility rechecks. Redis and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-global-search-delete-history.ts",
+      "source": "server/handlers/global-search/delete-history.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 opt-in delete-history entry. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-global-search-history.ts",
+      "source": "server/handlers/global-search/history.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 opt-in history entry. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-global-search-search.ts",
+      "source": "server/handlers/global-search/search.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 opt-in search entry. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-global-search-startup.ts",
+      "source": "server/handlers/global-search/startup.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 opt-in startup entry. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-global-search-suggestions.ts",
+      "source": "server/handlers/global-search/suggestions.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 opt-in suggestions entry. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-global-search-trending.ts",
+      "source": "server/handlers/global-search/trending.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 opt-in trending entry. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-services-v2-global-search-http.ts",
+      "source": "server/services/v2/global-search/http.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 candidate HTTP orchestration, cursor ownership and side effects. Cross-backend acceptance is pending."
+    },
+    {
+      "id": "SOURCE-server-utils-global-search-context.ts",
+      "source": "server/utils/global-search-context.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 per-request capability for the opt-in search routes. HTTP acceptance is pending."
     },
     {
       "id": "SOURCE-server-utils-realtime-redis.ts",

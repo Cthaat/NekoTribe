@@ -617,6 +617,7 @@ function isCacheNeutralMutation(pathname: string, method: string): boolean {
 }
 
 export function shouldInvalidateApiResponseCache(event: H3Event): boolean {
+  if (searchRequestKey(event)) return false;
   const method = methodOf(event);
   if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return false;
 
