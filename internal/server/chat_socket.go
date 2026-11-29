@@ -53,7 +53,8 @@ type chatChannelSource interface {
 }
 
 // Keep the membership and private-channel rules aligned with v2RequireChatChannelAccess.
-const readChatChannelSQL = `SELECT 1 FROM n_chat_channels c
+const readChatChannelSQL = "SELECT 1 " + chatChannelReadScopeSQL
+const chatChannelReadScopeSQL = `FROM n_chat_channels c
 JOIN n_groups g ON g.group_id = c.group_id
 JOIN n_group_members gm ON gm.group_id = c.group_id AND gm.user_id = :user_id
 JOIN n_users u ON u.user_id = gm.user_id AND u.is_active = 1 AND u.status = 'active'
