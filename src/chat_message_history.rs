@@ -110,7 +110,10 @@ pub(crate) fn append_details(
         indexes.insert(id, index);
     }
     let keys = keys.join(",");
-    for row in query(conn, &MEDIA.replace("%s", &keys), binds.clone())? {
+    let media_sql=if crate::media::preview::enabled() {
+        MEDIA.replace("ma.thumbnail_url","ma.blurhash,ma.medium_storage_key,ma.thumbnail_url")
+    } else { MEDIA.to_owned() };
+    for row in query(conn, &media_sql.replace("%s", &keys), binds.clone())? {
         let index = *indexes
             .get(&row_number(&row, "MESSAGE_ID"))
             .ok_or(DbError::SchemaNotReady)?;

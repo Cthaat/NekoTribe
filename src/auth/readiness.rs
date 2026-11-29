@@ -16,12 +16,22 @@ use crate::{
 pub type SchemaSnapshot = Value;
 
 fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
+    let supplied;
     let (content, expected_id, count) = match feature {
         "two-factor" => (
             include_str!("../../contracts/requirements/two-factor-schema-catalog.json"),
             "AUTH-2FA-SCHEMA-CATALOG",
             9,
         ),
+        "media-multipart" => {
+            // The contract owner supplies the frozen catalog until the formal sync lands.
+            use sha2::{Digest, Sha256};
+            let path = std::env::var_os("NEKOTRIBE_B13_SCHEMA_CATALOG")
+                .unwrap_or_else(|| "contracts/requirements/media-multipart-schema-catalog.json".into());
+            supplied = std::fs::read_to_string(path).map_err(|_| SessionStoreError)?.replace("\r\n","\n");
+            if hex::encode(Sha256::digest(supplied.as_bytes())) != "f74daa8ba317348ca0688b68be97033d1caeceef7dc8c3ee7400a3ba902719df" { return Err(SessionStoreError); }
+            (supplied.as_str(),"MEDIA-MULTIPART-SCHEMA-CATALOG",4)
+        }
         "media" => (
             include_str!("../../contracts/requirements/media-schema-catalog.json"),
             "MEDIA-SCHEMA-CATALOG",
@@ -431,6 +441,10 @@ fn bind(key: &str, value: &str) -> BindMap {
 /// Collects only public Oracle dictionary metadata and ledger checksums; no DDL.
 pub(crate) fn collect_snapshot(connection: &::oracle::Connection) -> Result<Value, DbError> {
     collect_feature_with("two-factor", |sql, binds| query(connection, sql, binds))
+}
+pub(crate) fn check_multipart(conn: &::oracle::Connection) -> Result<(), DbError> {
+    let snapshot=collect_feature_with("media-multipart", |sql, binds| query(conn,sql,binds))?;
+    validate_feature_snapshot(&snapshot,"media-multipart").map_err(|_|DbError::SchemaNotReady)
 }
 pub(crate) fn collect_media_snapshot(connection: &::oracle::Connection) -> Result<Value, DbError> {
     collect_feature_with("media", |sql, binds| query(connection, sql, binds))
