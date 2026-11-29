@@ -578,8 +578,10 @@ async fn remove(
     let result = async {
         let (actor, id) = interaction_identity(&state, &raw, &headers).await?;
         edit_collection(pool, actor, move |tx| {
-            let count = tx.execute("DELETE FROM n_bookmark_collections WHERE owner_id=:user_id AND collection_id=:collection_id",
-                keys(actor, id))?;
+            let count = tx.execute(
+                "DELETE FROM n_bookmark_collections WHERE owner_id=:user_id AND collection_id=:collection_id",
+                keys(actor, id),
+            )?.rows_affected;
             if count != 1 { return Err(missing_collection().into()); }
             Ok(Value::Null)
         }).await?;
