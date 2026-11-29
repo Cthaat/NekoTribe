@@ -1,10 +1,13 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 
@@ -50,7 +53,9 @@ func (s *RedisOTPSendLimiter) writeSearchMember(ctx context.Context, millis int6
 	return nil
 }
 
-func (s *RedisOTPSendLimiter) ReadSearchEvents(ctx context.Context, window string) (map[[3]string]int, error) {
+type searchEventCounts map[[2]string]map[string]int
+
+func (s *RedisOTPSendLimiter) ReadSearchEvents(ctx context.Context, window string) (searchEventCounts, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	now, err := s.client.Time(ctx).Result()
@@ -60,7 +65,7 @@ func (s *RedisOTPSendLimiter) ReadSearchEvents(ctx context.Context, window strin
 	return s.searchEventsAt(ctx, now.UnixMilli(), window)
 }
 
-func (s *RedisOTPSendLimiter) searchEventsAt(ctx context.Context, now int64, window string) (map[[3]string]int, error) {
+func (s *RedisOTPSendLimiter) searchEventsAt(ctx context.Context, now int64, window string) (searchEventCounts, error) {
 	duration := searchTrendDayMS
 	switch window {
 	case "24h":
@@ -76,13 +81,51 @@ func (s *RedisOTPSendLimiter) searchEventsAt(ctx context.Context, now int64, win
 	if err != nil {
 		return nil, errSearchTrends
 	}
-	counts := make(map[[3]string]int)
+	counts := make(searchEventCounts)
 	for _, member := range members {
 		var event []string
 		if json.Unmarshal([]byte(member), &event) != nil || len(event) != 4 || !searchEventID.MatchString(event[0]) {
 			continue
 		}
-		counts[[3]string{event[1], event[2], event[3]}]++
+		source := [2]string{event[2], event[3]}
+		if counts[source] == nil {
+			counts[source] = map[string]int{}
+		}
+		counts[source][event[1]]++
 	}
 	return counts, nil
+}
+
+// RankSearchTerms checks each distinct source once per request. Only matching
+// terms on that source contribute, including counts shared by other sources.
+func (s *RedisOTPSendLimiter) RankSearchTerms(ctx context.Context, window string, limit int, lookup func(kind, id string) (func(term string) bool, error)) ([]map[string]any, error) {
+	counts, err := s.ReadSearchEvents(ctx, window)
+	if err != nil {
+		return nil, err
+	}
+	return counts.rank(limit, lookup)
+}
+
+func (counts searchEventCounts) rank(limit int, lookup func(kind, id string) (func(string) bool, error)) ([]map[string]any, error) {
+	totals := map[string]int{}
+	for source, terms := range counts {
+		matches, err := lookup(source[0], source[1])
+		if err != nil {
+			return nil, err
+		}
+		if matches != nil {
+			for term, count := range terms {
+				if matches(term) {
+					totals[term] += count
+				}
+			}
+		}
+	}
+	ranked := slices.SortedFunc(maps.Keys(totals), func(a, b string) int { return cmp.Or(cmp.Compare(totals[b], totals[a]), cmp.Compare(a, b)) })
+	ranked = ranked[:min(limit, len(ranked))]
+	result := make([]map[string]any, 0, len(ranked))
+	for _, term := range ranked {
+		result = append(result, map[string]any{"term": term, "count": totals[term]})
+	}
+	return result, nil
 }

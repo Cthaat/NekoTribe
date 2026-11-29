@@ -49,7 +49,7 @@ func TestSharedSearchTrendRetryAndWindow(t *testing.T) {
 		want   int
 	}{{"24h", 3}, {"7d", 5}} {
 		counts, err := s.searchEventsAt(ctx, now, tc.window)
-		if err != nil || len(counts) != 1 || counts[source] != tc.want {
+		if err != nil || len(counts) != 1 || counts[[2]string{source[1], source[2]}][source[0]] != tc.want {
 			t.Fatalf("%s: %v %v", tc.window, counts, err)
 		}
 	}
@@ -78,7 +78,22 @@ func TestSearchTrendWriterUsesRedisClock(t *testing.T) {
 		t.Fatal("outside Redis TIME bounds")
 	}
 	counts, err := s.ReadSearchEvents(ctx, "24h")
-	if err != nil || counts[[3]string{"café", "tags", "café"}] != 1 {
+	if err != nil || counts[[2]string{"tags", "café"}]["café"] != 1 {
 		t.Fatal(counts, err)
+	}
+}
+
+func TestRankSearchTermsChecksEachSourceOnceBeforeLimit(t *testing.T) {
+	counts := searchEventCounts{{"posts", "1"}: {"cat": 2, "cats": 3, "removed": 7}, {"users", "2"}: {"cat": 1}, {"groups", "3"}: {"private": 99}}
+	visits := 0
+	result, err := counts.rank(1, func(kind, id string) (func(string) bool, error) {
+		visits++
+		if kind == "groups" {
+			return nil, nil
+		}
+		return func(term string) bool { return term != "removed" }, nil
+	})
+	if err != nil || visits != 3 || len(result) != 1 || result[0]["term"] != "cat" || result[0]["count"] != 3 {
+		t.Fatalf("ranked %v, visits %d, err %v", result, visits, err)
 	}
 }
