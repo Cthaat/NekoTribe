@@ -1270,7 +1270,7 @@
       },
       {
         "path": "server/api/v2/posts/[id].patch.ts",
-        "sha256": "fa466602355ddfba4a30b0de5efdbfd25f78b1ffb5f203946772be097d20752c"
+        "sha256": "054cb2de657e69a75a413832cf608cff4c797aa5d72d68d5104e4a980544f803"
       },
       {
         "path": "server/api/v2/posts/[id].put.ts",
@@ -1570,7 +1570,7 @@
       },
       {
         "path": "server/database/readiness.ts",
-        "sha256": "b3863f631758257f29b98a87b6e2ce7ac6138771351c19e99da933de32f82650"
+        "sha256": "3d0ddb1363312fb7f2c83432048481cd589147c21198d3892b13b095555ff8fb"
       },
       {
         "path": "server/database/schema-definition.d.mts",
@@ -1918,7 +1918,7 @@
       },
       {
         "path": "server/services/v2/post-markdown.ts",
-        "sha256": "a92629891c5f8d479a28baa6538f04cbf0b3990a7afa54f7194635182894e47e"
+        "sha256": "ef20e0c56b7d63afd14b497194f3605878512f9c9f91a83dbe9fdd718d28f7c5"
       },
       {
         "path": "server/services/v2/post-poll-http.ts",
@@ -1930,7 +1930,7 @@
       },
       {
         "path": "server/services/v2/posts.ts",
-        "sha256": "693c96e3f1c374bc770936dda3bf0ecd91483b18e6ed4f0650cb554b1673cb9b"
+        "sha256": "72ea24ba372283e70925fe9234dbf78565a57abcf3562de5510c37595235e99c"
       },
       {
         "path": "server/services/v2/presence.ts",
@@ -2315,6 +2315,18 @@
       {
         "path": "server/services/v2/post-revision-read.ts",
         "sha256": "c42457b5f17a739821471ed3dfaf104180cbfc0483d34a39c5b943fe1f7be3de"
+      },
+      {
+        "path": "server/database/post-revision-markdown.d.mts",
+        "sha256": "34b1301d965988ded9ac99d1dcc2537150cc3addedc923be387d2f9cdf12d2ba"
+      },
+      {
+        "path": "server/database/post-revision-markdown.mjs",
+        "sha256": "fcd28744307ddb25684c03608f387af873eca717a89e68f06d36d1582bede269"
+      },
+      {
+        "path": "server/services/v2/post-revision-write.ts",
+        "sha256": "5e42c680b9d37f0ee7514ad0db3ccd83b0b4c6cfb1ebd6880a68fd6bf46e000f"
       }
     ]
   },
@@ -21882,6 +21894,27 @@
     {
       "id": "SOURCE-server-services-v2-post-revision-read.ts",
       "source": "server/services/v2/post-revision-read.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-database-post-revision-markdown.d.mts",
+      "source": "server/database/post-revision-markdown.d.mts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-database-post-revision-markdown.mjs",
+      "source": "server/database/post-revision-markdown.mjs",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-post-revision-write.ts",
+      "source": "server/services/v2/post-revision-write.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
