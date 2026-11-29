@@ -36,7 +36,7 @@ fn scan(
         0=>(POSTS,"SELECT TO_CHAR(p.post_id) id,p.content label,p.public_hit,0 pref FROM visible_posts p","DBMS_LOB.SUBSTR(label,500,1)"),
         1=>("","SELECT TO_CHAR(u.user_id) id,u.username label,1 public_hit,0 pref FROM v_user_profile_public u JOIN eligible e ON e.user_id=u.user_id UNION ALL
             SELECT TO_CHAR(u.user_id),u.display_name,1,1 FROM v_user_profile_public u JOIN eligible e ON e.user_id=u.user_id","label"),
-        2=>("","SELECT TO_CHAR(g.group_id) id,g.group_name label,CASE WHEN g.privacy='public' THEN 1 ELSE 0 END public_hit,0 pref
+        2=>("","SELECT TO_CHAR(g.group_id) id,g.name label,CASE WHEN g.privacy='public' THEN 1 ELSE 0 END public_hit,0 pref
             FROM n_groups g JOIN eligible e ON e.user_id=g.owner_id WHERE g.is_active=1 AND g.is_deleted=0 AND
             (g.privacy='public' OR EXISTS (SELECT 1 FROM n_group_members m WHERE m.group_id=g.group_id AND m.user_id=:viewer AND m.status='active'))","label"),
         3=>(POSTS,"SELECT t.name id,t.name label,MAX(p.public_hit) public_hit,0 pref FROM n_tags t
