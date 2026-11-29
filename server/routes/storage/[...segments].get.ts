@@ -47,6 +47,18 @@ export default defineEventHandler(async event => {
     segments;
 
   try {
+    let verifiedType:string | undefined;
+    if (key.startsWith('posts/b13/')) {
+      const { getOracleConnection } = await import('~/server/utils/oracle');
+      const { publishedType } = await import('~/server/services/v2/multipart-read');
+      try {
+        const db=await getOracleConnection();
+        try { verifiedType=await publishedType(db,key); } finally { await db.close(); }
+      } catch (error) {
+        if (error instanceof StorageHttpError) throw error;
+        throw new StorageHttpError(503,'媒体存储暂不可用');
+      }
+    }
     const result = await getStorageProvider().readObject(key, {
       headOnly: event.method === 'HEAD',
       rangeHeader:
@@ -54,6 +66,7 @@ export default defineEventHandler(async event => {
     });
 
     setResponseStatus(event, result.statusCode);
+    if (verifiedType) result.headers['Content-Type']=verifiedType;
     for (const [header, value] of Object.entries(
       result.headers
     )) {

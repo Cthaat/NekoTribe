@@ -1,8 +1,24 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import tailwindcss from '@tailwindcss/vite';
 import publicTermsCatalog from './specifications/requirements/ai-public-terms-catalog.json';
 import { parseTermsCatalog } from './server/services/ai/public-terms-source';
+
+// The opt-in integration build uses the two runtime sources listed in the
+// frozen R2 catalog. A migrated Oracle alone cannot register a Nuxt feature.
+if (process.env.NEKO_NUXT_MEDIA_DRAFT === '1') {
+  for (const [source,digest] of Object.entries({
+    'schema-definition.mjs':'685260b5790d47eca3df065c1a9349ca09208bc2e7b39a0920811df67e0babe0',
+    'schema.mjs':'5d5339e77aabf1f90de8b7e7a11c5752496665ba38ba0a6bf9ff121faf119161'
+  })) {
+    const text = readFileSync(new URL('./server/database/'+source,import.meta.url),'utf8');
+    if (createHash('sha256').update(text.replace(/\r\n/g,'\n')).digest('hex') !== digest) {
+      throw new Error('Isolated media build requires the #169 R2 server/database/'+source);
+    }
+  }
+}
 
 type ViteHmrProtocol = 'ws' | 'wss';
 
@@ -168,7 +184,11 @@ export default defineNuxtConfig({
 
   nitro: {
     ...(process.env.NEKO_NUXT_MEDIA_DRAFT === '1' && {
-      handlers: [{route:'/api/v2/media/uploads/init',method:'post',handler:fileURLToPath(new URL('./server/handlers/media-init.post.ts',import.meta.url))}]
+      tasks: {'media:reconcile-expired':{handler:fileURLToPath(new URL('./server/handlers/media-maintenance.ts',import.meta.url))}},
+      handlers: [
+        {route:'/api/v2/media/uploads/init',method:'post',handler:fileURLToPath(new URL('./server/handlers/media-init.post.ts',import.meta.url))},
+        {route:'/api/v2/media/uploads/:upload_id/complete',method:'post',handler:fileURLToPath(new URL('./server/handlers/media-complete.post.ts',import.meta.url))}
+      ]
     }),
     replace: { 'process.env.NEKO_MEDIA_DRAFT_COMPILED': JSON.stringify(process.env.NEKO_NUXT_MEDIA_DRAFT === '1' ? '1' : '0') },
     debug: false,
@@ -176,7 +196,8 @@ export default defineNuxtConfig({
       tsConfig: { compilerOptions: { allowImportingTsExtensions: true } }
     },
     experimental: {
-      websocket: true
+      websocket: true,
+      ...(process.env.NEKO_NUXT_MEDIA_DRAFT === '1' && {tasks:true})
     },
     prerender: {
       // 彻底禁用预渲染功能
