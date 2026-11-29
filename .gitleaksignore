@@ -126,3 +126,6 @@ cf54c11d75d30d04ebe2ca1a72292a8c671b7da6:contracts/requirements/user-settings-sc
 cf54c11d75d30d04ebe2ca1a72292a8c671b7da6:contracts/requirements/user-settings-schema-catalog.json:generic-api-key:113
 cf54c11d75d30d04ebe2ca1a72292a8c671b7da6:contracts/requirements/user-settings-schema-catalog.json:generic-api-key:114
 cf54c11d75d30d04ebe2ca1a72292a8c671b7da6:contracts/requirements/user-settings-schema-catalog.json:generic-api-key:115
+36f074f21d154e35267b4a35f21bf5d1f0dddcfc:contracts/scenarios/global-search.json:generic-api-key:33
+36f074f21d154e35267b4a35f21bf5d1f0dddcfc:contracts/scenarios/global-search.json:generic-api-key:34
+36f074f21d154e35267b4a35f21bf5d1f0dddcfc:contracts/scenarios/global-search.json:generic-api-key:35
