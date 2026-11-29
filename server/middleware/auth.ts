@@ -1,3 +1,4 @@
+import { searchRequestKey, searchUnavailable } from '../utils/global-search-context';
 import jwt from 'jsonwebtoken';
 import type { JwtPayload } from 'jsonwebtoken';
 import type oracledb from 'oracledb';
@@ -24,6 +25,9 @@ interface CommonAuthPayload {
   iat?: number;
   exp?: number;
 }
+
+class InactiveAccessSession extends Error {}
+class ForbiddenSearchAccount extends Error {}
 
 interface AuthVersionPolicy {
   version: 'v1' | 'v2';
@@ -90,7 +94,7 @@ const AUTH_POLICIES: AuthVersionPolicy[] = [
       const active = await touchActiveSession(connection, {
         userId: payload.userId, sessionId: payload.sessionId, jti: payload.jti
       });
-      if (!active) throw new Error('Access session is no longer active');
+      if (!active) throw new InactiveAccessSession('Access session is no longer active');
     }
   }
 ];
@@ -224,35 +228,64 @@ export default defineEventHandler(async event => {
   // prevent those flows. Public posts authenticate credentials when supplied.
   if (publicRoute instanceof RegExp) return;
 
+  const searchRequest = Boolean(searchRequestKey(event));
+  if (searchRequest) {
+    const cookie = getCookie(event, 'access_token');
+    const header = getHeader(event, 'authorization');
+    if (cookie === '' || (cookie === undefined && header !== undefined && !/^Bearer\s+\S+$/i.test(header))) {
+      throw authError(policy, 'Token无效或已过期');
+    }
+  }
   const token = extractToken(event);
   if (!token) {
-    if (publicRoute) return;
+    if (publicRoute || (searchRequest && event.method === 'GET' && /^\/api\/v2\/search(?:\/|$)/.test(pathname))) return;
     throw authError(policy, '请先登录');
   }
 
-  let connection: oracledb.Connection | null = null;
-  let verifiedPayload: CommonAuthPayload | null = null;
+  let payload: CommonAuthPayload | null;
   try {
     const secret = String(runtimeConfig.accessSecret ?? '');
-    const payload = policy.version === 'v2'
+    payload = policy.version === 'v2'
       ? verifyV2SessionToken(token, secret, 'access')
       : normalizeAuthPayload(jwt.verify(token, secret));
-    if (!payload) throw authError(policy, 'Token无效或已过期');
+  } catch {
+    throw authError(policy, 'Token无效或已过期');
+  }
+  if (!payload) throw authError(policy, 'Token无效或已过期');
 
-    const context =
-      event.context as unknown as AuthEventContext;
+  const context = event.context as unknown as AuthEventContext;
+  let connection: oracledb.Connection | null = null;
+  try {
     connection = await context.getOracleConnection();
-    await policy.updateSession(connection, payload, token);
-    verifiedPayload = payload;
+    try {
+      await policy.updateSession(connection, payload, token);
+    } catch (error) {
+      if (searchRequest && error instanceof InactiveAccessSession) {
+        const found = await connection.execute(
+          `SELECT 1 FROM n_auth_sessions s JOIN n_users u ON u.user_id=s.user_id
+           WHERE s.user_id=:owner AND s.session_id=:sid AND s.access_jti=:jti
+             AND s.revoked_at IS NULL AND s.access_token_expires_at > CURRENT_TIMESTAMP
+             AND (u.is_active=0 OR u.status <> 'active')`,
+          { owner: payload.userId, sid: payload.sessionId!, jti: payload.jti! });
+        if (found.rows?.length) throw new ForbiddenSearchAccount();
+      }
+      throw error;
+    }
   } catch (error) {
+    if (error instanceof ForbiddenSearchAccount) {
+      const message = '账号不可用';
+      throw createError({ statusCode: 403, message, data: { code: 40301, message, data: null, meta: null } });
+    }
+    if (searchRequest && !(error instanceof InactiveAccessSession)) throw searchUnavailable();
     throw authError(policy, 'Token无效或已过期');
   } finally {
     if (connection) {
       try { await connection.close(); }
-      catch { throw authError(policy, 'Token无效或已过期'); }
+      catch {
+        if (searchRequest) throw searchUnavailable();
+        throw authError(policy, 'Token无效或已过期');
+      }
     }
   }
-  if (verifiedPayload) {
-    (event.context as unknown as AuthEventContext).auth = verifiedPayload;
-  }
+  context.auth = payload;
 });
