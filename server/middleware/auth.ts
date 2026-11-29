@@ -11,7 +11,7 @@ import {
 } from 'h3';
 import { useRuntimeConfig } from '#imports';
 import { touchActiveSession } from '../utils/auth-session';
-import { isChatThreadPath } from '../utils/chat-thread-route';
+import { chatSearchDraftEnabled, isChatSearchPath, isChatThreadPath } from '../utils/chat-discovery-routes';
 import { verifyV2SessionToken } from '../utils/auth-session-token';
 
 const runtimeConfig = useRuntimeConfig();
@@ -207,7 +207,7 @@ function authError(
   });
 }
 
-function threadAuthUnavailable(): never {
+function discoveryAuthUnavailable(): never {
   throw createError({
     statusCode: 503,
     statusMessage: 'Service temporarily unavailable',
@@ -241,8 +241,10 @@ export default defineEventHandler(async event => {
     throw authError(policy, '请先登录');
   }
 
-  const strictThreadAuth = process.env.NEKO_NUXT_CHAT_THREADS_DRAFT === '1' &&
-    (event.method === 'GET' || event.method === 'HEAD') && isChatThreadPath(pathname);
+  const strictDiscoveryAuth = (event.method === 'GET' || event.method === 'HEAD') && (
+    (process.env.NEKO_NUXT_CHAT_THREADS_DRAFT === '1' && isChatThreadPath(pathname)) ||
+    (chatSearchDraftEnabled() && isChatSearchPath(pathname))
+  );
   let validatingSession = false;
   let connection: oracledb.Connection | null = null;
   let verifiedPayload: CommonAuthPayload | null = null;
@@ -260,14 +262,14 @@ export default defineEventHandler(async event => {
     await policy.updateSession(connection, payload, token);
     verifiedPayload = payload;
   } catch (error) {
-    if (strictThreadAuth && validatingSession && !(error instanceof InvalidAccessSession)) threadAuthUnavailable();
+    if (strictDiscoveryAuth && validatingSession && !(error instanceof InvalidAccessSession)) discoveryAuthUnavailable();
     throw authError(policy, 'Token无效或已过期');
   } finally {
     if (connection) {
       try { await connection.close(); }
       catch {
-        if (!strictThreadAuth) throw authError(policy, 'Token无效或已过期');
-        if (verifiedPayload) threadAuthUnavailable();
+        if (!strictDiscoveryAuth) throw authError(policy, 'Token无效或已过期');
+        if (verifiedPayload) discoveryAuthUnavailable();
       }
     }
   }
