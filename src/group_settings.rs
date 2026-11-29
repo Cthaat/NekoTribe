@@ -127,7 +127,7 @@ pub(crate) fn lock_group_media_urls<T: Transaction>(
     let mut locked_urls = HashMap::new();
     for (id, key) in assets {
         let sql=if crate::media::preview::enabled() {
-            "SELECT public_url,thumbnail_url,medium_storage_key FROM n_media_assets WHERE media_id=:media_id AND storage_key=:storage_key AND status='ready' AND storage_key NOT LIKE 'private/%' AND storage_key NOT LIKE 'temp/%' FOR UPDATE"
+            "SELECT * FROM n_media_assets WHERE media_id=:media_id AND storage_key=:storage_key AND status='ready' AND storage_key NOT LIKE 'private/%' AND storage_key NOT LIKE 'temp/%' FOR UPDATE"
         }else{&spec.lock_group_image};
         let locked = tx.query(sql, BindMap::from([
             ("media_id".into(), DbValue::I64(id)),
@@ -137,15 +137,17 @@ pub(crate) fn lock_group_media_urls<T: Transaction>(
             return Ok(false);
         };
         let url = row_text(row, "PUBLIC_URL");
-        if url.is_empty() {
+        if url.is_empty() || (crate::media::preview::enabled() && !crate::media::preview::public_row(row)) {
             return Ok(false);
         }
         for (_,_,requested) in targets.iter().filter(|(_,original,_)| original==&key){
             if requested!=&key {
-                let (thumb,medium)=crate::media::preview::variant_keys(&key);
-                let thumb_url=row_text(row,"THUMBNAIL_URL");
-                if row_text(row,"MEDIUM_STORAGE_KEY")!=medium ||
-                    !(requested==&medium || (requested==&thumb && storage.managed_key(&thumb_url).ok().flatten().as_ref()==Some(&thumb))) {
+                let Some((thumb, medium)) = crate::media::preview::published_variants(row) else {
+                    return Ok(false);
+                };
+                if storage.managed_key(&row_text(row, "THUMBNAIL_URL")).ok().flatten().as_ref() != Some(&thumb)
+                    || storage.managed_key(&url).ok().flatten().as_ref() != Some(&key)
+                    || (requested != &medium && requested != &thumb) {
                     return Ok(false)
                 }
             }

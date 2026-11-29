@@ -442,6 +442,17 @@ fn bind(key: &str, value: &str) -> BindMap {
 pub(crate) fn collect_snapshot(connection: &::oracle::Connection) -> Result<Value, DbError> {
     collect_feature_with("two-factor", |sql, binds| query(connection, sql, binds))
 }
+pub(crate) fn check_preview_columns(conn: &::oracle::Connection) -> Result<(), DbError> {
+    let rows = query(conn, "SELECT column_name, data_type, char_length, nullable, data_default, char_used FROM user_tab_columns WHERE USER=SYS_CONTEXT('USERENV','CURRENT_SCHEMA') AND table_name='N_MEDIA_ASSETS' AND column_name IN ('BLURHASH','MEDIUM_STORAGE_KEY')", BindMap::new())?;
+    let spec = catalog("media-multipart").map_err(|_| DbError::SchemaNotReady)?;
+    for step in array(&spec["feature"], "steps").ok_or(DbError::SchemaNotReady)? {
+        if text(step, "kind") == Some("column") && !matches_table(step, &json!({"columns":rows,"constraints":[]})) {
+            return Err(DbError::SchemaNotReady);
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn check_multipart(conn: &::oracle::Connection) -> Result<(), DbError> {
     let snapshot=collect_feature_with("media-multipart", |sql, binds| query(conn,sql,binds))?;
     validate_feature_snapshot(&snapshot,"media-multipart").map_err(|_|DbError::SchemaNotReady)
