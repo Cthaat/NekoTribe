@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -75,5 +77,34 @@ func TestPostRevisionsSQLUsesCurrentOrdinaryPostAndUTCWindow(t *testing.T) {
 		!strings.Contains(readPostRevisionsSQL, "archived_at>TO_TIMESTAMP(:snapshot_utc") ||
 		!strings.Contains(readPostRevisionsSQL, "revision_no DESC") {
 		t.Fatal("history authority or cursor predicate missing")
+	}
+}
+
+func TestPostRevisionReviewerRosterUsesCurrentPlatformSubset(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "reviewers")
+	ceiling := conversationPolicy("true", "reviewer,other")
+	for _, tc := range []struct {
+		file string
+		want bool
+	}{
+		{" REVIEWER ", true},
+		{"other", false},
+		{"reviewer,unknown", false},
+		{"reviewer\x00", false},
+		{strings.Repeat("a", (1<<16)+1), false},
+	} {
+		if err := os.WriteFile(path, []byte(tc.file), 0600); err != nil {
+			t.Fatal(err)
+		}
+		policy := currentPostRevisionReviewers(path, ceiling)
+		if policy.AllowAll || policy.Accounts["reviewer"] != tc.want || policy.Accounts["unknown"] {
+			t.Fatal(tc.want, policy)
+		}
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if policy := currentPostRevisionReviewers(path, ceiling); policy.AllowAll || len(policy.Accounts) != 0 {
+		t.Fatal(policy)
 	}
 }
