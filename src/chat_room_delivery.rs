@@ -1,5 +1,6 @@
 use crate::{
     auth::storage_urls::StorageUrlPolicy,
+    chat_channel_status::ACCESS,
     chat_visibility::Visibility,
     db::{
         oracle::{BindMap, DbError},
@@ -7,11 +8,14 @@ use crate::{
         tx::OracleTx,
         value::DbValue,
     },
+    direct_history::query,
     notification_events::neutral_room_message,
 };
 use serde_json::{json, Value};
 use std::time::Duration;
 
+const ACTIVE_VIEWER: &str = " AND EXISTS (
+ SELECT 1 FROM n_users u WHERE u.user_id=:user_id AND u.is_active=1 AND u.status='active')";
 const TOMBSTONE: &str = "SELECT m.message_id FROM n_chat_messages m
  WHERE m.message_id=:message_id AND m.channel_id=:channel_id AND m.is_deleted=1/* tombstone */";
 
@@ -31,6 +35,13 @@ pub(crate) async fn authorize(
             db.execute("SET TRANSACTION READ ONLY", &[])?;
             let tx = OracleTx::new(db);
             let result = (|| {
+                let access = BindMap::from([
+                    ("channel_id".into(), DbValue::I64(channel)),
+                    ("user_id".into(), DbValue::I64(user)),
+                ]);
+                if query(db, &format!("{ACCESS}{ACTIVE_VIEWER}"), access)?.is_empty() {
+                    return Ok(None);
+                }
                 let visibility = Visibility::load(db)?;
                 if !visibility.installed() {
                     return Ok(Some(body));

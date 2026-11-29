@@ -11,15 +11,14 @@ use crate::{
 
 const SHAPE: &str = "SELECT
   CASE WHEN USER=SYS_CONTEXT('USERENV','CURRENT_SCHEMA') THEN 1 ELSE 0 END AS owner_ok,
-  (SELECT COUNT(*) FROM user_tables WHERE table_name='N_CHAT_MESSAGES') AS messages,
-  (SELECT COUNT(*) FROM user_tab_columns
+  (SELECT COUNT(*) FROM user_tables WHERE table_name='N_CHAT_MESSAGES' AND temporary='N') AS messages,
+  (SELECT COUNT(*) FROM user_tab_cols
     WHERE table_name='N_CHAT_MESSAGES' AND column_name='THREAD_ROOT_ID') AS thread_column,
-  (SELECT COUNT(*) FROM user_tab_columns WHERE table_name='N_CHAT_MESSAGES'
+  (SELECT COUNT(*) FROM user_tab_cols WHERE table_name='N_CHAT_MESSAGES'
      AND column_name='THREAD_ROOT_ID' AND data_type='NUMBER' AND data_precision=19
-     AND data_scale=0 AND nullable='Y') AS thread_shape,
-  (SELECT COUNT(*) FROM user_tables WHERE table_name='N_SCHEMA_MIGRATIONS') AS ledger,
-  (SELECT COUNT(*) FROM user_objects WHERE object_name='N_SCHEMA_MIGRATIONS'
-      AND object_type IN ('VIEW','SYNONYM')) AS ledger_alias,
+     AND data_scale=0 AND nullable='Y' AND hidden_column='NO' AND virtual_column='NO') AS thread_shape,
+  (SELECT COUNT(*) FROM user_tables WHERE table_name='N_SCHEMA_MIGRATIONS' AND temporary='N') AS ledger,
+  (SELECT COUNT(*) FROM user_objects WHERE object_name='N_SCHEMA_MIGRATIONS') AS ledger_alias,
   (SELECT COUNT(*) FROM all_synonyms
     WHERE owner='PUBLIC' AND synonym_name='N_SCHEMA_MIGRATIONS') AS public_alias
 FROM dual";
@@ -75,24 +74,35 @@ impl Visibility {
         )
     }
 
-    fn children(&self, alias: &str) -> String {
+    fn ordinary(alias: &str) -> String {
         format!(
-            "(({alias}.thread_root_id IS NULL AND NOT EXISTS (
-            SELECT 1 FROM n_chat_messages ch WHERE ch.thread_root_id={alias}.message_id
-              AND ch.channel_id={alias}.channel_id AND ch.group_id={alias}.group_id
-        )) OR {})",
-            self.readable(alias)
+            "({alias}.thread_root_id IS NULL AND NOT EXISTS (
+             SELECT 1 FROM n_chat_messages ch WHERE ch.thread_root_id={alias}.message_id
+               AND ch.channel_id={alias}.channel_id AND ch.group_id={alias}.group_id
+            ))"
         )
     }
 
-    fn tombstone(&self) -> &'static str {
+    fn children(&self, alias: &str) -> String {
+        format!("({} OR {})", Self::ordinary(alias), self.readable(alias))
+    }
+
+    fn quote(&self) -> String {
+        if self.delta.is_some() {
+            return self.readable("rm");
+        }
+        Self::ordinary("rm")
+    }
+
+    fn tombstone(&self) -> String {
         if self.delta.is_none() {
-            return "1=0";
+            return Self::ordinary("m");
         }
         "EXISTS (SELECT 1 FROM eligible_messages e WHERE e.message_id=m.message_id
           AND (e.thread_root_id IS NULL OR EXISTS (SELECT 1 FROM readable r
             WHERE r.message_id=e.thread_root_id AND r.thread_root_id IS NULL
               AND r.channel_id=e.channel_id AND r.group_id=e.group_id)))"
+            .into()
     }
 
     pub(crate) fn query(
@@ -111,7 +121,7 @@ impl Visibility {
             .replace("/* child:lm */", &format!(" AND {}", self.children("lm")))
             .replace(
                 "/* quote */",
-                &format!(" AND rm.group_id=m.group_id AND {}", self.readable("rm")),
+                &format!(" AND rm.group_id=m.group_id AND {}", self.quote()),
             )
             .replace("/* exact */", &format!(" AND {}", self.readable("m")))
             .replace("/* tombstone */", &format!(" AND {}", self.tombstone()));
