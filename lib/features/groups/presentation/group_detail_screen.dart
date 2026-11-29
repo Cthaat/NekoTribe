@@ -19,6 +19,8 @@ import '../../../shared/widgets/ui/subtle_grid_box.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../../posts/data/local_post_drafts.dart';
 import '../../links/presentation/content_link_preview.dart';
+import '../../notifications/data/unread_summary.dart';
+import '../../notifications/presentation/unread_summary_controller.dart';
 import '../../posts/domain/post_draft.dart';
 import '../../posts/domain/post_markdown.dart';
 import '../../posts/domain/post_poll.dart';
@@ -194,6 +196,9 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       return;
     }
     final api = ref.read(groupsApiProvider);
+    final permissionChanged = unreadSummaryEnabled
+        ? ref.read(unreadSummaryProvider.notifier).capturePermissionChange()
+        : null;
     bool current() =>
         mounted && !_expired && identical(ref.read(groupsApiProvider), api);
     setState(() => _busy = true);
@@ -201,6 +206,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       final status = group.membership.status;
       if (status == 'active' || status == 'muted' || status == 'pending') {
         await api.leaveGroup(group.groupId);
+        permissionChanged?.call();
       } else {
         await api.joinGroup(group.groupId);
       }

@@ -7,6 +7,7 @@ import '../../../core/auth/token_store.dart';
 import '../../../core/config/app_config.dart';
 
 typedef RealtimeListener = void Function(Map<String, dynamic> event);
+typedef SubscriptionReady = ({int generation, bool transport});
 
 enum RemoteEvents { unknown, connecting, connected, unavailable }
 
@@ -34,12 +35,14 @@ class RealtimeService {
     required this.config,
     required this.tokenStore,
     WebSocketChannel Function(Uri)? channelFactory,
-  }) : _channelFactory = channelFactory ?? WebSocketChannel.connect {
+  }) : _channelFactory = channelFactory ?? WebSocketChannel.connect,
+       _endpointRevision = tokenStore.endpointRevision {
     _stopSessionListener = tokenStore.listenSessionChanges(_onSessionChange);
   }
 
   final AppConfig config;
   final TokenStore tokenStore;
+  final int _endpointRevision;
   final WebSocketChannel Function(Uri) _channelFactory;
 
   WebSocketChannel? _channel;
@@ -55,6 +58,7 @@ class RealtimeService {
   bool _disposed = false;
   bool _needsRecovery = false;
   bool _connectedBefore = false;
+  bool _brokerInterrupted = false;
   late final void Function() _stopSessionListener;
   Future<void>? _opening;
   int? _openingRevision;
@@ -63,6 +67,9 @@ class RealtimeService {
   RemoteEvents _remoteEvents = RemoteEvents.unknown;
   final _statusCtl = StreamController<RemoteEvents>.broadcast();
   final _recoveryCtl = StreamController<int>.broadcast();
+  final _subscriptionReady = StreamController<SubscriptionReady>.broadcast(
+    sync: true,
+  );
   int _recoveryRevision = 0;
   final Set<RealtimeListener> _listeners = {};
   final StreamController<bool> _connectedCtl =
@@ -71,6 +78,9 @@ class RealtimeService {
   Stream<bool> get connection => _connectedCtl.stream;
   Stream<RemoteEvents> get remoteStatus => _statusCtl.stream;
   Stream<int> get recovery => _recoveryCtl.stream;
+  // A restored transport or broker subscription can have missed user events.
+  Stream<SubscriptionReady> get subscriptionReady => _subscriptionReady.stream;
+  int get connectionGeneration => _generation;
   RemoteEvents get remoteEvents =>
       isConnected ? _remoteEvents : RemoteEvents.unknown;
 
@@ -82,7 +92,11 @@ class RealtimeService {
       _shouldReconnect;
 
   Future<void> connect() async {
-    if (_disposed || tokenStore.isSessionChanging) return;
+    if (_disposed ||
+        tokenStore.isSessionChanging ||
+        _endpointRevision != tokenStore.endpointRevision) {
+      return;
+    }
     _shouldReconnect = true;
     if (isConnected) return;
     if (_openingRevision == tokenStore.revision && _opening != null) {
@@ -127,6 +141,7 @@ class RealtimeService {
       _connectedCtl.close(),
       _statusCtl.close(),
       _recoveryCtl.close(),
+      _subscriptionReady.close(),
     ]);
   }
 
@@ -157,6 +172,7 @@ class RealtimeService {
     _channel = null;
     _channelRevision = null;
     _ready = false;
+    _brokerInterrupted = false;
     _setRemoteEvents(RemoteEvents.unknown);
     if (wasReady) _connectedCtl.add(false);
     try {
@@ -248,6 +264,7 @@ class RealtimeService {
       await ready;
       if (!active()) return;
       _ready = true;
+      _subscriptionReady.add((generation: generation, transport: true));
       _connectedBefore = true;
       _reconnectAttempts = 0;
       _connectedCtl.add(true);
@@ -303,8 +320,13 @@ class RealtimeService {
               (state == RemoteEvents.connecting &&
                   _remoteEvents == RemoteEvents.connected)) {
             _needsRecovery = true;
+            _brokerInterrupted = true;
           }
           _setRemoteEvents(state);
+          if (state == RemoteEvents.connected && _brokerInterrupted) {
+            _brokerInterrupted = false;
+            _subscriptionReady.add((generation: _generation, transport: false));
+          }
           if (state == RemoteEvents.connected && _needsRecovery) {
             _needsRecovery = false;
             _recoveryCtl.add(++_recoveryRevision);
