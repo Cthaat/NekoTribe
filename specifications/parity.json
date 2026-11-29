@@ -457,7 +457,7 @@
     ],
     "openapi": {
       "path": "doc/v2.openapi.json",
-      "sha256": "94d094c0e10aa6598877d8ff6739d241c42868e3930f86f33267dcea359aa48a"
+      "sha256": "5699a9212f2dc4f6d76857ba61e7802a4671e9b4e71273c42c998f246da7e288"
     },
     "sources": [
       {
@@ -20782,7 +20782,7 @@
     {
       "id": "B22-CHAT-DISCOVERY",
       "title": "B2.2 authorized cross-conversation search, channel threads and call history",
-      "revision": 2,
+      "revision": 3,
       "review": "unreviewed",
       "definition": "specifications/requirements/b22-chat-discovery.md",
       "sourceFiles": [
@@ -20811,27 +20811,27 @@
       "implementations": {
         "nuxt": {
           "state": "not-started",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
-            "Implement native permission-filtered search, scoped threads/forwarding, and durable metadata-only history."
+            "Implement native permission-filtered search, scoped threads, and durable metadata-only history."
           ],
           "sourceFiles": [],
           "evidence": []
         },
         "rust": {
           "state": "not-started",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
-            "Implement native permission-filtered search, scoped threads/forwarding, and durable metadata-only history."
+            "Implement native permission-filtered search, scoped threads, and durable metadata-only history."
           ],
           "sourceFiles": [],
           "evidence": []
         },
         "go": {
           "state": "not-started",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
-            "Implement native permission-filtered search, scoped threads/forwarding, and durable metadata-only history."
+            "Implement native permission-filtered search, scoped threads, and durable metadata-only history."
           ],
           "sourceFiles": [],
           "evidence": []
@@ -20844,7 +20844,7 @@
       "clients": {
         "nuxtWeb": {
           "state": "not-started",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
             "Support candidate pagination and clear stale private results when permissions or account change."
           ],
@@ -20854,7 +20854,7 @@
         },
         "flutter": {
           "state": "not-started",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
             "Support candidate pagination and clear stale private results when permissions or account change."
           ],
@@ -26217,7 +26217,7 @@
     {
       "source": {
         "path": "specifications/requirements/b22-chat-discovery.md",
-        "sha256": "7f349857869a1f447e20cb9d2c70fa4270207b0e7310783b43cd96cf42eff4f2"
+        "sha256": "7895f8f3c511ce10a293a7d5436f724ba0dd6574f783f506b40ec12d82f4dafc"
       },
       "copies": {
         "go": "contracts/requirements/b22-chat-discovery.md",
@@ -26228,7 +26228,7 @@
     {
       "source": {
         "path": "specifications/scenarios/b22-chat-discovery.json",
-        "sha256": "d88a5b773d55b79f80e26f8aa6ba1edbce5fee20d01d68a3ef6db1f548ecd882"
+        "sha256": "5b82230572b9c829e7552960599cd8fc1101dacd59ebdbf2806d82f153d590bb"
       },
       "copies": {
         "go": "contracts/scenarios/b22-chat-discovery.json",

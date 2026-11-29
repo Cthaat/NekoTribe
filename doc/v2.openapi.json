@@ -39781,7 +39781,7 @@
         "operationId": "searchVisibleChatMessages",
         "description": "先校验当前参与者、频道资格、当期获权时刻和删除，再过滤并分页。历史来源时基不可证明时返回 50301。无全量计数，不写已读。续页三键整组提供。",
         "tags": ["频道消息"],
-        "x-implementation-source": "server/api/v2/chat/messages/search.get.ts",
+        "x-implementation-source": "server/handlers/chat-search/search.get.ts",
         "parameters": [
           {
             "name": "q",
@@ -39877,7 +39877,7 @@
         "operationId": "getChatMessageThread",
         "description": "message_id 必须是可读、未删的根，否则返回 40401。回复、根和计数在同一授权快照内受当前可见性及当期获权时间约束，不写已读。",
         "tags": ["频道消息"],
-        "x-implementation-source": "server/api/v2/chat/channels/[channel_id]/messages/[message_id]/thread.get.ts",
+        "x-implementation-source": "server/handlers/chat-threads/thread.get.ts",
         "parameters": [
           {
             "name": "channel_id",
@@ -39945,7 +39945,7 @@
       "get": {
         "summary": "读取本人的可见已结束通话记录",
         "operationId": "listOwnCallHistory",
-        "description": "仅当前仍有权访问的私信会话内、保留期内的本人已结束记录。answered_at 为合法接受邀请时刻，可能为空。没有信令、设备或媒体资料。续页两键整组提供。",
+        "description": "仅当前仍有权访问的私信会话内、结束后未满 90 天的本人记录。answered_at 为合法接受邀请时刻，可能为空。没有信令、设备或媒体资料。续页两键整组提供。",
         "tags": ["私聊消息"],
         "x-implementation-source": "server/api/v2/calls/history.get.ts",
         "parameters": [
@@ -41061,7 +41061,7 @@
       },
       "V2CreateChatMessagePayload": {
         "type": "object",
-        "description": "content 与 media_ids 至少需要提供其一。 启用 B2.2 时，同频道纯文本转发可只提交 forward_from_message_id。不得与 content、media_ids 或 reply_to_message_id 同时提交。",
+        "description": "content 与 media_ids 至少需要提供其一。启用 B2.2 线程写入时可附加 thread_root_id。",
         "properties": {
           "content": {
             "type": "string",
@@ -41095,13 +41095,6 @@
             "minimum": 1,
             "maximum": 9007199254740991,
             "description": "可选。同频道、当前可见且不是子回复的根消息 ID。"
-          },
-          "forward_from_message_id": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1,
-            "maximum": 9007199254740991,
-            "description": "草稿可选字段，转发能力另行启用。同频道且当前可读的合格普通文本来源 ID，仅复制正文。与正文、媒体 ID 或回复目标共存时返回 40001，源无权或不合格时返回 40401。"
           }
         }
       },
