@@ -1,5 +1,4 @@
 use crate::{
-    ai::conversation_http::ModerationSettings,
     auth::{
         session_repository::SessionExecutor,
         sessions::{access_token, NativeState, SessionStoreError},
@@ -14,7 +13,7 @@ use axum::{
     http::{Request, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
-    Extension, Json, Router,
+    Json, Router,
 };
 use serde_json::{json, Value};
 
@@ -34,7 +33,41 @@ pub(crate) fn router() -> Router<NativeState> {
     }
 }
 
-pub(crate) fn admin_list(accounts: &str) -> String {
+// Each enabled instance opens the same atomically replaced platform policy file on every read.
+// A successfully read empty list revokes all moderator counts. No stale environment fallback.
+pub(crate) async fn current_admins() -> Result<String, SessionStoreError> {
+    let path =
+        std::env::var_os("NEKOTRIBE_B12_MODERATION_ACCOUNTS_FILE").ok_or(SessionStoreError)?;
+    let read = async {
+        use tokio::io::AsyncReadExt;
+        const MAX: u64 = 64 * 1024;
+        let file = tokio::fs::File::open(path)
+            .await
+            .map_err(|_| SessionStoreError)?;
+        if !file
+            .metadata()
+            .await
+            .map_err(|_| SessionStoreError)?
+            .is_file()
+        {
+            return Err(SessionStoreError);
+        }
+        let mut list = String::new();
+        file.take(MAX + 1)
+            .read_to_string(&mut list)
+            .await
+            .map_err(|_| SessionStoreError)?;
+        if list.len() > MAX as usize || list.contains('\0') {
+            return Err(SessionStoreError);
+        }
+        Ok(admin_list(&list))
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(1), read)
+        .await
+        .map_err(|_| SessionStoreError)?
+}
+
+fn admin_list(accounts: &str) -> String {
     let names: Vec<_> = accounts
         .split(',')
         .map(crate::auth::login::js_trim)
@@ -94,11 +127,7 @@ fn unavailable() -> ApiError {
     ApiError::new(StatusCode::SERVICE_UNAVAILABLE, 50301, "摘要暂不可用")
 }
 
-async fn read(
-    State(state): State<NativeState>,
-    settings: Option<Extension<ModerationSettings>>,
-    request: Request<Body>,
-) -> Response {
+async fn read(State(state): State<NativeState>, request: Request<Body>) -> Response {
     let (parts, body) = request.into_parts();
     let result = async {
         let token = access_token(&parts.headers);
@@ -118,10 +147,10 @@ async fn read(
         if parts.uri.query().is_some_and(|q| !q.is_empty()) || to_bytes(body, 0).await.is_err() {
             return Err(ApiError::bad_request("不接受查询参数或请求体"));
         }
-        let accounts = settings.map(|Extension(s)| s.accounts).unwrap_or_default();
+        let accounts = current_admins().await.map_err(|_| unavailable())?;
         state
             .repository
-            .unread_summary(claims.user_id, admin_list(&accounts))
+            .unread_summary(claims.user_id, accounts)
             .await
             .map_err(|_| unavailable())?
             .ok_or_else(|| ApiError::forbidden("账号已被限制"))

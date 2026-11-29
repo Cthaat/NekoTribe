@@ -31,7 +31,8 @@ SELECT
     (SELECT COUNT(*) FROM v_group_invite_details i JOIN n_groups g ON g.group_id = i.group_id
      WHERE i.invitee_id = :viewer AND i.status = 'pending' AND g.is_active = 1 AND g.is_deleted = 0
          AND (i.max_uses IS NULL OR NVL(i.used_count,0) < i.max_uses)
-         AND (i.expires_at IS NULL OR i.expires_at >= t.sampled_at)) AS group_invites_pending,
+         AND (i.expires_at IS NULL OR i.expires_at >= TO_TIMESTAMP(
+             TO_CHAR(t.sampled_at,'YYYY-MM-DD HH24:MI:SS.FF9'),'YYYY-MM-DD HH24:MI:SS.FF9'))) AS group_invites_pending,
     CASE WHEN EXISTS (
         SELECT 1 FROM JSON_TABLE(:admins, '$[*]' COLUMNS (account VARCHAR2(4000) PATH '$')) admin
         WHERE admin.account IN (LOWER(a.username),LOWER(a.email))
