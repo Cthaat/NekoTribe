@@ -8,7 +8,7 @@ use crate::{
         oracle::{BindMap, DbError},
         value::DbValue,
     },
-    direct_history::query,
+    chat_visibility::Visibility,
     httpx::errors::ApiError,
 };
 use axum::{
@@ -39,14 +39,14 @@ pub(crate) fn execute(
         (SELECT COUNT(*) FROM n_chat_channels c WHERE {VISIBLE}) AS channel_count,
         (SELECT COUNT(*) FROM n_chat_messages m JOIN n_chat_channels c ON c.channel_id=m.channel_id
          LEFT JOIN n_chat_channel_reads cr ON cr.channel_id=c.channel_id AND cr.user_id=:user_id
-         WHERE {VISIBLE} AND m.is_deleted=0 AND m.message_id>NVL(cr.last_read_message_id,0)) AS unread_count,
+         WHERE {VISIBLE} AND m.is_deleted=0/* child:m */ AND m.message_id>NVL(cr.last_read_message_id,0)) AS unread_count,
         t.total FROM (SELECT COUNT(*) AS total FROM ranked) t
         LEFT JOIN ranked r ON r.rn BETWEEN :start_row AND :end_row ORDER BY r.rn");
     binds.extend([
         ("start_row".into(), DbValue::F64(page.start)),
         ("end_row".into(), DbValue::F64(page.end)),
     ]);
-    let rows = query(connection, &sql, binds)?;
+    let rows = Visibility::load(connection)?.query(connection, &sql, binds, viewer, None)?;
     let total = rows
         .first()
         .and_then(|row| row.get("TOTAL"))
