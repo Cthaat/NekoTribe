@@ -67,6 +67,7 @@ import { v2MapMedia, v2MapPublicUser } from '~/server/models/v2';
 import { v2DeliverStoredNotification, v2StoreNotification } from './notifications';
 import { canBindMedia } from './private-media-binding';
 import { chatMessageSearch } from './chat-message-search';
+import { channelManagementRoles, channelMemberEligibility, channelMemberFrom } from './chat-channel-visibility';
 import { attachDirectMessageExtras, directMessageEmoji, directMessageExtras, directMessageIds, directMessageInput,
   hydrateDirectMessageExtras, lockDirectAttachments } from './direct-message-extras';
 
@@ -341,19 +342,11 @@ async function v2RequireChatChannelAccess(
       gm.role,
       gm.status,${forThread ? "\n      TO_CHAR(gm.joined_at, 'YYYY-MM-DD HH24:MI:SS.FF6') AS joined_at," : ''}
       CASE
-        WHEN gm.role IN ('owner', 'admin', 'moderator') THEN 1
+        WHEN gm.role IN (${channelManagementRoles}) THEN 1
         ELSE 0
-      END AS can_manage
-    FROM n_chat_channels c
-    JOIN n_groups g ON g.group_id = c.group_id
-    JOIN n_group_members gm
-      ON gm.group_id = c.group_id
-     AND gm.user_id = :user_id
+      END AS can_manage${channelMemberFrom}
     WHERE c.channel_id = :channel_id
-      AND c.is_deleted = 0
-      AND g.is_active = 1
-      AND g.is_deleted = 0
-      AND gm.status IN ('active', 'muted')
+      AND ${channelMemberEligibility}
     ${lockMembership ? 'FOR UPDATE OF gm.role' : ''}
     `,
     { user_id: userId, channel_id: channelId }

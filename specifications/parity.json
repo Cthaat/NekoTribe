@@ -1589,8 +1589,12 @@
         "sha256": "9335ded9fb0293c43e44976d36be79b266851e7082f64939666f95e480c7bd3a"
       },
       {
+        "path": "server/handlers/chat-search/search.get.ts",
+        "sha256": "7d342a79b96c14f3440e78872a081894709a80fcb6976ab13b711ad7b2e6999e"
+      },
+      {
         "path": "server/handlers/chat-threads/thread.get.ts",
-        "sha256": "f7443c53ef1876ddec72569f59779930d82d1b551af2dd0a1156c29d2a87d63f"
+        "sha256": "38bd2172e328c79597d0df715c009738a86aaba2710d59af512d66e1d3c1c5b0"
       },
       {
         "path": "server/middleware/00-cors.ts",
@@ -1602,7 +1606,7 @@
       },
       {
         "path": "server/middleware/auth.ts",
-        "sha256": "e33554d3b951884c026386d23d5f65ff19fe2229eb0e3b411e1c8a537fd8386b"
+        "sha256": "bbbbea23e7183cf04fa468c78c143001cc1811639dd8c8f90bd72fdf86c1b5cb"
       },
       {
         "path": "server/middleware/rate-limit.ts",
@@ -1845,16 +1849,28 @@
         "sha256": "d45baa9ce4e589c4969803dc9a7b76f6a1e9f855c86b046f460329baf25deaec"
       },
       {
+        "path": "server/services/v2/chat-channel-visibility.ts",
+        "sha256": "419486d416db559e8b33930cd9821633172904626dacb40e04edfb58e697fdb6"
+      },
+      {
+        "path": "server/services/v2/chat-discovery-read.ts",
+        "sha256": "407b1bdd4050c36b5fdf69202d58890e4a12974357ed3ab05e2571ade09ecd48"
+      },
+      {
+        "path": "server/services/v2/chat-global-search.ts",
+        "sha256": "ff6a2ccad1402d5b0dfe4d705b842ee4b2d4eae3a03ac8b9ed9d9d4f1ed2bc66"
+      },
+      {
         "path": "server/services/v2/chat-message-search.ts",
         "sha256": "7c5d856d2917fe8ecfa77b10dc5b8cd5be72329c5a03cd3342d516f935a4282b"
       },
       {
         "path": "server/services/v2/chat-thread-read.ts",
-        "sha256": "3f787cce216d5ab4b6e60ca27f0f84a5a0cd5bba18ca826bf15e6b67bd55d535"
+        "sha256": "71b15ab036b45499f9fed56b08f33b1042a2adc5089a9619df3c06b3b9e639b5"
       },
       {
         "path": "server/services/v2/chat.ts",
-        "sha256": "0144bd6e0860d84d3396c156213ce3f3117b9f3f256a9d85bd9bcf61b74460dd"
+        "sha256": "f5460853cc63ae073ec3b0ef1ab27521a4e42f5ed30c22b2afeeccf73d3d2fb8"
       },
       {
         "path": "server/services/v2/content-analytics.ts",
@@ -2034,7 +2050,7 @@
       },
       {
         "path": "server/utils/api-cache.ts",
-        "sha256": "266478135b0dcc7e566554bcee7f09c5c605d621bcf48e9ff292e47c18774353"
+        "sha256": "c792b13831c7fd8a00db7aa5a08b4bd5cd4b38f9019dc49b4049c1ceebb0f8d5"
       },
       {
         "path": "server/utils/auth-entry-errors.ts",
@@ -2085,12 +2101,12 @@
         "sha256": "a7cb8b6f9674b7b26c40abe4a9e4e6147beb42e3d8eb8323ba868588eed461aa"
       },
       {
-        "path": "server/utils/chat-realtime-details.ts",
-        "sha256": "b747e8514fee08c480118541ddcd9fbe37a88d4cb29260e2ac5d115739e43dd5"
+        "path": "server/utils/chat-discovery-routes.ts",
+        "sha256": "d902d59879317c14c6ad65e3b9acadac6b54691d8c788a80cc611f0d3eaee447"
       },
       {
-        "path": "server/utils/chat-thread-route.ts",
-        "sha256": "0038f4d362cab8271db1d1c7ec829d3d3b49946b2f9bc5c516e47fd22304e413"
+        "path": "server/utils/chat-realtime-details.ts",
+        "sha256": "b747e8514fee08c480118541ddcd9fbe37a88d4cb29260e2ac5d115739e43dd5"
       },
       {
         "path": "server/utils/client-ip.ts",
@@ -21316,6 +21332,13 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-handlers-chat-search-search.get.ts",
+      "source": "server/handlers/chat-search/search.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-handlers-chat-threads-thread.get.ts",
       "source": "server/handlers/chat-threads/thread.get.ts",
       "disposition": "unreviewed",
@@ -21436,6 +21459,27 @@
         "B0.1-RATE-LIMIT-LOGIN-ALERT"
       ],
       "reason": "B0.1 covers the common admission or post-login alert boundary."
+    },
+    {
+      "id": "SOURCE-server-services-v2-chat-channel-visibility.ts",
+      "source": "server/services/v2/chat-channel-visibility.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-chat-discovery-read.ts",
+      "source": "server/services/v2/chat-discovery-read.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-chat-global-search.ts",
+      "source": "server/services/v2/chat-global-search.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
     },
     {
       "id": "SOURCE-server-services-v2-chat-thread-read.ts",
@@ -21635,8 +21679,8 @@
       "reason": ""
     },
     {
-      "id": "SOURCE-server-utils-chat-thread-route.ts",
-      "source": "server/utils/chat-thread-route.ts",
+      "id": "SOURCE-server-utils-chat-discovery-routes.ts",
+      "source": "server/utils/chat-discovery-routes.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
