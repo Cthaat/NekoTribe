@@ -50,6 +50,10 @@ async function bookmarkDeleteUsesMappings(connection:oracledb.Connection): Promi
     if (checks.every(step=>step.status==='ready')) return true;
     if (!checks.every(step=>step.status==='missing' && !step.recorded)) return v2ServiceUnavailable();
 
+    const namespace = await v2One(connection,
+      "SELECT USER AS user_name, SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') AS schema_name FROM dual");
+    if (!namespace?.USER_NAME || namespace.USER_NAME !== namespace.SCHEMA_NAME) return v2ServiceUnavailable();
+
     // Table and index checks alone miss a view or synonym using the name.
     const placeholders=t28ObjectNames.map((_, index)=>':object'+index).join(',');
     const binds=Object.fromEntries(t28ObjectNames.map((name,index)=>['object'+index,name]));
