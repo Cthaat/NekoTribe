@@ -1590,7 +1590,7 @@
       },
       {
         "path": "server/handlers/unread-delivery.ts",
-        "sha256": "13752241253c6d2d8ebcaa96ea1e3a87bc1a0fb39ff50dee114f316f9c990837"
+        "sha256": "b5b47582a3d66e79cb4d4a6c1a964fc5b7678448e8c50a4a405dc5c052500f07"
       },
       {
         "path": "server/handlers/unread-summary.get.ts",
@@ -1854,7 +1854,7 @@
       },
       {
         "path": "server/services/v2/chat.ts",
-        "sha256": "a6a7215d6b1369b9b760e263ea6d4511fad2259db9aaca4d127e92f88e56cbee"
+        "sha256": "288874aa2b11336d766574369dab81b6d243194944423c740bcdc76d306b34ac"
       },
       {
         "path": "server/services/v2/content-analytics.ts",
@@ -1870,7 +1870,7 @@
       },
       {
         "path": "server/services/v2/groups.ts",
-        "sha256": "1ee95fc4b7b89d0de709c025abab5ec59cfca74295928cd551380867a11b1272"
+        "sha256": "a137f8015a27a18a71ca3ccbaa2ba715b122820d7a70466e22aac354eb2dc586"
       },
       {
         "path": "server/services/v2/media.ts",
@@ -1890,7 +1890,7 @@
       },
       {
         "path": "server/services/v2/moderation-post-actions.ts",
-        "sha256": "d77b93ca0e5308d07f1ea0c8b877e7918177b769a3fc94519509509b5c28b153"
+        "sha256": "9a6d829f956f3eb72da919a5c3deeba5ddf04391d78867c25843584d317dd8d5"
       },
       {
         "path": "server/services/v2/moderation-publish-policy.ts",
@@ -1898,11 +1898,11 @@
       },
       {
         "path": "server/services/v2/moderation-reports.ts",
-        "sha256": "d528e90944c3f2a92b525c9dc0de8cb2c6777cca29eb8af0e8b356f13a9ed2ab"
+        "sha256": "e7475cb1c0d708f04a697e646bc332bdbe05c04e099614fcf3ceb6487770b8c7"
       },
       {
         "path": "server/services/v2/moderation-user-actions.ts",
-        "sha256": "7ad5d1086e22e7b4d28c6ea212e7fa7729d7cc4fc654bf26c7aa6fb016402eb8"
+        "sha256": "ee4e79ebe59b18a425730c934454ebfccb4466df9e7970d8ca920a928c7e65c0"
       },
       {
         "path": "server/services/v2/moderation-user-queue.ts",
@@ -1914,7 +1914,7 @@
       },
       {
         "path": "server/services/v2/notifications.ts",
-        "sha256": "a3160ffc69a38072d88ac10389eaf6f7c3f05e218086048fb89a22272a5c4c3b"
+        "sha256": "57fedafc90fb8d675659decfc656e728b602e2865592b1d74d3047dccaa5bdf5"
       },
       {
         "path": "server/services/v2/post-drafts.ts",
@@ -1962,7 +1962,7 @@
       },
       {
         "path": "server/services/v2/unread-hints.ts",
-        "sha256": "d08fc4fd8e825cce371a4ec105ac425c920f9a068f08b360912f2d2070f48493"
+        "sha256": "a30306045a9409f445797e930c3e21b64beaa4e2ba84c307a5a11bf7f23b47ae"
       },
       {
         "path": "server/services/v2/unread-policy.ts",
@@ -1982,7 +1982,7 @@
       },
       {
         "path": "server/services/v2/users.ts",
-        "sha256": "07fcd0d58430b7e213fb8811046f788ce17adda1bf6577195814782ddc81e415"
+        "sha256": "f8f835d7d649084cfb1158a6f02f202b55f157382184f0c88c959f4540bea705"
       },
       {
         "path": "server/services/v2/webrtc-calls.ts",
@@ -2179,6 +2179,10 @@
       {
         "path": "server/utils/type.d.ts",
         "sha256": "260e40ad13ee75dd0e81fae75a4631cbdfe8e8ef597443fcf334cb04e09ae0d6"
+      },
+      {
+        "path": "server/utils/unread-redis.ts",
+        "sha256": "4d93f2757273c62e8414c7d680adf5c4a7405b4cb30459e89ba2deda2ee38ede"
       },
       {
         "path": "server/utils/userSettingsStore.ts",
@@ -21755,6 +21759,13 @@
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
+    },
+    {
+      "id": "SOURCE-server-utils-unread-redis.ts",
+      "source": "server/utils/unread-redis.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft unread delivery and cache use a per-command Redis timeout. Shared-client and multi-instance behavior await runtime acceptance."
     },
     {
       "id": "SOURCE-server-utils-userSettingsStore.ts",
