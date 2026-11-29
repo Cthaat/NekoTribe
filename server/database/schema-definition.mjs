@@ -914,6 +914,88 @@ CONSTRAINT fk_user_search_history_user FOREIGN KEY (user_id) REFERENCES n_users(
         "sql": `CREATE INDEX idx_search_history_recent ON n_user_search_history (user_id, updated_at DESC)`
       }
     ]
+  },
+  {
+    "id": "media-multipart",
+    "steps": [
+      {
+        "id": "b13-n-media-assets-blurhash",
+        "kind": "column",
+        "name": "N_MEDIA_ASSETS.BLURHASH",
+        "sql": `ALTER TABLE n_media_assets ADD (blurhash VARCHAR2(28))`
+      },
+      {
+        "id": "b13-n-media-assets-medium-storage-key",
+        "kind": "column",
+        "name": "N_MEDIA_ASSETS.MEDIUM_STORAGE_KEY",
+        "sql": `ALTER TABLE n_media_assets ADD (medium_storage_key VARCHAR2(500))`
+      },
+      {
+        "id": "b13-n-media-upload-sessions",
+        "kind": "table",
+        "name": "N_MEDIA_UPLOAD_SESSIONS",
+        "sql": `CREATE TABLE n_media_upload_sessions (
+upload_id VARCHAR2(36) PRIMARY KEY,
+owner_id NUMBER(10) NOT NULL,
+access_scope VARCHAR2(16) NOT NULL,
+file_name VARCHAR2(255) NOT NULL,
+mime_type VARCHAR2(100) NOT NULL,
+expected_size NUMBER(15) NOT NULL,
+expected_sha256 VARCHAR2(64) NOT NULL,
+alt_text VARCHAR2(500),
+description VARCHAR2(1000),
+store_id VARCHAR2(255) NOT NULL,
+staging_key VARCHAR2(500) NOT NULL,
+provider_upload_id VARCHAR2(2048) NOT NULL,
+state VARCHAR2(16) NOT NULL,
+receipt_sha256 VARCHAR2(64),
+media_id NUMBER(15) NOT NULL,
+expires_at TIMESTAMP NOT NULL,
+lease_until TIMESTAMP,
+lease_epoch NUMBER(15) DEFAULT 0 NOT NULL,
+CONSTRAINT fk_upload_session_owner FOREIGN KEY (owner_id) REFERENCES n_users(user_id) ON DELETE CASCADE,
+CONSTRAINT uk_upload_session_media UNIQUE (media_id),
+CONSTRAINT ck_upload_session_state CHECK (state IN ('open','verifying','complete','rejected','expired')),
+CONSTRAINT ck_upload_session_scope CHECK (access_scope IN ('public','post','chat'))
+)`
+      },
+      {
+        "id": "b13-idx-upload-session-expiry",
+        "kind": "index",
+        "name": "IDX_UPLOAD_SESSION_EXPIRY",
+        "sql": `CREATE INDEX idx_upload_session_expiry ON n_media_upload_sessions (state, expires_at)`
+      },
+      {
+        "id": "b13-n-media-delete-outbox",
+        "kind": "table",
+        "name": "N_MEDIA_DELETE_OUTBOX",
+        "sql": `CREATE TABLE n_media_delete_outbox (
+media_id NUMBER(15) NOT NULL,
+object_role VARCHAR2(16) NOT NULL,
+owner_id NUMBER(10) NOT NULL,
+store_kind VARCHAR2(8) NOT NULL,
+store_id VARCHAR2(64) NOT NULL,
+object_key VARCHAR2(500) NOT NULL,
+identity_kind VARCHAR2(16) NOT NULL,
+identity_value VARCHAR2(1024) NOT NULL,
+state VARCHAR2(16) DEFAULT 'pending' NOT NULL,
+lease_epoch NUMBER(15) DEFAULT 0 NOT NULL,
+next_attempt_at TIMESTAMP NOT NULL,
+lease_until TIMESTAMP,
+CONSTRAINT pk_media_delete_outbox PRIMARY KEY (media_id, object_role),
+CONSTRAINT ck_mdo_role CHECK (object_role IN ('original','thumb','medium')),
+CONSTRAINT ck_mdo_store CHECK (store_kind IN ('local','s3')),
+CONSTRAINT ck_mdo_identity CHECK (identity_kind IN ('s3-version','fenced-sha256')),
+CONSTRAINT ck_mdo_state CHECK (state IN ('pending','claimed','held','done'))
+)`
+      },
+      {
+        "id": "b13-idx-media-delete-retry",
+        "kind": "index",
+        "name": "IDX_MEDIA_DELETE_RETRY",
+        "sql": `CREATE INDEX idx_media_delete_retry ON n_media_delete_outbox (state, next_attempt_at)`
+      }
+    ]
   }
 ];
 definitions.find(feature => feature.id === 'moderation').steps.push(...moderationSettings.map(setting => ({

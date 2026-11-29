@@ -2,23 +2,23 @@
   "schemaVersion": 2,
   "authority": "Nuxt doc/v2.openapi.json",
   "contractVersion": "2.0.0",
-  "revision": "2026-11-29-b1-2-unread-summary-r2",
+  "revision": "2026-11-29-b1-3-media-multipart-r1",
   "normalization": "UTF-8 without BOM; LF. SHA-256 and Git blob identify exact snapshot bytes.",
   "source": {
     "project": "nuxt",
-    "branch": "draft/b12-unread-summary",
-    "commit": "3814215462aa356bba5513dc03841129867dbd6b"
+    "branch": "draft/b13-media-multipart",
+    "commit": "78aca94ce9b057a691be10eeb4a20590e285d73a"
   },
   "files": [
     {
       "path": "v2.openapi.json",
       "sourcePath": "doc/v2.openapi.json",
-      "sha256": "99baccf761dce723e18335d90d40dc61ee6c1d04274fbdbaa267ef70d90d308c",
-      "gitBlob": "21d93a503853c9b9743b078123a13a4ea960e0f1",
+      "sha256": "0718ee71ac52f3635318acd6b97266c016a0f6275c84a70224ec8f804c0c4824",
+      "gitBlob": "fd2804bad3b640f3b3a18f2e8b75406be75ce389",
       "committedSource": {
-        "commit": "3814215462aa356bba5513dc03841129867dbd6b",
-        "gitBlob": "21d93a503853c9b9743b078123a13a4ea960e0f1",
-        "sha256": "99baccf761dce723e18335d90d40dc61ee6c1d04274fbdbaa267ef70d90d308c"
+        "commit": "78aca94ce9b057a691be10eeb4a20590e285d73a",
+        "gitBlob": "fd2804bad3b640f3b3a18f2e8b75406be75ce389",
+        "sha256": "0718ee71ac52f3635318acd6b97266c016a0f6275c84a70224ec8f804c0c4824"
       },
       "differsFromCommittedSource": false
     },
@@ -28,7 +28,7 @@
       "sha256": "eee953ed96ddb7db9f36871362b81527dc31456fe5ef7b13ad73b27eacd2aa1f",
       "gitBlob": "b423b7a4c7fb274e888ae4b8f7ac7560259c4f7c",
       "committedSource": {
-        "commit": "3814215462aa356bba5513dc03841129867dbd6b",
+        "commit": "78aca94ce9b057a691be10eeb4a20590e285d73a",
         "gitBlob": "b423b7a4c7fb274e888ae4b8f7ac7560259c4f7c",
         "sha256": "eee953ed96ddb7db9f36871362b81527dc31456fe5ef7b13ad73b27eacd2aa1f"
       },
