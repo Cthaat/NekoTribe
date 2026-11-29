@@ -125,6 +125,7 @@ fn native_router(
             axum_middleware::from_fn_with_state(options.cors.clone(), sessions::cors_middleware),
         ),
     )
+    .layer(axum::Extension(pool.clone()))
     .layer(axum::Extension(options.local_storage.clone()))
     .layer(axum::Extension(crate::auth::otp_send_limit::OtpSendLimit(otp_limiter.clone())))
     .layer(axum::Extension(crate::auth::otp_attempt_limit::OtpAttemptLimit(otp_limiter)))
