@@ -106,7 +106,7 @@ func (s OracleSessions) InsertUpload(ctx context.Context, u uploadSession) (bool
 	if e != nil {
 		return true, e
 	}
-	_, e = tx.ExecContext(ctx, `INSERT INTO n_media_upload_sessions(upload_id,owner_id,media_id,access_scope,file_name,mime_type,expected_size,expected_sha256,alt_text,description,store_id,staging_key,provider_upload_id,state,expires_at) VALUES(:id,:owner,:media,:scope,:name,:mime,:size,:digest,:alt,:description,:store,:stage,:provider,'open',TO_TIMESTAMP(:expiry,'YYYY-MM-DD"T"HH24:MI:SS'))`,
+	_, e = tx.ExecContext(ctx, `INSERT INTO n_media_upload_sessions(upload_id,owner_id,media_id,access_scope,file_name,mime_type,expected_size,expected_sha256,alt_text,description,store_id,staging_key,provider_upload_id,state,expires_at) VALUES(:id,:owner,:media,:access_scope,:file_name,:mime,:file_size,:digest,:alt,:description,:store,:stage,:provider,'open',TO_TIMESTAMP(:expiry,'YYYY-MM-DD"T"HH24:MI:SS'))`,
 		u.ID, u.Owner, u.MediaID, u.Scope, u.Name, u.MIME, u.Size, u.Digest, u.Alt, u.Description, u.Store, u.Stage, u.Provider, u.Expires.UTC().Format("2006-01-02T15:04:05"))
 	if e != nil {
 		return tx.Rollback() == nil, e
