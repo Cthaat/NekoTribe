@@ -79,7 +79,7 @@ export async function verifiedObjects(s:Session,dir:string,recovery:boolean,chec
   if(['zip','docx','xlsx','pptx','odt','ods','odp'].includes(detected.ext)) await verifyZip(source,detected.ext);
   const metadata=await readManagedMediaMetadata(source,type.mediaType,type.mimeType);
   const preview=s.scope==='public' && ['image/png','image/jpeg'].includes(type.mimeType)
-    ? await renderPreviews(source,dir).catch(()=>null) : null;
+    ? await renderPreviews(source,dir) : null;
   await checkEpoch();
   await signedWrite(s,keys.original,'original',source,type.mimeType,dir);
   if(preview) {

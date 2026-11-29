@@ -13,7 +13,14 @@ export * from './server/storage/multipart-zip'; export * from './server/storage/
   resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'cjs',packages:'external',write:false});
 const mod={exports:{}};
 new Function('module','exports','require',source.outputFiles[0].text)(mod,mod.exports,require);
-const { renderPreviews, uploadKeys, verifyZip, InvalidMedia }=mod.exports;
+const { renderPreviews, uploadKeys, verifyZip, InvalidMedia, element }=mod.exports;
+
+test('provider ETag character references are decoded once with XML 1.0 validation',()=>{
+  const etag = text => element('<ETag>'+text+'</ETag>', 'ETag');
+  assert.equal(etag('&#34;a&amp;b&#x22;'),'"a&b"');
+  assert.equal(etag('&amp;#34;'),'&#34;');
+  for (const invalid of ['&#0;','&#xD800;','&#x110000;','&unknown;','&#x;']) assert.throws(()=>etag(invalid));
+});
 
 test('R2 fixed final and quarantine identities in every scope',()=>{
   const id='123e4567-e89b-42d3-a456-426614174000';
@@ -30,6 +37,7 @@ test('public black PNG produces the exact 4x3 hash and both JPEG sizes',async()=
     const png=join(dir,'source.png');
     await sharp({create:{width:1600,height:800,channels:3,background:'black'}}).png().toFile(png);
     const data=await renderPreviews(png,dir);
+    await assert.rejects(renderPreviews(png,join(dir,'missing')), error => error.statusCode === 503);
     assert.equal(data.blurhash,'L00000fQfQfQfQfQfQfQfQfQfQfQ');
     for(const [key,w,h] of [['thumb',320,160],['medium',1280,640]]) {
       const meta=await sharp(data[key]).metadata();
@@ -42,6 +50,10 @@ test('frozen ZIP directory samples allow approved subtypes and reject JAR or tru
   const {cases}=JSON.parse(await readFile(new URL('../specifications/scenarios/media-container-samples.json',import.meta.url),'utf8'));
   const dir=await mkdtemp(join(tmpdir(),'b13-zip-'));
   try {
+    const fixture=cases.find(v=>v.id==='large-png');
+    const png=join(dir,'classification-only.png');
+    await writeFile(png,Buffer.from(fixture.base64,'base64'));
+    assert.equal(await renderPreviews(png,dir),null);
     for (const sample of cases.filter(v=>['zip','docx','odt','jar'].includes(v.expected.ext))) {
       const path=join(dir,sample.id);
       const bytes=Buffer.from(sample.base64,'base64');

@@ -101,6 +101,13 @@ export async function completeUpload(db:oracledb.Connection,owner:number,body:Re
   } catch(err) {
     if(commitAttempted) {console.warn('multipart commit requires reconciliation',{id,epoch}); return unavailable();}
     await db.rollback();
+    // A takeover inherits the bound receipt even after session expiry. Leave
+    // it verifying and make the same receipt eligible for another CAS claim.
+    if (recovering && err instanceof InventoryConflict) {
+      await v2Execute(db,`UPDATE n_media_upload_sessions SET lease_until=${utc}
+        WHERE ${fence} AND lease_until>${utc}`,gate);
+      return v2Conflict();
+    }
     if(err instanceof InvalidMedia || err instanceof InventoryConflict) {
       const next=err instanceof InvalidMedia?'rejected':'open';
       const changed=await v2Execute(db,`UPDATE n_media_upload_sessions SET state=:next,receipt_sha256=NULL,lease_until=NULL

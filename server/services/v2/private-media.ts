@@ -21,7 +21,9 @@ async function authorizedStorageKey(event: H3Event, viewerId: number, mediaId: n
       row = await readPrivateMediaAccess(connection,viewerId,mediaId);
       if (typeof row?.STORAGE_KEY==='string' && /^private\/(?:post|chat)\/b13\/v1\//.test(row.STORAGE_KEY)) {
         const {publishedType}=await import('./multipart-read');
-        mime=await publishedType(connection,row.STORAGE_KEY);
+        const scope=row.ACCESS_SCOPE;
+        if (scope!=='chat' && scope!=='post') throw new StorageHttpError(503,'媒体存储暂不可用');
+        mime=await publishedType(connection,row.STORAGE_KEY,{mediaId,scope});
       }
     } finally {
       await connection.close();
