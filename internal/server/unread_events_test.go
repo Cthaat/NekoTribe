@@ -1,6 +1,35 @@
 package server
 
-import "testing"
+import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
+	"strings"
+	"testing"
+)
+
+type unreadHintRecorder []int64
+
+func (h *unreadHintRecorder) publishUnread(_ context.Context, ids ...int64) error {
+	*h = append(*h, ids...)
+	return nil
+}
+
+func TestUnreadChannelRecipientBind(t *testing.T) {
+	state := &driverState{queryRows: map[string]driver.Value{unreadChannelRecipients: int64(42)}}
+	db := sql.OpenDB(testConnector{state})
+	defer db.Close()
+	var delivered unreadHintRecorder
+	ctx := context.WithValue(context.Background(), unreadPublisherKey{}, unreadChanges{publisher: &delivered})
+	OracleSessions{db}.unreadChannelChanged(ctx, 17)
+	if len(state.args) != 1 || state.args[0].Name != "channel_id" || state.args[0].Value != int64(17) ||
+		!strings.Contains(state.sql, "c.channel_id=:"+state.args[0].Name+" ") {
+		t.Fatal("channel recipients query and named argument disagree")
+	}
+	if len(delivered) != 1 || delivered[0] != 42 {
+		t.Fatal("channel recipient missed owner hint")
+	}
+}
 
 func TestUnreadHintScopeAndWire(t *testing.T) {
 	const own = "ws:user:42"

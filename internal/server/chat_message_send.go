@@ -129,7 +129,7 @@ func (s OracleSessions) SendChatMessage(ctx context.Context, user, channel int64
 	if err != nil || tx.Commit() != nil {
 		return chatMessage{}, errSessionStore
 	}
-	s.unreadAudience(ctx, unreadChannelRecipients, channelBind)
+	s.unreadChannelChanged(ctx, channel)
 	return message, nil
 }
 
