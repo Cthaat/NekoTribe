@@ -15,11 +15,14 @@ import (
 )
 
 type LocalStorageConfig struct {
-	mediaDraft   bool
-	mediaCatalog *schemaCatalog
-	Root         string
-	Unsupported  bool
-	s3           *s3Storage
+	provider, storeID   string
+	credentialExpiry    time.Time
+	credentialExpirySet bool
+	mediaDraft          bool
+	mediaCatalog        *schemaCatalog
+	Root                string
+	Unsupported         bool
+	s3                  *s3Storage
 }
 
 func localStorageConfig(lookup func(string) (string, bool)) LocalStorageConfig {
@@ -35,6 +38,11 @@ func localStorageConfig(lookup func(string) (string, bool)) LocalStorageConfig {
 	if config.mediaDraft {
 		config.mediaCatalog = loadMediaCatalog(get("NEKOTRIBE_MEDIA_CATALOG"))
 	}
+	config.provider = get("STORAGE_TYPE")
+	config.storeID, _ = lookup("STORAGE_S3_STORE_ID")
+	expiry := get("STORAGE_S3_CREDENTIAL_EXPIRES_AT")
+	config.credentialExpirySet = expiry != ""
+	config.credentialExpiry, _ = time.Parse(time.RFC3339, expiry)
 	if get("STORAGE_TYPE") == "s3" {
 		config.s3 = configuredS3(get)
 		config.Unsupported = config.s3 == nil
