@@ -41,33 +41,17 @@ func bookmarkSchemaReady(ctx context.Context, q schemaQueryer) error {
 	return nil
 }
 
-const bookmarkSchemaPresenceSQL = `SELECT object_name FROM user_objects WHERE object_name IN
-('N_BOOKMARK_COLLECTIONS','N_BOOKMARK_COLLECTION_ITEMS','SEQ_BOOKMARK_COLLECTION_ID',
- 'IDX_BM_COLL_OWNER','IDX_BM_ITEM_OWNER_POST','N_SCHEMA_MIGRATIONS')`
+var bookmarkSchemaPresenceSQL = optionalSchemaPresenceSQL(
+	`'N_BOOKMARK_COLLECTIONS','N_BOOKMARK_COLLECTION_ITEMS','SEQ_BOOKMARK_COLLECTION_ID','IDX_BM_COLL_OWNER','IDX_BM_ITEM_OWNER_POST'`)
 
 // An installed or partially installed feature must never fall back to a
 // primary-only delete. A ledger-only installation also counts as present.
 func bookmarkSchemaAbsent(ctx context.Context, tx *sql.Tx) (bool, error) {
-	if !schemaOwnerMatches(ctx, tx) {
-		return false, errBookmarkSchema
-	}
-	objects, err := schemaRows(ctx, tx, bookmarkSchemaPresenceSQL)
+	objects, recorded, err := optionalSchemaPresence(ctx, tx, bookmarkSchemaPresenceSQL, "t28-%")
 	if err != nil {
 		return false, errBookmarkSchema
 	}
-	if len(objects) == 0 {
-		return true, nil
-	}
-	if len(objects) != 1 || schemaText(objects[0]["OBJECT_NAME"]) != "N_SCHEMA_MIGRATIONS" {
-		return false, nil
-	}
-	steps, err := schemaRows(ctx, tx, `SELECT step_id FROM n_schema_migrations WHERE step_id IN (
-'t28-bookmark-collections','t28-bookmark-collection-items','t28-bookmark-collection-sequence',
-'t28-bm-coll-owner-idx','t28-bm-item-owner-post-idx')`)
-	if err != nil {
-		return false, errBookmarkSchema
-	}
-	return len(steps) == 0, nil
+	return len(objects) == 0 && !recorded, nil
 }
 
 func matchingBookmarkStep(ctx context.Context, id, checksum string) bool {
