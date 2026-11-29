@@ -1,0 +1,1067 @@
+{
+  "bookmark": [
+    {
+      "id": "crud-limits-and-uniqueness",
+      "steps": "本人建立、改名/排序/样式再删除，另一账号重名控制。预置49/50边界，同账号重复、超限及三类非法输入。验证另一账号不受影响。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "crud",
+          "expected": [
+            200,
+            200,
+            200,
+            200
+          ]
+        },
+        {
+          "source": "http",
+          "key": "conflicts",
+          "expected": [
+            40901,
+            40901
+          ]
+        },
+        {
+          "source": "http",
+          "key": "invalid",
+          "expected": [
+            40001,
+            40001,
+            40001
+          ]
+        },
+        {
+          "source": "oracle",
+          "key": "accountCountsAfterBoundary",
+          "expected": [
+            50,
+            1
+          ]
+        },
+        {
+          "source": "oracle",
+          "key": "foreignRowsChanged",
+          "expected": 0
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "many-to-many-and-auto-bookmark",
+      "steps": "预置可见未收藏帖，放进两个本人合集。再尝试他人合集、已删及隐藏帖，查看 post_id 的 contains_post。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "attachAndDenials",
+          "expected": [
+            200,
+            200,
+            40401,
+            40401,
+            40401
+          ]
+        },
+        {
+          "source": "http",
+          "key": "contains",
+          "expected": [
+            true,
+            true,
+            false
+          ]
+        },
+        {
+          "source": "oracle",
+          "key": "primaryAndMappingCounts",
+          "expected": [
+            1,
+            2
+          ]
+        },
+        {
+          "source": "dml",
+          "key": "deniedBusinessDml",
+          "expected": 0
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "delete-collection-vs-unbookmark-cascade",
+      "steps": "同帖一主行两映射。先删一个合集，主收藏保留；后取消收藏，主行和剩余映射同事务删除。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "deleteCodes",
+          "expected": [
+            200,
+            200
+          ]
+        },
+        {
+          "source": "oracle",
+          "key": "afterCollectionDelete",
+          "expected": [
+            1,
+            1
+          ]
+        },
+        {
+          "source": "oracle",
+          "key": "afterUnbookmark",
+          "expected": [
+            0,
+            0
+          ]
+        },
+        {
+          "source": "dml",
+          "key": "unbookmarkCommitCount",
+          "expected": 1
+        },
+        {
+          "source": "dml",
+          "key": "unbookmarkTables",
+          "expected": [
+            "N_BOOKMARK_COLLECTION_ITEMS",
+            "N_POST_BOOKMARKS"
+          ]
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "bookmark-list-collection-filter-and-readiness",
+      "steps": "就绪实例比较未筛、指定合集、未归类、非法值和外人合集。单独实例移除 T28，原未筛仍读，新路径和筛选 503。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "readyResults",
+          "expected": [
+            200,
+            200,
+            200,
+            40001,
+            40401,
+            40401
+          ]
+        },
+        {
+          "source": "http",
+          "key": "absentResults",
+          "expected": [
+            200,
+            50301,
+            50301
+          ]
+        },
+        {
+          "source": "dml",
+          "key": "businessDml",
+          "expected": 0
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "authentication-and-transfer-limit",
+      "steps": "使用缺失及真实撤销会话，另由隔离限流夹具耗尽该请求档。使用请求关联 DML 观察。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "codes",
+          "expected": [
+            40101,
+            40101,
+            42901
+          ]
+        },
+        {
+          "source": "http",
+          "key": "limitedHeaders",
+          "expected": [
+            "ratelimit-limit",
+            "ratelimit-remaining",
+            "ratelimit-reset",
+            "retry-after"
+          ]
+        },
+        {
+          "source": "dml",
+          "key": "businessDml",
+          "expected": 0
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "concurrent-assignment-and-unbookmark",
+      "steps": "同账号两个事务在 Oracle 同一 N_USERS 行实握锁。分别固定两种提交顺序，第三试次在一次 DML 后强制回滚。",
+      "checks": [
+        {
+          "source": "control",
+          "key": "commitOrders",
+          "expected": [
+            [
+              "attach",
+              "unbookmark"
+            ],
+            [
+              "unbookmark",
+              "attach"
+            ]
+          ]
+        },
+        {
+          "source": "oracle",
+          "key": "afterOrders",
+          "expected": [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              1
+            ]
+          ]
+        },
+        {
+          "source": "dml",
+          "key": "sharedOwnerLockObserved",
+          "expected": true
+        },
+        {
+          "source": "dml",
+          "key": "rolledBackTransactions",
+          "expected": 1
+        },
+        {
+          "source": "oracle",
+          "key": "rollbackKeptRows",
+          "expected": true
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "visibility-changes-after-assignment",
+      "steps": "分别移除关注、拉黑、软删，重查列表与指定帖。另取 N_GROUP_POSTS 独立无碰撞 ID，禁止归类。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "afterChanges",
+          "expected": [
+            [
+              0,
+              false,
+              0
+            ],
+            [
+              0,
+              false,
+              0
+            ],
+            [
+              0,
+              false,
+              0
+            ]
+          ]
+        },
+        {
+          "source": "http",
+          "key": "groupOnlyCode",
+          "expected": 40401
+        },
+        {
+          "source": "dml",
+          "key": "deniedAssignmentDml",
+          "expected": 0
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "legacy-unbookmark-schema-boundary",
+      "steps": "准备完全缺席、部分、同名本地对象、PUBLIC 同义词和不可确认账本五个隔离态。另测 ready 可见无主书签和撤权/删帖。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "schemaStates",
+          "expected": [
+            200,
+            50301,
+            50301,
+            50301,
+            50301
+          ]
+        },
+        {
+          "source": "http",
+          "key": "readyNoopAndDenied",
+          "expected": [
+            200,
+            40401,
+            40401
+          ]
+        },
+        {
+          "source": "oracle",
+          "key": "readyNoopMappings",
+          "expected": 0
+        },
+        {
+          "source": "dml",
+          "key": "invalidStateOrHiddenDml",
+          "expected": 0
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "filtered-pagination-and-invalid-key",
+      "steps": "保留 q、sort、timeline、分数页，对未筛/未归类/指定合集逐页从独立可见关系取预期，另测重复键和非 ASCII/非正输入。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "validKinds",
+          "expected": [
+            200,
+            200,
+            200
+          ]
+        },
+        {
+          "source": "http",
+          "key": "malformedCodes",
+          "expected": [
+            40001,
+            40001,
+            40001
+          ]
+        },
+        {
+          "source": "oracle",
+          "key": "matchedVisibleRowsAndTotal",
+          "expected": true
+        },
+        {
+          "source": "http",
+          "key": "hasNextUsesFilteredTotal",
+          "expected": true
+        },
+        {
+          "source": "http",
+          "key": "decimalPagingPreserved",
+          "expected": true
+        },
+        {
+          "source": "dml",
+          "key": "businessDml",
+          "expected": 0
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "hidden-detach-and-rollout",
+      "steps": "隐藏和已无映射同形回执，保留主收藏。混跑旧写端隔离时拒绝归类写；三端库存及同账号锁合格后显式开启。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "detachCodes",
+          "expected": [
+            200,
+            200
+          ]
+        },
+        {
+          "source": "http",
+          "key": "detachShapes",
+          "expected": [
+            [
+              "collection_id",
+              "in_collection",
+              "post_id"
+            ],
+            [
+              "collection_id",
+              "in_collection",
+              "post_id"
+            ]
+          ]
+        },
+        {
+          "source": "oracle",
+          "key": "afterDetach",
+          "expected": [
+            1,
+            0
+          ]
+        },
+        {
+          "source": "control",
+          "key": "oldWriterIsolationProven",
+          "expected": true
+        },
+        {
+          "source": "dml",
+          "key": "prematureMembershipDml",
+          "expected": 0
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "single-post-assignment-boundary",
+      "steps": "两帖分别单请求。对每帖重复 PUT/DELETE，另在第二帖操作故障时观察第一帖保持首个提交。检查冻结操作清单。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "repeatCodes",
+          "expected": [
+            200,
+            200,
+            200,
+            200
+          ]
+        },
+        {
+          "source": "dml",
+          "key": "crossPostTransactionCount",
+          "expected": 0
+        },
+        {
+          "source": "oracle",
+          "key": "firstCommitSurvivesSecondFailure",
+          "expected": true
+        },
+        {
+          "source": "control",
+          "key": "publishedBulkOperations",
+          "expected": 0
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        }
+      ]
+    }
+  ],
+  "history": [
+    {
+      "id": "reader-matrix",
+      "steps": "作者、同范围审核员、异范围审核员、无关读者、匿名、撤销 token 六类；校验成功/业务错误封套及私有缓存。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "codes",
+          "expected": [
+            200,
+            200,
+            40401,
+            40401,
+            40101,
+            40101
+          ]
+        },
+        {
+          "source": "http",
+          "key": "deniedHistoryRows",
+          "expected": 0
+        },
+        {
+          "source": "http",
+          "key": "privateNoStoreAll",
+          "expected": true
+        },
+        {
+          "source": "dml",
+          "key": "businessDml",
+          "expected": 0
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "revoked-next-page",
+      "steps": "保留首个分页边界，分别隐藏、软删、撤派、关闭案件和名单撤权后二次 GET。单列池等待时轮换和 ACL 后至输出前本人/无关轮换，新请求不替代在途结果。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "oldPageCodes",
+          "expected": [
+            40401,
+            40401,
+            40401,
+            40401,
+            40401
+          ]
+        },
+        {
+          "source": "http",
+          "key": "afterPoolWaitRevokedCode",
+          "expected": 40401
+        },
+        {
+          "source": "http",
+          "key": "staleCacheHits",
+          "expected": 0
+        },
+        {
+          "source": "control",
+          "key": "inFlightSelfAndUnrelatedRecorded",
+          "expected": true
+        },
+        {
+          "source": "dml",
+          "key": "businessDml",
+          "expected": 0
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "ordinary-post-scope",
+      "steps": "选择组帖独立 ID、普通帖不存在及其他 N_POSTS 非普通子类型，验证无群历史读取。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "codes",
+          "expected": [
+            40401,
+            40401,
+            40401
+          ]
+        },
+        {
+          "source": "dml",
+          "key": "groupHistoryQueries",
+          "expected": 0
+        },
+        {
+          "source": "dml",
+          "key": "businessDml",
+          "expected": 0
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "descending-continuation",
+      "steps": "标定四修订，第一页取2。在翻页间通过另一端追加一条较新修订，继续旧边界取余项。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "revisionPages",
+          "expected": [
+            [
+              4,
+              3
+            ],
+            [
+              2,
+              1
+            ]
+          ]
+        },
+        {
+          "source": "http",
+          "key": "nextBefore",
+          "expected": [
+            3,
+            null
+          ]
+        },
+        {
+          "source": "http",
+          "key": "hasNext",
+          "expected": [
+            true,
+            false
+          ]
+        },
+        {
+          "source": "dml",
+          "key": "readBusinessDml",
+          "expected": 0
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "full-lob-and-markdown",
+      "steps": "旧/新正文在字节和字符4000以后才不同。两次有效改写及显式清除 Markdown。独立 Oracle 读完整 LOB，核长度和 SHA-256，逐页验证无 actor 字段。",
+      "checks": [
+        {
+          "source": "oracle",
+          "key": "matchedFullPriorLobEachEdit",
+          "expected": true
+        },
+        {
+          "source": "oracle",
+          "key": "monotonicRevisionNos",
+          "expected": [
+            1,
+            2,
+            3
+          ]
+        },
+        {
+          "source": "http",
+          "key": "markdownClearedOnPost",
+          "expected": true
+        },
+        {
+          "source": "http",
+          "key": "actorMetadataFields",
+          "expected": 0
+        },
+        {
+          "source": "dml",
+          "key": "sameCommitForBodyAndArchive",
+          "expected": true
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "no-op-rollback-and-race",
+      "steps": "相同正文、只改附件、后置故障分别测试；再让两次真实编辑在相同帖行锁串行提交。",
+      "checks": [
+        {
+          "source": "oracle",
+          "key": "historyDeltaNoopAttachmentRollback",
+          "expected": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "source": "dml",
+          "key": "rollbackAfterArchiveDml",
+          "expected": true
+        },
+        {
+          "source": "oracle",
+          "key": "rollbackRestoredCounterAndBody",
+          "expected": true
+        },
+        {
+          "source": "dml",
+          "key": "sharedPostRowLock",
+          "expected": true
+        },
+        {
+          "source": "oracle",
+          "key": "racingEditsPreserveEachPredecessor",
+          "expected": true
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        },
+        {
+          "source": "http",
+          "key": "noopAttachmentRaceCodes",
+          "expected": [
+            200,
+            200,
+            200,
+            200
+          ]
+        },
+        {
+          "source": "http",
+          "key": "rollbackRequestRefused",
+          "expected": true
+        }
+      ]
+    },
+    {
+      "id": "retention-utc-edge",
+      "steps": "真实两种 SESSIONTIMEZONE 连接，用同一读事务首个 ACL 的 Oracle UTC 和列精度构造 90 天前后/等点。通过原清理入口两次，再编辑。",
+      "checks": [
+        {
+          "source": "control",
+          "key": "differentSessionTimezones",
+          "expected": true
+        },
+        {
+          "source": "oracle",
+          "key": "observedAges",
+          "expected": [
+            "younger",
+            "exactly",
+            "older"
+          ]
+        },
+        {
+          "source": "http",
+          "key": "visibleByAge",
+          "expected": [
+            true,
+            false,
+            false
+          ]
+        },
+        {
+          "source": "admin",
+          "key": "purgeDeleted",
+          "expected": [
+            2,
+            0
+          ]
+        },
+        {
+          "source": "oracle",
+          "key": "counterAfterPurgeAndEditMonotonic",
+          "expected": true
+        },
+        {
+          "source": "dml",
+          "key": "readBusinessDml",
+          "expected": 0
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        },
+        {
+          "source": "http",
+          "key": "afterPurgeHttpCodes",
+          "expected": [
+            200,
+            200
+          ]
+        }
+      ]
+    },
+    {
+      "id": "synchronous-erasure",
+      "steps": "管理员获准在隔离库调实际维护入口。硬删、保留帖擦除、首个 DELETE 后故障回滚、普通写并发分别独立试次。",
+      "checks": [
+        {
+          "source": "admin",
+          "key": "approvedLocalEntryObserved",
+          "expected": true
+        },
+        {
+          "source": "oracle",
+          "key": "hardDeleteHistoryRows",
+          "expected": 0
+        },
+        {
+          "source": "oracle",
+          "key": "erasureHistoryMarkdownCounts",
+          "expected": [
+            0,
+            0
+          ]
+        },
+        {
+          "source": "oracle",
+          "key": "erasurePreservedPostAndSequence",
+          "expected": true
+        },
+        {
+          "source": "oracle",
+          "key": "rollbackRestoredPostMarkdownHistory",
+          "expected": true
+        },
+        {
+          "source": "dml",
+          "key": "orderedByPostRowLock",
+          "expected": true
+        },
+        {
+          "source": "oracle",
+          "key": "erasedValueRearchived",
+          "expected": false
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "readiness-and-rollout",
+      "steps": "分别测试默认关闭及 T13/T28/T25 形态。T25 分确认 absent、完好、已记账缺表、同名别名；显式安装和二次计划由 DBA 单独观察。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "historyWithIncompleteSchema",
+          "expected": [
+            50301,
+            50301,
+            50301
+          ]
+        },
+        {
+          "source": "http",
+          "key": "t25ArchiveStates",
+          "expected": [
+            200,
+            200,
+            50301,
+            50301
+          ]
+        },
+        {
+          "source": "dml",
+          "key": "rejectedBusinessDml",
+          "expected": 0
+        },
+        {
+          "source": "http",
+          "key": "legacyDefaultWorks",
+          "expected": true
+        },
+        {
+          "source": "admin",
+          "key": "migrationFirstAndSecondB21Steps",
+          "expected": [
+            8,
+            0
+          ]
+        },
+        {
+          "source": "control",
+          "key": "allWritersReadyBeforeEnable",
+          "expected": true
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "invalid-query",
+      "steps": "非空有效身份下测重复游标、未知键、前导零、超过安全范围的 ID、limit=51。隔离限流控制且回执私有。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "invalidCodes",
+          "expected": [
+            40001,
+            40001,
+            40001,
+            40001,
+            40001
+          ]
+        },
+        {
+          "source": "http",
+          "key": "throttledCode",
+          "expected": 42901
+        },
+        {
+          "source": "http",
+          "key": "privateNoStoreAll",
+          "expected": true
+        },
+        {
+          "source": "http",
+          "key": "limitedHeaders",
+          "expected": [
+            "ratelimit-limit",
+            "ratelimit-remaining",
+            "ratelimit-reset",
+            "retry-after"
+          ]
+        },
+        {
+          "source": "dml",
+          "key": "businessDml",
+          "expected": 0
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        }
+      ]
+    }
+  ],
+  "interop": [
+    {
+      "id": "bookmark-writer-reader-pair",
+      "steps": "在来源端 PUT 后由目标端读取，再由目标端取消收藏并在来源端复核。两端使用同一 Oracle，交叉执行两种锁顺序。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "attachReadUnbookmarkRead",
+          "expected": [
+            200,
+            200,
+            200,
+            200
+          ]
+        },
+        {
+          "source": "http",
+          "key": "membershipReadbackMatches",
+          "expected": true
+        },
+        {
+          "source": "oracle",
+          "key": "primaryMappingsBeforeAndAfter",
+          "expected": [
+            [
+              1,
+              1
+            ],
+            [
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "source": "control",
+          "key": "commitOrders",
+          "expected": [
+            [
+              "attach",
+              "unbookmark"
+            ],
+            [
+              "unbookmark",
+              "attach"
+            ]
+          ]
+        },
+        {
+          "source": "dml",
+          "key": "sharedOwnerLockObserved",
+          "expected": true
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "revision-writer-reader-pair",
+      "steps": "来源端以长正文及 Markdown 做两次更新，目标端以作者和分派审核人翻页。撤派后旧页需拒绝且原同事务证据可关联。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "writesAndReads",
+          "expected": [
+            200,
+            200,
+            200,
+            200,
+            40401
+          ]
+        },
+        {
+          "source": "http",
+          "key": "revisionPagesMatch",
+          "expected": true
+        },
+        {
+          "source": "oracle",
+          "key": "matchedFullPriorLobEachEdit",
+          "expected": true
+        },
+        {
+          "source": "oracle",
+          "key": "monotonicRevisionNos",
+          "expected": [
+            1,
+            2
+          ]
+        },
+        {
+          "source": "dml",
+          "key": "sameCommitForBodyAndArchive",
+          "expected": true
+        },
+        {
+          "source": "dml",
+          "key": "readBusinessDml",
+          "expected": 0
+        },
+        {
+          "source": "dml",
+          "key": "requestDdl",
+          "expected": 0
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "formal": {
+    "heads": {
+      "nuxt": "a14069d827c8b11bbc89db141f8d05907667b2ee",
+      "go": "b76b612ba839f761ca3b4b945ffce1925fb82ed5",
+      "rust": "e7d37fc850615f9edf01f59f667e4f88318d3f6d",
+      "flutter": "91648270955e94d9072c9240dfbe8f71693573ca"
+    },
+    "contracts": {
+      "scope": "workspace",
+      "rc": 0,
+      "operations": 225,
+      "explicitRoutes": 222,
+      "schemaGaps": 0
+    },
+    "parity": {
+      "scope": "workspace",
+      "rc": 0,
+      "operations": 225,
+      "features": 148,
+      "sourceAudits": 135,
+      "sharedFiles": 401
+    }
+  },
+  "inventory": [
+    {
+      "pr": 195,
+      "head": "9258ffb6032b8a9cbb2cacac039799c3a395d74a",
+      "businessHead": "50b06d331544cdcd0e357180d39633e4da593210",
+      "managedSources": 464,
+      "audits": 147
+    },
+    {
+      "pr": 196,
+      "head": "fa07e1004d072a62b0b76974495518c25364793b",
+      "businessHead": "08fe50d1aa7ff9206531f35f570ecf2fb09cea09",
+      "managedSources": 467,
+      "audits": 150
+    }
+  ],
+  "localInventoryGate": {
+    "scope": "Nuxt-only",
+    "contractsRc": 0,
+    "parityRc": 0,
+    "operations": 225
+  },
+  "github": {
+    "inventoryPrRuns": {
+      "195": 0,
+      "196": 0
+    },
+    "workflowPullRequestBase": "master",
+    "checkedBusinessBases": [
+      "e4179d95480badccb4f87533aad93525e7875176",
+      "9258ffb6032b8a9cbb2cacac039799c3a395d74a"
+    ],
+    "sampleFormalContractJob": "https://github.com/Cthaat/NekoTribe/actions/runs/46253635313/job/141317249790",
+    "nuxt196Preview": {
+      "state": "FAILURE",
+      "reason": "build-rate-limit",
+      "applicationChecks": false
+    }
+  },
+  "explicit": {
+    "authority": "037a5dc68c1a182f7186317b6c7d6aa91ca18c32",
+    "operations": 232,
+    "nuxtCandidate": "fa07e1004d072a62b0b76974495518c25364793b",
+    "nativeOptInRouteKeysPresent": 7,
+    "strictContractsRc": 1,
+    "firstError": "Documented operation has no explicit source route: GET /api/v2/users/me/bookmark-collections",
+    "note": "The actual Nitro handlers are outside the default server/api/v2 discovery. Candidate enabling and the lockfile/Oracle runtime have no execution evidence.",
+    "routes": {
+      "GET /api/v2/users/me/bookmark-collections": {
+        "nitroHandler": "server/handlers/bookmark-collections/list.get.ts",
+        "gitBlob": "30cb557b948dbd0d0223203c79d0712294623c46",
+        "xImplementationSource": "server/api/v2/users/me/bookmark-collections/index.get.ts"
+      },
+      "POST /api/v2/users/me/bookmark-collections": {
+        "nitroHandler": "server/handlers/bookmark-collections/create.post.ts",
+        "gitBlob": "69c66312d1c04edb106c5c6f54a89b27b51d4652",
+        "xImplementationSource": "server/api/v2/users/me/bookmark-collections/index.post.ts"
+      },
+      "PATCH /api/v2/users/me/bookmark-collections/{id}": {
+        "nitroHandler": "server/handlers/bookmark-collections/update.patch.ts",
+        "gitBlob": "bc8e1b2eff3e71accedb7ca6c8673d67a476d485",
+        "xImplementationSource": "server/api/v2/users/me/bookmark-collections/[id].patch.ts"
+      },
+      "DELETE /api/v2/users/me/bookmark-collections/{id}": {
+        "nitroHandler": "server/handlers/bookmark-collections/delete.delete.ts",
+        "gitBlob": "0912df716e39489558486edba55e74931ff59a82",
+        "xImplementationSource": "server/api/v2/users/me/bookmark-collections/[id].delete.ts"
+      },
+      "PUT /api/v2/posts/{id}/bookmark-collections/{collection_id}": {
+        "nitroHandler": "server/handlers/bookmark-collections/item.put.ts",
+        "gitBlob": "be211c5716f55903a3d2bf07765a33cd0c26ba7e",
+        "xImplementationSource": "server/api/v2/posts/[id]/bookmark-collections/[collection_id].put.ts"
+      },
+      "DELETE /api/v2/posts/{id}/bookmark-collections/{collection_id}": {
+        "nitroHandler": "server/handlers/bookmark-collections/item.delete.ts",
+        "gitBlob": "d5c9e9e0d78366be947a89fe50012e07c8968fb1",
+        "xImplementationSource": "server/api/v2/posts/[id]/bookmark-collections/[collection_id].delete.ts"
+      },
+      "GET /api/v2/posts/{id}/revisions": {
+        "nitroHandler": "server/handlers/post-revisions/list.get.ts",
+        "gitBlob": "cc45f5a3b9a1cfc9e358046e2332b18ad15e3e65",
+        "xImplementationSource": null
+      }
+    }
+  }
+}

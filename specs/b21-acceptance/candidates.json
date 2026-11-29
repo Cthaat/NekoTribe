@@ -1,0 +1,186 @@
+{
+  "status": "frozen",
+  "authority": {
+    "pr": 185,
+    "head": "037a5dc68c1a182f7186317b6c7d6aa91ca18c32",
+    "basePr": 184,
+    "baseHead": "407835a9ed296ee8c4c059bc784a98f9be629ca9",
+    "tree": "86dcd38fa3960959aa75810cba35ae6a69976f01",
+    "artifacts": {
+      "doc/v2.openapi.json": "db70871a9687172d14c683929dda449a1222fa90e88174d8c0154dda690c4152",
+      "doc/contracts.manifest.json": "79a3fa087264a5f728132711f4ddeb5044d4eae03553aef5ccf5a574982f64fc",
+      "specifications/parity.json": "5fd032de0e0a25d19453731907e3c3fa50f58e58bb3c4091e60fdc420b6a2e94",
+      "specifications/scenarios/bookmark-collections.json": "fda416f0e74c1bd53f99eefb487854fb2f79e577b641e98cf4e16adf6495452e",
+      "specifications/scenarios/post-revisions.json": "28e630ff204b371008d12279dcc791bb0c3b2204a6e6d30b3ea7bd5972046869",
+      "specifications/requirements/bookmark-collections.md": "25dcd1f1a31579d8b4d3e33ae9a46b1ff1e13ba4e677fe220f32626ea433ced1",
+      "specifications/requirements/post-revisions.md": "3acd8986a7ce3bbb21f1e217f20e2809ef3b9742a6af4a25e1360d76d0143635",
+      "specifications/requirements/bookmark-collections-schema-catalog.json": "0b10df70aff9054a179a32d675776377d4a5570ab10c4df07cbf144a582be525",
+      "specifications/requirements/post-revisions-schema-catalog.json": "70c02725476b667e0e8232cbf5966fc40c4657442ddde5486ddef2e433f3e3ad",
+      "server/database/schema-definition.mjs": "d5c0a808e253bb88fc7ed501e7b4ef617ed6bbc06d0c668cab53203dfa303ca6",
+      "server/database/schema.mjs": "9335ded9fb0293c43e44976d36be79b266851e7082f64939666f95e480c7bd3a",
+      "doc/neko_tribe-oracle-v2.sql": "dda990e293bf3686c5947305c03830e756ba6d2a6ae99955a948994aa31aac56",
+      "data/neko_tribe-oracle-v2.sql": "dbe95184d3e5bc68f3076376f7d17d8ae979401ae6ff6c865b3bbcc1c245cc1e"
+    }
+  },
+  "candidates": {
+    "nuxt": {
+      "pr": 196,
+      "head": "fa07e1004d072a62b0b76974495518c25364793b",
+      "tree": "83edee7e5b0d708a17ed58ec8a8bdfabaf454bde",
+      "chain": [
+        {
+          "pr": 186,
+          "head": "cc085b454dd909cf538a1d8cc5be7de3c4d8afab"
+        },
+        {
+          "pr": 188,
+          "head": "e4179d95480badccb4f87533aad93525e7875176"
+        },
+        {
+          "pr": 195,
+          "head": "9258ffb6032b8a9cbb2cacac039799c3a395d74a",
+          "businessHead": "50b06d331544cdcd0e357180d39633e4da593210"
+        },
+        {
+          "pr": 196,
+          "head": "fa07e1004d072a62b0b76974495518c25364793b",
+          "businessHead": "08fe50d1aa7ff9206531f35f570ecf2fb09cea09"
+        }
+      ]
+    },
+    "go": {
+      "pr": 194,
+      "head": "d1004245c9329234699f2d667d49fcceac11f5ae",
+      "tree": "1fedf79aac15a2bc0e7500985631ec3f62534dd2",
+      "chain": [
+        {
+          "pr": 190,
+          "head": "7563dc912b15c8585328781c246ea3ab6b9f4c7d"
+        },
+        {
+          "pr": 191,
+          "head": "86666f533b52ba9b79553e760dc8a2e2668fbf52"
+        },
+        {
+          "pr": 192,
+          "head": "7e16853aaad1ce414bfc0330e444766ea03e1e0d"
+        },
+        {
+          "pr": 193,
+          "head": "73b4133a02009bff5e39d7ce9422cdd382e77eed"
+        },
+        {
+          "pr": 194,
+          "head": "d1004245c9329234699f2d667d49fcceac11f5ae"
+        }
+      ]
+    },
+    "rust": {
+      "pr": 198,
+      "head": "f99621bcf8aad1303ccae06c3f680df4452a62b2",
+      "tree": "4c603f6b55b839f7f2674613440bdb12e582fea4",
+      "chain": [
+        {
+          "pr": 187,
+          "head": "12e52073ccc1615971db628687e8b93866529227"
+        },
+        {
+          "pr": 189,
+          "head": "442c48c0ab1d4d3d4f1d59abafc1cc0478d7e4be"
+        },
+        {
+          "pr": 197,
+          "head": "b3d89deb289a201a6bcf41025de195c78a0ec5fe"
+        },
+        {
+          "pr": 198,
+          "head": "f99621bcf8aad1303ccae06c3f680df4452a62b2"
+        }
+      ]
+    }
+  },
+  "formal": {
+    "nuxt": {
+      "branch": "master",
+      "head": "a14069d827c8b11bbc89db141f8d05907667b2ee",
+      "tree": "471c6b50a9619243e30090160860397060c58276"
+    },
+    "go": {
+      "branch": "codex/go",
+      "head": "b76b612ba839f761ca3b4b945ffce1925fb82ed5",
+      "tree": "0b65281a6a3aa11d8c4195ab7806c56ba8390d03"
+    },
+    "rust": {
+      "branch": "Rust",
+      "head": "e7d37fc850615f9edf01f59f667e4f88318d3f6d",
+      "tree": "4fd78a9d8531f0a6ab4d71b41dea8a926799a423"
+    },
+    "flutter": {
+      "branch": "Flutter",
+      "head": "91648270955e94d9072c9240dfbe8f71693573ca",
+      "tree": "2f7ee900a1bac30dd00676203ef81b2e26a0c098"
+    }
+  },
+  "operationCounts": {
+    "formal": 225,
+    "bookmark": 231,
+    "combined": 232
+  },
+  "drivers": {
+    "history": {
+      "runtime": "python",
+      "entry": "b21_history.py",
+      "files": {
+        "b21_history.py": "4972a2dafaed3717ad4de2550743bf02c8e409a5cbd022a36048f5d70b9f4404",
+        "b21-history-handoff.md": "0b97035e47d4dae1903977db0f959ef2710ce203bdf177a585a1bbaf4440ade1"
+      },
+      "manifestSibling": true,
+      "sourceReceipt": "msg_9fe83ee189e6",
+      "siteRequired": [
+        "origins",
+        "helper"
+      ]
+    },
+    "interop": {
+      "runtime": "node",
+      "entry": "b21-interop.mjs",
+      "files": {
+        "b21-interop.mjs": "75b4dbce7e815879b94802d254acd4f2330615ee6efc344bf637084ecb8f5f5f",
+        "interop-cases.mjs": "b2795c84089e9efedbaf69f5a5b8ee0e95dd2b44607549fde5eb210b2de57514",
+        "backend-io.mjs": "8996eeac82e0d204aad6ddc22853765901491dd5dad30a44e53f5d66c3901866",
+        "INTEROP.md": "8527a32f8bcd92d0e30c183de59f6e42355da5af42a98a8a3b7070b014f68433"
+      },
+      "sourceCommit": "d1a7d953b7be312f38902388866005858c12eb46",
+      "sourceTree": "f4cd023a6365632fe55fb61d4c25719d53a1f3c7",
+      "executable": [
+        "b21-interop.mjs"
+      ],
+      "sourceReceipt": "msg_48ba44a9f49b",
+      "siteRequired": [
+        "origins",
+        "fixtures",
+        "controller",
+        "auditDir",
+        "receiptDir"
+      ]
+    },
+    "bookmark": {
+      "runtime": "node",
+      "entry": "bookmark-driver.mjs",
+      "files": {
+        "backend-io.mjs": "8996eeac82e0d204aad6ddc22853765901491dd5dad30a44e53f5d66c3901866",
+        "bookmark-cases.mjs": "a2ffc6a4535ea137f3aae97007cbe5814d5d1bbf5fb5e394846390aca87a940e",
+        "bookmark-driver.mjs": "a4add9bf6428d0fc414a402b907264f5d0a3fa869bcff44580895c5daa8ef835",
+        "bookmark-io.mjs": "365f640a23f013b645086b987db6950b9bff0e93d6ae64a0f2422f01bd7f5717",
+        "BOOKMARK-INTEGRATION.md": "e81d46f6e45cb496fe0b6c75194a6e0bf7587cf345add81c437626345995c255",
+        "SHA256SUMS": "d62f956fb3dcd47ede4148570b5e889ac19ce023898f4143ebd68189a279fea0"
+      },
+      "sourceReceipt": "msg_ebbd97383ebd",
+      "siteRequired": [
+        "auditDirectory",
+        "sites",
+        "fixtures"
+      ]
+    }
+  }
+}
