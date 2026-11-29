@@ -128,3 +128,6 @@ eab8951edc901eb7480d7b695198fb93ce3932c1:contracts/requirements/user-settings-sc
 eab8951edc901eb7480d7b695198fb93ce3932c1:contracts/requirements/user-settings-schema-catalog.json:generic-api-key:113
 eab8951edc901eb7480d7b695198fb93ce3932c1:contracts/requirements/user-settings-schema-catalog.json:generic-api-key:114
 eab8951edc901eb7480d7b695198fb93ce3932c1:contracts/requirements/user-settings-schema-catalog.json:generic-api-key:115
+26596e774a0c577d9f4da09fa059346ca7fc5ede:contracts/scenarios/global-search.json:generic-api-key:33
+26596e774a0c577d9f4da09fa059346ca7fc5ede:contracts/scenarios/global-search.json:generic-api-key:34
+26596e774a0c577d9f4da09fa059346ca7fc5ede:contracts/scenarios/global-search.json:generic-api-key:35
