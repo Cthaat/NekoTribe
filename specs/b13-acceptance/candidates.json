@@ -84,10 +84,11 @@
     "protocol": {
       "module": "multipart_protocol",
       "files": {
-        "multipart_protocol.py": "7e0c503e493d3ee65d4c6c820433aa0913b2a4f0e6bbbc53e1a6ac4377f65e12",
-        "multipart-protocol-coverage.md": "3ae1051211e70413615c33b981d351a4be0eaa298d92bccb8fa1f33e78aafde5",
+        "multipart_protocol.py": "fbf3a813e024d95b584bfc7c4fc43c98510b4685b3a6ff5f0bc9d78c8e598dd7",
+        "multipart-protocol-coverage.md": "ef6b7f1286906149a77c251ccc8bb26c5cf19faf3ea797eff2086f4c5edb2d26",
         "cross_read.py": "af9d2a9313eb8d969e58d49d071c034f393d594976df7b3a699bcd612afd1ec2",
-        "batch_checks.py": "b5b7156702d9a9817a963237bb24643b4765ed7f3909e2938b707a9fb885beba"
+        "batch_checks.py": "b5b7156702d9a9817a963237bb24643b4765ed7f3909e2938b707a9fb885beba",
+        "multipart_protocol_witness.py": "a38522604ed7c6d6536be0e17588aac1d44f8d4d17652a6f864a63279ac1c1a2"
       },
       "offlineCases": [
         "cross-stack-object-keys",
@@ -113,5 +114,13 @@
         "black.png": "461028f5b2c7ccef4602439c641d1c7d0d5315f48f7f89cb1ffb5dc9ed9644de"
       }
     }
+  },
+  "publicExportArtifacts": {
+    "rust_b13_public_exports.py": "9d0515c03d7626977a43e2f451c7247d1f10c372753e861eb702a0b68abe5dc6",
+    "rust-b13-public-exports.patch": "0468f88c93c037faef12869b671d6834959e107611ff6e8f6c5758e7f675b759",
+    "rust-b13-public-exports.md": "af3bfa8d44792d02bb6077945dabbd18bbd308cd6b475e00d70b163d770f2d7b",
+    "export_go_multipart.py": "7db7ca147cef46d5f64802f7615f299f21daafcd37999fe2d8931928e01c4154",
+    "go_vectors_fixture.go.txt": "8b8ebcc46f4f671c782669ac13dcfd163f7f5d19aaa1070eac8ce2264832a77b",
+    "GO-PROTOCOL-EXPORT.md": "62d9c6c28ce21ee4e0e6f9f5746cece68979f599600ac110cdc8cb97cfed1105"
   }
 }

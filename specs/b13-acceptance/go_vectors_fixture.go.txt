@@ -1,0 +1,231 @@
+// Appended to the pinned multipart_protocol_test.go by the test-only overlay.
+
+type exportSigningInput struct {
+	Host, Key, Bucket, Region, UTC, SessionToken, UploadID string
+	PartNumber                                             int
+	ContentLength, ExpiresSeconds                          int64
+}
+
+type exportObjectInput struct {
+	OwnerID  int64  `json:"owner_id"`
+	MediaID  int64  `json:"media_id"`
+	UploadID string `json:"upload_id"`
+	StoreID  string `json:"store_id"`
+}
+
+type exportVectorInput struct {
+	Signing exportSigningInput `json:"signing"`
+	Objects exportObjectInput  `json:"objects"`
+}
+
+func TestMultipartPublicVectorExport(t *testing.T) {
+	raw, err := os.ReadFile(os.Getenv("B13_EXPORT_INPUT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var input exportVectorInput
+	if err := json.Unmarshal(raw, &input); err != nil {
+		t.Fatal(err)
+	}
+	signed := exportActualSigning(t, input.Signing)
+	keys := exportActualKeys(t, input.Objects)
+	data, err := json.Marshal(map[string]any{"sigv4": signed, "cross-stack-object-keys": keys})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("B13_EXPORT_RESULT"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func exportActualSigning(t *testing.T, f exportSigningInput) map[string]string {
+	t.Helper()
+	endpoint, err := url.Parse("https://" + f.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start, err := time.Parse("20060102T150405Z", f.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storage := s3Storage{endpoint: *endpoint, bucket: f.Bucket, region: f.Region, accessKey: "fixture", secretKey: "fixture", token: f.SessionToken}
+	out := make(map[string]string)
+	var captured [][32]byte
+	b13ExportObserveCanonical = func(digest [32]byte) { captured = append(captured, digest) }
+	defer func() { b13ExportObserveCanonical = nil }()
+	for _, m := range []struct {
+		name   string
+		length int64
+		part   int
+	}{
+		{"baseline", f.ContentLength, f.PartNumber},
+		{"changedLength", f.ContentLength + 1, f.PartNumber},
+		{"changedPart", f.ContentLength, f.PartNumber + 1},
+	} {
+		captured = nil
+		out[m.name] = storage.signedPart(f.Key, f.UploadID, m.part, m.length, start, f.ExpiresSeconds)
+		if len(captured) != 1 {
+			t.Fatal("expected a single actual canonical signing digest")
+		}
+		out[m.name+"CanonicalSha256"] = hex.EncodeToString(captured[0][:])
+	}
+	return out
+}
+
+type exportSessionRepo struct {
+	*multipartFixtureStore
+	media int64
+	saved []uploadSession
+}
+
+func (s *exportSessionRepo) ReserveMedia(context.Context) (int64, error) { return s.media, nil }
+func (s *exportSessionRepo) InsertUpload(_ context.Context, u uploadSession) (bool, error) {
+	s.saved = append(s.saved, u)
+	return false, nil
+}
+
+type exportWire struct {
+	host, bucket string
+	staged       []string
+	puts         map[string][]string
+	scope        string
+	original     string
+}
+
+func (x *exportWire) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Body != nil {
+		r.Body.Close()
+	}
+	if r.URL.Scheme != "https" || r.URL.Host != x.host {
+		return nil, fmt.Errorf("unexpected synthetic provider origin")
+	}
+	key, ok := strings.CutPrefix(r.URL.Path, "/"+x.bucket+"/")
+	if !ok || key == "" {
+		return nil, fmt.Errorf("unexpected provider path")
+	}
+	body := ""
+	switch r.Method {
+	case "POST":
+		if !r.URL.Query().Has("uploads") {
+			return nil, fmt.Errorf("unexpected provider POST")
+		}
+		x.staged = append(x.staged, key)
+		body = fmt.Sprintf("<InitiateMultipartUploadResult><UploadId>fixture-only</UploadId><Key>%s</Key><Bucket>%s</Bucket></InitiateMultipartUploadResult>", key, x.bucket)
+	case "GET":
+		if len(x.staged) == 0 || key != x.staged[len(x.staged)-1] {
+			return nil, fmt.Errorf("unexpected staged read")
+		}
+		body = x.original
+	case "PUT":
+		role := r.Header.Get("x-amz-meta-b13-role")
+		if role != "original" && role != "thumb" && role != "medium" {
+			return nil, fmt.Errorf("unexpected publication role")
+		}
+		slot := x.scope + "_" + role
+		x.puts[slot] = append(x.puts[slot], key)
+	default:
+		return nil, fmt.Errorf("unexpected provider method")
+	}
+	return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body)), Request: r}, nil
+}
+
+func exportActualKeys(t *testing.T, f exportObjectInput) map[string]map[string]any {
+	t.Helper()
+	codec, tokens := fixture(t)
+	if f.OwnerID != 42 {
+		t.Fatal("fixture owner differs from existing synthetic auth fixture")
+	}
+	b13ExportUploadID = f.UploadID
+	defer func() { b13ExportUploadID = "" }()
+	originalHTTP := s3HTTP
+	defer func() { s3HTTP = originalHTTP }()
+
+	var original bytes.Buffer
+	if err := png.Encode(&original, image.NewGray(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatal(err)
+	}
+	out := make(map[string]map[string]any)
+	for _, axis := range []string{"baseline", "month", "filename", "leaseEpoch", "endpointAlias"} {
+		t.Run(axis, func(t *testing.T) {
+			date := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+			name, host, epoch := "fixture.png", "objects.example.invalid:9443", int64(1)
+			switch axis {
+			case "month":
+				date = date.AddDate(0, 1, 0)
+			case "filename":
+				name = "renamed.png"
+			case "leaseEpoch":
+				epoch++
+			case "endpointAlias":
+				host = "alias.example.invalid:9443"
+			}
+			endpoint, err := url.Parse("https://" + host)
+			if err != nil {
+				t.Fatal(err)
+			}
+			storage := &s3Storage{endpoint: *endpoint, bucket: "fixtures", region: "us-east-1", accessKey: "fixture", secretKey: "fixture"}
+			cfg := LocalStorageConfig{mediaDraft: true, provider: "s3", storeID: f.StoreID, s3: storage}
+			refresh := RefreshConfig{LocalStorage: cfg, clock: func() time.Time { return date }}
+			wire := &exportWire{host: host, bucket: storage.bucket, puts: make(map[string][]string), original: original.String()}
+			s3HTTP = &http.Client{Transport: wire}
+			repo := &exportSessionRepo{multipartFixtureStore: &multipartFixtureStore{memorySessions: store()}, media: f.MediaID}
+			row := make(map[string]any)
+			private := []string{}
+			for _, scope := range []string{"public", "chat", "post"} {
+				wire.scope = scope
+				input := map[string]any{"access_scope": scope, "file_name": name, "mime_type": "image/png", "file_size": original.Len(), "sha256": bytesDigest(original.Bytes())}
+				body, err := json.Marshal(input)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req := httptest.NewRequest("POST", "/api/v2/media/uploads/init", bytes.NewReader(body))
+				req.Header.Set("Authorization", "Bearer "+tokens["access-hs256"])
+				req.Header.Set("Content-Type", "application/json")
+				resp := httptest.NewRecorder()
+				saved, staged := len(repo.saved), len(wire.staged)
+				initMultipart(resp, req, codec, repo, refresh)
+				if resp.Code != 200 || len(repo.saved) != saved+1 || len(wire.staged) != staged+1 {
+					t.Fatalf("candidate init did not persist and open one staging key: status %d", resp.Code)
+				}
+				session := repo.saved[saved]
+				if session.Owner != f.OwnerID || session.MediaID != f.MediaID || session.ID != f.UploadID ||
+					session.Scope != scope || session.Store != f.StoreID || session.Name != name ||
+					!session.Expires.Equal(date.Add(900*time.Second)) || session.Stage != wire.staged[staged] ||
+					!session.validStore(cfg) {
+					t.Fatal("persisted session did not carry the synthetic inputs and observed staging identity")
+				}
+				if prior, ok := row["staging_key"]; ok && prior != session.Stage {
+					t.Fatal("scope changed staging identity")
+				}
+				row["staging_key"] = session.Stage
+				session.Epoch = epoch
+				session.State = "verifying"
+				source, err := storage.verifiedSource(context.Background(), session, nil)
+				if err != nil {
+					t.Fatal("candidate rejected the synthetic staged PNG", err)
+				}
+				asset, err := storage.publishVerified(context.Background(), session, source)
+				source.close()
+				keys := wire.puts[scope+"_original"]
+				if err != nil || len(keys) != 1 || asset.Key != keys[0] {
+					t.Fatal("candidate publication did not emit one observed original")
+				}
+				row[scope+"_original"] = keys[0]
+				if scope != "public" {
+					private = append(private, wire.puts[scope+"_thumb"]...)
+					private = append(private, wire.puts[scope+"_medium"]...)
+				}
+			}
+			for _, role := range []string{"thumb", "medium"} {
+				keys := wire.puts["public_"+role]
+				if len(keys) != 1 {
+					t.Fatal("candidate did not publish one public " + role)
+				}
+				row["public_"+role] = keys[0]
+			}
+			row["private_derivatives"] = private
+			out[axis] = row
+		})
+	}
+	return out
+}

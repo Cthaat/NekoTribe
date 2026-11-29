@@ -30,7 +30,32 @@ D="$ROOT/handoff/specs/b13-acceptance"
 # 依各自锁文件准备依赖后，在原 shell 中继续。
 python3 "$D/run-b13.py" --plan > "$ROOT/plan.json"
 set -- --authority "$ROOT/authority" --trees "$ROOT/trees" --out "$ROOT/b13-result"
-if [ -n "${B13_SITE_FILE:-}" ]; then set -- "$@" --private-site "$B13_SITE_FILE"; fi
+# In this same batch, derive public exports from the pinned candidates.
+python3 "$D/export_go_multipart.py" --go-tree "$ROOT/trees/go" --authority "$ROOT/authority" --out "$ROOT/go-public.json" \
+  > "$ROOT/go-public.log" 2>&1 || printf 'Go public vector exporter failed; inspect private log\n'
+python3 "$D/rust_b13_public_exports.py" --candidate "$ROOT/trees/rust" > "$ROOT/rust-public.json" 2> "$ROOT/rust-public.log" \
+  || printf 'Rust public vector exporter failed; inspect private log\n'
+python3 - "$ROOT" "${B13_SITE_FILE:-}" <<'PY_B13_SITE'
+import json
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+site = json.loads(Path(sys.argv[2]).read_bytes()) if sys.argv[2] else {}
+offline = site.setdefault("multipartProtocol", {}).setdefault("offline", {})
+for stack, name in (("go", "go-public.json"), ("rust", "rust-public.json")):
+    try:
+        result = json.loads((root / name).read_bytes())
+        if stack == "rust":
+            result = result["multipartProtocol"]["offline"]["rust"]
+        if set(result) != {"sigv4", "cross-stack-object-keys"}:
+            raise ValueError("incomplete public output")
+        offline[stack] = result
+    except (OSError, ValueError, KeyError, TypeError):
+        print(f"{stack} public export unavailable; comparison reports the missing evidence")
+(root / "site.batch.private.json").write_text(json.dumps(site), encoding="utf-8")
+PY_B13_SITE
+set -- "$@" --private-site "$ROOT/site.batch.private.json"
 python3 "$D/run-b13.py" --execute "$@" && rc=0 || rc=$?
 printf 'handoff=%s rc=%s receipts=%s\n' "$HANDOFF_SHA" "$rc" "$ROOT/b13-result"
 exit "$rc"
@@ -44,7 +69,7 @@ exit "$rc"
 - 基础 site 字段为 isolated:true、正整数 trialOwner、servers.<stack>.{head,api,ownerToken,deploymentReceipt}。准备隔离 Oracle readOnlyOracle、同一个隔离 S3/STORAGE_S3_STORE_ID、openSessionCleanupReceipt、HTTPS corsPage、s3Origin 与 publicReadOrigins，浏览器必须可读分片 ETag。独立 local 对照使用 normalMedia.<stack>，真实部署应明确卷和 store ID。普通上传补证使用 normalMedia.<stack>.witness 的可信只读 executable 与 storeId，另备旧媒体样本和旧客户端。[普通媒体](normal-media-integration.md) · [可信只读观察](normal-media-witness-integration.md)
 - 部署方提供共同历史归属、全写入者的持久对象预留、卷或桶绑定、S3 版本与旧代际读屏障。Nuxt 对接 NEKO_MEDIA_DELETE_GUARD_SOCKET，Go 对接 LocalStorageConfig.DeleteAdapter，Rust 对接 NEKOTRIBE_B13_DELETE_AUTHORITY。site.outboxMedia 使用现有文档的管理握手及独立审计。Oracle 管理员在可重置的独立 schema 提供读权限、两种提交结果、时钟/故障介入、零请求 DDL、R3 账本和两次显式迁移，其中第二次零新增。[Outbox 配置与十行见证](OUTBOX-INTEGRATION.md)
 - 联合恢复与引用使用 recoveryReferenceWitness 已批准试验的受保护可执行文件、摘要、现场绑定与 HTTP/控制/Oracle/存储四方见证。认证、权限、限流和就绪性使用 accessMedia.fixtureCommand、auditDir 和该场景的独立观察。协作任一端缺证只阻塞对应行。[恢复与引用配置](b13-recovery-references-handoff.md) · [权限与就绪配置](access-media-integration.md)
-- multipartProtocol 的三个完整场景需要健康或明确不可用的隔离站点。verify-bytes、provider-parts、store-binding 在该固定模块只做部分观察，每类三行仍会 BLOCKED。sigv4 与 cross-stack-object-keys 需要各端从固定制品导出的完整公开向量，同一轮仓内结果仅附作部分证据。缺导出时这六行保持 BLOCKED。[协议配置与边界](multipart-protocol-coverage.md)
+- multipartProtocol 的三个完整场景需要健康或明确不可用的隔离站点。verify-bytes、provider-parts、store-binding 使用 multipartProtocol.faultWitness.<stack> 交付合计九种关联观测，分别验证组装长度、两种分片库存异常、六种绑定。缺完整 producer 或观察时逐行 BLOCKED。sigv4 与 cross-stack-object-keys 使用固定候选实际公开导出。上方命令生成 Go/Rust 导出，Nuxt 须按协议提供同形证据。缺导出时仅阻塞对应栈和场景。[协议配置与边界](multipart-protocol-coverage.md)
 
 ## 回传
 

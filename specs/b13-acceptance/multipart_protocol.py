@@ -9,6 +9,7 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 from uuid import UUID
 
 from cross_read import Blocked, envelope, origin, require
+from multipart_protocol_witness import observe_faults, VARIANTS
 
 CASES = frozenset({
     "sigv4", "cross-stack-object-keys", "zip-allowlist", "verify-bytes",
@@ -244,9 +245,6 @@ def verify_bytes(api, cur, storage, site, fixture, tag, trace):
         ready, state = no_public_objects(cur, site, storage, plan)
         require(state == "rejected", "content-mismatch state")
         trace["observations"].append({"variant": name, "status": 400, "readyRows": ready, "visibleObjects": 0})
-    # The signed PUT already binds length. A rejected PUT cannot prove the
-    # completion-time assembled byte-count check.
-    raise Blocked("needs isolated provider observation of wrong assembled size after valid part inventory")
 
 
 def provider_parts(api, cur, storage, site, tag, trace):
@@ -260,19 +258,6 @@ def provider_parts(api, cur, storage, site, tag, trace):
     endpoint(api, path, {"parts": [first, {**second, "etag": first["etag"]}]}, 409, 40901)
     require(media_state(cur, site["trialOwner"], plan["upload_id"])[3] == 0, "no ready row after inventory conflict")
     trace["observations"] = [{"variant": "different ETag", "status": 409, "readyRows": 0}]
-    raise Blocked("needs isolated provider inventory witnesses for different part length and extra part")
-
-
-def store_binding_control(pw, config, target, head, tag, trace):
-    local = config.get("storeBindingLocal", {}).get(target)
-    if not local or not local.get("localWithoutStoreIdReceipt"):
-        raise Blocked("missing isolated local control, pinned recovery variants and provider-call witness")
-    api = api_client(pw, local, head)
-    trace["phase"] = "local-no-store-id"
-    plan = envelope(api, INIT, init_body(tag + ".png", b"binding control"), "upload initialized")
-    require(plan == {"mode":"local", "upload_path":"/api/v2/media"}, "local does not require S3 store ID")
-    trace["localControl"] = True
-    raise Blocked("needs pinned four store variants, corrupt-staging fixture and scoped zero-provider-call witness")
 
 
 def observe(site, heads, case, target, trace, *, run, trial, authority, repository_receipts):
@@ -285,15 +270,11 @@ def observe(site, heads, case, target, trace, *, run, trial, authority, reposito
     if not site or site.get("isolated") is not True:
         raise Blocked("missing isolated site")
     config = site.get("multipartProtocol", {})
-    if scenario == "store-binding" and not config.get("storeBindingLocal", {}).get(target):
-        raise Blocked("needs pinned recovery variants, corrupt-staging fixture, zero-provider-call witness and local control")
+    if scenario == "store-binding":
+        return observe_faults(site, heads, case, target, trace, run=run, trial=trial)
     from playwright.sync_api import sync_playwright
 
     tag = "b13-" + UUID(trial).hex
-    if scenario == "store-binding":
-        with sync_playwright() as pw:
-            store_binding_control(pw, config, target, heads[target], tag, trace)
-        return
     if scenario == "store-down":
         target_server = config.get("storeDown", {}).get(target)
         if not target_server or not target_server.get("unavailableS3Receipt"):
@@ -337,4 +318,6 @@ def observe(site, heads, case, target, trace, *, run, trial, authority, reposito
                 zip_allowlist(api, cur, storage, site, public_fixture_data(authority), case, tag, trace)
             else:
                 verify_bytes(api, cur, storage, site, public_fixture_data(authority), tag, trace)
+    if scenario in VARIANTS:
+        observe_faults(site, heads, case, target, trace, run=run, trial=trial)
     trace["phase"] = "done"

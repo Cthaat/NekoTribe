@@ -4,7 +4,7 @@
 
 原 4 步加清理记录表及索引 2 步，71 条 R2 校验和逐项保留。新增 atomic/guards/readiness 各 3 行，retry 为 1 个联合行，按向量内部轮换三对及两种存储。普通删除先验证历史证明与存储绑定，同事务入队，受条件物理删除和重放须有同一命名空间的持续排他见证。此十行已接入固定驱动，场内管理与只读见证仍待交付。
 
-普通媒体 12 行均已接入驱动。黑图与历史媒体沿原路径。local-scope 与 local-preview-keys 共 6 行已接入独立见证模块，现场需提供可信只读收集器及对应回执，缺证仍记 BLOCKED。加上九对与分片边界，84 行均可分派到已接入的驱动。Nuxt 协议组仍有三类部分路径与两类精确公开向量导出待补。实际运行 0。本目录固定交接字节及候选提交。完整命令和回执见 [独立服务器执行词](SERVER-PROMPT.md)。以下 R2 历史说明中旧摘要、步骤数与计数均以本段和 candidates.json 为准。
+普通媒体 12 行均已接入驱动。黑图与历史媒体沿原路径。local-scope 与 local-preview-keys 共 6 行已接入独立见证模块，现场需提供可信只读收集器及对应回执，缺证仍记 BLOCKED。加上九对与分片边界，84 行均可分派到已接入的驱动。协议续版接入三类现场故障见证，并保留缺证的对应行。实际运行 0。本目录固定交接字节及候选提交。完整命令和回执见 [独立服务器执行词](SERVER-PROMPT.md)。以下 R2 历史说明中旧摘要、步骤数与计数均以本段和 candidates.json 为准。
 
 # 事项 23 · B1.3 整棒交接草稿
 
@@ -84,7 +84,7 @@ Home 已分配 60 个待驱动产品行，以及普通媒体 6 行的独立补�
 
 Outbox 的四类场景按 3/1/3/3 行分派，使用产品 HTTP DELETE 和现场管理回执。入口验证 outbox_media.py、cross_read.py 与操作说明字节。运维尚需交付管理生产者，提供带同一 run/trial、部署与请求身份的 Oracle、存储及部署审计，包括两类提交结局、持久排他、对象代际、物理删除与旧 S3 读屏障。缺证的行继续 BLOCKED。[Outbox 管理桥、配置与见证](OUTBOX-INTEGRATION.md)
 
-Nuxt 协议组中 admission、zip-allowlist、store-down 共 9 行具备完整驱动，待隔离现场。verify-bytes 仍缺组装后长度异常分支，provider-parts 缺长度和额外分片分支，store-binding 缺四类绑定及篡改 staging 的恢复分支和零 provider 调用接收。目前这三类共 9 行在完成部分观察后固定返回 BLOCKED。另 6 行 sigv4 和 cross-stack-object-keys 有比较器，仍需三端从固定制品提供完整公开向量导出。[协议覆盖与缺项](multipart-protocol-coverage.md)
+Nuxt 协议组中 admission、zip-allowlist、store-down 共 9 行具备完整驱动，待隔离现场。verify-bytes、provider-parts、store-binding 续版接入合计九种请求级独立观察，缺 producer 或观察时相关行保留 BLOCKED。另六行 sigv4 与 cross-stack-object-keys 已接 Go 和 Rust 固定导出器，Nuxt 仍依赖现场提供同形实际导出。[协议覆盖与缺项](multipart-protocol-coverage.md)
 
 Rust 的五个联合场景和两个逐栈场景共 11 行由受保护的 recoveryReferenceWitness 接收现场 HTTP、控制、Oracle 和存储证据。Web 的 15 行按请求身份接收权限、时钟、真实配额和显式迁移证据。两组按权限及证据条件逐行执行。[恢复与引用协议](b13-recovery-references-handoff.md) · [认证权限与迁移协议](access-media-integration.md)
 

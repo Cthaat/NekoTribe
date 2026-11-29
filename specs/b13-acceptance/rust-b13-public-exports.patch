@@ -1,0 +1,157 @@
+diff --git a/src/storage/s3/multipart.rs b/src/storage/s3/multipart.rs
+--- a/src/storage/s3/multipart.rs
++++ b/src/storage/s3/multipart.rs
+@@ -38,6 +38,8 @@
+             "aws4_request",
+         );
+         let hash = hex::encode(Sha256::digest(canonical.as_bytes()));
++        #[cfg(test)]
++        tests::EXPORT_CANONICAL_HASH.with(|value| value.set(Some(hash.clone())));
+         let signature = hex::encode(mac(
+             &key,
+             &format!("AWS4-HMAC-SHA256\n{date}\n{scope}\n{hash}"),
+@@ -190,9 +192,12 @@
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+-    #[test]
+-    fn frozen_sigv4_example() {
+-        let storage = S3Storage::from_lookup(|k| {
++    std::thread_local! {
++        pub(super) static EXPORT_CANONICAL_HASH: std::cell::Cell<Option<String>> = const { std::cell::Cell::new(None) };
++    }
++
++    fn frozen_sigv4_storage() -> S3Storage {
++        S3Storage::from_lookup(|k| {
+             Some(
+                 match k {
+                     "STORAGE_S3_ENDPOINT" => "https://objects.example.invalid:9443",
+@@ -205,8 +210,12 @@
+                 .into(),
+             )
+         })
+-        .unwrap();
+-        let url = storage.part_url(
++        .unwrap()
++    }
++
++    #[test]
++    fn frozen_sigv4_example() {
++        let url = frozen_sigv4_storage().part_url(
+             "staging/part A",
+             "a+/=",
+             2,
+@@ -219,4 +228,20 @@
+             "X-Amz-Signature=6b57c1fb01708be162691c2c22f3054435e38df0be44af8974a59379d58bc6b0"
+         ));
+     }
+-}
++    #[test]
++    #[ignore = "public B1.3 acceptance export"]
++    fn b13_export_public_sigv4() {
++        let storage = frozen_sigv4_storage();
++        let now: DateTime<Utc> = "2026-01-02T03:04:05Z".parse().unwrap();
++        let mut output = serde_json::Map::new();
++        for (axis, number, size) in [("baseline", 2, 1), ("changedLength", 2, 2), ("changedPart", 3, 1)] {
++            EXPORT_CANONICAL_HASH.with(|value| value.set(None));
++            let url = storage.part_url("staging/part A", "a+/=", number, size, now, 900);
++            let hash = EXPORT_CANONICAL_HASH.with(|value| value.take()).unwrap();
++            output.insert(axis.into(), url.into());
++            output.insert(format!("{axis}CanonicalSha256"), hash.into());
++        }
++        println!("B13_PUBLIC_VECTOR sigv4 {}", serde_json::json!({"output": output}));
++    }
++
++}
+diff --git a/src/media/reconcile.rs b/src/media/reconcile.rs
+--- a/src/media/reconcile.rs
++++ b/src/media/reconcile.rs
+@@ -214,3 +214,88 @@
+             .unwrap_or_else(|| "!".into());
+     }
+ }
++
++#[cfg(test)]
++mod public_acceptance {
++    use super::*;
++    use crate::storage::local_http::LocalStorageConfig;
++    use serde_json::{json, Map, Value};
++
++    #[test]
++    #[ignore = "public B1.3 acceptance export"]
++    fn b13_export_public_keys() {
++        let owner = 42;
++        let media = 600123;
++        let id = "123e4567-e89b-42d3-a456-426614174000";
++        let store = binding().unwrap();
++        assert_eq!(store, "media-eu.1");
++        let initial_endpoint = "https://objects.example.invalid:9443";
++        let initial_month = "2026-01-02T03:04:05Z";
++        let initial_name = "demo.png";
++        let mut output = Map::new();
++        for (axis, month, name, epoch, endpoint) in [
++            ("baseline", initial_month, initial_name, 1, initial_endpoint),
++            ("month", "2026-02-02T03:04:05Z", initial_name, 1, initial_endpoint),
++            ("filename", initial_month, "renamed.png", 1, initial_endpoint),
++            ("leaseEpoch", initial_month, initial_name, 2, initial_endpoint),
++            ("endpointAlias", initial_month, initial_name, 1, "https://alias.example.invalid:9443"),
++        ] {
++            let config = LocalStorageConfig::from_lookup(|key| {
++                Some(match key {
++                    "STORAGE_TYPE" => "s3",
++                    "STORAGE_S3_ENDPOINT" => endpoint,
++                    "STORAGE_S3_REGION" => "us-east-1",
++                    "STORAGE_S3_BUCKET" => "fixtures",
++                    "STORAGE_S3_ACCESS_KEY" | "STORAGE_S3_SECRET_KEY" => "fixture",
++                    _ => return None,
++                }.into())
++            });
++            let s3 = config.s3.unwrap();
++            let mut row = DbRow::from([
++                ("OWNER_ID".into(), DbValue::I64(owner)),
++                ("MEDIA_ID".into(), DbValue::I64(media)),
++                ("UPLOAD_ID".into(), DbValue::String(id.into())),
++                ("STORE_ID".into(), DbValue::String(store.clone())),
++                ("EXPIRES_AT".into(), DbValue::TimestampString(month.into())),
++                ("FILE_NAME".into(), DbValue::String(name.into())),
++                ("LEASE_EPOCH".into(), DbValue::I64(epoch)),
++            ]);
++            let from_row = |row: &mut DbRow, scope: &str| {
++                let init = Namespace::new(owner, media, id, scope, store.clone()).unwrap();
++                row.insert("ACCESS_SCOPE".into(), DbValue::String(scope.into()));
++                row.insert("STAGING_KEY".into(), DbValue::String(init.stage));
++                let resumed = namespace(row).unwrap();
++                resumed.check(&resumed.stage).unwrap();
++                resumed.check(&resumed.original).unwrap();
++                assert_eq!(init.original, resumed.original);
++                resumed
++            };
++            let public = from_row(&mut row, "public");
++            let chat = from_row(&mut row, "chat");
++            let post = from_row(&mut row, "post");
++            assert_eq!(public.stage, chat.stage);
++            assert_eq!(public.stage, post.stage);
++            let url = s3.part_url(&public.stage, "fixture-mpu", 1, 1, month.parse().unwrap(), 900);
++            assert!(url.starts_with(&format!("{endpoint}/")));
++            let variant_keys = super::super::preview::variant_keys;
++            let (thumb, medium) = variant_keys(&public.original);
++            public.check(&thumb).unwrap();
++            public.check(&medium).unwrap();
++            let private_derivatives: Vec<String> = [&chat, &post].into_iter().flat_map(|ns| {
++                let (thumb, medium) = variant_keys(&ns.original);
++                [thumb, medium].into_iter().filter(|key| ns.check(key).is_ok())
++            }).collect();
++            output.insert(axis.into(), json!({
++                "staging_key": public.stage, "public_original": public.original,
++                "public_thumb": thumb, "public_medium": medium,
++                "chat_original": chat.original, "post_original": post.original,
++                "private_derivatives": private_derivatives,
++            }));
++        }
++        let fixture = json!({"owner_id": owner, "media_id": media, "upload_id": id, "store_id": store});
++        println!("B13_PUBLIC_VECTOR cross-stack-object-keys {}", Value::Object(Map::from_iter([
++            ("fixture".into(), fixture),
++            ("output".into(), Value::Object(output)),
++        ])));
++    }
++}
