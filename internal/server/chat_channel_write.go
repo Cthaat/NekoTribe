@@ -133,7 +133,7 @@ func (s OracleSessions) WriteChatChannel(ctx context.Context, user, id int64, ch
 		return chatChannel{}, errSessionStore
 	}
 	if change.remove {
-		s.unreadAudience(ctx, unreadChannelRecipients, channelBind)
+		s.unreadChannelChanged(ctx, id)
 	} else if privacyChanged {
 		s.unreadAudience(ctx, unreadGroupMembers, groupBind)
 	}

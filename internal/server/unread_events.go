@@ -58,7 +58,7 @@ func unreadCommitted(ctx context.Context, users ...int64) {
 const unreadChannelRecipients = `SELECT gm.user_id FROM n_chat_channels c
  JOIN n_groups g ON g.group_id=c.group_id AND g.is_active=1 AND g.is_deleted=0
  JOIN n_group_members gm ON gm.group_id=g.group_id AND gm.status IN ('active','muted')
- WHERE c.channel_id=:channel AND (c.is_private=0 OR gm.role IN ('owner','admin','moderator'))`
+ WHERE c.channel_id=:channel_id AND (c.is_private=0 OR gm.role IN ('owner','admin','moderator'))`
 
 const unreadGroupMembers = `SELECT user_id FROM n_group_members WHERE group_id=:group_id AND status IN ('active','muted')`
 const unreadDissolvedGroup = unreadGroupMembers + ` UNION SELECT invitee_id FROM n_group_invites
@@ -67,6 +67,10 @@ const unreadDissolvedGroup = unreadGroupMembers + ` UNION SELECT invitee_id FROM
 const unreadModerators = `SELECT DISTINCT u.user_id FROM n_users u
  JOIN JSON_TABLE(:admins,'$[*]' COLUMNS(account VARCHAR2(4000) PATH '$')) a
  ON (LOWER(u.username)=a.account OR LOWER(u.email)=a.account) WHERE u.is_active=1 AND u.status='active'`
+
+func (s OracleSessions) unreadChannelChanged(ctx context.Context, channel int64) {
+	s.unreadAudience(ctx, unreadChannelRecipients, sql.Named("channel_id", channel))
+}
 
 // These queries choose server-side recipients, including members who are not
 // subscribed to a room. Keep both the recipient buffer and delivery time bounded.
