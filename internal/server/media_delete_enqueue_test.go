@@ -6,17 +6,30 @@ import (
 	"database/sql/driver"
 	"errors"
 	"os"
+	"slices"
 	"testing"
 )
 
-type deleteProofFixture struct{ roles []string }
+type deleteProofFixture struct {
+	roles []string
+	mode  string
+}
 
 func (p *deleteProofFixture) Reserve(_ context.Context, _ *sql.Tx, o MediaDeleteObject) (MediaDeleteIdentity, error) {
 	p.roles = append(p.roles, o.Role)
 	if o.StoreKind != "local" || o.StoreID != "test-volume" || o.MediaID != 20 || o.OwnerID != 42 {
 		return MediaDeleteIdentity{}, errMediaStorage
 	}
-	return MediaDeleteIdentity{"fenced-sha256", bytesDigest([]byte(o.Key))}, nil
+	key := o.Key
+	if o.Role == "thumb" {
+		switch p.mode {
+		case "unproven":
+			return MediaDeleteIdentity{}, errMediaStorage
+		case "conflict":
+			key += ".previous-generation"
+		}
+	}
+	return MediaDeleteIdentity{"fenced-sha256", bytesDigest([]byte(key))}, nil
 }
 func (*deleteProofFixture) WithClaim(context.Context, *sql.Tx, MediaDeleteIntent, func(*os.Root) (MediaDeleteDecision, error)) (MediaDeleteDecision, error) {
 	panic("physical cleanup during enqueue")
@@ -51,60 +64,42 @@ func (c *enqueueConn) ExecContext(ctx context.Context, q string, args []driver.N
 	return c.mediaDeleteConn.ExecContext(ctx, q, args)
 }
 
-func TestOrdinaryDeleteBlocksSharedHistoricalThumbnailBeforeReserve(t *testing.T) {
-	state := &mediaDeleteDBState{mode: "shared"}
-	db := sql.OpenDB(enqueueConnector{state: state})
-	defer db.Close()
-	ctx := context.Background()
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	proof := new(deleteProofFixture)
-	cfg := LocalStorageConfig{localStoreID: "test-volume", DeleteAdapter: proof}
-	err = enqueueMediaDelete(ctx, tx, cfg, StorageURLPolicy{}, 20, 42, "posts/original.jpg", "", "/uploads/posts/historical.jpg?size=1", "")
-	if err != errMediaInUse || len(proof.roles) != 0 || len(state.writes) != 0 || len(state.reads) != 2 {
-		t.Fatal(err, proof.roles, state.writes, state.reads)
-	}
-}
-
 func TestOrdinaryDeleteIntentInsertionUsesCallerTransaction(t *testing.T) {
-	for _, failAt := range []int{0, 2} {
-		state := new(mediaDeleteDBState)
-		db := sql.OpenDB(enqueueConnector{state, failAt})
-		ctx := context.Background()
-		tx, err := db.BeginTx(ctx, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		proof := new(deleteProofFixture)
-		cfg := LocalStorageConfig{localStoreID: "test-volume", DeleteAdapter: proof}
-		key := "posts/images/fixture.png"
-		err = enqueueMediaDelete(ctx, tx, cfg, StorageURLPolicy{}, 20, 42, key, "/storage/"+key, "/storage/"+key+".thumb.jpg", key+".medium.jpg")
-		if (err != nil) != (failAt != 0) || state.commits != 0 {
-			t.Fatal(err, state.commits)
-		}
-		if failAt == 2 {
-			if len(state.writes) != 1 || len(proof.roles) != 2 {
-				t.Fatal(state.writes, proof.roles)
+	const key = "posts/images/fixture.png"
+	for _, tc := range []struct {
+		mode, thumb, medium string
+		failAt, writes      int
+		proofs              []string
+		err                 error
+	}{
+		{"distinct", key + ".thumb.jpg", key + ".medium.jpg", 0, 3, []string{"original", "thumb", "medium"}, nil},
+		{"insert-failed", key + ".thumb.jpg", key + ".medium.jpg", 2, 1, []string{"original", "thumb", "medium"}, errMediaSchema},
+		{"shared", "posts/historical.jpg", "", 0, 0, nil, errMediaInUse},
+		{"same", key, "", 0, 1, []string{"original", "thumb"}, nil},
+		{"unproven", key, "", 0, 0, []string{"original", "thumb"}, errMediaSchema},
+		{"conflict", key, "", 0, 0, []string{"original", "thumb"}, errMediaSchema},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			state := &mediaDeleteDBState{mode: tc.mode}
+			db := sql.OpenDB(enqueueConnector{state, tc.failAt})
+			defer db.Close()
+			ctx := context.Background()
+			tx, err := db.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
 			}
-		} else {
-			if len(state.writes) != 3 || len(proof.roles) != 3 {
-				t.Fatal(state.writes, proof.roles)
+			defer tx.Rollback()
+			proof := &deleteProofFixture{mode: tc.mode}
+			cfg := LocalStorageConfig{localStoreID: "test-volume", DeleteAdapter: proof}
+			err = enqueueMediaDelete(ctx, tx, cfg, StorageURLPolicy{}, 20, 42, key, "/storage/"+key, "/uploads/"+tc.thumb+"?size=1", tc.medium)
+			if err != tc.err || len(state.writes) != tc.writes || !slices.Equal(proof.roles, tc.proofs) || state.commits != 0 {
+				t.Fatal(err, state.commits, state.writes, proof.roles)
 			}
-			for index, role := range []string{"original", "thumb", "medium"} {
-				args := state.writes[index].args
-				if proof.roles[index] != role || len(args) != 8 || args[1].Value != role || args[4].Value != "test-volume" {
-					t.Fatal(proof.roles, args)
+			for i, write := range state.writes {
+				if len(write.args) != 8 || write.args[1].Value != tc.proofs[i] || write.args[4].Value != "test-volume" {
+					t.Fatal(write.args)
 				}
 			}
-		}
-		if err := tx.Rollback(); err != nil {
-			t.Fatal(err)
-		}
-		if err := db.Close(); err != nil {
-			t.Fatal(err)
-		}
+		})
 	}
 }

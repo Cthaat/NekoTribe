@@ -25,15 +25,11 @@ type MediaDeleteIntent struct {
 	Epoch int64
 }
 
-// The deployment capability owns historical provenance, fencing across all
-// writers, and its protected tuple/epoch audit. Reserve must acquire the
-// namespace/key exclusion and hand it off to a durable reservation in tx.
-// An ambiguous commit must not release a committed reservation.
-// WithClaim verifies continuity and live binding, fences the epoch across
-// all writers, then runs act under the exclusion and audits the result. For
-// local it supplies the verified, pinned volume; for S3 it attests the exact
-// configured provider namespace and protection against exposing old versions.
-// The adapter cannot declare removal without a corresponding act observation.
+// Reserve proves each role under the namespace/key exclusion and makes its
+// reservation durable in tx. Repeated keys share the exclusion, which survives an ambiguous commit.
+// WithClaim verifies continuity and binding, fences all writers for the epoch,
+// and audits act. It supplies a pinned local volume or attests the S3 namespace
+// and protection against exposing older versions. Acknowledgement requires act's observation.
 type MediaDeleteAdapter interface {
 	Reserve(context.Context, *sql.Tx, MediaDeleteObject) (MediaDeleteIdentity, error)
 	WithClaim(ctx context.Context, tx *sql.Tx, intent MediaDeleteIntent, act func(*os.Root) (MediaDeleteDecision, error)) (MediaDeleteDecision, error)
@@ -137,13 +133,11 @@ func enqueueMediaDelete(ctx context.Context, tx *sql.Tx, cfg LocalStorageConfig,
 		return errMediaSchema
 	}
 	kind, storeID := cfg.cleanupBinding()
-	var targets []MediaDeleteObject
-	seen := make(map[string]bool)
+	var targets []MediaDeleteIntent
 	for _, object := range []struct{ role, key string }{{"original", original}, {"thumb", thumbnail}, {"medium", medium}} {
-		if object.key == "" || seen[object.key] {
+		if object.key == "" {
 			continue
 		}
-		seen[object.key] = true
 		key, err := normalizeLocalFileKey(object.key)
 		if err != nil || key != object.key || len(key) > 500 || reservedMediaKey(key) ||
 			!(strings.HasPrefix(key, "posts/") || strings.HasPrefix(key, "avatars/") || object.role == "original" && isPrivateStorageKey(key)) {
@@ -152,20 +146,34 @@ func enqueueMediaDelete(ctx context.Context, tx *sql.Tx, cfg LocalStorageConfig,
 		if err := checkDeleteObjectReferences(ctx, tx, media, key, media); err != nil {
 			return err
 		}
-		targets = append(targets, MediaDeleteObject{media, owner, object.role, kind, storeID, key})
+		targets = append(targets, MediaDeleteIntent{MediaDeleteObject: MediaDeleteObject{media, owner, object.role, kind, storeID, key}})
 	}
+	var proven []MediaDeleteIntent
+	identities := make(map[string]MediaDeleteIdentity)
 	for _, target := range targets {
 		if kind == "" || cfg.DeleteAdapter == nil {
 			return errMediaSchema
 		}
-		identity, err := cfg.DeleteAdapter.Reserve(ctx, tx, target)
+		identity, err := cfg.DeleteAdapter.Reserve(ctx, tx, target.MediaDeleteObject)
 		if err != nil || !validCleanupIdentity(kind, identity) {
 			return errMediaSchema
 		}
+		// Every proof is for the same configured store kind and ID.
+		if prior, ok := identities[target.Key]; ok {
+			if prior != identity {
+				return errMediaSchema
+			}
+			continue
+		}
+		identities[target.Key] = identity
+		target.MediaDeleteIdentity = identity
+		proven = append(proven, target)
+	}
+	for _, target := range proven {
 		const insert = `INSERT INTO n_media_delete_outbox
 (media_id,object_role,owner_id,store_kind,store_id,object_key,identity_kind,identity_value,state,lease_epoch,next_attempt_at,lease_until)
 VALUES (:media,:role,:owner,:kind,:store_id,:object_key,:identity_kind,:identity_value,'pending',0,` + dbUTC + `,NULL)`
-		if err := writeOneChatRow(ctx, tx, insert, media, target.Role, owner, kind, storeID, target.Key, identity.Kind, identity.Value); err != nil {
+		if err := writeOneChatRow(ctx, tx, insert, media, target.Role, owner, kind, storeID, target.Key, target.Kind, target.Value); err != nil {
 			return errMediaSchema
 		}
 	}
