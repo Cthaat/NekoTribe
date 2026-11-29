@@ -39,6 +39,9 @@ func NewHandlerWithConfig(codec *auth.TokenManager, repository SessionRepository
 
 func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors CorsPolicy, refresh RefreshConfig) http.Handler {
 	refresh = refresh.defaults()
+	if refresh.unreadSummary && refresh.unreadCacheEnabled {
+		refresh.unreadSamples = newUnreadSampleCache(repository, refresh.Admission)
+	}
 	if refresh.linkPreview == nil {
 		refresh.linkPreview = newLinkPreviewService(refresh.NotificationPublisher)
 	}
