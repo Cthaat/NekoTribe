@@ -38,6 +38,42 @@ export default defineTask({
           cleaned++;
         } catch { pending++; }
       }
+      // After asset deletion the retained receipt is the durable owner of the
+      // immutable namespace. Never interpret a missing reply to commit as deletion.
+      const tombstones=await v2Rows(db,`SELECT s.* FROM n_media_upload_sessions s WHERE state='complete'
+        AND expires_at + INTERVAL '1' DAY <= SYS_EXTRACT_UTC(SYSTIMESTAMP)
+        AND NOT EXISTS (SELECT 1 FROM n_media_assets a WHERE a.media_id=s.media_id)
+        ORDER BY expires_at FETCH FIRST 50 ROWS ONLY`);
+      for (const row of tombstones) {
+        const id=String(row.UPLOAD_ID),scope=String(row.ACCESS_SCOPE) as Scope;
+        try {
+          const store=storeBinding(String(row.STORE_ID));
+          const keys=uploadKeys(Number(row.OWNER_ID),Number(row.MEDIA_ID),id,scope);
+          if(keys.staging!==row.STAGING_KEY) {pending++; continue;}
+          for (const role of scope==='public'?['original','thumb','medium']:['original']) {
+            const key=role==='original'?keys.original:keys.prefix+role+'.jpg';
+            storeBinding(store);
+            const head=await requestS3('HEAD',key);
+            head.resume();
+            if(head.statusCode===404) continue;
+            const h=head.headers;
+            if(head.statusCode!==200 || h['x-amz-meta-b13-upload-id']!==id ||
+              h['x-amz-meta-b13-source-sha256']!==row.EXPECTED_SHA256 || h['x-amz-meta-b13-role']!==role ||
+              !h.etag || (role!=='original' && h['x-amz-meta-b13-transform']!=='jpeg-v1')) throw new Error();
+            storeBinding(store);
+            const removed=await requestS3('DELETE',key,{headers:{'if-match':h.etag}});
+            removed.resume();
+            if(removed.statusCode!==204 && removed.statusCode!==404) throw new Error();
+          }
+          storeBinding(store);
+          const stage=await requestS3('DELETE',keys.staging);
+          stage.resume();
+          if(stage.statusCode!==204 && stage.statusCode!==404) throw new Error();
+          await v2Execute(db,`DELETE FROM n_media_upload_sessions s WHERE upload_id=:id AND state='complete'
+            AND NOT EXISTS (SELECT 1 FROM n_media_assets a WHERE a.media_id=s.media_id)`,{id});
+          cleaned++;
+        } catch { pending++; }
+      }
       return {result:{cleaned,pending}};
     } finally { await db.close(); }
   }

@@ -72,9 +72,9 @@ export async function verifiedObjects(s:Session,dir:string,recovery:boolean,chec
   let detected;
   try { detected=await fileTypeFromFile(source); }
   catch(err) { if(err instanceof Error && ('code' in err) && err.code!=='ERR_OUT_OF_RANGE') throw err; throw new InvalidMedia(); }
-  if(!detected) throw new InvalidMedia();
+  if(!detected) throw fromFinal?s3Unavailable():new InvalidMedia();
   const type=selectMediaFileType('',null,detected);
-  if(!type.supported) throw new InvalidMedia();
+  if(!type.supported) throw fromFinal?s3Unavailable():new InvalidMedia();
   if(fromFinal && actual.mime!==type.mimeType) throw s3Unavailable();
   if(['zip','docx','xlsx','pptx','odt','ods','odp'].includes(detected.ext)) await verifyZip(source,detected.ext);
   const metadata=await readManagedMediaMetadata(source,type.mediaType,type.mimeType);
