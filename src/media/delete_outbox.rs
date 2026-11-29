@@ -13,9 +13,8 @@ use crate::{
     },
     storage::{local_http::LocalStorageConfig, local_policy::normalize_local_key},
 };
-use std::{collections::BTreeSet, time::Duration};
+use std::time::Duration;
 
-#[derive(Clone)]
 pub(super) struct Context {
     pub config: LocalStorageConfig,
     pub policy: StorageUrlPolicy,
@@ -50,69 +49,96 @@ fn text(v: &str) -> DbValue {
 fn allowed_key(key: &str) -> bool {
     key.len() <= 500
         && normalize_local_key(key).is_ok_and(|k| k == key)
+        && !super::reconcile::direct_key(key)
         && !key
             .split('/')
             .next()
-            .unwrap_or("")
-            .eq_ignore_ascii_case("temp")
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("temp"))
 }
-fn candidates(ctx: &Context, r: &MediaDelete) -> Result<Vec<(&'static str, String)>, DbError> {
-    let key_at = |url: &Option<String>| {
+struct Candidate {
+    role: &'static str,
+    key: String,
+    historical_url: Option<String>,
+}
+
+fn candidates(ctx: &Context, media: i64, r: &MediaDelete) -> Result<Vec<Candidate>, DbError> {
+    let parse = |url: Option<&str>| {
         ctx.policy
-            .managed_key(
-                url.as_deref()
-                    .unwrap_or("")
-                    .split(['?', '#'])
-                    .next()
-                    .unwrap_or(""),
-            )
+            .delete_reference(url.unwrap_or(""))
             .map_err(|_| DbError::SchemaNotReady)
     };
-    let public = key_at(&r.public_url)?;
-    if matches!((&r.key,&public),(Some(a),Some(b)) if a!=b) {
+    let public_url = r.public_url.as_deref();
+    let private_key = r
+        .key
+        .as_deref()
+        .is_some_and(crate::storage::local_policy::is_private_storage_key);
+    let (public, source) =
+        if private_key && public_url == super::private_read::content_url(media).as_deref() {
+            (None, None)
+        } else {
+            parse(public_url)?
+        };
+    if matches!((&r.key, &public), (Some(a), Some(b)) if a != b) {
         return Err(DbError::SchemaNotReady);
     }
     let original = r.key.clone().or(public);
-    let mut thumb = key_at(&r.thumbnail_url)?;
+    let (thumb, thumb_source) = parse(r.thumbnail_url.as_deref())?;
     if let Some(medium) = &r.medium_key {
-        let key = original.as_deref().ok_or(DbError::SchemaNotReady)?;
-        let expected = super::preview::variant_keys(key);
-        // The caller verified the complete published pair on the locked row, including
-        // the historical thumbnail URL. The authority still proves its generation.
-        if thumb.is_none() {
-            thumb = Some(expected.0.clone());
-        }
+        let expected =
+            super::preview::variant_keys(original.as_deref().ok_or(DbError::SchemaNotReady)?);
         if thumb.as_ref() != Some(&expected.0) || medium != &expected.1 {
             return Err(DbError::SchemaNotReady);
         }
     }
-    for (key, url) in [(&original, &r.public_url), (&thumb, &r.thumbnail_url)] {
-        if key.is_none()
-            && url
-                .as_deref()
-                .is_some_and(|v| !v.is_empty() && !ctx.policy.external_delete_reference(v))
+    let objects = [
+        ("original", original, source),
+        ("thumb", thumb, thumb_source),
+        ("medium", r.medium_key.clone(), None),
+    ];
+    Ok(objects
+        .into_iter()
+        .filter_map(|(role, key, historical_url)| {
+            Some(Candidate {
+                role,
+                key: key?,
+                historical_url,
+            })
+        })
+        .collect())
+}
+
+fn prove_candidates(
+    candidates: Vec<Candidate>,
+    kind: &str,
+    store: &str,
+    owner: i64,
+    media: i64,
+    mut reserve: impl FnMut(&Object, Option<&str>) -> Option<Identity>,
+) -> Result<Vec<(Object, Identity)>, DbError> {
+    let mut proven: Vec<(Object, Identity)> = Vec::new();
+    for item in candidates {
+        let tuple = Object {
+            store_kind: kind.into(),
+            store_id: store.into(),
+            object_key: item.key,
+            owner_id: owner,
+            media_id: media,
+            object_role: item.role.into(),
+        };
+        let identity =
+            reserve(&tuple, item.historical_url.as_deref()).ok_or(DbError::SchemaNotReady)?;
+        // The authority echoed the exact namespace for each role. Two proofs
+        // for the same key must identify the same generation to coalesce.
+        match proven
+            .iter()
+            .find(|(other, _)| other.object_key == tuple.object_key)
         {
-            // An unresolved local/relative reference can be an old managed prefix.
-            return Err(DbError::SchemaNotReady);
+            Some((_, existing)) if *existing == identity => {}
+            Some(_) => return Err(DbError::SchemaNotReady),
+            None => proven.push((tuple, identity)),
         }
     }
-    let mut keys = BTreeSet::new();
-    let mut objects = Vec::new();
-    for (role, item) in [
-        ("original", original),
-        ("thumb", thumb),
-        ("medium", r.medium_key.clone()),
-    ] {
-        if let Some(key) = item {
-            if !allowed_key(&key) {
-                return Err(DbError::SchemaNotReady);
-            }
-            if keys.insert(key.clone()) {
-                objects.push((role, key))
-            }
-        }
-    }
-    Ok(objects)
+    Ok(proven)
 }
 
 // Detect shared keys and historical URL aliases even under a previous public base.
@@ -129,16 +155,12 @@ const SHARED: &str = r#"SELECT 1 FROM dual WHERE
  REGEXP_REPLACE(REGEXP_REPLACE(p.media_urls||',','[?#][^,]*',''),'[[:space:]]*,',','),
  :suffix||',')>0)"#;
 fn shared<T: Transaction>(tx: &T, media: i64, key: &str) -> Result<bool, DbError> {
-    Ok(!tx
-        .query(
-            SHARED,
-            BindMap::from([
-                ("media".into(), DbValue::I64(media)),
-                ("key".into(), text(key)),
-                ("suffix".into(), text(&format!("/{key}"))),
-            ]),
-        )?
-        .is_empty())
+    let binds = BindMap::from([
+        ("media".into(), DbValue::I64(media)),
+        ("key".into(), text(key)),
+        ("suffix".into(), text(&format!("/{key}"))),
+    ]);
+    Ok(!tx.query(SHARED, binds)?.is_empty())
 }
 
 const INSERT:&str="INSERT INTO n_media_delete_outbox(media_id,object_role,owner_id,store_kind,store_id,object_key,identity_kind,identity_value,state,lease_epoch,next_attempt_at,lease_until)
@@ -151,9 +173,12 @@ pub(super) fn enqueue<T: Transaction>(
     media: i64,
     record: &MediaDelete,
 ) -> Result<bool, DbError> {
-    let candidates = candidates(ctx, record)?;
-    for (_, key) in &candidates {
-        if shared(tx, media, key)? {
+    let candidates = candidates(ctx, media, record)?;
+    for item in &candidates {
+        if !allowed_key(&item.key) {
+            return Err(DbError::SchemaNotReady);
+        }
+        if shared(tx, media, &item.key)? {
             return Ok(false);
         }
     }
@@ -161,19 +186,17 @@ pub(super) fn enqueue<T: Transaction>(
         return Ok(true);
     }
     let (kind, store) = ctx.binding()?;
-    for (role, key) in candidates {
-        let tuple = Object {
-            store_kind: kind.into(),
-            store_id: store.clone(),
-            object_key: key,
-            owner_id: owner,
-            media_id: media,
-            object_role: role.into(),
-        };
-        let identity = delete_authority::reserve(&tuple).ok_or(DbError::SchemaNotReady)?;
+    for (tuple, identity) in prove_candidates(
+        candidates,
+        kind,
+        &store,
+        owner,
+        media,
+        delete_authority::reserve,
+    )? {
         let binds = BindMap::from([
             ("media".into(), DbValue::I64(media)),
-            ("role".into(), text(role)),
+            ("role".into(), text(&tuple.object_role)),
             ("owner".into(), DbValue::I64(owner)),
             ("kind".into(), text(kind)),
             ("store".into(), text(&store)),
@@ -365,21 +388,76 @@ mod tests {
         }
     }
 
-    #[test]
-    fn duplicate_alias_has_one_intent_and_external_thumbnail_has_none() {
-        let mut record = MediaDelete {
+    fn record() -> MediaDelete {
+        MediaDelete {
             key: Some("posts/demo.jpg".into()),
             public_url: Some("/uploads/posts/demo.jpg".into()),
-            thumbnail_url: Some("/storage/posts/demo.jpg?size=1".into()),
+            thumbnail_url: Some(
+                "https://old-cdn.example/uploads/posts/legacy.jpg?size=1#flag".into(),
+            ),
             medium_key: None,
-        };
-        let expected = vec![("original", "posts/demo.jpg".to_owned())];
-        assert_eq!(candidates(&ctx(), &record).unwrap(), expected);
-        record.thumbnail_url = Some("https://elsewhere.example/thumb.jpg".into());
-        assert_eq!(candidates(&ctx(), &record).unwrap(), expected);
-        record.thumbnail_url = Some("https://media.example/retired-prefix/unknown.jpg".into());
-        assert!(candidates(&ctx(), &record).is_err());
-        record.thumbnail_url = Some("/retired-prefix/unknown.jpg".into());
-        assert!(candidates(&ctx(), &record).is_err());
+        }
+    }
+
+    struct HistoricalAlias;
+    impl Transaction for HistoricalAlias {
+        fn query(&self, sql: &str, binds: BindMap) -> Result<Vec<DbRow>, DbError> {
+            assert_eq!(sql, SHARED);
+            let in_use = binds["suffix"].as_str() == Some("/posts/legacy.jpg");
+            Ok(if in_use {
+                vec![DbRow::new()]
+            } else {
+                Vec::new()
+            })
+        }
+
+        fn execute(&self, _: &str, _: BindMap) -> Result<u64, DbError> {
+            panic!("reference conflict must precede any write");
+        }
+
+        fn commit(&self) -> Result<(), DbError> {
+            panic!("unexpected commit")
+        }
+
+        fn rollback(&self) -> Result<(), DbError> {
+            panic!("caller owns rollback")
+        }
+    }
+
+    #[test]
+    fn old_cdn_remains_a_candidate_and_checks_shared_aliases() {
+        let row = record();
+        let items = candidates(&ctx(), 20, &row).unwrap();
+        assert_eq!(
+            items[1].historical_url.as_deref(),
+            Some("https://old-cdn.example/uploads/posts/legacy.jpg")
+        );
+        assert!(!enqueue(&HistoricalAlias, &ctx(), 42, 20, &row).unwrap());
+    }
+
+    #[test]
+    fn identical_keys_require_both_proofs_before_coalescing() {
+        let mut row = record();
+        row.thumbnail_url = Some("https://old-cdn.example/upload/posts/demo.jpg".into());
+        for (historical_version, expected) in
+            [(None, None), (Some("v2"), None), (Some("v1"), Some(1))]
+        {
+            let mut roles = Vec::new();
+            let items = candidates(&ctx(), 20, &row).unwrap();
+            let result = prove_candidates(items, "s3", "bucket", 42, 20, |tuple, source| {
+                roles.push(tuple.object_role.clone());
+                let version = if source.is_some() {
+                    historical_version?
+                } else {
+                    "v1"
+                };
+                Some(Identity {
+                    identity_kind: "s3-version".into(),
+                    identity_value: version.into(),
+                })
+            });
+            assert_eq!(roles, ["original", "thumb"]);
+            assert_eq!(result.ok().map(|items| items.len()), expected);
+        }
     }
 }

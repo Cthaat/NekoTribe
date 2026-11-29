@@ -52,6 +52,8 @@ struct Request<'a> {
     tuple: &'a Object,
     lease_epoch: i64,
     identity: Option<&'a Identity>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    historical_url: Option<&'a str>,
 }
 #[derive(Deserialize)]
 struct Answer {
@@ -67,23 +69,12 @@ enum Failure {
     Transient,
 }
 
-fn call(
-    operation: &str,
-    tuple: &Object,
-    epoch: i64,
-    identity: Option<&Identity>,
-) -> Result<Answer, Failure> {
+fn call(request: Request<'_>) -> Result<Answer, Failure> {
     let path = std::env::var_os("NEKOTRIBE_B13_DELETE_AUTHORITY")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .ok_or(Failure::Unknown)?;
-    let input = serde_json::to_vec(&Request {
-        operation,
-        tuple,
-        lease_epoch: epoch,
-        identity,
-    })
-    .map_err(|_| Failure::Unknown)?;
+    let input = serde_json::to_vec(&request).map_err(|_| Failure::Unknown)?;
     // All entry points run on an Oracle blocking thread. A killed/timed-out client is
     // never a rollback witness and cannot release the persistent reservation.
     let response = tokio::runtime::Handle::current().block_on(async {
@@ -127,7 +118,7 @@ fn call(
         .await
         .map_err(|_| Failure::Transient)?
     })?;
-    if response.tuple != *tuple || response.lease_epoch != epoch {
+    if response.tuple != *request.tuple || response.lease_epoch != request.lease_epoch {
         return Err(Failure::Unknown);
     }
     Ok(response)
@@ -139,8 +130,15 @@ fn witnessed(answer: &Answer) -> bool {
         .is_some_and(|w| !w.trim().is_empty() && w.len() <= 1024)
 }
 
-pub(super) fn reserve(tuple: &Object) -> Option<Identity> {
-    let answer = call("prove_reserve", tuple, 0, None).ok()?;
+pub(super) fn reserve(tuple: &Object, historical_url: Option<&str>) -> Option<Identity> {
+    let answer = call(Request {
+        operation: "prove_reserve",
+        tuple,
+        lease_epoch: 0,
+        identity: None,
+        historical_url,
+    })
+    .ok()?;
     if answer.result != "proven" || !witnessed(&answer) {
         return None;
     }
@@ -158,7 +156,13 @@ pub(super) fn remove(tuple: &Object, epoch: i64, identity: &Identity) -> Disposi
     if !identity.valid(&tuple.store_kind) {
         return Disposition::Held;
     }
-    match call("delete_if_owned", tuple, epoch, Some(identity)) {
+    match call(Request {
+        operation: "delete_if_owned",
+        tuple,
+        lease_epoch: epoch,
+        identity: Some(identity),
+        historical_url: None,
+    }) {
         Ok(a)
             if matches!(a.result.as_str(), "removed" | "already-absent")
                 && witnessed(&a)
