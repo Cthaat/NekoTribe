@@ -93,6 +93,16 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
             }
             (supplied.as_str(), "BOOKMARK-COLLECTIONS-SCHEMA-CATALOG", 5)
         }
+        "post-revisions" => {
+            use sha2::{Digest, Sha256};
+            let path = std::env::var_os("NEKOTRIBE_B21_REVISION_CATALOG")
+                .unwrap_or_else(|| "contracts/requirements/post-revisions-schema-catalog.json".into());
+            supplied = std::fs::read_to_string(path).map_err(|_| SessionStoreError)?.replace("\r\n","\n");
+            if hex::encode(Sha256::digest(supplied.as_bytes())) != "70c02725476b667e0e8232cbf5966fc40c4657442ddde5486ddef2e433f3e3ad" {
+                return Err(SessionStoreError);
+            }
+            (supplied.as_str(), "POST-REVISIONS-SCHEMA-CATALOG", 3)
+        }
         _ => return Err(SessionStoreError),
     };
     let value: Value = serde_json::from_str(content).map_err(|_| SessionStoreError)?;
@@ -491,6 +501,12 @@ pub(crate) fn check_bookmark_collections(connection: &::oracle::Connection) -> R
     let snapshot = collect_feature_with("bookmark-collections", |sql, binds| query(connection, sql, binds))
         .map_err(|_| DbError::SchemaNotReady)?;
     validate_feature_snapshot(&snapshot, "bookmark-collections").map_err(|_| DbError::SchemaNotReady)
+}
+
+pub(crate) fn check_post_revisions(connection: &::oracle::Connection) -> Result<(), DbError> {
+    let snapshot = collect_feature_with("post-revisions", |sql, binds| query(connection, sql, binds))
+        .map_err(|_| DbError::SchemaNotReady)?;
+    validate_feature_snapshot(&snapshot, "post-revisions").map_err(|_| DbError::SchemaNotReady)
 }
 
 /// Collects an Oracle dictionary snapshot through an injected SELECT executor.
