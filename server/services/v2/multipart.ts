@@ -34,7 +34,8 @@ export function multipartHandler<T>(operation:(db:oracledb.Connection,owner:numb
       return v2Ok(await operation(db,userId,body,event));
     } catch(error) {
       failed=true;
-      if (isError(error) && error.data?.code===error.statusCode*100+1) throw error;
+      if (isError(error) && error.data && typeof error.data === 'object' && 'code' in error.data &&
+          error.data.code===error.statusCode*100+1) throw error;
       return v2Throw(503,'媒体存储暂不可用');
     } finally {
       try { await db.close(); } catch { if (!failed) v2Throw(503,'媒体存储暂不可用'); }
