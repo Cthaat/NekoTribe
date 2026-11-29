@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3';
+import { searchRequestKey } from './global-search-context';
 import {
   createError,
   defineEventHandler,
@@ -117,7 +118,7 @@ export function defineV2Handler<T>(
           path: context?.path ?? event.path,
           code: response.code,
           message: response.message,
-          meta: response.meta,
+          meta: searchRequestKey(event) ? undefined : response.meta,
           durationMs: Date.now() - startAt
         });
         return response;
