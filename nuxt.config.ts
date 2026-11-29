@@ -211,6 +211,7 @@ export default defineNuxtConfig({
     smtpPass: '',
     nlsLang: '',
     public: {
+      unreadSummaryEnabled: false,
       wsUrl: '',
       apiBase: '',
       storageBase: ''

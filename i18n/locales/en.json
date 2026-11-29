@@ -1388,6 +1388,16 @@
       "backHome": "Back to home"
     }
   },
+  "unreadSummary": {
+    "title": "Unread and pending",
+    "notifications_unread": "Unread notifications",
+    "dm_unread": "Direct messages",
+    "channel_unread": "Channel messages",
+    "mentions_unread": "Unread mentions",
+    "group_invites_pending": "Pending group invites",
+    "moderation_pending": "Pending moderation cases",
+    "stale": "Unread counts could not be refreshed."
+  },
   "notifications": {
     "desktop": {
       "setting": "Desktop notifications",
