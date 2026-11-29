@@ -11,6 +11,7 @@ const definitions = {
   '../utils/v2': `export const v2Auth=e=>e.auth,v2Ok=data=>({code:200,message:'success',data,meta:null}),
     v2Forbidden=()=>{throw Object.assign(Error(),{statusCode:403})},v2BadRequest=()=>{throw Object.assign(Error(),{statusCode:400})}`,
   '../../utils/v2': 'export const v2One=(db,sql,binds)=>db.one(sql,binds)',
+  './unread-cache': 'export const reuseVerifiedRow=(db,viewer,admins,fresh)=>fresh()',
   './unread-policy': 'export const unreadModerators=async()=>JSON.stringify(["admin"])'
 };
 const bundle = await build({entryPoints:[root+'server/handlers/unread-summary.get.ts'],bundle:true,
