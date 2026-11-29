@@ -1,12 +1,13 @@
 use crate::{
     auth::{
+        readiness,
         session_repository::{row_number, row_text},
         sessions::NativeState,
         storage_urls::StorageUrlPolicy,
     },
     chat_channel_status::lock_channel_access,
     chat_message_history::{append_details, message_json, BY_ID},
-    chat_visibility::Visibility,
+    chat_visibility::{candidate_enabled, Visibility},
     db::{
         oracle::{BindMap, DbError},
         tx::{OracleTx, Transaction},
@@ -19,7 +20,7 @@ use crate::{
 use axum::{
     body::{to_bytes, Body},
     extract::{Path, State},
-    http::{header::CACHE_CONTROL, HeaderMap, HeaderValue},
+    http::{header::CACHE_CONTROL, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
@@ -30,6 +31,8 @@ pub struct Input {
     pub content: String,
     pub reply: Option<i64>,
     pub media: Vec<i64>,
+    thread_root: Option<i64>,
+    reserved_forward: bool,
 }
 
 pub enum Outcome {
@@ -39,6 +42,9 @@ pub enum Outcome {
     CannotSpeak,
     Unsupported,
     InvalidReply,
+    InvalidThreadTarget,
+    ReservedForward,
+    ThreadUnavailable,
     InvalidMedia,
 }
 
@@ -46,8 +52,13 @@ pub(crate) const ACCESS: &str = "SELECT c.group_id,c.channel_type,gm.status,
 CASE WHEN gm.role IN ('owner','admin','moderator') THEN 1 ELSE 0 END AS can_manage
 FROM n_chat_channels c JOIN n_group_members gm ON gm.group_id=c.group_id
 WHERE c.channel_id=:channel_id AND gm.user_id=:user_id";
-const REPLY: &str = "SELECT message_id FROM n_chat_messages
-WHERE message_id=:message_id AND channel_id=:channel_id AND is_deleted=0 FOR UPDATE";
+const LOCK_TARGET: &str = "SELECT message_id FROM n_chat_messages
+WHERE message_id=:message_id AND channel_id=:channel_id AND group_id=:group_id AND is_deleted=0 FOR UPDATE";
+const THREAD_TARGET: &str = "SELECT m.thread_root_id FROM n_chat_messages m
+ WHERE m.message_id=:message_id AND m.channel_id=:channel_id AND m.group_id=:group_id AND m.is_deleted=0";
+const INSERT_THREAD: &str = "INSERT INTO n_chat_messages
+(message_id,channel_id,group_id,author_id,message_type,content,reply_to_message_id,thread_root_id)
+VALUES (:message_id,:channel_id,:group_id,:user_id,'text',:content,:reply,:thread_root_id)";
 const MEDIA: &str = "SELECT media_id,storage_key FROM n_media_assets
 WHERE media_id=:media_id AND owner_user_id=:user_id AND status='ready' FOR UPDATE";
 const INSERT: &str = "INSERT INTO n_chat_messages
@@ -71,8 +82,30 @@ pub(crate) fn execute(
     let channel = i64::try_from(channel).map_err(|_| DbError::SchemaNotReady)?;
     let tx = OracleTx::new(conn);
     let result = (|| {
+        if input.reserved_forward && candidate_enabled() {
+            return Ok(Outcome::ReservedForward);
+        }
+        let visibility = Visibility::load(conn)?;
+        if input.reserved_forward && visibility.installed() {
+            return Ok(Outcome::ReservedForward);
+        }
+        if input.thread_root.is_some() {
+            if !thread_write_enabled() || !visibility.grant_proven() {
+                return Ok(Outcome::ThreadUnavailable);
+            }
+            let Some(catalog) = crate::chat_thread::load_catalog() else {
+                return Ok(Outcome::ThreadUnavailable);
+            };
+            if readiness::check_chat_threads(conn, &catalog).is_err() {
+                return Ok(Outcome::ThreadUnavailable);
+            }
+        }
         if !lock_channel_access(conn, user, channel)? {
-            return Ok(Outcome::Forbidden);
+            return Ok(if input.thread_root.is_some() {
+                Outcome::InvalidThreadTarget
+            } else {
+                Outcome::Forbidden
+            });
         }
         let mut access = query(
             conn,
@@ -96,18 +129,37 @@ pub(crate) fn execute(
         {
             return Ok(Outcome::PublishForbidden);
         }
-        if let Some(reply) = input.reply {
-            if query(
-                conn,
-                REPLY,
-                BindMap::from([
-                    ("message_id".into(), DbValue::I64(reply)),
-                    ("channel_id".into(), DbValue::I64(channel)),
-                ]),
-            )?
-            .is_empty()
-            {
-                return Ok(Outcome::InvalidReply);
+        let mut targets: Vec<i64> = input.thread_root.into_iter().chain(input.reply).collect();
+        targets.sort_unstable();
+        targets.dedup();
+        for target in targets {
+            let binds = BindMap::from([
+                ("message_id".into(), DbValue::I64(target)),
+                ("channel_id".into(), DbValue::I64(channel)),
+                ("group_id".into(), DbValue::I64(group)),
+            ]);
+            if query(conn, LOCK_TARGET, binds.clone())?.is_empty() {
+                return Ok(if input.thread_root.is_some() {
+                    Outcome::InvalidThreadTarget
+                } else {
+                    Outcome::InvalidReply
+                });
+            }
+            if visibility.installed() {
+                let marker = if visibility.grant_proven() {
+                    "/* exact */"
+                } else {
+                    "/* child:m */"
+                };
+                let scope = format!("{THREAD_TARGET} {marker}");
+                let rows = visibility.query(conn, &scope, binds, user, Some(channel))?;
+                let Some(row) = rows.first() else {
+                    return Ok(Outcome::InvalidThreadTarget);
+                };
+                let parent = row.get("THREAD_ROOT_ID").and_then(DbValue::as_i64);
+                if !same_topic(target, parent, input.thread_root) {
+                    return Ok(Outcome::InvalidThreadTarget);
+                }
             }
         }
         let mut media_locks = input.media.clone();
@@ -154,7 +206,13 @@ pub(crate) fn execute(
                 input.reply.map_or(DbValue::Null, DbValue::I64),
             ),
         ]);
-        write_one(&tx, INSERT, binds)?;
+        let insert = if let Some(thread_root) = input.thread_root {
+            binds.insert("thread_root_id".into(), DbValue::I64(thread_root));
+            INSERT_THREAD
+        } else {
+            INSERT
+        };
+        write_one(&tx, insert, binds)?;
         for (index, media) in input.media.into_iter().enumerate() {
             write_one(
                 &tx,
@@ -167,7 +225,8 @@ pub(crate) fn execute(
             )?;
         }
         write_one(&tx, SUMMARY, channel_message())?;
-        let message = read_message(conn, user, channel, id, manage, storage)?;
+        let message = visible_message(conn, &visibility, user, channel, id, manage, storage)?
+            .ok_or(DbError::SchemaNotReady)?;
         Ok(Outcome::Created(message))
     })();
     match result {
@@ -240,12 +299,44 @@ pub(crate) fn visible_message(
     Ok(Some(message))
 }
 
-fn parse(raw: &[u8]) -> Result<Input, ApiError> {
+fn same_topic(message: i64, parent: Option<i64>, requested_root: Option<i64>) -> bool {
+    match requested_root {
+        Some(root) if message != root => parent == Some(root),
+        _ => parent.is_none(),
+    }
+}
+
+fn thread_write_enabled() -> bool {
+    std::env::var("NEKOTRIBE_B22_THREAD_WRITE").as_deref() == Ok("1")
+}
+
+fn thread_unavailable() -> ApiError {
+    ApiError::new(StatusCode::SERVICE_UNAVAILABLE, 50301, "话题写入暂不可用")
+}
+
+fn reserved_forward() -> ApiError {
+    ApiError::bad_request("不支持独立转发")
+}
+
+fn parse(raw: &[u8], candidate: bool) -> Result<Input, ApiError> {
     let body: Value =
         serde_json::from_slice(raw).map_err(|_| ApiError::bad_request("请求体格式错误"))?;
     let body = body
         .as_object()
         .ok_or_else(|| ApiError::bad_request("请求体格式错误"))?;
+    let has_forward = body.contains_key("forward_from_message_id");
+    if has_forward && candidate {
+        return Err(reserved_forward());
+    }
+    let thread_root = body
+        .get("thread_root_id")
+        .map(|value| {
+            value
+                .as_i64()
+                .filter(|id| (1..=9_007_199_254_740_991).contains(id))
+                .ok_or_else(|| ApiError::bad_request("thread_root_id 参数错误"))
+        })
+        .transpose()?;
     let content = match body.get("content") {
         None | Some(Value::Null) => "",
         Some(value) => value
@@ -289,6 +380,8 @@ fn parse(raw: &[u8]) -> Result<Input, ApiError> {
         content: content.to_owned(),
         reply,
         media,
+        thread_root,
+        reserved_forward: has_forward,
     })
 }
 
@@ -304,11 +397,19 @@ pub(crate) async fn send(
         let bytes = to_bytes(body, 1 << 20)
             .await
             .map_err(|_| ApiError::bad_request("请求体格式错误"))?;
+        let input = parse(&bytes, candidate_enabled())?;
+        let thread_requested = input.thread_root.is_some();
         let outcome = state
             .repository
-            .send_chat_message(user, channel, parse(&bytes)?, &state.storage_urls)
+            .send_chat_message(user, channel, input, &state.storage_urls)
             .await
-            .map_err(|_| ApiError::server_error("服务器内部错误"))?;
+            .map_err(|_| {
+                if thread_requested {
+                    thread_unavailable()
+                } else {
+                    ApiError::server_error("服务器内部错误")
+                }
+            })?;
         let message = match outcome {
             Outcome::Created(message) => message,
             Outcome::PublishForbidden => {
@@ -322,6 +423,9 @@ pub(crate) async fn send(
                 return Err(ApiError::bad_request("该频道类型暂不支持文字消息"))
             }
             Outcome::InvalidReply => return Err(ApiError::bad_request("回复消息不存在")),
+            Outcome::InvalidThreadTarget => return Err(ApiError::not_found("聊天消息不存在")),
+            Outcome::ThreadUnavailable => return Err(thread_unavailable()),
+            Outcome::ReservedForward => return Err(reserved_forward()),
             Outcome::InvalidMedia => return Err(ApiError::bad_request("附件不存在或无权使用")),
         };
         if let Some(publisher) = &state.notification_publisher {
@@ -351,14 +455,55 @@ mod tests {
     use super::*;
 
     #[test]
+    fn validates_optional_thread_id_and_rejects_reserved_field_by_presence() {
+        assert_eq!(
+            parse(br#"{"content":"hi","thread_root_id":4}"#, true)
+                .unwrap()
+                .thread_root,
+            Some(4),
+        );
+        for body in [
+            br#"{"content":"hi","thread_root_id":null}"#.as_slice(),
+            br#"{"content":"hi","thread_root_id":0}"#,
+            br#"{"content":"hi","thread_root_id":9007199254740992}"#,
+            br#"{"forward_from_message_id":4}"#,
+            br#"{"content":"hi","forward_from_message_id":4}"#,
+            br#"{"content":"hi","forward_from_message_id":null}"#,
+        ] {
+            assert!(parse(body, true).is_err());
+        }
+        assert!(
+            parse(
+                br#"{"content":"legacy","forward_from_message_id":null}"#,
+                false
+            )
+            .unwrap()
+            .reserved_forward
+        );
+    }
+
+    #[test]
+    fn rejects_nested_roots_and_cross_thread_quotes() {
+        assert!(same_topic(4, None, Some(4)));
+        assert!(same_topic(8, Some(4), Some(4)));
+        assert!(!same_topic(4, Some(2), Some(4)));
+        assert!(!same_topic(8, Some(2), Some(4)));
+        assert!(!same_topic(8, None, Some(4)));
+        assert!(!same_topic(8, Some(4), None));
+    }
+
+    #[test]
     fn parses_attachment_only_and_rejects_duplicate_or_invalid_ids() {
-        assert_eq!(parse(br#"{"media_ids":[8,7]}"#).unwrap().media, vec![8, 7]);
+        assert_eq!(
+            parse(br#"{"media_ids":[8,7]}"#, false).unwrap().media,
+            vec![8, 7]
+        );
         for input in [
             br#"{"media_ids":[8,8]}"#.as_slice(),
             br#"{"content":"hi","reply_to_message_id":1.5}"#,
             br#"{"content":" "}"#,
         ] {
-            assert!(parse(input).is_err());
+            assert!(parse(input, false).is_err());
         }
     }
 }
