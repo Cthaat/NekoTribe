@@ -72,7 +72,7 @@ func TestPostRevisionsRouteAndContinuation(t *testing.T) {
 
 func TestPostRevisionsSQLUsesCurrentOrdinaryPostAndUTCWindow(t *testing.T) {
 	if !strings.Contains(postRevisionReaderSQL, "fn_can_view_post") || !strings.Contains(postRevisionScopeSQL, "assigned_to=:user_id") ||
-		strings.Contains(postRevisionReaderSQL, "n_group_posts") ||
+		!strings.Contains(postRevisionReaderSQL, "v.post_type='post'") || strings.Contains(postRevisionReaderSQL, "n_group_posts") ||
 		!strings.Contains(readPostRevisionsSQL, "revision_no<:before_no") ||
 		!strings.Contains(readPostRevisionsSQL, "archived_at>TO_TIMESTAMP(:snapshot_utc") ||
 		!strings.Contains(readPostRevisionsSQL, "revision_no DESC") {
