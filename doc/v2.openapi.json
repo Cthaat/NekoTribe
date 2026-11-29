@@ -6567,7 +6567,7 @@
           {
             "name": "collection_id",
             "in": "query",
-            "description": "按收藏夹筛选：传正安全整数 ID 或 unassigned（未归入任何收藏夹）",
+            "description": "A single key. Use unassigned or an ASCII positive decimal without leading zeros (max 9007199254740991). Invalid or repeated keys return 40001; filtering requires T28.",
             "required": false,
             "schema": {
               "type": "string"
@@ -7186,52 +7186,6 @@
           "500": {
             "$ref": "#/components/responses/InternalError",
             "description": "服务器内部错误"
-          },
-          "503": {
-            "description": "服务所需的数据结构不可用",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/V2HttpErrorTransport"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "integer",
-                          "enum": [
-                            50301
-                          ]
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "data": {
-                          "nullable": true,
-                          "enum": [
-                            null
-                          ]
-                        },
-                        "meta": {
-                          "nullable": true,
-                          "enum": [
-                            null
-                          ]
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "data",
-                        "meta"
-                      ]
-                    }
-                  ]
-                }
-              }
-            }
           },
           "503": {
             "description": "服务所需的数据结构不可用",
@@ -13664,7 +13618,8 @@
           "500": {
             "$ref": "#/components/responses/InternalError",
             "description": "服务器内部错误"
-          }
+          },
+          "503": { "$ref": "#/components/responses/BookmarkCollectionUnavailable" }
         },
         "security": [
           {
@@ -39884,7 +39839,10 @@
                     },
                     "meta": {
                       "type": "object",
-                      "nullable": true
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
                     }
                   }
                 }
@@ -39893,9 +39851,7 @@
           },
           "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
-          "503": {
-            "description": "收藏夹结构尚未就绪"
-          },
+          "503": { "$ref": "#/components/responses/BookmarkCollectionUnavailable" },
           "429": { "$ref": "#/components/responses/TierRateLimited" }
         }
       },
@@ -39956,7 +39912,10 @@
                     "data": { "$ref": "#/components/schemas/V2BookmarkCollection" },
                     "meta": {
                       "type": "object",
-                      "nullable": true
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
                     }
                   }
                 }
@@ -39966,12 +39925,8 @@
           "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "404": { "$ref": "#/components/responses/NotFound" },
-          "409": {
-            "description": "名称重复或超过收藏夹数量上限（40901）"
-          },
-          "503": {
-            "description": "收藏夹结构尚未就绪"
-          },
+          "409": { "$ref": "#/components/responses/BookmarkCollectionConflict" },
+          "503": { "$ref": "#/components/responses/BookmarkCollectionUnavailable" },
           "429": { "$ref": "#/components/responses/TierRateLimited" }
         }
       }
@@ -40006,7 +39961,15 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/V2BookmarkCollectionInput" }
+              "schema": {
+                "allOf": [
+                  { "$ref": "#/components/schemas/V2BookmarkCollectionInput" },
+                  {
+                    "type": "object",
+                    "minProperties": 1
+                  }
+                ]
+              }
             }
           }
         },
@@ -40038,7 +40001,10 @@
                     "data": { "$ref": "#/components/schemas/V2BookmarkCollection" },
                     "meta": {
                       "type": "object",
-                      "nullable": true
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
                     }
                   }
                 }
@@ -40048,12 +40014,8 @@
           "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "404": { "$ref": "#/components/responses/NotFound" },
-          "409": {
-            "description": "名称与本人已有收藏夹冲突（40901）"
-          },
-          "503": {
-            "description": "收藏夹结构尚未就绪"
-          },
+          "409": { "$ref": "#/components/responses/BookmarkCollectionConflict" },
+          "503": { "$ref": "#/components/responses/BookmarkCollectionUnavailable" },
           "429": { "$ref": "#/components/responses/TierRateLimited" }
         }
       },
@@ -40110,11 +40072,16 @@
                     "data": {
                       "type": "object",
                       "nullable": true,
-                      "example": null
+                      "enum": [
+                        null
+                      ]
                     },
                     "meta": {
                       "type": "object",
-                      "nullable": true
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
                     }
                   }
                 }
@@ -40124,9 +40091,7 @@
           "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "404": { "$ref": "#/components/responses/NotFound" },
-          "503": {
-            "description": "收藏夹结构尚未就绪"
-          },
+          "503": { "$ref": "#/components/responses/BookmarkCollectionUnavailable" },
           "429": { "$ref": "#/components/responses/TierRateLimited" }
         }
       }
@@ -40193,10 +40158,41 @@
                     "message": {
                       "type": "string"
                     },
-                    "data": { "$ref": "#/components/schemas/V2BookmarkCollectionItemState" },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["post_id", "collection_id", "in_collection", "is_bookmarked"],
+                      "properties": {
+                        "post_id": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "collection_id": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "in_collection": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "is_bookmarked": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        }
+                      }
+                    },
                     "meta": {
                       "type": "object",
-                      "nullable": true
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
                     }
                   }
                 }
@@ -40206,9 +40202,7 @@
           "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "404": { "$ref": "#/components/responses/NotFound" },
-          "503": {
-            "description": "收藏夹结构尚未就绪"
-          },
+          "503": { "$ref": "#/components/responses/BookmarkCollectionUnavailable" },
           "429": { "$ref": "#/components/responses/TierRateLimited" }
         }
       },
@@ -40273,10 +40267,35 @@
                     "message": {
                       "type": "string"
                     },
-                    "data": { "$ref": "#/components/schemas/V2BookmarkCollectionItemState" },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["post_id", "collection_id", "in_collection"],
+                      "properties": {
+                        "post_id": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "collection_id": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "in_collection": {
+                          "type": "boolean",
+                          "enum": [
+                            false
+                          ]
+                        }
+                      }
+                    },
                     "meta": {
                       "type": "object",
-                      "nullable": true
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
                     }
                   }
                 }
@@ -40286,9 +40305,7 @@
           "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "404": { "$ref": "#/components/responses/NotFound" },
-          "503": {
-            "description": "收藏夹结构尚未就绪"
-          },
+          "503": { "$ref": "#/components/responses/BookmarkCollectionUnavailable" },
           "429": { "$ref": "#/components/responses/TierRateLimited" }
         }
       }
@@ -48828,6 +48845,200 @@
           },
           "Retry-After": {
             "$ref": "#/components/headers/Retry-After"
+          }
+        }
+      },
+      "BookmarkCollectionConflict": {
+        "description": "Duplicate collection name or collection limit reached.",
+        "headers": {
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "private, no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "oneOf": [
+                {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/V2HttpErrorTransport" },
+                    {
+                      "type": "object",
+                      "required": ["data"],
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "enum": [
+                            409
+                          ]
+                        },
+                        "data": {
+                          "type": "object",
+                          "required": ["code", "message", "data", "meta"],
+                          "properties": {
+                            "code": {
+                              "type": "integer",
+                              "enum": [
+                                40901
+                              ]
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "data": {
+                              "type": "object",
+                              "nullable": true,
+                              "enum": [
+                                null
+                              ]
+                            },
+                            "meta": {
+                              "type": "object",
+                              "nullable": true,
+                              "enum": [
+                                null
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "object",
+                  "required": ["code", "message", "data", "meta"],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40901
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    },
+                    "meta": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "BookmarkCollectionUnavailable": {
+        "description": "Required bookmark collection schema is unavailable.",
+        "headers": {
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "private, no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "oneOf": [
+                {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/V2HttpErrorTransport" },
+                    {
+                      "type": "object",
+                      "required": ["data"],
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "enum": [
+                            503
+                          ]
+                        },
+                        "data": {
+                          "type": "object",
+                          "required": ["code", "message", "data", "meta"],
+                          "properties": {
+                            "code": {
+                              "type": "integer",
+                              "enum": [
+                                50301
+                              ]
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "data": {
+                              "type": "object",
+                              "nullable": true,
+                              "enum": [
+                                null
+                              ]
+                            },
+                            "meta": {
+                              "type": "object",
+                              "nullable": true,
+                              "enum": [
+                                null
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "object",
+                  "required": ["code", "message", "data", "meta"],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        50301
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    },
+                    "meta": {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
           }
         }
       }

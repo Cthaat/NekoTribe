@@ -28,7 +28,19 @@
     },
     {
       "id": "visibility-changes-after-assignment",
-      "assertion": "After group visibility is revoked or the post is soft deleted, exclude it from item_count, contains_post and filtered results. Multiple collections and unassigned pages use the current visibility and primary bookmark relation."
+      "assertion": "After loss of existing N_POSTS visibility (follow removal for followers-only or a block), or soft deletion, exclude the post from item_count, contains_post and filtered results. Do not associate a group-post ID from N_GROUP_POSTS."
+    },
+    {
+      "id": "legacy-unbookmark-schema-boundary",
+      "assertion": "Absent T28 uses legacy behaviour. Partial or unknown T28 with mappings returns 50301 and changes neither table. For active T28, a visible unbookmarked target gives 200 and no retained mapping. Revoked or deleted targets return 40401 with zero writes."
+    },
+    {
+      "id": "filtered-pagination-and-invalid-key",
+      "assertion": "Compare omitted, unassigned and numeric collection_id while retaining decimal page/page_size, query and sort. Filtered total uses the same gates as the results and has_next is calculated from the filtered total. Repeated keys and invalid ASCII decimals give a v2 40001 over HTTP."
+    },
+    {
+      "id": "hidden-detach-and-rollout",
+      "assertion": "A hidden or already absent assignment returns the same receipt without disclosing is_bookmarked. Under mixed-write deployment leave collection writes disabled until bookmark writers share the owner lock and the catalogue has propagated before administering T28."
     }
   ]
 }

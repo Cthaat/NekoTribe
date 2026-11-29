@@ -457,7 +457,7 @@
     ],
     "openapi": {
       "path": "doc/v2.openapi.json",
-      "sha256": "2c940ff11e10c0cede2e7bdab0c31e8c811804221814374b1f5ae890ee560993"
+      "sha256": "33408923ef437df759056ef09dde3f7899cf8eddd022e74c4e770db59b77a725"
     },
     "sources": [
       {
@@ -26219,7 +26219,7 @@
     {
       "source": {
         "path": "specifications/requirements/bookmark-collections.md",
-        "sha256": "a09eaccc4bef27bdf5d82fc7d28ac801437a8cfdad4b01f425e7bf1e9bef584c"
+        "sha256": "b1acafd8543af2552e57f97370887510112b2bd918cfd7e33b26855904483d9e"
       },
       "copies": {
         "go": "contracts/requirements/bookmark-collections.md",
@@ -26230,7 +26230,7 @@
     {
       "source": {
         "path": "specifications/scenarios/bookmark-collections.json",
-        "sha256": "20cd3bb30fb098c825813fc218ac39ac4afe36b768a926c3cc04fbf88bb432c0"
+        "sha256": "9e7da442e4f336102d9097621ce22066a38f05b86fd777bafc65ceb8d302188a"
       },
       "copies": {
         "go": "contracts/scenarios/bookmark-collections.json",
