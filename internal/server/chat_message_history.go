@@ -211,9 +211,9 @@ func loadChatMessageDetails(ctx context.Context, tx *sql.Tx, viewer int64, items
 		messages[items[i].ID] = &items[i]
 	}
 	in := strings.Join(placeholders, ",")
-	_, err := collectChatRows(ctx, tx, fmt.Sprintf(chatMessageMediaSQL, in), binds, func(rows *sql.Rows) (struct{}, error) {
+	_, err := collectChatRows(ctx, tx, fmt.Sprintf(previewSelect(ctx, chatMessageMediaSQL), in), binds, func(rows *sql.Rows) (struct{}, error) {
 		var id int64
-		asset, err := scanPostMedia(rows, &id)
+		asset, err := scanPreviewMedia(ctx, rows, &id)
 		if err != nil {
 			return struct{}{}, err
 		}

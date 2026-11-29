@@ -12,6 +12,7 @@ import (
 var errMediaSchema = errors.New("media schema unavailable")
 
 type mediaUploadInput struct {
+	MediumKey, BlurHash                                                 string
 	UserID, Size                                                        int64
 	Key, PublicURL, FileName, MediaType, MIMEType, AltText, Description string
 	AccessScope                                                         string
@@ -114,6 +115,10 @@ func (s OracleSessions) createMediaAtomic(ctx context.Context, input mediaUpload
 		insert = `INSERT INTO n_media_assets (` + columns + `,access_scope) VALUES (` + values + `,:access_scope)`
 		binds = append(binds, sql.Named("access_scope", input.AccessScope))
 	}
+	if !private && input.BlurHash != "" {
+		insert = `INSERT INTO n_media_assets (` + columns + `,blurhash,medium_storage_key) VALUES (` + values + `,:blurhash,:medium_storage_key)`
+		binds = append(binds, sql.Named("blurhash", input.BlurHash), sql.Named("medium_storage_key", input.MediumKey))
+	}
 	inserted, e := tx.ExecContext(ctx, insert, binds...)
 	if e != nil {
 		if private && privateMediaSchemaMissing(e) {
@@ -164,6 +169,12 @@ func (s OracleSessions) createMediaAtomic(ctx context.Context, input mediaUpload
 	}
 	if date := profileDate(created); date != nil {
 		media.CreatedAt = *date
+	}
+	if !private && input.BlurHash != "" {
+		media.BlurHash, media.mediumKey = input.BlurHash, input.MediumKey
+		if normalizePostMedia(policy, &media) != nil {
+			return result, errSessionStore
+		}
 	}
 	commitAttempted = true
 	if tx.Commit() != nil {

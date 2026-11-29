@@ -133,6 +133,13 @@ func uploadMedia(w http.ResponseWriter, r *http.Request, codec *auth.TokenManage
 		respond(w, http.StatusServiceUnavailable, 50301, "媒体存储暂不可用", nil)
 		return
 	}
+	if config.LocalStorage.mediaDraft {
+		checker, ok := repository.(multipartReadiness)
+		if !ok || checker.CheckMultipartSchema(r.Context(), config.LocalStorage.mediaCatalog, private) != nil {
+			respond(w, 503, 50301, "服务暂不可用", nil)
+			return
+		}
+	}
 	key, err := newMediaObjectKey(user, selected.MediaType, selected.Extension, config.clock())
 	if err != nil {
 		respond(w, 500, 50001, "服务器内部错误", nil)
@@ -155,9 +162,17 @@ func uploadMedia(w http.ResponseWriter, r *http.Request, codec *auth.TokenManage
 	}
 	defer release()
 	input := mediaUploadInput{UserID: user, Size: media.Selected.Size, Key: key, PublicURL: publicURL, AccessScope: media.AccessScope, FileName: name, MediaType: selected.MediaType, MIMEType: selected.MIMEType, AltText: media.AltText, Description: media.Description, Width: width, Height: height, Duration: duration}
+	undoPreviews := func() {}
+	if config.LocalStorage.mediaDraft {
+
+		undo, releasePreviews := publishPreviews(r.Context(), media, config.LocalStorage, &input)
+		undoPreviews = undo
+		defer releasePreviews()
+	}
 	result, err := store.CreateMediaAtomic(r.Context(), input, config.Storage)
 	if err != nil {
 		if result.CleanupSafe {
+			undoPreviews()
 			if cleanup() != nil {
 				log.Print("media upload object cleanup unavailable")
 			}

@@ -10,7 +10,15 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
 
+type mediaVariants struct {
+	Thumb    string `json:"thumb"`
+	Medium   string `json:"medium"`
+	Original string `json:"original"`
+}
 type PostMedia struct {
+	BlurHash     string         `json:"blurhash,omitempty"`
+	Variants     *mediaVariants `json:"variants,omitempty"`
+	mediumKey    string
 	MediaID      int64    `json:"media_id"`
 	MediaType    string   `json:"media_type"`
 	FileName     string   `json:"file_name"`
@@ -196,6 +204,8 @@ func hydratePost(ctx context.Context, store postDetailStore, viewer *int64, post
 }
 
 func normalizePostMedia(storage StorageURLPolicy, media *PostMedia) error {
+	hash := media.BlurHash
+	media.BlurHash, media.Variants = "", nil
 	if media.MediaID > 0 && media.PublicURL == privateMediaContentPath(media.MediaID) {
 		media.ThumbnailURL = nil
 		return nil
@@ -214,5 +224,13 @@ func normalizePostMedia(storage StorageURLPolicy, media *PostMedia) error {
 		return err
 	}
 	media.ThumbnailURL = &thumbnail
+	if key, ok := s3ManagedKey(media.mediumKey); ok && len(hash) == 28 && strings.Trim(hash, previewAlphabet) == "" {
+		medium, e := normalizeAvatarURL(storage, "/storage/"+key)
+		if e != nil {
+			return e
+		}
+		media.BlurHash = hash
+		media.Variants = &mediaVariants{thumbnail, medium, public}
+	}
 	return nil
 }

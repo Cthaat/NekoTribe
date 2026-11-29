@@ -50,7 +50,14 @@ func lockGroupMediaURLs(ctx context.Context, tx *sql.Tx, urls []string, storage 
 	keys := make([]string, 0, len(urls))
 	targets := make(map[int]string)
 	for index, url := range urls {
-		if key := managedGroupImageKey(storage, url); key != "" {
+		key := managedGroupImageKey(storage, url)
+		if mediaDraftEnabled(ctx) && key == "" {
+			raw := previewAliasKey(storage, url)
+			if raw != "" && (strings.HasPrefix(raw, "posts/") || strings.HasPrefix(raw, "private/") || strings.HasPrefix(raw, "temp/")) {
+				key = raw
+			}
+		}
+		if key != "" {
 			targets[index] = key
 			if !slices.Contains(keys, key) {
 				keys = append(keys, key)
@@ -62,8 +69,13 @@ func lockGroupMediaURLs(ctx context.Context, tx *sql.Tx, urls []string, storage 
 		key string
 	}
 	matches := make([]mediaRow, 0, len(keys))
+	lookup, lock := mediaReferences.LookupGroupImages, mediaReferences.LockGroupImage
+	if mediaDraftEnabled(ctx) {
+		lookup = strings.Replace(lookup, "FROM n_media_assets", "FROM "+previewAssetKeys, 1)
+		lock = `SELECT m.public_url FROM n_media_assets m WHERE m.media_id=:media_id AND EXISTS (SELECT 1 FROM ` + previewAssetKeys + ` k WHERE k.media_id=m.media_id AND k.storage_key=:storage_key) FOR UPDATE`
+	}
 	for pair := range slices.Chunk(keys, 2) {
-		rows, err := tx.QueryContext(ctx, mediaReferences.LookupGroupImages,
+		rows, err := tx.QueryContext(ctx, lookup,
 			sql.Named("first_key", pair[0]), sql.Named("second_key", pair[len(pair)-1]))
 		if err != nil {
 			return errSessionStore
@@ -87,7 +99,7 @@ func lockGroupMediaURLs(ctx context.Context, tx *sql.Tx, urls []string, storage 
 	locked := make(map[string]string, len(keys))
 	for _, media := range matches {
 		var url string
-		err := tx.QueryRowContext(ctx, mediaReferences.LockGroupImage,
+		err := tx.QueryRowContext(ctx, lock,
 			sql.Named("media_id", media.id), sql.Named("storage_key", media.key)).Scan(&url)
 		if errors.Is(err, sql.ErrNoRows) || err == nil && url == "" {
 			return errGroupImageMissing
