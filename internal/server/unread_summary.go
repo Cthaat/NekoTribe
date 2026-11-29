@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
@@ -79,7 +80,8 @@ func (s OracleSessions) readUnreadSummary(ctx context.Context, viewer int64, acc
 
 // All isolated instances must read the same deployment-owned, atomically
 // replaced administrator list. A startup copy cannot establish current grants.
-func unreadPolicyFile(path string) func() (string, error) {
+func unreadPolicyFile(path, platformAccounts string) func() (string, error) {
+	ceiling := conversationPolicy("", platformAccounts).Accounts
 	return func() (string, error) {
 		f, err := os.Open(path)
 		if err != nil {
@@ -95,7 +97,16 @@ func unreadPolicyFile(path string) func() (string, error) {
 		if err != nil || len(data) > limit {
 			return "", errSessionStore
 		}
-		return strings.TrimSpace(string(data)), nil
+		live := strings.TrimSpace(string(data))
+		if !utf8.Valid(data) || strings.IndexByte(live, 0) >= 0 {
+			return "", errSessionStore
+		}
+		for account := range conversationPolicy("", live).Accounts {
+			if !ceiling[account] {
+				return "", errSessionStore
+			}
+		}
+		return live, nil
 	}
 }
 
