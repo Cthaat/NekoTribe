@@ -1,20 +1,20 @@
 use super::{
     completion_store::{self, Claim, Receipt},
-    direct_upload::{actor, bad, body, conflict, down, ready, reply},
+    direct_upload::{actor, bad, body, down, ready, reply},
 };
 use crate::{
     auth::sessions::NativeState, db::pool::OraclePool, storage::local_http::LocalStorageConfig,
 };
 use axum::{
     body::Body,
-    extract::{Path, State},
+    extract::{rejection::PathRejection, Path, State},
     http::Request,
     response::Response,
 };
 
 pub(crate) async fn complete(
     State(state): State<NativeState>,
-    Path(id): Path<String>,
+    path: Result<Path<String>, PathRejection>,
     req: Request<Body>,
 ) -> Response {
     reply(
@@ -30,6 +30,7 @@ pub(crate) async fn complete(
                 .cloned()
                 .ok_or_else(down)?;
             let user = actor(&state, &pool, req.headers()).await?;
+            let Path(id) = path.map_err(|_| bad())?;
             let uuid = uuid::Uuid::parse_str(&id).map_err(|_| bad())?;
             if uuid.get_version_num() != 4
                 || uuid.get_variant() != uuid::Variant::RFC4122
@@ -70,7 +71,7 @@ pub(crate) async fn complete(
                             Ok(())
                         })
                         .await
-                        .map_err(|_| conflict())?;
+                        .map_err(|_| down())?;
                         return Err(err);
                     }
                 };
