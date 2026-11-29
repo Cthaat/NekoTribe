@@ -1,4 +1,5 @@
 use crate::{
+    ai::{conversation_http::ModerationSettings, conversation_store::ModerationPolicy},
     auth::{
         session_repository::SessionExecutor,
         sessions::{access_token, NativeState, SessionStoreError},
@@ -13,7 +14,7 @@ use axum::{
     http::{Request, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
-    Json, Router,
+    Extension, Json, Router,
 };
 use serde_json::{json, Value};
 
@@ -35,7 +36,9 @@ pub(crate) fn router() -> Router<NativeState> {
 
 // Each enabled instance opens the same atomically replaced platform policy file on every read.
 // A successfully read empty list revokes all moderator counts. No stale environment fallback.
-pub(crate) async fn current_admins() -> Result<String, SessionStoreError> {
+pub(crate) async fn current_admins(
+    ceiling: &ModerationPolicy,
+) -> Result<String, SessionStoreError> {
     let path =
         std::env::var_os("NEKOTRIBE_B12_MODERATION_ACCOUNTS_FILE").ok_or(SessionStoreError)?;
     let read = async {
@@ -60,21 +63,24 @@ pub(crate) async fn current_admins() -> Result<String, SessionStoreError> {
         if list.len() > MAX as usize || list.contains('\0') {
             return Err(SessionStoreError);
         }
-        Ok(admin_list(&list))
+        admin_list(&list, ceiling)
     };
     tokio::time::timeout(std::time::Duration::from_secs(1), read)
         .await
         .map_err(|_| SessionStoreError)?
 }
 
-fn admin_list(accounts: &str) -> String {
+fn admin_list(accounts: &str, ceiling: &ModerationPolicy) -> Result<String, SessionStoreError> {
     let names: Vec<_> = accounts
         .split(',')
         .map(crate::auth::login::js_trim)
         .filter(|name| !name.is_empty())
         .map(str::to_lowercase)
         .collect();
-    json!(names).to_string()
+    if names.iter().any(|name| !ceiling.explicitly_lists(name)) {
+        return Err(SessionStoreError);
+    }
+    Ok(json!(names).to_string())
 }
 
 // A single Oracle statement has one consistent SCN for all sources, including authorization.
@@ -127,7 +133,11 @@ fn unavailable() -> ApiError {
     ApiError::new(StatusCode::SERVICE_UNAVAILABLE, 50301, "摘要暂不可用")
 }
 
-async fn read(State(state): State<NativeState>, request: Request<Body>) -> Response {
+async fn read(
+    State(state): State<NativeState>,
+    settings: Option<Extension<ModerationSettings>>,
+    request: Request<Body>,
+) -> Response {
     let (parts, body) = request.into_parts();
     let result = async {
         let token = access_token(&parts.headers);
@@ -147,7 +157,8 @@ async fn read(State(state): State<NativeState>, request: Request<Body>) -> Respo
         if parts.uri.query().is_some_and(|q| !q.is_empty()) || to_bytes(body, 0).await.is_err() {
             return Err(ApiError::bad_request("不接受查询参数或请求体"));
         }
-        let accounts = current_admins().await.map_err(|_| unavailable())?;
+        let ceiling = settings.ok_or_else(unavailable)?.0.policy();
+        let accounts = current_admins(&ceiling).await.map_err(|_| unavailable())?;
         state
             .repository
             .unread_summary(claims.user_id, accounts)
