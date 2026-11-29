@@ -180,6 +180,9 @@ func (s OracleSessions) ListChatMessages(ctx context.Context, viewer, channel in
 	if err := tx.Commit(); err != nil {
 		return nil, 0, errSessionStore
 	}
+	if len(items) > 0 && !search.active() && page.Page == 1 {
+		unreadCommitted(ctx, viewer)
+	}
 	return items, total, nil
 }
 

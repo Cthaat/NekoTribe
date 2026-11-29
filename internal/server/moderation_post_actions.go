@@ -195,7 +195,7 @@ func applyPostAction(ctx context.Context, tx *sql.Tx, viewer, id int64, input po
 }
 
 func (s OracleSessions) ModeratePosts(ctx context.Context, viewer int64, input postActionInput, storage StorageURLPolicy) (postActionResult, error) {
-	return statementTransaction(ctx, s.DB, func(tx *sql.Tx) (postActionResult, error) {
+	result, err := statementTransaction(ctx, s.DB, func(tx *sql.Tx) (postActionResult, error) {
 		var out postActionResult
 		if err := postActionSettings(ctx, tx, input); err != nil {
 			return out, err
@@ -226,6 +226,10 @@ func (s OracleSessions) ModeratePosts(ctx context.Context, viewer int64, input p
 		}
 		return out, nil
 	})
+	if err == nil {
+		s.unreadModerationCommitted(ctx)
+	}
+	return result, err
 }
 
 func handleModerationPostActions(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repo SessionRepository, config RefreshConfig) bool {

@@ -60,6 +60,7 @@ func (s OracleSessions) SetNotificationDeleted(ctx context.Context, user, id int
 	if changed == 0 {
 		return nil, false, nil
 	}
+	unreadCommitted(ctx, user)
 	if restore {
 		return nil, true, nil
 	}
