@@ -111,6 +111,8 @@ func updatePost(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager
 	}
 	if err := store.UpdatePostAtomic(r.Context(), actor, id, input); err != nil {
 		switch {
+		case errors.Is(err, errPostRevisionsUnavailable):
+			bookmarkJSONWriter{w, r.URL.EscapedPath()}.writeError(503, 50301, "编辑历史暂不可用")
 		case errors.Is(err, errPublishForbidden):
 			respond(w, 403, 40301, publishPolicy.Message, nil)
 		case errors.Is(err, errPostReferenceUnavailable):

@@ -62,6 +62,15 @@ func (s OracleSessions) UpdatePostAtomic(ctx context.Context, user, id int64, in
 			return err
 		}
 	}
+	var revision postRevisionChange
+	if cfg, _ := ctx.Value(postRevisionsContext{}).(postRevisionsConfig); cfg.enabled {
+		var err error
+		revision, err = planPostRevision(ctx, tx, id, input, cfg)
+		if err != nil {
+			return err
+		}
+		content = revision.content
+	}
 	nextContent := content.String
 	if input.Content != nil {
 		nextContent = *input.Content
@@ -96,6 +105,12 @@ func (s OracleSessions) UpdatePostAtomic(ctx context.Context, user, id int64, in
 			fields = append(fields, field.name+"=:"+field.name)
 			binds = append(binds, sql.Named(field.name, nullablePostString(*field.value)))
 		}
+	}
+	if revision.changed {
+		if err := archivePostRevision(ctx, tx, id, revision.markdown != nil); err != nil {
+			return err
+		}
+		fields = append(fields, "post_revision_seq=post_revision_seq+1")
 	}
 	if len(fields) > 0 || input.MediaIDs != nil || input.Tags != nil || input.Mentions != nil || input.markdown != nil {
 		fields = append(fields, "updated_at=CURRENT_TIMESTAMP")
