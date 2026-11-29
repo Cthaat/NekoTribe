@@ -3949,13 +3949,19 @@ impl SessionExecutor for OraclePool {
     ) -> StoreFuture<'a, crate::chat_message_history::History> {
         let storage = storage.clone();
         Box::pin(async move {
-            self.run_blocking(move |connection| {
+            let committed = self.run_blocking(move |connection| {
                 crate::chat_message_history::execute(
                     connection, user, channel, page, &search, &storage,
                 )
             })
             .await
-            .map_err(|_| SessionStoreError)
+            .map_err(|_| SessionStoreError)?;
+            Ok(committed.map(|history| {
+                if history.cursor_advanced {
+                    crate::unread_events::owner_changed(user);
+                }
+                history.page
+            }))
         })
     }
     fn set_chat_channel_status(

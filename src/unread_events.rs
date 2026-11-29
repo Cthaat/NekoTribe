@@ -61,7 +61,7 @@ where
     let job = build(publisher);
     tokio::spawn(async move {
         let _slot = slot;
-        job.await;
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), job).await;
     });
 }
 
