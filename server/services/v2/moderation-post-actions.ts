@@ -1,3 +1,4 @@
+import { hintAudience } from './unread-hints';
 import { getRouterParam, setResponseHeader } from 'h3';
 import type { H3Event } from 'h3';
 import type { Connection } from 'oracledb';
@@ -78,6 +79,7 @@ async function apply<T>(
     }
     const result = await readResult(ids,viewer_id);
     await connection.commit();
+    await hintAudience(connection, 'moderation');
     return result;
   } catch (error) {
     try { await connection.rollback(); } catch { v2ServerError(); }

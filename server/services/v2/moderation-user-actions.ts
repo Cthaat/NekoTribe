@@ -1,3 +1,4 @@
+import { hintAudience } from './unread-hints';
 import { getRouterParam, setResponseHeader } from 'h3';
 import type { H3Event } from 'h3';
 import type { Connection } from 'oracledb';
@@ -84,6 +85,7 @@ export async function v2ModerateUser(event: H3Event, connection: Connection) {
     const {items:[user]} = await readModerationUsers(connection,{userId:user_id,start:1,end:1});
     if (!user) v2ServerError();
     await connection.commit();
+    await hintAudience(connection, 'moderation');
     return v2Ok(user,'user moderation action applied');
   } catch (error) {
     try { await connection.rollback(); } catch { v2ServerError(); }
