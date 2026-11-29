@@ -237,6 +237,7 @@ export default defineEventHandler(async event => {
     throw authError(policy, '请先登录');
   }
 
+  let inactive = false;
   let connection: oracledb.Connection | null = null;
   let verifiedPayload: CommonAuthPayload | null = null;
   try {
@@ -252,13 +253,14 @@ export default defineEventHandler(async event => {
     connection = await context.getOracleConnection();
     await policy.updateSession(connection, payload, token);
   } catch (error) {
-    if (summary && verifiedPayload && !(error instanceof InactiveSession)) v2ServiceUnavailable();
+    inactive = error instanceof InactiveSession;
+    if (summary && verifiedPayload && !inactive) v2ServiceUnavailable();
     throw authError(policy, 'Token无效或已过期');
   } finally {
     if (connection) {
       try { await connection.close(); }
       catch {
-        if (summary) v2ServiceUnavailable();
+        if (summary && !inactive) v2ServiceUnavailable();
         throw authError(policy, 'Token无效或已过期');
       }
     }

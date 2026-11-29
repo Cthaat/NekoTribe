@@ -44,7 +44,7 @@ test('invalid input and lost authorization cannot return a partial sample',async
   t.after(()=>{delete globalThis.unreadFixture});
   for (const path of ['?user_id=9','?page=1','?unexpected=']) await assert.rejects(handle(request(path)),{statusCode:400});
   await assert.rejects(handle(request('',{'content-length':'2'})),{statusCode:400});
-  globalThis.unreadFixture={open:()=>({close:async()=>{},one:async()=>null})};
+  globalThis.unreadFixture={open:()=>({close:async()=>{throw Error('close')},one:async()=>null})};
   await assert.rejects(handle(request()),{statusCode:403});
   globalThis.unreadFixture.open=()=>({close:async()=>{},one:async()=>({})});
   await assert.rejects(handle(request()),{statusCode:503});

@@ -24,11 +24,12 @@ export default defineEventHandler(async event => {
   await rejectParameters(event);
   // Deliberately acquire outside the generic GET and Oracle SELECT caches.
   const db = await getOracleConnection().catch(v2ServiceUnavailable);
+  let denied = false;
   try {
     const sample = await sampleUnreadSummary(db, userId).catch(v2ServiceUnavailable);
-    if (!sample) return v2Forbidden();
+    if (!sample) { denied = true; return v2Forbidden(); }
     return v2Ok(sample);
   } finally {
-    await db.close().catch(v2ServiceUnavailable);
+    try { await db.close(); } catch { if (!denied) v2ServiceUnavailable(); }
   }
 });
