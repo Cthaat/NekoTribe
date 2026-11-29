@@ -20880,7 +20880,7 @@
     {
       "id": "UNREAD-SUMMARY",
       "title": "B1.2 authenticated unread and pending summary",
-      "revision": 2,
+      "revision": 3,
       "review": "reviewed",
       "definition": "specifications/requirements/unread-summary.md",
       "sourceFiles": [],
@@ -20896,7 +20896,7 @@
       "implementations": {
         "nuxt": {
           "state": "not-started",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
             "Provide the authorized snapshot and post-commit user invalidation defined by the shared vectors."
           ],
@@ -20905,7 +20905,7 @@
         },
         "go": {
           "state": "not-started",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
             "Provide the authorized snapshot and post-commit user invalidation defined by the shared vectors."
           ],
@@ -20914,7 +20914,7 @@
         },
         "rust": {
           "state": "not-started",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
             "Provide the authorized snapshot and post-commit user invalidation defined by the shared vectors."
           ],
@@ -20936,7 +20936,7 @@
       "clients": {
         "nuxtWeb": {
           "state": "not-started",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
             "Replace all counts on HTTP reconciliation and discard responses from obsolete identities and backends."
           ],
@@ -20946,7 +20946,7 @@
         },
         "flutter": {
           "state": "not-started",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
             "Replace all counts on HTTP reconciliation and discard responses from obsolete identities and backends."
           ],
@@ -26346,7 +26346,7 @@
     {
       "source": {
         "path": "specifications/requirements/unread-summary.md",
-        "sha256": "126b2e28406323a9109b7e1bf0bcd97656ab0854f5e5b609b868b2335c32fa86"
+        "sha256": "28a6c6b6b4b3c8dae8b1402df4e284a7fd98a52d4919cc6170af11179a57ae8b"
       },
       "copies": {
         "go": "contracts/requirements/unread-summary.md",
@@ -26357,7 +26357,7 @@
     {
       "source": {
         "path": "specifications/scenarios/unread-summary.json",
-        "sha256": "b66203dd4aa3b960d3583ed21ec37bf365865bbe8a49eb9a1b508d9a006847ae"
+        "sha256": "3a1cdfee5f1386d60b0793aebeef2f229ae4fe4061954bb5af5b455f824b8d85"
       },
       "copies": {
         "go": "contracts/scenarios/unread-summary.json",

@@ -1,6 +1,6 @@
 {
   "id": "UNREAD-SUMMARY-V2",
-  "revision": 2,
+  "revision": 3,
   "countOrder": ["notifications_unread","dm_unread","channel_unread","mentions_unread","group_invites_pending","moderation_pending"],
   "errorWire": {"Accept":"application/json","error":true,"outerStringFields":["url","statusMessage","message"],"requiredOuterData":true,"innerMessage":"nonempty string","innerData":null,"innerMeta":null},
   "cases": [
@@ -14,7 +14,28 @@
     {"id":"snapshot-consistency","given":{"before":[0,0,0,0,0,0],"dmNotificationsEnabled":true},"when":"Cold read across a single Oracle transaction committing one incoming DM and its unread non-mention notification. Place commit between component reads if the implementation uses multiple statements.","expect":{"allowedCounts":[[0,0,0,0,0,0],[1,1,0,0,0,0]],"forbiddenPairsNotificationsDM":[[0,1],[1,0]]}},
     {"id":"partial-commit","given":{"user":"A","domain":"same","cache":"controlled shared deployment with verified cross-backend invalidation enabled","goInstance":"Go1","unread":["mention-A","mention-B"]},"when":"Cache (2,2) on Go1; confirm a hit for A. Nuxt commits read A then fails before B commits, without batch-success broadcast. Before 5s re-read A on Go1 with identical identity/domain, then on Rust bypassing cache. Roll back a separate change to B and read again.","expect":{"pairOrder":["notifications_unread","mentions_unread"],"pairs":{"Go1Warm":[2,2],"Go1Hit":[2,2],"Go1AfterPartial":[1,1],"RustAuthority":[1,1],"afterRollback":[1,1]},"persistedUnread":["mention-B"]}},
     {"id":"reconnect","given":{"transport":"degraded; subsequent write commits while subscription offline","displayed":[3,1,2,1,1,2],"currentAuthority":[1,0,0,0,0,0]},"when":"Restore subscription with no invalidation frame delivered, no navigation and TTL still live. Reconnect alone triggers one authenticated GET.","expect":{"deliveredHints":0,"GETs":1,"displayedAfterSuccess":[1,0,0,0,0,0]}},
-    {"id":"late-backend-response","given":{"transitions":["A@Go1 -> B@Rust -> A@Go1","A@Go1 old connection -> A@Go1 replacement"],"sameUpdatedAt":"2026-11-29T00:00:00.000Z","current":[1,0,2,0,0,0]},"when":"After current session reconciles, independently deliver an older-generation success, error or hint from its closed socket. Also deliver old HTTP success/error after a newer request on the same connection has completed.","expect":{"currentCounts":[1,0,2,0,0,0],"staleFlagFromOldError":false,"GETsFromOldHint":0}},
+    {
+      "id":"late-backend-response",
+      "given":{
+        "oldSample":{"updated_at":"2026-11-29T00:00:00.000Z","counts":[5,2,3,2,1,4]},
+        "newSample":{"updated_at":"2026-11-29T00:00:00.000Z","counts":[1,0,2,0,0,0]},
+        "initial":"A is an authorized platform moderator. Show the old sample; hold an earlier GET from A@Go1. Disable unrelated timer and lifecycle triggers for the observation.",
+        "switches":[["A@Go1","A@Rust"],["A@Go1","B@Go1"],["A@Go1","B@Rust","A@Go1"]],
+        "otherR2Timings":["replace the connection for A@Go1","complete a newer GET on the same A@Go1 connection while the older GET is pending"]
+      },
+      "when":[
+        "Run each transition independently. At every account or backend switch, inspect displayed badges immediately with the destination GET held pending. In the round trip, hold B's GET too.",
+        "Complete only the final current GET with newSample. From this fresh state replay each applicable late delivery independently: old GET success with oldSample, old GET error 503, or a valid hint emitted by the closed old connection. In the round trip, also replay each obsolete generation. For same-connection overlapping GETs replay only their stale HTTP completions."
+      ],
+      "expect":{
+        "beforeSwitch":{"displayedCounts":[5,2,3,2,1,4]},
+        "afterEachSwitchBeforeDestinationGETCompletes":{"summaryPresent":false,"visibleOldBadgeCount":0},
+        "afterCurrentSuccess":{"displayedCounts":[1,0,2,0,0,0],"stale":false,"errorVisible":false},
+        "afterOldSuccess":{"displayedCounts":[1,0,2,0,0,0],"stale":false,"errorVisible":false},
+        "afterOld503":{"displayedCounts":[1,0,2,0,0,0],"stale":false,"errorVisible":false},
+        "afterOldSocketHint":{"additionalGETs":0,"displayedCounts":[1,0,2,0,0,0]}
+      }
+    },
     {"id":"readonly-and-errors","given":{"admission":"available","activeSession":true,"missingReadCursors":true,"noDefaultChannel":true},"when":"GET twice without query or body; check HTTP and business tables each time.","expect":{"statuses":[200,200],"requiredHeaders":{"Cache-Control":"private, no-store"},"businessWrites":0,"meta":null}},
     {"id":"cache-unavailable","given":{"oracle":"available","redis":"unavailable","oldCachedRestrictedCount":2,"currentEligible":false},"when":"read with verified session and revoked moderation eligibility","expect":{"status":200,"moderation_pending":0,"source":"fresh authorized snapshot"}},
     {"id":"lifecycle-reads","given":{"independentTriggers":["login","return to foreground","foreground sample reaches 5s"],"deliveredHints":0},"when":"For each trigger in isolation, complete the HTTP request.","expect":{"GETsPerTrigger":[1,1,1],"replacedFieldsPerSuccess":6}},
