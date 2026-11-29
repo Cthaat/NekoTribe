@@ -24,36 +24,50 @@ type unreadSummary struct {
 	UpdatedAt     string `json:"updated_at"`
 	sampledUTC    string
 	nextExpiry    sql.NullString
+	viewer        int64
+	domain        sql.NullString
 }
 
 type unreadSummaryReader interface {
 	readUnreadSummary(context.Context, int64, string) (unreadSummary, error)
 }
 
-// One Oracle statement supplies the read-consistent view. Expiry uses the
-// database clock at full precision; FF3 affects only the outbound timestamp.
-const unreadSummarySQL = `WITH viewer AS (
- SELECT u.user_id, u.username, u.email, SYSTIMESTAMP AS sampled
+// Keep the viewer, view-dependent counts and expiry predicates identical in
+// cold reads and cache proofs. Each statement reads a single Oracle snapshot.
+const unreadDataDomain = `CASE WHEN SYS_CONTEXT('USERENV','DB_UNIQUE_NAME') IS NOT NULL
+ AND SYS_CONTEXT('USERENV','CON_ID') IS NOT NULL AND SYS_CONTEXT('USERENV','CURRENT_SCHEMA') IS NOT NULL
+ AND SYS_CONTEXT('USERENV','SESSION_USER') IS NOT NULL THEN JSON_ARRAY(
+ SYS_CONTEXT('USERENV','DB_UNIQUE_NAME'), SYS_CONTEXT('USERENV','CON_ID'),
+ SYS_CONTEXT('USERENV','CURRENT_SCHEMA'), SYS_CONTEXT('USERENV','SESSION_USER')) END`
+
+const unreadViewerSQL = `WITH viewer AS (
+ SELECT u.user_id, u.username, u.email, SYSTIMESTAMP AS sampled, ` + unreadDataDomain + ` AS data_domain
  FROM n_users u WHERE u.user_id=:viewer AND u.is_active=1 AND u.status='active'
-), inbox AS (
- SELECT COUNT(*) AS notifications, COUNT(CASE WHEN n.type='mention' THEN 1 END) AS mentions
- FROM n_notifications n JOIN viewer v ON v.user_id=n.user_id
- WHERE n.deleted_at IS NULL AND n.is_read=0
-), invitations AS (
+)`
+
+const unreadInvitationsSQL = `invitations AS (
  SELECT COUNT(*) AS pending, MIN(inv.expires_at) AS next_expiry
  FROM v_group_invite_details inv JOIN n_groups g ON g.group_id=inv.group_id
  JOIN viewer v ON inv.invitee_id=v.user_id
  WHERE inv.status='pending' AND g.is_active=1 AND g.is_deleted=0
  AND (inv.max_uses IS NULL OR NVL(inv.used_count,0)<inv.max_uses)
  AND (inv.expires_at IS NULL OR inv.expires_at>=CAST(v.sampled AS TIMESTAMP(9)))
-)
-SELECT i.notifications, i.mentions,
- (SELECT COUNT(*) FROM n_direct_conversations c
+)`
+
+const unreadDirectCountSQL = `(SELECT COUNT(*) FROM n_direct_conversations c
   JOIN v_user_profile_public p ON p.user_id=CASE WHEN c.user_low_id=v.user_id THEN c.user_high_id ELSE c.user_low_id END
   JOIN n_direct_messages m ON m.conversation_id=c.conversation_id
   LEFT JOIN n_direct_conversation_reads r ON r.conversation_id=c.conversation_id AND r.user_id=v.user_id
   WHERE (c.user_low_id=v.user_id OR c.user_high_id=v.user_id) AND c.is_deleted=0
-  AND m.is_deleted=0 AND m.sender_id<>v.user_id AND m.message_id>NVL(r.last_read_message_id,0)),
+  AND m.is_deleted=0 AND m.sender_id<>v.user_id AND m.message_id>NVL(r.last_read_message_id,0))`
+
+const unreadSummarySQL = unreadViewerSQL + `, inbox AS (
+ SELECT COUNT(*) AS notifications, COUNT(CASE WHEN n.type='mention' THEN 1 END) AS mentions
+ FROM n_notifications n JOIN viewer v ON v.user_id=n.user_id
+ WHERE n.deleted_at IS NULL AND n.is_read=0
+), ` + unreadInvitationsSQL + `
+SELECT i.notifications, i.mentions,
+ ` + unreadDirectCountSQL + `,
  (SELECT COUNT(*) FROM n_group_members gm
   JOIN n_groups g ON gm.group_id=g.group_id AND g.is_active=1 AND g.is_deleted=0
   JOIN n_chat_channels c ON c.group_id=g.group_id AND c.is_deleted=0
@@ -67,7 +81,7 @@ SELECT i.notifications, i.mentions,
  THEN (SELECT COUNT(*) FROM n_moderation_cases WHERE status='pending') ELSE 0 END,
  TO_CHAR(SYS_EXTRACT_UTC(v.sampled),'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"'),
  TO_CHAR(SYS_EXTRACT_UTC(v.sampled),'YYYY-MM-DD"T"HH24:MI:SS.FF9"Z"'),
- TO_CHAR(inv.next_expiry,'YYYY-MM-DD"T"HH24:MI:SS.FF9')
+ TO_CHAR(inv.next_expiry,'YYYY-MM-DD"T"HH24:MI:SS.FF9'), v.data_domain
 FROM viewer v CROSS JOIN inbox i CROSS JOIN invitations inv`
 
 func unreadAdminJSON(accounts string) (string, error) {
@@ -84,10 +98,10 @@ func (s OracleSessions) readUnreadSummary(ctx context.Context, viewer int64, acc
 	if err != nil {
 		return unreadSummary{}, err
 	}
-	var result unreadSummary
+	result := unreadSummary{viewer: viewer}
 	err = s.DB.QueryRowContext(ctx, unreadSummarySQL, sql.Named("viewer", viewer), sql.Named("admins", string(encoded))).Scan(
 		&result.Notifications, &result.Mentions, &result.Direct, &result.Channels,
-		&result.Invitations, &result.Moderation, &result.UpdatedAt, &result.sampledUTC, &result.nextExpiry)
+		&result.Invitations, &result.Moderation, &result.UpdatedAt, &result.sampledUTC, &result.nextExpiry, &result.domain)
 	return result, err
 }
 

@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -11,15 +13,19 @@ type unreadCacheFixture struct {
 	readCount int64
 	valid     bool
 	proofErr  error
+	freshErr  error
 }
 
 func (f *unreadCacheFixture) readUnreadSummary(context.Context, int64, string) (unreadSummary, error) {
 	f.readCount++
-	return unreadSummary{Notifications: f.readCount}, nil
+	if f.freshErr != nil {
+		return unreadSummary{}, f.freshErr
+	}
+	return unreadSummary{Notifications: f.readCount, domain: sql.NullString{String: "fixture", Valid: true}}, nil
 }
 
-func (f *unreadCacheFixture) unreadStartSCN(context.Context) (int64, error) {
-	return f.epoch, nil
+func (f *unreadCacheFixture) unreadStartSCN(context.Context) (int64, string, error) {
+	return f.epoch, "fixture", nil
 }
 
 func (f *unreadCacheFixture) unreadStillCurrent(_ context.Context, scn int64, _ unreadSummary) (bool, error) {
@@ -53,6 +59,26 @@ func TestUnreadCacheRequiresCurrentProof(t *testing.T) {
 	read(1, "", 8)
 }
 
+func TestUnreadCacheProofUsesCurrentViews(t *testing.T) {
+	for _, predicate := range []string{unreadDirectCountSQL + "=:dm", unreadInvitationsSQL,
+		"inv.pending=:pending", "inv.next_expiry=b.expiry", "v.data_domain=:domain"} {
+		if !strings.Contains(unreadProofSQL, predicate) {
+			t.Fatal("cache proof missing authoritative predicate", predicate)
+		}
+	}
+	f := &unreadCacheFixture{epoch: 7, valid: true}
+	c := &unreadSampleCache{source: f, available: func(context.Context) bool { return true }}
+	ctx := context.Background()
+	if _, err := c.readUnreadSummary(ctx, 42, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.proofErr = errors.New("view SELECT revoked")
+	f.freshErr = f.proofErr
+	if row, err := c.readUnreadSummary(ctx, 42, ""); !errors.Is(err, f.freshErr) || row != (unreadSummary{}) {
+		t.Fatal("unreadable source reused a cached result")
+	}
+}
+
 type delayedUnreadFill struct {
 	unreadCacheFixture
 	waiting chan struct{}
@@ -63,7 +89,7 @@ func (f *delayedUnreadFill) readUnreadSummary(ctx context.Context, id int64, acc
 	if accounts == "admin" {
 		close(f.waiting)
 		<-f.release
-		return unreadSummary{Moderation: 2}, nil
+		return unreadSummary{Moderation: 2, domain: sql.NullString{String: "fixture", Valid: true}}, nil
 	}
 	return f.unreadCacheFixture.readUnreadSummary(ctx, id, accounts)
 }

@@ -13,7 +13,7 @@ import (
 // An entry belongs to one handler (and Oracle data domain), user and policy.
 type unreadProofSource interface {
 	unreadSummaryReader
-	unreadStartSCN(context.Context) (int64, error)
+	unreadStartSCN(context.Context) (int64, string, error)
 	unreadStillCurrent(context.Context, int64, unreadSummary) (bool, error)
 }
 
@@ -77,10 +77,10 @@ func (c *unreadSampleCache) readUnreadSummary(ctx context.Context, viewer int64,
 	// Acquire a lower bound before sampling. A commit between these statements
 	// can only cause an unnecessary miss. A failed proof never authorizes reuse.
 	check, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
-	scn, scnErr := c.source.unreadStartSCN(check)
+	scn, domain, scnErr := c.source.unreadStartSCN(check)
 	cancel()
 	sample, err := c.source.readUnreadSummary(ctx, viewer, accounts)
-	if err != nil || scnErr != nil || scn <= 0 || !c.valid(ctx, scn, sample) {
+	if err != nil || scnErr != nil || scn <= 0 || domain == "" || !sample.domain.Valid || sample.domain.String != domain || !c.valid(ctx, scn, sample) {
 		return sample, err
 	}
 	slot.Lock()
@@ -91,10 +91,11 @@ func (c *unreadSampleCache) readUnreadSummary(ctx context.Context, viewer int64,
 	return sample, nil
 }
 
-func (s OracleSessions) unreadStartSCN(ctx context.Context) (int64, error) {
+func (s OracleSessions) unreadStartSCN(ctx context.Context) (int64, string, error) {
 	var scn int64
-	err := s.DB.QueryRowContext(ctx, "SELECT DBMS_FLASHBACK.GET_SYSTEM_CHANGE_NUMBER FROM dual").Scan(&scn)
-	return scn, err
+	var domain sql.NullString
+	err := s.DB.QueryRowContext(ctx, "SELECT DBMS_FLASHBACK.GET_SYSTEM_CHANGE_NUMBER, "+unreadDataDomain+" FROM dual").Scan(&scn, &domain)
+	return scn, domain.String, err
 }
 
 // Includes the base tables of v_group_invite_details and v_user_profile_public.
@@ -113,19 +114,25 @@ var unreadProofSQL = func() string {
 			" VERSIONS BETWEEN SCN :start_scn AND MAXVALUE"+
 			" WHERE (VERSIONS_STARTSCN > :start_scn OR VERSIONS_ENDSCN > :start_scn) AND ROWNUM=1")
 	}
-	return `WITH clock_sample AS (SELECT SYSTIMESTAMP AS moment FROM dual),
-	bounds AS (SELECT TO_TIMESTAMP(:sampled,'YYYY-MM-DD"T"HH24:MI:SS.FF9"Z"') AS sampled,
+	// Row versions do not cover a changed view definition or its SELECT grants.
+	// Recheck the two view-derived counts and their earliest expiry as the viewer.
+	return unreadViewerSQL + ", " + unreadInvitationsSQL + `,
+	bounds AS (SELECT TO_TIMESTAMP(:sampled,'YYYY-MM-DD"T"HH24:MI:SS.FF9"Z"') AS origin,
 	 TO_TIMESTAMP(:expiry,'YYYY-MM-DD"T"HH24:MI:SS.FF9') AS expiry FROM dual)
-	SELECT CASE WHEN SYS_EXTRACT_UTC(moment)>=sampled
-	 AND SYS_EXTRACT_UTC(moment)<sampled+INTERVAL '5' SECOND
-	 AND (expiry IS NULL OR CAST(moment AS TIMESTAMP(9))<=expiry)
+	SELECT CASE WHEN v.data_domain=:domain AND SYS_EXTRACT_UTC(v.sampled)>=b.origin
+	 AND SYS_EXTRACT_UTC(v.sampled)<b.origin+INTERVAL '5' SECOND
+	 AND (b.expiry IS NULL OR CAST(v.sampled AS TIMESTAMP(9))<=b.expiry)
+	 AND (inv.next_expiry=b.expiry OR (inv.next_expiry IS NULL AND b.expiry IS NULL))
+	 AND inv.pending=:pending AND ` + unreadDirectCountSQL + `=:dm
 	 AND NOT EXISTS (SELECT 1 FROM (` + strings.Join(branches, " UNION ALL ") + `))
-	 THEN 1 ELSE 0 END FROM clock_sample CROSS JOIN bounds`
+	 THEN 1 ELSE 0 END FROM viewer v CROSS JOIN bounds b CROSS JOIN invitations inv`
 }()
 
 func (s OracleSessions) unreadStillCurrent(ctx context.Context, scn int64, sample unreadSummary) (bool, error) {
 	var valid int
 	err := s.DB.QueryRowContext(ctx, unreadProofSQL, sql.Named("start_scn", scn),
+		sql.Named("viewer", sample.viewer), sql.Named("domain", sample.domain),
+		sql.Named("pending", sample.Invitations), sql.Named("dm", sample.Direct),
 		sql.Named("sampled", sample.sampledUTC), sql.Named("expiry", sample.nextExpiry)).Scan(&valid)
 	return valid == 1, err
 }
