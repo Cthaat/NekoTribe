@@ -119,14 +119,19 @@ pub(super) fn lob(row: &Row, index: usize) -> Result<Option<String>, DbError> {
     Ok(Some(text))
 }
 
-const ACL: &str = "SELECT v.author_id FROM v_post_feed_item v
+const ACL: &str = "SELECT v.author_id,
+  TO_CHAR(SYS_EXTRACT_UTC(SYSTIMESTAMP),'YYYYMMDDHH24MISSFF6') AS snapshot_utc
+  FROM v_post_feed_item v
   JOIN n_posts p ON p.post_id=v.post_id AND p.is_deleted=0
-  WHERE v.post_id=:post_id AND fn_can_view_post(:viewer_id,v.post_id)=1";
+  WHERE v.post_id=:post_id AND p.post_type='post' AND fn_can_view_post(:viewer_id,v.post_id)=1";
+const REVIEW_SCOPE: &str = "SELECT 1 FROM n_moderation_cases
+  WHERE target_type='post' AND target_id=:post_id AND assigned_to=:viewer_id
+  AND status IN ('pending','flagged') FETCH FIRST 1 ROW ONLY";
 const PAGE_SQL: &str = r#"SELECT revision_no,content,markdown,
     TO_CHAR(archived_at,'YYYY-MM-DD"T"HH24:MI:SS.FF6"Z"') AS archived_at FROM (
       SELECT revision_no,content,markdown,archived_at FROM n_post_revisions
       WHERE post_id=:post_id AND (:before IS NULL OR revision_no<:before)
-        AND archived_at > SYS_EXTRACT_UTC(SYSTIMESTAMP)-INTERVAL '90' DAY
+        AND archived_at > TO_TIMESTAMP(:snapshot_utc,'YYYYMMDDHH24MISSFF6')-INTERVAL '90' DAY
       ORDER BY revision_no DESC
     ) WHERE ROWNUM<=:cap ORDER BY revision_no DESC"#;
 
@@ -142,21 +147,39 @@ fn snapshot(
         .map_err(DbError::from)?;
     let tx = OracleTx::new(db);
     let result = (|| {
-        let rows = tx.query(
-            ACL,
-            BindMap::from([
-                ("post_id".into(), DbValue::I64(post as i64)),
-                ("viewer_id".into(), DbValue::I64(actor as i64)),
-            ]),
-        )?;
+        let access_binds = BindMap::from([
+            ("post_id".into(), DbValue::I64(post as i64)),
+            ("viewer_id".into(), DbValue::I64(actor as i64)),
+        ]);
+        let rows = tx.query(ACL, access_binds.clone())?;
         let missing = || ApiError::not_found("帖子不存在");
-        let author = rows
-            .first()
-            .and_then(|r| r.get("AUTHOR_ID"))
+        let row = rows.first().ok_or_else(missing)?;
+        let author = row
+            .get("AUTHOR_ID")
             .and_then(DbValue::as_i64)
-            .ok_or_else(missing)?;
-        if author != actor as i64 && !policy.allows(db, actor as i64).map_err(DbError::from)? {
-            return Err(missing().into());
+            .ok_or(DbError::SchemaNotReady)?;
+        let snapshot = row
+            .get("SNAPSHOT_UTC")
+            .and_then(DbValue::as_str)
+            .ok_or(DbError::SchemaNotReady)?;
+        if author != actor as i64 {
+            if !policy.allows(db, actor as i64).map_err(DbError::from)? {
+                return Err(missing().into());
+            }
+            let scoped = match tx.query(REVIEW_SCOPE, access_binds) {
+                Ok(rows) => !rows.is_empty(),
+                Err(DbError::Oracle(ref error))
+                    if error
+                        .db_error()
+                        .is_some_and(|e| matches!(e.code(), 942 | 904)) =>
+                {
+                    false
+                }
+                Err(error) => return Err(error.into()),
+            };
+            if !scoped {
+                return Err(missing().into());
+            }
         }
         readiness::check_post_revisions(db).map_err(|_| unavailable())?;
         let binds = bind_values(BindMap::from([
@@ -167,6 +190,7 @@ fn snapshot(
                     .map_or(DbValue::Null, |v| DbValue::I64(v as i64)),
             ),
             ("cap".into(), DbValue::I64((page.limit + 1) as i64)),
+            ("snapshot_utc".into(), DbValue::String(snapshot.to_owned())),
         ]));
         let refs = bind_refs(&binds);
         let mut statement = db
