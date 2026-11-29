@@ -73,6 +73,10 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			}
 			return
 		}
+		if refresh.unreadSummary && r.Method == http.MethodGet && r.URL.EscapedPath() == "/api/v2/sync/unread-summary" {
+			getUnreadSummary(w, r, codec, repository, refresh)
+			return
+		}
 		if r.URL.EscapedPath() == "/api/v2" {
 			w.Header().Set("Cache-Control", "private, no-store")
 		}

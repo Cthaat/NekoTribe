@@ -28,6 +28,7 @@ type RefreshRepository interface {
 }
 
 type RefreshConfig struct {
+	unreadSummary                 bool
 	Admission                     admissionStore
 	loginRegions                  loginRegionMap
 	AccessSeconds, RefreshSeconds int
