@@ -30,7 +30,7 @@ func (h *LocalPresenceEvents) publishUnread(ctx context.Context, users ...int64)
 type unreadPublisherKey struct{}
 type unreadChanges struct {
 	publisher unreadPublisher
-	admins    string
+	policy    func() (string, error)
 }
 
 func withUnreadPublisher(ctx context.Context, config RefreshConfig) context.Context {
@@ -38,7 +38,7 @@ func withUnreadPublisher(ctx context.Context, config RefreshConfig) context.Cont
 	if !config.unreadSummary || !ok {
 		return ctx
 	}
-	return context.WithValue(ctx, unreadPublisherKey{}, unreadChanges{p, config.ModerationAdminAccounts})
+	return context.WithValue(ctx, unreadPublisherKey{}, unreadChanges{p, config.unreadPolicy})
 }
 
 // Call only after the transaction that changed the counters has committed.
@@ -63,7 +63,7 @@ const unreadChannelRecipients = `SELECT gm.user_id FROM n_chat_channels c
 const unreadGroupMembers = `SELECT user_id FROM n_group_members WHERE group_id=:group_id AND status IN ('active','muted')`
 const unreadDissolvedGroup = unreadGroupMembers + ` UNION SELECT invitee_id FROM n_group_invites
  WHERE group_id=:group_id AND invitee_id IS NOT NULL AND status='pending'
- AND (expires_at IS NULL OR expires_at>=SYSTIMESTAMP) AND (max_uses IS NULL OR NVL(used_count,0)<max_uses)`
+ AND (expires_at IS NULL OR expires_at>=CAST(SYSTIMESTAMP AS TIMESTAMP(9))) AND (max_uses IS NULL OR NVL(used_count,0)<max_uses)`
 const unreadModerators = `SELECT DISTINCT u.user_id FROM n_users u
  JOIN JSON_TABLE(:admins,'$[*]' COLUMNS(account VARCHAR2(4000) PATH '$')) a
  ON (LOWER(u.username)=a.account OR LOWER(u.email)=a.account) WHERE u.is_active=1 AND u.status='active'`
@@ -112,7 +112,14 @@ func (s OracleSessions) unreadModerationCommitted(ctx context.Context) {
 	if !ok {
 		return
 	}
-	admins, err := unreadAdminJSON(hooks.admins)
+	if hooks.policy == nil {
+		return
+	}
+	accounts, err := hooks.policy()
+	if err != nil {
+		return
+	}
+	admins, err := unreadAdminJSON(accounts)
 	if err == nil {
 		s.unreadAudience(ctx, unreadModerators, sql.Named("admins", admins))
 	}
