@@ -1,0 +1,82 @@
+{
+  "status": "frozen",
+  "repo": "Cthaat/NekoTribe",
+  "trees": {
+    "contract": [
+      "draft/b12-unread-summary",
+      158,
+      "7a5669a1151c479eb78070fc9579555ee5ca98bb",
+      [
+        "9adf2cba12f92847eabfd83844dcda587a0e210a"
+      ]
+    ],
+    "nuxt": [
+      "feat/nuxt-b12-summary-cache",
+      168,
+      "32efb4adc93d1e0fdc2399419ee4bd955a1e3ad3",
+      [
+        "a14069d827c8b11bbc89db141f8d05907667b2ee",
+        "9e9bc3cdf389a8e197d0fa049cea0320c867ff99",
+        "d56c73d9839c2301492c3d00fb66c0be8749e5a7"
+      ]
+    ],
+    "go": [
+      "feat/go-b12-unread-cache",
+      167,
+      "d25e78ebab63422452ad1cbacd65c16872652c66",
+      [
+        "b76b612ba839f761ca3b4b945ffce1925fb82ed5",
+        "90321bf11089169ffbfdfd3b66ca72247e005a46",
+        "cccabcb99552c819f32e42a0852427a20ca4bc12"
+      ]
+    ],
+    "rust": [
+      "feat/rust-b12-unread-events",
+      164,
+      "1ca55dafe5192a3bc3325e9b83f59d980aaa0625",
+      [
+        "e7d37fc850615f9edf01f59f667e4f88318d3f6d",
+        "a7930a1cea77a5616d57f0c8800238c08ca49d97"
+      ]
+    ],
+    "web": [
+      "feat/web-b12-unread-summary",
+      163,
+      "e593840099718ffae6787d7f01ee029896399693",
+      [
+        "a14069d827c8b11bbc89db141f8d05907667b2ee"
+      ]
+    ],
+    "flutter": [
+      "feat/flutter-b12-unread-summary",
+      162,
+      "fde394feb027ae7c4894db54dcc601ad5903c8cc",
+      [
+        "91648270955e94d9072c9240dfbe8f71693573ca",
+        "07ba1c855b152c13c26c2478fad34454d79e2803"
+      ]
+    ]
+  },
+  "formal": {
+    "nuxt": "a14069d827c8b11bbc89db141f8d05907667b2ee",
+    "go": "b76b612ba839f761ca3b4b945ffce1925fb82ed5",
+    "rust": "e7d37fc850615f9edf01f59f667e4f88318d3f6d",
+    "flutter": "91648270955e94d9072c9240dfbe8f71693573ca"
+  },
+  "gitTrees": {
+    "contract": "92f14e07236d10f93e133929602138c9101b66e3",
+    "nuxt": "efaa24368d974d37fcae00678a306a909eacec69",
+    "go": "aafd7bac42d24ed7c04bab5414f45466b5f6c707",
+    "rust": "1d5780feaf14fae1d942f6cf227b39a8543e4e64",
+    "web": "b2217fd7deec9aa5a2e95cfd6461e65a3f746ad8",
+    "flutter": "947e7453002731f2a79ea8c3e0532947e26fe4d7",
+    "formal-nuxt": "471c6b50a9619243e30090160860397060c58276",
+    "formal-go": "0b65281a6a3aa11d8c4195ab7806c56ba8390d03",
+    "formal-rust": "4fd78a9d8531f0a6ab4d71b41dea8a926799a423",
+    "formal-flutter": "2f7ee900a1bac30dd00676203ef81b2e26a0c098"
+  },
+  "vectorBlobs": {
+    "unread-summary": "276295b1d11db377f684e8ed47e91a412cd9ef14",
+    "notification-websocket": "53c439e01e51e251a46edf0b2768ba23a2a0f9d9"
+  }
+}
