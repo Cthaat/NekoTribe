@@ -1598,7 +1598,7 @@
       },
       {
         "path": "server/handlers/media-maintenance.ts",
-        "sha256": "810a7c41c7cbe42058d9bc5104df3f26c33c5d580c27629ab45ffdf629cd0c64"
+        "sha256": "e8269925db7940136d78cb28192fe9a12bf4d892ce29267ddd0291b3ad38fd80"
       },
       {
         "path": "server/middleware/00-cors.ts",
@@ -1878,7 +1878,7 @@
       },
       {
         "path": "server/services/v2/media-delete-outbox.ts",
-        "sha256": "6516548dcb85a9950c530d0bdc91e4148a3df332fe7fcb75a6405dfec9d1f551"
+        "sha256": "7e107b7380703533b4a1d2b28aa29a86a58abfdab7276205bd5fc4b391ea5b81"
       },
       {
         "path": "server/services/v2/media.ts",
@@ -2046,7 +2046,7 @@
       },
       {
         "path": "server/storage/ordinary-delete-guard.ts",
-        "sha256": "b1580ff79f9b61a0287bcd01f7971f8aa051b38d8310f2e6b804f0a01b3abf74"
+        "sha256": "badfc5fa82cfed58a0da7f699eaa8feeeaa034bb8f135a7131199643ecd34d18"
       },
       {
         "path": "server/storage/ordinary-delete-keys.ts",
