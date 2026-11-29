@@ -5,7 +5,7 @@
   "sources": [
     {
       "path": "server/database/schema-definition.mjs",
-      "sha256": "2627ffbd2cc22ee2f798823a675e10454c1b8a59998e3c117875b65d1ecc25a8"
+      "sha256": "883d80ef93bf3bf738ea37f8894e709fd29bcf9cf2f68ccaab8b05294f2a23fc"
     },
     {
       "path": "server/database/schema.mjs",
@@ -112,7 +112,12 @@
     "t26-webauthn-challenges-expiry": "7f623d7fc91375688c8c99a0bf19c14d351f152b6fbe460ee0200faa5867eceb",
     "t27-github-oauth-links": "5c216d51ce65f0071c34280a49bd05eb19407dabd339eab9bb0fb32301b6ac94",
     "t27-github-oauth-flows": "c0e4534627681f6dd92605b2e2735a6beb8df1ff4472171467e9bdd9292e6375",
-    "t27-github-oauth-expiry": "b9636d7d9d5f5ac70f4fceed44053398c3ea0f96462d89a28cea640f84dcb621"
+    "t27-github-oauth-expiry": "b9636d7d9d5f5ac70f4fceed44053398c3ea0f96462d89a28cea640f84dcb621",
+    "t28-bookmark-collections": "6071aa78fb50077b8801b26d633455c0433c781b5b14f78e70983b57a1a97285",
+    "t28-bookmark-collection-items": "37dbfdd7d93828a9646024c09c7fa5e82f633ba8802032f60d766be88a658c6f",
+    "t28-bookmark-collection-sequence": "957bd405e1e8593759c57d1e77e08310b24666c805617bc65a08f324c007e3b2",
+    "t28-bm-coll-owner-idx": "d995200776601bba393e8ba14ab6b1a6eaf4b24853e8897cf5f73412866f2e8e",
+    "t28-bm-item-owner-post-idx": "592ed83d016cef959ba4373d0718610fb7ee22e2893d5036200943757ec9d9ac"
   },
   "feature": {
     "id": "ai-skills",
