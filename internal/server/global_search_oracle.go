@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
-	"golang.org/x/text/unicode/norm"
 )
 
 // Every search branch joins the identity responsible for the visible label as
@@ -44,7 +43,7 @@ func searchSourceStatement(kind string, narrow bool) string {
 	case "users":
 		id = "u.user_id"
 		body = `SELECT TO_CHAR(u.user_id,'TM9'),u.username,u.display_name,1
- FROM n_users u CROSS JOIN viewer v WHERE ` + searchActorFilter + " AND (" + searchCandidate("u.username") + " OR " + searchCandidate("u.display_name") + ")"
+ FROM v_user_profile_public u CROSS JOIN viewer v WHERE ` + searchActorFilter + " AND (" + searchCandidate("u.username") + " OR " + searchCandidate("u.display_name") + ")"
 	case "groups":
 		id = "g.group_id"
 		body = `SELECT TO_CHAR(g.group_id,'TM9'),g.group_name,NULL,CASE WHEN g.privacy='public' THEN 1 ELSE 0 END
@@ -100,7 +99,7 @@ func (s OracleSessions) VisitSearch(ctx context.Context, viewer int64, kind, ter
 			return errSessionStore
 		}
 		if id.Valid && id.String != "" {
-			visit(norm.NFC.String(id.String), primary.String, alternate.String, public == 1)
+			visit(id.String, primary.String, alternate.String, public == 1)
 		}
 	}
 	if rows.Err() != nil {

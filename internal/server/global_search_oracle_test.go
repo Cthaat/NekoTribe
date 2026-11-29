@@ -20,6 +20,9 @@ func TestSearchOracleVisibilityAndBinds(t *testing.T) {
 		if (kind == "tags" || kind == "posts") && !strings.Contains(q, "fn_can_view_post(v.id,p.post_id)=1") {
 			t.Error(kind)
 		}
+		if kind == "users" && !strings.Contains(q, "FROM v_user_profile_public u") {
+			t.Error("users must originate in public discovery")
+		}
 		if kind == "groups" && !strings.Contains(q, "m.status='active'") {
 			t.Error("group membership")
 		}

@@ -58,12 +58,19 @@ func checkHistoryIndex(ctx context.Context, conn *sql.Conn, name, uniqueness, co
 	return nil
 }
 
+// INSERT names only the four contracted columns. Oracle supplies values for
+// generated columns and usable defaults; nullable extensions may be omitted.
+func historyExtraColumnOK(row schemaRow) bool {
+	value := normalizeSchemaExpression(schemaText(row["DATA_DEFAULT"]))
+	return schemaText(row["NULLABLE"]) == "Y" || (value != "" && value != "NULL" && value != "''")
+}
+
 func (s OracleSessions) searchHistoryConnection(ctx context.Context) (*sql.Conn, error) {
 	conn, err := s.DB.Conn(ctx)
 	if err != nil {
 		return nil, errSessionStore
 	}
-	if !schemaOwnerMatches(ctx, conn) || checkSchemaTable(ctx, conn, historyTableStep) != nil ||
+	if !schemaOwnerMatches(ctx, conn) || checkSchemaTableColumns(ctx, conn, historyTableStep, historyExtraColumnOK) != nil ||
 		checkHistoryIndex(ctx, conn, "UK_SEARCH_HISTORY_TERM", "UNIQUE", "NORMALIZED_QUERY", "ASC") != nil ||
 		checkHistoryIndex(ctx, conn, "IDX_SEARCH_HISTORY_RECENT", "NONUNIQUE", "UPDATED_AT", "DESC") != nil {
 		conn.Close()

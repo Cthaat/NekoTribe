@@ -73,6 +73,30 @@ func TestSearchHistoryTransactionBoundaries(t *testing.T) {
 	if err != nil || n != 1 || f.commits != 2 || directFixtureBind(f.args, "term") != "cat" {
 		t.Fatal("term delete", n, err)
 	}
+	table := snapshot["tables"].(map[string]any)["N_USER_SEARCH_HISTORY"].(map[string]any)
+	extra := map[string]any{"COLUMN_NAME": "EXTENSION", "NULLABLE": "N"}
+	table["columns"] = append(table["columns"].([]any), extra)
+	for _, def := range []any{nil, "(NULL)", "''"} {
+		extra["DATA_DEFAULT"] = def
+		if repo.SaveSearch(ctx, 42, "dog", "Dog") == nil {
+			t.Fatal("insert-incompatible extension accepted on save")
+		}
+		if _, err := repo.DeleteSearchHistory(ctx, 42, "", true); err == nil {
+			t.Fatal("insert-incompatible extension accepted on clear")
+		}
+		if repo.VisitSearchHistory(ctx, 42, "", "", 1, func(string, string, string) {}) == nil {
+			t.Fatal("insert-incompatible extension accepted on list")
+		}
+	}
+	if f.commits != 2 || f.attempts != 2 {
+		t.Fatal("unready schema allowed mutation")
+	}
+	for _, column := range []schemaRow{{"NULLABLE": "Y"}, {"NULLABLE": "N", "DATA_DEFAULT": "'x'"}} {
+		if !historyExtraColumnOK(column) {
+			t.Fatal("compatible extension rejected", column)
+		}
+	}
+	extra["NULLABLE"] = "Y"
 	f.fail = "execute"
 	if _, err = repo.DeleteSearchHistory(ctx, 42, "", true); err == nil || f.commits != 2 || f.rollbacks != 1 {
 		t.Fatal("failed clear must roll back")
