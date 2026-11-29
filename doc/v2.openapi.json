@@ -4,7 +4,7 @@
     "title": "v2",
     "description": "NekoTribe v2 final API contract for Apifox import.\nT11 source audit: explicit Nuxt routes and finite observed SentimentFlow proxy calls are inventoried. New operations marked x-schema-audit-status intentionally omit unaudited payload schemas. This document is not a claim that every implementation has passed integration acceptance.",
     "version": "2.0.0",
-    "x-contract-revision": "2026-11-29-b1-2-unread-summary",
+    "x-contract-revision": "2026-11-29-b1-2-unread-summary-r2",
     "x-rate-limit-policy": {
       "requirement": "specifications/requirements/b0-1-rate-limit.md",
       "scope": "/api/v2/** except the retired /api/v2/integrations/sentiment-flow/** prefix",
@@ -81,7 +81,7 @@
         "responses": {
           "200": {
             "description": "All six counters sampled at updated_at. Reading the summary does not acknowledge any item.",
-            "headers": {"Cache-Control": {"schema": {"type": "string", "enum": ["private, no-store"]}}},
+            "headers": {"Cache-Control": {"required": true, "schema": {"type": "string", "enum": ["private, no-store"]}}},
             "content": {"application/json": {"schema": {
               "type": "object",
               "required": ["code", "message", "data", "meta"],
@@ -94,14 +94,35 @@
               "additionalProperties": false
             }}}
           },
-          "400": {"$ref": "#/components/responses/BadRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "429": {"$ref": "#/components/responses/TierRateLimited"},
+          "400": {
+            "description": "Authenticated and admitted request has a query key or nonempty body bytes received by the service.",
+            "content": {"application/json": {"schema": {"allOf": [
+              {"$ref": "#/components/schemas/UnreadSummaryBusinessError"},
+              {"type": "object", "properties": {"statusCode": {"type": "integer", "enum": [400]}, "data": {"type": "object", "properties": {"code": {"type": "integer", "enum": [40001]}}}}}
+            ]}}}
+          },
+          "401": {
+            "description": "No valid credential or no current, unrevoked matching session.",
+            "content": {"application/json": {"schema": {"allOf": [
+              {"$ref": "#/components/schemas/UnreadSummaryBusinessError"},
+              {"type": "object", "properties": {"statusCode": {"type": "integer", "enum": [401]}, "data": {"type": "object", "properties": {"code": {"type": "integer", "enum": [40101]}}}}}
+            ]}}}
+          },
+          "403": {
+            "description": "Session authentication succeeded, then the account was confirmed prohibited at authorization.",
+            "content": {"application/json": {"schema": {"allOf": [
+              {"$ref": "#/components/schemas/UnreadSummaryBusinessError"},
+              {"type": "object", "properties": {"statusCode": {"type": "integer", "enum": [403]}, "data": {"type": "object", "properties": {"code": {"type": "integer", "enum": [40301]}}}}}
+            ]}}}
+          },
           "503": {
-            "description": "A complete authorized sample is unavailable (50301).",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/V2HttpErrorTransport"}}}
-          }
+            "description": "Required authorization or snapshot dependency unavailable; no complete authorized sample.",
+            "content": {"application/json": {"schema": {"allOf": [
+              {"$ref": "#/components/schemas/UnreadSummaryBusinessError"},
+              {"type": "object", "properties": {"statusCode": {"type": "integer", "enum": [503]}, "data": {"type": "object", "properties": {"code": {"type": "integer", "enum": [50301]}}}}}
+            ]}}}
+          },
+          "429": {"$ref": "#/components/responses/TierRateLimited"}
         }
       }
     },
@@ -27183,6 +27204,7 @@
             }
           }
         ],
+        "x-contract-first-server-events": {"unread_summary_invalidated": {"$ref": "#/components/schemas/UnreadSummaryInvalidatedEvent"}},
         "x-websocket-server-events": [
           "unread_summary_invalidated",
           "system_notification",
@@ -40087,6 +40109,22 @@
   },
   "components": {
     "schemas": {
+      "UnreadSummaryBusinessError": {
+        "allOf": [
+          {"$ref": "#/components/schemas/V2HttpErrorTransport"},
+          {"type": "object", "required": ["data"], "properties": {"data": {"type": "object", "properties": {"message": {"type": "string", "minLength": 1}}}}}
+        ]
+      },
+      "UnreadSummaryInvalidatedEvent": {
+        "type": "object",
+        "required": ["type", "data", "timestamp"],
+        "additionalProperties": false,
+        "properties": {
+          "type": {"type": "string", "enum": ["unread_summary_invalidated"]},
+          "data": {"type": "object", "required": ["server_id"], "additionalProperties": false, "properties": {"server_id": {"type": "string", "minLength": 1}}},
+          "timestamp": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
+        }
+      },
       "UnreadSummary": {
         "type": "object",
         "required": ["notifications_unread", "dm_unread", "channel_unread", "mentions_unread", "group_invites_pending", "moderation_pending", "updated_at"],

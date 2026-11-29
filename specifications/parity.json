@@ -457,7 +457,7 @@
     ],
     "openapi": {
       "path": "doc/v2.openapi.json",
-      "sha256": "bd76158e76fe6880d28c435dd9290ed30cd27c02d4751137fb967b4df0db662c"
+      "sha256": "99baccf761dce723e18335d90d40dc61ee6c1d04274fbdbaa267ef70d90d308c"
     },
     "sources": [
       {
@@ -17086,7 +17086,7 @@
     {
       "id": "NOTIFICATION-EVENT-PUBLISH",
       "title": "通知实时事件发布",
-      "revision": 2,
+      "revision": 3,
       "review": "reviewed",
       "definition": "specifications/requirements/notification-events.md",
       "sourceFiles": [
@@ -17104,9 +17104,10 @@
       "implementations": {
         "nuxt": {
           "state": "in-progress",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
-            "Verify post-commit notification event delivery, user isolation and both client refresh paths with real Oracle and Redis."
+            "Verify post-commit notification event delivery, user isolation and both client refresh paths with real Oracle and Redis.",
+            "Publish the owner-only unread summary hint after actual commits."
           ],
           "sourceFiles": [
             "server/services/v2/notifications.ts",
@@ -17117,9 +17118,10 @@
         },
         "rust": {
           "state": "in-progress",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
-            "Verify post-commit notification event delivery, user isolation and both client refresh paths with real Oracle and Redis."
+            "Verify post-commit notification event delivery, user isolation and both client refresh paths with real Oracle and Redis.",
+            "Publish the owner-only unread summary hint after actual commits."
           ],
           "sourceFiles": [
             "src/notification_events.rs",
@@ -17132,9 +17134,10 @@
         },
         "go": {
           "state": "in-progress",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
-            "Verify post-commit notification event delivery, user isolation and both client refresh paths with real Oracle and Redis."
+            "Verify post-commit notification event delivery, user isolation and both client refresh paths with real Oracle and Redis.",
+            "Publish the owner-only unread summary hint after actual commits."
           ],
           "sourceFiles": [
             "internal/server/notification_events.go",
@@ -17156,9 +17159,10 @@
       "clients": {
         "nuxtWeb": {
           "state": "in-progress",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
-            "Verify create, read, delete, restore and recovery refreshes after account and endpoint changes with each backend."
+            "Verify create, read, delete, restore and recovery refreshes after account and endpoint changes with each backend.",
+            "Reconcile unread counts over HTTP after hints and missed delivery."
           ],
           "sourceFiles": [
             "app/composables/useNotificationMailbox.ts",
@@ -17171,10 +17175,11 @@
           "evidence": []
         },
         "flutter": {
-          "state": "implemented",
-          "targetRevision": 2,
+          "state": "in-progress",
+          "targetRevision": 3,
           "tasks": [
-            "Verify create, read, delete, restore and recovery refreshes after account and endpoint changes with each backend."
+            "Verify create, read, delete, restore and recovery refreshes after account and endpoint changes with each backend.",
+            "Reconcile unread counts over HTTP after hints and missed delivery."
           ],
           "sourceFiles": [
             "lib/shared/routing/app_shell.dart",
@@ -17189,12 +17194,15 @@
           ],
           "evidence": []
         }
-      }
+      },
+      "sharedDependencies": [
+        "specifications/scenarios/unread-summary.json"
+      ]
     },
     {
       "id": "NOTIFICATION-WEBSOCKET",
       "title": "通知、在线状态与订阅降级 WebSocket",
-      "revision": 12,
+      "revision": 13,
       "review": "reviewed",
       "definition": "specifications/requirements/notification-websocket.md",
       "sourceFiles": [
@@ -17220,11 +17228,12 @@
       "implementations": {
         "nuxt": {
           "state": "in-progress",
-          "targetRevision": 12,
+          "targetRevision": 13,
           "tasks": [
             "Validate notification delivery, origin, heartbeat, Redis failure and session revocation with real isolated services; implement subscription cleanup and reconnect behavior.",
             "Maintain canonical presence/privacy/event vectors and best-effort publication; verify real driver/Redis/WS and client combinations before acceptance.",
-            "Maintain connection-owned transport and bounded authenticated queues covered by tests/realtime-route-lifecycle.test.mjs, tests/notification-ws-route.test.mjs and tests/notification-session-delivery.test.mjs. Validate real Oracle/Redis and proxy behavior before acceptance."
+            "Maintain connection-owned transport and bounded authenticated queues covered by tests/realtime-route-lifecycle.test.mjs, tests/notification-ws-route.test.mjs and tests/notification-session-delivery.test.mjs. Validate real Oracle/Redis and proxy behavior before acceptance.",
+            "Validate the unread-summary broker frame, target and live session before delivery."
           ],
           "sourceFiles": [
             "server/routes/_ws.ts",
@@ -17239,12 +17248,13 @@
         },
         "rust": {
           "state": "in-progress",
-          "targetRevision": 12,
+          "targetRevision": 13,
           "tasks": [
             "Validate Redis credentials, ACL, TLS, session revocation, shutdown, slow consumers and cross-client isolation on real isolated services.",
             "Maintain native channel authorization, room subscription and user-scoped direct-message reception. Implement native chat and direct-message HTTP operations and publish after commit.",
             "Maintain canonical presence/privacy/event vectors and best-effort publication; verify real driver/Redis/WS and client combinations before acceptance.",
-            "Maintain the isolated-tested instance-local presence hub, canonical identity/echo filtering and explicit remote status; verify real Redis disconnect/recovery, lifecycle and both clients before acceptance."
+            "Maintain the isolated-tested instance-local presence hub, canonical identity/echo filtering and explicit remote status; verify real Redis disconnect/recovery, lifecycle and both clients before acceptance.",
+            "Validate the unread-summary broker frame, target and live session before delivery."
           ],
           "sourceFiles": [
             "src/notification_websocket.rs",
@@ -17263,12 +17273,13 @@
         },
         "go": {
           "state": "in-progress",
-          "targetRevision": 12,
+          "targetRevision": 13,
           "tasks": [
             "Validate Redis credentials, ACL, TLS, session revocation, shutdown, slow consumers and cross-client isolation on real isolated services.",
             "Maintain native channel authorization, room subscription and user-scoped direct-message delivery. Implement native chat and direct-message HTTP operations and publish after commit.",
             "Maintain canonical presence/privacy/event vectors and best-effort publication; verify real driver/Redis/WS and client combinations before acceptance.",
-            "Maintain the isolated-tested instance-local presence hub, canonical identity/echo filtering and explicit remote status; verify real Redis disconnect/recovery, lifecycle and both clients before acceptance."
+            "Maintain the isolated-tested instance-local presence hub, canonical identity/echo filtering and explicit remote status; verify real Redis disconnect/recovery, lifecycle and both clients before acceptance.",
+            "Validate the unread-summary broker frame, target and live session before delivery."
           ],
           "sourceFiles": [
             "internal/server/notification_ws.go",
@@ -17293,16 +17304,18 @@
         "specifications/requirements/user-settings-presence.md",
         "specifications/scenarios/user-settings-presence.json",
         "specifications/requirements/local-presence.md",
-        "specifications/requirements/direct-realtime-access.json"
+        "specifications/requirements/direct-realtime-access.json",
+        "specifications/scenarios/unread-summary.json"
       ],
       "clients": {
         "nuxtWeb": {
           "state": "in-progress",
-          "targetRevision": 12,
+          "targetRevision": 13,
           "tasks": [
             "Maintain strict realtime_status decoding and app-local socket ownership with session/endpoint invalidation and reconnect recovery.",
             "Verify localized outage feedback and mailbox recovery in a real browser against all backends.",
-            "Validate chat page channel joins, recovery reads and owner changes using the shared socket in a real browser."
+            "Validate chat page channel joins, recovery reads and owner changes using the shared socket in a real browser.",
+            "Discard hints and HTTP completions from obsolete sessions and connections."
           ],
           "sourceFiles": [
             "app/composables/useRealtimeSocket.ts",
@@ -17320,11 +17333,12 @@
         },
         "flutter": {
           "state": "in-progress",
-          "targetRevision": 12,
+          "targetRevision": 13,
           "tasks": [
             "Maintain handshake readiness, strict realtime_status decoding, and session/endpoint ownership.",
             "Verify localized notification status and recovery reads on Flutter Web and devices against all backends.",
-            "Validate channel and direct-message route rebinding with real endpoints and device lifecycle."
+            "Validate channel and direct-message route rebinding with real endpoints and device lifecycle.",
+            "Discard hints and HTTP completions from obsolete sessions and connections."
           ],
           "sourceFiles": [
             "lib/features/realtime/data/realtime_service.dart",
@@ -20866,7 +20880,7 @@
     {
       "id": "UNREAD-SUMMARY",
       "title": "B1.2 authenticated unread and pending summary",
-      "revision": 1,
+      "revision": 2,
       "review": "reviewed",
       "definition": "specifications/requirements/unread-summary.md",
       "sourceFiles": [],
@@ -20882,7 +20896,7 @@
       "implementations": {
         "nuxt": {
           "state": "not-started",
-          "targetRevision": 1,
+          "targetRevision": 2,
           "tasks": [
             "Provide the authorized snapshot and post-commit user invalidation defined by the shared vectors."
           ],
@@ -20891,7 +20905,7 @@
         },
         "go": {
           "state": "not-started",
-          "targetRevision": 1,
+          "targetRevision": 2,
           "tasks": [
             "Provide the authorized snapshot and post-commit user invalidation defined by the shared vectors."
           ],
@@ -20900,7 +20914,7 @@
         },
         "rust": {
           "state": "not-started",
-          "targetRevision": 1,
+          "targetRevision": 2,
           "tasks": [
             "Provide the authorized snapshot and post-commit user invalidation defined by the shared vectors."
           ],
@@ -20910,7 +20924,10 @@
       },
       "sharedDependencies": [
         "specifications/requirements/unread-summary.md",
-        "specifications/scenarios/unread-summary.json"
+        "specifications/scenarios/unread-summary.json",
+        "specifications/requirements/notification-events.md",
+        "specifications/requirements/notification-websocket.md",
+        "specifications/scenarios/notification-websocket.json"
       ],
       "clientScope": {
         "state": "required",
@@ -20919,7 +20936,7 @@
       "clients": {
         "nuxtWeb": {
           "state": "not-started",
-          "targetRevision": 1,
+          "targetRevision": 2,
           "tasks": [
             "Replace all counts on HTTP reconciliation and discard responses from obsolete identities and backends."
           ],
@@ -20929,7 +20946,7 @@
         },
         "flutter": {
           "state": "not-started",
-          "targetRevision": 1,
+          "targetRevision": 2,
           "tasks": [
             "Replace all counts on HTTP reconciliation and discard responses from obsolete identities and backends."
           ],
@@ -22691,7 +22708,7 @@
     {
       "source": {
         "path": "specifications/requirements/notification-events.md",
-        "sha256": "997dece534d987d6f6e04ccd094c2d51550491c246d8299bf3f8d2429668a7bf"
+        "sha256": "9762d604cf7e9e2317ebde358a7122014c1659b2860927432734f1572547c355"
       },
       "copies": {
         "rust": "contracts/requirements/notification-events.md",
@@ -22712,7 +22729,7 @@
     {
       "source": {
         "path": "specifications/requirements/notification-websocket.md",
-        "sha256": "e4932abb7c2982242ee2bcfc12134b0800b8e4dc43a94cc215dfef16990306a6"
+        "sha256": "af27ed352f5386c90b60cb7540bd41850b2ff79eff03d6c351892ba15992138f"
       },
       "copies": {
         "rust": "contracts/requirements/notification-websocket.md",
@@ -22723,7 +22740,7 @@
     {
       "source": {
         "path": "specifications/scenarios/notification-websocket.json",
-        "sha256": "3a76fbc6b54ed29a724487166707f28ab4085425a9e707703f0587d9af5a740e"
+        "sha256": "656c16937a19ea900f44ab9129a7b4cf28b637e625496830f7eae9ba6492f7bf"
       },
       "copies": {
         "rust": "contracts/scenarios/notification-websocket.json",
@@ -26329,7 +26346,7 @@
     {
       "source": {
         "path": "specifications/requirements/unread-summary.md",
-        "sha256": "bcc136801a974d0a841bf8311bdee1f4a079291552570c7444e64b7564121e51"
+        "sha256": "126b2e28406323a9109b7e1bf0bcd97656ab0854f5e5b609b868b2335c32fa86"
       },
       "copies": {
         "go": "contracts/requirements/unread-summary.md",
@@ -26340,7 +26357,7 @@
     {
       "source": {
         "path": "specifications/scenarios/unread-summary.json",
-        "sha256": "6e9bd280dc1a43aa1a5104a209f7bef69215b50dccac1800916f22a16e1620b3"
+        "sha256": "b66203dd4aa3b960d3583ed21ec37bf365865bbe8a49eb9a1b508d9a006847ae"
       },
       "copies": {
         "go": "contracts/scenarios/unread-summary.json",
