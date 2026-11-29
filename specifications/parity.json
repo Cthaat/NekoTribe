@@ -2267,6 +2267,26 @@
       {
         "path": "server/utils/observability.ts",
         "sha256": "bad7c997847079cb9d0b87fc2573fabc10579b3c4da96c671f1d3a662a52034a"
+      },
+      {
+        "path": "server/services/v2/global-search/protocol.ts",
+        "sha256": "eacbe14422c3d5740bb3086e00b28cd9c1ba7c799f24a1a446432d18f5476454"
+      },
+      {
+        "path": "server/services/v2/global-search/results.ts",
+        "sha256": "f6ca1dc0053b485698ed99cfe665b2027549723df0f0663937743de13b7cf86f"
+      },
+      {
+        "path": "server/services/v2/global-search/sources.ts",
+        "sha256": "a1de19c36bef0cfe4992680b2052ea9c9df253576b4f5887ebc4352a265b2e49"
+      },
+      {
+        "path": "server/services/v2/global-search/history.ts",
+        "sha256": "7d02d27e05a380f04b503de497c6fb58a590ec43b6c944a34ef4c75f5fffde65"
+      },
+      {
+        "path": "server/services/v2/global-search/trending.ts",
+        "sha256": "0805f2432f037acb070282d93399f22eedfa37290621a2465305d924fc177d5d"
       }
     ]
   },
@@ -21744,6 +21764,41 @@
         "NOTIFICATION-WEBSOCKET"
       ],
       "reason": "Connection-owned remote subscription foundation with explicit generation/cancellation, bounded acknowledgments and transparent failure handling. Isolated tests only; production _ws.ts and wsSession integration remain pending."
+    },
+    {
+      "id": "SOURCE-server-services-v2-global-search-protocol.ts",
+      "source": "server/services/v2/global-search/protocol.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 candidate query and cursor protocol. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-services-v2-global-search-results.ts",
+      "source": "server/services/v2/global-search/results.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 candidate ranking and result assembly. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-services-v2-global-search-sources.ts",
+      "source": "server/services/v2/global-search/sources.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 candidate Oracle visibility queries. Database and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-services-v2-global-search-history.ts",
+      "source": "server/services/v2/global-search/history.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 candidate owner-scoped history and catalog readiness. Database and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-services-v2-global-search-trending.ts",
+      "source": "server/services/v2/global-search/trending.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 candidate shared popularity events and visibility rechecks. Redis and cross-backend acceptance are pending."
     },
     {
       "id": "SOURCE-server-utils-realtime-redis.ts",
