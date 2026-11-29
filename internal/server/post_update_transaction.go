@@ -63,7 +63,7 @@ func (s OracleSessions) UpdatePostAtomic(ctx context.Context, user, id int64, in
 		}
 	}
 	var revision postRevisionChange
-	if cfg, _ := ctx.Value(postRevisionsContext{}).(postRevisionsConfig); cfg.enabled {
+	if cfg, _ := ctx.Value(postRevisionsContext{}).(postRevisionsConfig); cfg.enabled && kind == "post" {
 		var err error
 		revision, err = planPostRevision(ctx, tx, id, input, cfg)
 		if err != nil {

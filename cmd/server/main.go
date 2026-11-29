@@ -49,6 +49,19 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "post-revisions" {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		id, err := server.RunApprovedPostErasure(ctx, os.Args[2:], os.LookupEnv)
+		cancel()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"post_id": id, "erased": true}); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	if run() != nil {
 		fmt.Fprintln(os.Stderr, "backend startup or shutdown failed")
 		os.Exit(1)
