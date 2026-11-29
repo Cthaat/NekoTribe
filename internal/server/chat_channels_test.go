@@ -285,6 +285,8 @@ type chatChannelConnector struct {
 	privateChecks  int
 	mutationAuthor int64
 	mutationFail   bool
+	threadTargets  map[int64]driver.Value
+	threadLocks    []int64
 }
 type chatChannelConn struct {
 	*testConn
@@ -338,6 +340,23 @@ func (c *chatChannelConn) QueryContext(_ context.Context, query string, args []d
 		result = []driver.Value{int64(6), "text", c.fixture.sendStatus, int64(1)}
 	case chatSendReplySQL:
 		result = []driver.Value{int64(77)}
+	case chatThreadSendTargetSQL:
+		if !c.fixture.locked || len(args) != 6 ||
+			args[0].Name != "channel_id" || args[0].Value != int64(7) ||
+			args[1].Name != "group_id" || args[1].Value != int64(6) ||
+			args[2].Name != "viewer_id" || args[2].Value != int64(42) ||
+			args[3].Name != "message_offset" || args[3].Value != "+08:00" ||
+			args[4].Name != "membership_offset" || args[4].Value != "+00:00" ||
+			args[5].Name != "message_id" {
+			return nil, errors.New("thread lock missing scope or time proof")
+		}
+		id := args[5].Value.(int64)
+		c.fixture.threadLocks = append(c.fixture.threadLocks, id)
+		parent, found := c.fixture.threadTargets[id]
+		if !found {
+			return emptyRows{&c.fixture.state}, nil
+		}
+		result = []driver.Value{parent}
 	case chatSendMediaSQL:
 		result = []driver.Value{int64(77), c.fixture.sendMediaKey}
 	case directExtrasContract.SQL["asset_is_linked"]:
