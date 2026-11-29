@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
@@ -40,9 +41,25 @@ type searchSessionStatus interface {
 }
 
 func searchIdentity(r *http.Request, codec *auth.TokenManager, repo SessionRepository, required bool) (int64, int) {
-	_, cookieErr := r.Cookie("access_token")
-	if len(r.Header.Values("Authorization")) == 0 && cookieErr != nil && !required {
-		return 0, 0
+	cookie, cookieErr := r.Cookie("access_token")
+	headers := r.Header.Values("Authorization")
+	if cookieErr != nil {
+		for _, raw := range r.Header.Values("Cookie") {
+			for part := range strings.SplitSeq(raw, ";") {
+				name, _, _ := strings.Cut(strings.TrimSpace(part), "=")
+				if name == "access_token" {
+					return 0, 401
+				}
+			}
+		}
+		if len(headers) == 0 && !required {
+			return 0, 0
+		}
+		if len(headers) != 1 || !bearerPrefix.MatchString(headers[0]) {
+			return 0, 401
+		}
+	} else if cookie.Value == "" {
+		return 0, 401
 	}
 	token := accessToken(r)
 	if token == "" {
