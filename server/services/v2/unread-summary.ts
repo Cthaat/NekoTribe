@@ -1,6 +1,6 @@
 import type { Connection } from 'oracledb';
 import { v2One } from '../../utils/v2';
-import { moderationAdminAccounts } from './moderation';
+import { unreadModerators } from './unread-policy';
 
 // One Oracle statement gives authorization and all counters one read-consistent
 // SCN. Keep the database timestamp at native precision through the expiry check.
@@ -23,7 +23,7 @@ SELECT inbox.notifications_unread, inbox.mentions_unread,
   (SELECT COUNT(*) FROM v_group_invite_details v JOIN n_groups g ON g.group_id=v.group_id
     WHERE v.invitee_id=:viewer AND v.status='pending' AND g.is_active=1 AND g.is_deleted=0
       AND (v.max_uses IS NULL OR NVL(v.used_count,0)<v.max_uses)
-      AND (v.expires_at IS NULL OR v.expires_at>=sample.at_time)) AS group_invites_pending,
+      AND (v.expires_at IS NULL OR v.expires_at>=CAST(sample.at_time AS TIMESTAMP(9)))) AS group_invites_pending,
   CASE WHEN EXISTS (SELECT 1 FROM JSON_TABLE(:admins,'$[*]' COLUMNS (account VARCHAR2(512) PATH '$')) a
     WHERE a.account IN (LOWER(u.username),LOWER(u.email)))
     THEN (SELECT COUNT(*) FROM n_moderation_cases WHERE status='pending') ELSE 0 END AS moderation_pending,
@@ -37,7 +37,7 @@ function count(value: unknown): number {
 }
 
 export async function sampleUnreadSummary(db: Connection, viewer: number) {
-  const row = await v2One(db, sql, { viewer, admins: JSON.stringify([...moderationAdminAccounts()]) });
+  const row = await v2One(db, sql, { viewer, admins: await unreadModerators() });
   if (!row) return null;
   if (typeof row.UPDATED_AT !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(row.UPDATED_AT))
     throw Error('Invalid unread timestamp');
