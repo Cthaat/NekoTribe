@@ -1,3 +1,4 @@
+import { v2ServiceUnavailable } from '../utils/auth-entry-errors';
 import jwt from 'jsonwebtoken';
 import type { JwtPayload } from 'jsonwebtoken';
 import type oracledb from 'oracledb';
@@ -14,6 +15,8 @@ import { touchActiveSession } from '../utils/auth-session';
 import { verifyV2SessionToken } from '../utils/auth-session-token';
 
 const runtimeConfig = useRuntimeConfig();
+
+class InactiveSession extends Error {}
 
 interface CommonAuthPayload {
   userId: number;
@@ -90,7 +93,7 @@ const AUTH_POLICIES: AuthVersionPolicy[] = [
       const active = await touchActiveSession(connection, {
         userId: payload.userId, sessionId: payload.sessionId, jti: payload.jti
       });
-      if (!active) throw new Error('Access session is no longer active');
+      if (!active) throw new InactiveSession('Access session is no longer active');
     }
   }
 ];
@@ -224,12 +227,17 @@ export default defineEventHandler(async event => {
   // prevent those flows. Public posts authenticate credentials when supplied.
   if (publicRoute instanceof RegExp) return;
 
+  const summary = process.env.NEKO_UNREAD_DRAFT_COMPILED === '1' && event.method === 'GET' &&
+    pathname.replace(/\/+$/, '') === '/api/v2/sync/unread-summary';
   const token = extractToken(event);
+  if (summary && !getCookie(event, 'access_token') && token &&
+      !/^Bearer\s+\S+$/i.test(getHeader(event, 'authorization') ?? '')) throw authError(policy, 'Token无效或已过期');
   if (!token) {
     if (publicRoute) return;
     throw authError(policy, '请先登录');
   }
 
+  let inactive = false;
   let connection: oracledb.Connection | null = null;
   let verifiedPayload: CommonAuthPayload | null = null;
   try {
@@ -241,15 +249,20 @@ export default defineEventHandler(async event => {
 
     const context =
       event.context as unknown as AuthEventContext;
+    verifiedPayload = payload;
     connection = await context.getOracleConnection();
     await policy.updateSession(connection, payload, token);
-    verifiedPayload = payload;
   } catch (error) {
+    inactive = error instanceof InactiveSession;
+    if (summary && verifiedPayload && !inactive) v2ServiceUnavailable();
     throw authError(policy, 'Token无效或已过期');
   } finally {
     if (connection) {
       try { await connection.close(); }
-      catch { throw authError(policy, 'Token无效或已过期'); }
+      catch {
+        if (summary && !inactive) v2ServiceUnavailable();
+        throw authError(policy, 'Token无效或已过期');
+      }
     }
   }
   if (verifiedPayload) {

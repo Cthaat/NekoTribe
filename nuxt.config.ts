@@ -167,6 +167,11 @@ export default defineNuxtConfig({
   },
 
   nitro: {
+    replace: { 'process.env.NEKO_UNREAD_DRAFT_COMPILED': JSON.stringify(process.env.NEKO_NUXT_UNREAD_DRAFT === '1' ? '1' : '0') },
+    ...(process.env.NEKO_NUXT_UNREAD_DRAFT === '1' && {
+      handlers: [{ route: '/api/v2/sync/unread-summary', method: 'get',
+        handler: fileURLToPath(new URL('./server/handlers/unread-summary.get.ts', import.meta.url)) }]
+    }),
     debug: false,
     typescript: {
       tsConfig: { compilerOptions: { allowImportingTsExtensions: true } }
