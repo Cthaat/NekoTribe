@@ -25,3 +25,5 @@ pub(crate) mod poll_http;
 pub(crate) mod update;
 pub mod update_request;
 pub mod update_transaction;
+
+pub(crate) mod post_revisions;
