@@ -27,6 +27,44 @@ pub fn query_text(raw: &str) -> Result<String, ApiError> {
         .ok_or_else(invalid)
 }
 
+/// A stored key is ASCII folding *after* NFC. Folding can make a starter
+/// composable (e.g. J + caron), so normalizing the key again changes its bytes.
+pub fn valid_folded_key(key: &str) -> bool {
+    if key.trim() != key
+        || !(1..=100).contains(&key.chars().count())
+        || key.bytes().any(|b| b.is_ascii_uppercase())
+    {
+        return false;
+    }
+    let nfc = ComposingNormalizerBorrowed::new_nfc();
+    if nfc.is_normalized(key) {
+        return true;
+    }
+    // Each ASCII letter begins a new normalization segment. For a key to
+    // have an NFC preimage, each such span must be NFC in one original case.
+    let mut start = 0;
+    for end in key
+        .char_indices()
+        .skip(1)
+        .filter_map(|(i, c)| c.is_ascii_lowercase().then_some(i))
+        .chain(std::iter::once(key.len()))
+    {
+        let span = &key[start..end];
+        if !nfc.is_normalized(span) {
+            if !span.as_bytes()[0].is_ascii_lowercase() {
+                return false;
+            }
+            let mut original = span.to_owned();
+            original[..1].make_ascii_uppercase();
+            if !nfc.is_normalized(&original) {
+                return false;
+            }
+        }
+        start = end;
+    }
+    true
+}
+
 pub struct Params(BTreeMap<String, String>);
 
 impl Params {
@@ -155,7 +193,7 @@ impl Binding<'_> {
             ("history", [at, term]) => at.as_str().zip(term.as_str()).is_some_and(|(at, term)| {
                 DateTime::parse_from_rfc3339(at)
                     .is_ok_and(|d| d.to_utc().to_rfc3339_opts(SecondsFormat::Micros, true) == at)
-                    && query_text(term).is_ok_and(|v| v.to_ascii_lowercase() == term)
+                    && valid_folded_key(term)
             }),
             _ => false,
         };

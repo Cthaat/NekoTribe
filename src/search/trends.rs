@@ -1,5 +1,5 @@
 use super::{
-    protocol::{query_text, TYPES},
+    protocol::{valid_folded_key, TYPES},
     sources::Events,
 };
 use redis::{aio::ConnectionManager, Client, RedisError};
@@ -75,7 +75,7 @@ impl Trends {
                     continue;
                 };
                 if !Uuid::parse_str(&uuid).is_ok_and(|u| u.to_string() == uuid)
-                    || !query_text(&term).is_ok_and(|q| q.to_ascii_lowercase() == term)
+                    || !valid_folded_key(&term)
                     || !TYPES.contains(&kind.as_str())
                     || id.is_empty()
                 {
