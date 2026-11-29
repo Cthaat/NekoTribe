@@ -948,6 +948,21 @@ CONSTRAINT ck_b22_call_times CHECK (ended_at >= invited_at AND (answered_at IS N
         "kind": "index",
         "name": "IDX_B22_CALL_EXPIRY",
         "sql": `CREATE INDEX idx_b22_call_expiry ON n_call_history (ended_at, call_id)`
+      },
+      {
+        "id": "b22-call-replay-suppression",
+        "kind": "table",
+        "name": "N_CALL_REPLAY_SUPPRESSION",
+        "sql": `CREATE TABLE n_call_replay_suppression (
+call_id VARCHAR2(36) PRIMARY KEY,
+reject_until TIMESTAMP NOT NULL
+)`
+      },
+      {
+        "id": "b22-call-replay-suppression-expiry",
+        "kind": "index",
+        "name": "IDX_B22_CALL_REPLAY_EXPIRY",
+        "sql": `CREATE INDEX idx_b22_call_replay_expiry ON n_call_replay_suppression (reject_until, call_id)`
       }
     ]
   }

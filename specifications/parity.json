@@ -457,7 +457,7 @@
     ],
     "openapi": {
       "path": "doc/v2.openapi.json",
-      "sha256": "982b51d5a9aaa113c87efa3e38e3b6adc27b087a6e0e3742dc09333620a0603c"
+      "sha256": "94d094c0e10aa6598877d8ff6739d241c42868e3930f86f33267dcea359aa48a"
     },
     "sources": [
       {
@@ -1578,7 +1578,7 @@
       },
       {
         "path": "server/database/schema-definition.mjs",
-        "sha256": "6f07693099962bb180c799ac3a5cbec8b4d3e6ce635efa80868d0e8e94691e80"
+        "sha256": "93c3e75ef417ae3a4f707ae6e115386e4321964743ce70e9cc65b722604d7e86"
       },
       {
         "path": "server/database/schema.d.mts",
@@ -20782,7 +20782,7 @@
     {
       "id": "B22-CHAT-DISCOVERY",
       "title": "B2.2 authorized cross-conversation search, channel threads and call history",
-      "revision": 1,
+      "revision": 2,
       "review": "unreviewed",
       "definition": "specifications/requirements/b22-chat-discovery.md",
       "sourceFiles": [
@@ -20805,12 +20805,13 @@
         "specifications/requirements/chat-threads-schema-catalog.json",
         "specifications/requirements/call-history-schema-catalog.json",
         "specifications/requirements/chat-message-search.json",
-        "specifications/requirements/webrtc-call-state.json"
+        "specifications/requirements/webrtc-call-state.json",
+        "specifications/requirements/b22-combined-ledger.md"
       ],
       "implementations": {
         "nuxt": {
           "state": "not-started",
-          "targetRevision": 1,
+          "targetRevision": 2,
           "tasks": [
             "Implement native permission-filtered search, scoped threads/forwarding, and durable metadata-only history."
           ],
@@ -20819,7 +20820,7 @@
         },
         "rust": {
           "state": "not-started",
-          "targetRevision": 1,
+          "targetRevision": 2,
           "tasks": [
             "Implement native permission-filtered search, scoped threads/forwarding, and durable metadata-only history."
           ],
@@ -20828,7 +20829,7 @@
         },
         "go": {
           "state": "not-started",
-          "targetRevision": 1,
+          "targetRevision": 2,
           "tasks": [
             "Implement native permission-filtered search, scoped threads/forwarding, and durable metadata-only history."
           ],
@@ -20843,7 +20844,7 @@
       "clients": {
         "nuxtWeb": {
           "state": "not-started",
-          "targetRevision": 1,
+          "targetRevision": 2,
           "tasks": [
             "Support candidate pagination and clear stale private results when permissions or account change."
           ],
@@ -20853,7 +20854,7 @@
         },
         "flutter": {
           "state": "not-started",
-          "targetRevision": 1,
+          "targetRevision": 2,
           "tasks": [
             "Support candidate pagination and clear stale private results when permissions or account change."
           ],
@@ -22102,7 +22103,7 @@
     {
       "source": {
         "path": "specifications/requirements/two-factor-schema-catalog.json",
-        "sha256": "1cf0802bb222e745b0c236f5b951a8d17ecac10b100987a3588a8d27d2f3dfee"
+        "sha256": "4210aea78cbef60c617f4e082e318ff90494addb25eb2efdea88cbf771ece4a2"
       },
       "copies": {
         "rust": "contracts/requirements/two-factor-schema-catalog.json",
@@ -22371,7 +22372,7 @@
     {
       "source": {
         "path": "specifications/requirements/media-schema-catalog.json",
-        "sha256": "44b2c1cc78c363ee8c932b04cd51846b2d935fa7bf5c382e7bb2f2d7fe2d034d"
+        "sha256": "9c1b652dbb684fa047eb08219c3d5461495d828ab56268ef824b1240c92c6010"
       },
       "copies": {
         "rust": "contracts/requirements/media-schema-catalog.json",
@@ -22381,7 +22382,7 @@
     {
       "source": {
         "path": "specifications/requirements/user-settings-schema-catalog.json",
-        "sha256": "7c946c9cdc3c640886c93f282503bcebedc07f9eaae2e96c0a18f4a7b203d9b8"
+        "sha256": "a59eb3ad17051ba4efba798b986895a5c608890d13596d5ddf89799e94d10d3e"
       },
       "copies": {
         "rust": "contracts/requirements/user-settings-schema-catalog.json",
@@ -22402,7 +22403,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-conversation-schema-catalog.json",
-        "sha256": "e3d677743593957b3900063c2f0f39b89ca547edc6131d6ad07d526a05a6d125"
+        "sha256": "2290cf0cbfa49de94e66cc6087f4469b334ca2d054400654d67b8b7214646845"
       },
       "copies": {
         "rust": "contracts/requirements/ai-conversation-schema-catalog.json",
@@ -23095,7 +23096,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-skill-schema-catalog.json",
-        "sha256": "568401483900e04d397d82469c23f7130c63939c5f92e70eb95d3996f4f0b01f"
+        "sha256": "8b486892aea27e44fa8f37dc5b50c92b63798eccaf34d888bf2075e314e335d4"
       },
       "copies": {
         "rust": "contracts/requirements/ai-skill-schema-catalog.json",
@@ -25611,7 +25612,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-user-provider-schema-catalog.json",
-        "sha256": "03da9016d442ae680e1ddfd63bc546e939c172037a4a11c27df409aab95e926b"
+        "sha256": "fa76d0684fb1fc3a18d918f4d770b7ce288a27f6411c339d9e85843399a1e73b"
       },
       "copies": {
         "go": "contracts/requirements/ai-user-provider-schema-catalog.json",
@@ -25655,7 +25656,7 @@
     {
       "source": {
         "path": "specifications/requirements/direct-message-extras-schema-catalog.json",
-        "sha256": "9fc497cae96bc9ebd93f367b0cf8cf0b7f159fc0ec8c03a3b0f84675968e5f7d"
+        "sha256": "269f6f263eddaf93edca3e8095a247bc7da55c56145f45e10c48147fe5249b66"
       },
       "copies": {
         "go": "contracts/requirements/direct-message-extras-schema-catalog.json",
@@ -25809,7 +25810,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-polls-schema-catalog.json",
-        "sha256": "0b3724447e23d4c598b83b27feb46ddb987da27cd597e79ddf5c23e9cb30ae6e"
+        "sha256": "8f6c1c2f277304ff15dc4846d6f6a48329d30e267ff29b6d15aafb0ce724fd05"
       },
       "copies": {
         "go": "contracts/requirements/post-polls-schema-catalog.json",
@@ -25853,7 +25854,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-drafts-schema-catalog.json",
-        "sha256": "08f8d49a1ae0f533cfc14d015ea0b3fd56e82e574b302e5ab25afdbfc2bb59a6"
+        "sha256": "b0ea94dd3c93383f9ba1ff08c9ba66553f32d8082a74c54db8b42a9a8d8477df"
       },
       "copies": {
         "go": "contracts/requirements/post-drafts-schema-catalog.json",
@@ -25897,7 +25898,7 @@
     {
       "source": {
         "path": "specifications/requirements/profile-pinned-post-schema-catalog.json",
-        "sha256": "58dd7a7ed711486564b695ae0ad5657644a908c606aaeb792d6306132b2bb9b1"
+        "sha256": "b81aae269f6cbf22725bc7c3724a8299544f54d9f336897c34304d0a1a5bcddf"
       },
       "copies": {
         "go": "contracts/requirements/profile-pinned-post-schema-catalog.json",
@@ -25941,7 +25942,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-markdown-schema-catalog.json",
-        "sha256": "20b9560897914678bf68877b28a3c662e066278d68d8ed9d9a9dc76cf4764c98"
+        "sha256": "a35451e4619cd02762885b3c8545d4935cfd12cc7be06423792120b88540d8c8"
       },
       "copies": {
         "go": "contracts/requirements/post-markdown-schema-catalog.json",
@@ -26073,7 +26074,7 @@
     {
       "source": {
         "path": "specifications/requirements/passkey-auth-schema-catalog.json",
-        "sha256": "2454c9b49168f390782f8c748eca3c8ad8ece458b76832b0719623b00d045294"
+        "sha256": "7bab094a1ab66cb6c5ec0325a59271872654bf20b70b38429b0e815ca11e80c4"
       },
       "copies": {
         "go": "contracts/requirements/passkey-auth-schema-catalog.json",
@@ -26117,7 +26118,7 @@
     {
       "source": {
         "path": "specifications/requirements/github-oauth-schema-catalog.json",
-        "sha256": "a7111c86e722567a544617d4342ef64a94178fb776f793e17b5e9d406d8d1eb4"
+        "sha256": "f69aa5f824667fc3bfc3d1a600cdbb43a6ad8ef562fb7db3b572acda1c223358"
       },
       "copies": {
         "go": "contracts/requirements/github-oauth-schema-catalog.json",
@@ -26216,7 +26217,7 @@
     {
       "source": {
         "path": "specifications/requirements/b22-chat-discovery.md",
-        "sha256": "ec512574caac3ff815ec335e05734d0e61a7c92d588f502dd85bae7dcf2de3d3"
+        "sha256": "7f349857869a1f447e20cb9d2c70fa4270207b0e7310783b43cd96cf42eff4f2"
       },
       "copies": {
         "go": "contracts/requirements/b22-chat-discovery.md",
@@ -26227,7 +26228,7 @@
     {
       "source": {
         "path": "specifications/scenarios/b22-chat-discovery.json",
-        "sha256": "00af138590d38598412523043a8f2ef0df1724de1f41539ca4f9800da3085a9c"
+        "sha256": "d88a5b773d55b79f80e26f8aa6ba1edbce5fee20d01d68a3ef6db1f548ecd882"
       },
       "copies": {
         "go": "contracts/scenarios/b22-chat-discovery.json",
@@ -26238,7 +26239,7 @@
     {
       "source": {
         "path": "specifications/requirements/chat-threads-schema-catalog.json",
-        "sha256": "d4dee579d6bb96d7f23aebffc52151dd48183c0d5a57f9d683a59938498dbe94"
+        "sha256": "d9903011e1fe379bd0745c8f6b5feececdff2b90aa2895dad6df62839fe9a368"
       },
       "copies": {
         "go": "contracts/requirements/chat-threads-schema-catalog.json",
@@ -26249,12 +26250,23 @@
     {
       "source": {
         "path": "specifications/requirements/call-history-schema-catalog.json",
-        "sha256": "4a4b69246bf0203091866dd31e6b1df4787f95a58df6cfdf81f747ee48590078"
+        "sha256": "b9a43300d428f7003a8458862e1ff643d6e764b807681eeff2bf11ce200e243d"
       },
       "copies": {
         "go": "contracts/requirements/call-history-schema-catalog.json",
         "rust": "contracts/requirements/call-history-schema-catalog.json",
         "flutter": "contracts/requirements/call-history-schema-catalog.json"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/b22-combined-ledger.md",
+        "sha256": "8b4e833840596d9ee721332140064a39111abc2389052bf39b5c0e9147048c48"
+      },
+      "copies": {
+        "go": "contracts/requirements/b22-combined-ledger.md",
+        "rust": "contracts/requirements/b22-combined-ledger.md",
+        "flutter": "contracts/requirements/b22-combined-ledger.md"
       }
     }
   ],

@@ -6744,3 +6744,10 @@ CREATE INDEX idx_b22_call_caller ON n_call_history (caller_id, ended_at, call_id
 CREATE INDEX idx_b22_call_callee ON n_call_history (callee_id, ended_at, call_id);
 
 CREATE INDEX idx_b22_call_expiry ON n_call_history (ended_at, call_id);
+
+CREATE TABLE n_call_replay_suppression (
+call_id VARCHAR2(36) PRIMARY KEY,
+reject_until TIMESTAMP NOT NULL
+);
+
+CREATE INDEX idx_b22_call_replay_expiry ON n_call_replay_suppression (reject_until, call_id);

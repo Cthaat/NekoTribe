@@ -8,7 +8,7 @@ syncSchemaCatalog({
 });
 syncSchemaCatalog({
   featureId: 'call-history',
-  revision: 1,
-  expectedSteps: 4,
-  scope: 'Read-only metadata for terminal participant call history and retention indexes.',
+  revision: 2,
+  expectedSteps: 6,
+  scope: 'Read-only metadata for terminal participant call history, replay suppression and retention indexes.',
 });

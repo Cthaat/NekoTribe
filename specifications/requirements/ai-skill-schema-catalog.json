@@ -5,7 +5,7 @@
   "sources": [
     {
       "path": "server/database/schema-definition.mjs",
-      "sha256": "6f07693099962bb180c799ac3a5cbec8b4d3e6ce635efa80868d0e8e94691e80"
+      "sha256": "93c3e75ef417ae3a4f707ae6e115386e4321964743ce70e9cc65b722604d7e86"
     },
     {
       "path": "server/database/schema.mjs",
@@ -118,7 +118,9 @@
     "b22-call-history": "4c720a3c9c729f7bafb81138f7a94368743fbc84ace830f428e4eca4353fed2d",
     "b22-call-history-caller": "d41e8cfc769632bd7fd4982bda3f7213c93fe1ede1ae9cefd994308b3be8ff96",
     "b22-call-history-callee": "5e54bab2d7ffc9b48bfcf0536b1c7e5cc1837a7611fd245bf1c240b78c472fd2",
-    "b22-call-history-expiry": "55360d1a2619533f40cb715155bf704fb90eef4ba913f5c2cae237bf010de975"
+    "b22-call-history-expiry": "55360d1a2619533f40cb715155bf704fb90eef4ba913f5c2cae237bf010de975",
+    "b22-call-replay-suppression": "86242b888e597c8f9817f97cc5643491f219025f7288b33804215c5a144f1557",
+    "b22-call-replay-suppression-expiry": "881d2c6e5f65c99e5ea1326af170628cd979600afe8cb263c4027da3f88ee24b"
   },
   "feature": {
     "id": "ai-skills",
