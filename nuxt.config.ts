@@ -190,6 +190,8 @@ export default defineNuxtConfig({
         { route:'/api/v2/users/me/bookmark-collections',method:'post',handler:fileURLToPath(new URL('./server/handlers/bookmark-collections/create.post.ts',import.meta.url)) },
         { route:'/api/v2/users/me/bookmark-collections/:id',method:'patch',handler:fileURLToPath(new URL('./server/handlers/bookmark-collections/update.patch.ts',import.meta.url)) },
         { route:'/api/v2/users/me/bookmark-collections/:id',method:'delete',handler:fileURLToPath(new URL('./server/handlers/bookmark-collections/delete.delete.ts',import.meta.url)) },
+        { route:'/api/v2/posts/:id/bookmark-collections/:collection_id',method:'put',handler:fileURLToPath(new URL('./server/handlers/bookmark-collections/item.put.ts',import.meta.url)) },
+        { route:'/api/v2/posts/:id/bookmark-collections/:collection_id',method:'delete',handler:fileURLToPath(new URL('./server/handlers/bookmark-collections/item.delete.ts',import.meta.url)) },
       ]
     }),
     replace: { 'process.env.NEKO_BOOKMARK_COLLECTIONS_COMPILED': JSON.stringify(bookmarkCollectionsDraft ? '1' : '0') },

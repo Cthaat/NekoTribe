@@ -1282,11 +1282,11 @@
       },
       {
         "path": "server/api/v2/posts/[id]/bookmarks.delete.ts",
-        "sha256": "fcb1171caf66958ff9ff04f87a7c11b381ca12bd7968beef62df4e30a03cbd87"
+        "sha256": "14557627497967a3803a0d5fa00b3582b0253e115193c55c512c8db6e0581cd9"
       },
       {
         "path": "server/api/v2/posts/[id]/bookmarks.post.ts",
-        "sha256": "f2499b6b0515a5237d014d6993b73beed8bde35a58a23033dc3bb5aeda89f64b"
+        "sha256": "5c03b1bd887526aec1effc5c29259041baaa1e700285d01d3d8b7fbb680e4a52"
       },
       {
         "path": "server/api/v2/posts/[id]/comments.get.ts",
@@ -1466,7 +1466,7 @@
       },
       {
         "path": "server/api/v2/users/me/bookmarks.get.ts",
-        "sha256": "bf216b7b8e74ef72bc9e70c64f3c78167884c3dbf601aca642aa2c734cd72b55"
+        "sha256": "dc0dd47e68cf4176e7279b6fd08cedd06648a841516684c17a64fc3bd926fc9f"
       },
       {
         "path": "server/api/v2/users/me/drafts/[id].delete.ts",
@@ -1570,7 +1570,7 @@
       },
       {
         "path": "server/database/readiness.ts",
-        "sha256": "7744e55e0b05905dbf889b31a76209a967f4729c630925a9722697b237c98990"
+        "sha256": "b3863f631758257f29b98a87b6e2ce7ac6138771351c19e99da933de32f82650"
       },
       {
         "path": "server/database/schema-definition.d.mts",
@@ -1930,7 +1930,7 @@
       },
       {
         "path": "server/services/v2/posts.ts",
-        "sha256": "c3211a1679af5be1fbae211b14878723f19a33b0cfd37a31c36d2891164d5d2f"
+        "sha256": "693c96e3f1c374bc770936dda3bf0ecd91483b18e6ed4f0650cb554b1673cb9b"
       },
       {
         "path": "server/services/v2/presence.ts",
@@ -2291,6 +2291,22 @@
       {
         "path": "server/services/v2/bookmark-collections.ts",
         "sha256": "3904694ce3afa44bb69204fa1c9816c3ed92314cb5be11c3c3e6f2e0f9a05e76"
+      },
+      {
+        "path": "server/handlers/bookmark-collections/item.delete.ts",
+        "sha256": "b0560a109b27b1c5b779a921581bf44cd9d44e8f437003d7606979788af2f5de"
+      },
+      {
+        "path": "server/handlers/bookmark-collections/item.put.ts",
+        "sha256": "102d9b2fe8e58b47123ef8372d91a5e54544ec16da0eb22fda08d77f188c3a15"
+      },
+      {
+        "path": "server/services/v2/bookmark-collection-items.ts",
+        "sha256": "719dc4da1537a530213af8ff7385c7f743d471bab3aedbd3582bd50ff69e566e"
+      },
+      {
+        "path": "server/services/v2/post-interaction-access.ts",
+        "sha256": "bb7b595a251f392324ee074890e29fd9a3ff937d7ccc76cc6363e1b815509005"
       }
     ]
   },
@@ -21816,6 +21832,34 @@
     {
       "id": "SOURCE-server-services-v2-bookmark-collections.ts",
       "source": "server/services/v2/bookmark-collections.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-bookmark-collections-item.delete.ts",
+      "source": "server/handlers/bookmark-collections/item.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-bookmark-collections-item.put.ts",
+      "source": "server/handlers/bookmark-collections/item.put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-bookmark-collection-items.ts",
+      "source": "server/services/v2/bookmark-collection-items.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-post-interaction-access.ts",
+      "source": "server/services/v2/post-interaction-access.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
