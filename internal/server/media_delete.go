@@ -174,7 +174,7 @@ func (s OracleSessions) DeleteMedia(ctx context.Context, user int64, id float64)
 		return mediaDeleteRecord{}, errSessionStore
 	}
 	if policy, ok := ctx.Value(mediaDeleteURLContext{}).(StorageURLPolicy); ok && medium.Valid {
-		if err := checkPublishedURLs(ctx, tx, policy, key.String, medium.String, thumbnail.String); err != nil {
+		if err := checkPublishedURLs(ctx, tx, policy, int64(id), key.String, medium.String, thumbnail.String); err != nil {
 			return mediaDeleteRecord{}, err
 		}
 	}
