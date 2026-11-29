@@ -73,7 +73,16 @@ pub async fn prepare_router(
         .await
         .map_err(|_| SessionStoreError)??;
     let router = native_router(config, repository, pool.clone())?;
-    let sweep = tokio::spawn(crate::moderation::ban_expiry::run_sweep(pool));
+    let sweep = tokio::spawn(async move {
+        if crate::posts::post_revisions::enabled() {
+            tokio::join!(
+                crate::moderation::ban_expiry::run_sweep(pool.clone()),
+                crate::posts::post_revision_lifecycle::sweep(pool)
+            );
+        } else {
+            crate::moderation::ban_expiry::run_sweep(pool).await;
+        }
+    });
     Ok((router, Some(sweep)))
 }
 fn native_router(
