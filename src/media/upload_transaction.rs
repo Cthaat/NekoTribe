@@ -201,6 +201,11 @@ impl MediaTransaction for OracleMediaTransaction<'_> {
     }
 }
 
+pub(crate) fn insert_reserved(db:&oracle::Connection,id:i64,input:&MediaUpload)->Result<DbRow,crate::db::oracle::DbError>{
+    let tx=OracleMediaTransaction(db);
+    tx.insert(id,input).and_then(|()|tx.read(id)).map_err(|_|crate::db::oracle::DbError::SchemaNotReady)
+}
+
 pub fn execute<T>(
     connection: &oracle::Connection,
     input: &MediaUpload,

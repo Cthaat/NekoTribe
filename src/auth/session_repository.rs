@@ -4498,7 +4498,7 @@ pub(crate) fn media_json(row: &DbRow) -> serde_json::Value {
     }
     item
 }
-fn upload_media_json(
+pub(crate) fn upload_media_json(
     row: &DbRow,
     public_policy: Option<&crate::auth::storage_urls::StorageUrlPolicy>,
 ) -> Result<serde_json::Value, ()> {
