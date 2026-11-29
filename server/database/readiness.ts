@@ -7,7 +7,7 @@ export function readFeatureSchemaChecks(connection:oracledb.Connection, feature:
   return checkSchema(readOnlyAdapter(connection),feature);
 }
 
-function readOnlyAdapter(connection:oracledb.Connection): SchemaAdapter {
+export function readOnlyAdapter(connection:oracledb.Connection): SchemaAdapter {
   return {
     async execute(sql, binds = {}) {
       if (!/^SELECT\b/i.test(sql.trim())) {
