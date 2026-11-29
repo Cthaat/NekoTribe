@@ -81,6 +81,10 @@ impl Terminal {
         &self.call_id
     }
 
+    pub(crate) fn ended_at_ms(&self) -> i64 {
+        self.ended_at
+    }
+
     fn binds(&self) -> Result<BindMap, DbError> {
         Ok(BindMap::from([
             ("call_id".into(), DbValue::String(self.call_id.clone())),
