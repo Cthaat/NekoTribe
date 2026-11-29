@@ -20959,7 +20959,7 @@
     {
       "id": "MEDIA-MULTIPART",
       "title": "B1.3 authenticated multipart media and public preview variants",
-      "revision": 1,
+      "revision": 2,
       "review": "reviewed",
       "definition": "specifications/requirements/media-multipart.md",
       "sourceFiles": [
@@ -20978,7 +20978,7 @@
       "implementations": {
         "nuxt": {
           "state": "not-started",
-          "targetRevision": 1,
+          "targetRevision": 2,
           "tasks": [
             "Implement safe public previews and legacy reads.",
             "Implement local plans and SigV4 UploadPart URLs.",
@@ -20989,7 +20989,7 @@
         },
         "go": {
           "state": "not-started",
-          "targetRevision": 1,
+          "targetRevision": 2,
           "tasks": [
             "Implement safe public previews and legacy reads.",
             "Implement local plans and SigV4 UploadPart URLs.",
@@ -21000,7 +21000,7 @@
         },
         "rust": {
           "state": "not-started",
-          "targetRevision": 1,
+          "targetRevision": 2,
           "tasks": [
             "Implement safe public previews and legacy reads.",
             "Implement local plans and SigV4 UploadPart URLs.",
@@ -21026,7 +21026,7 @@
       "clients": {
         "nuxtWeb": {
           "state": "not-started",
-          "targetRevision": 1,
+          "targetRevision": 2,
           "tasks": [
             "Preserve scope and authenticated reads on local fallback; upload exact part bytes and handle completion replay and optional previews."
           ],
@@ -21036,7 +21036,7 @@
         },
         "flutter": {
           "state": "not-started",
-          "targetRevision": 1,
+          "targetRevision": 2,
           "tasks": [
             "Preserve scope and authenticated reads on local fallback; upload exact part bytes and handle completion replay and optional previews."
           ],
@@ -26470,7 +26470,7 @@
     {
       "source": {
         "path": "specifications/requirements/media-multipart.md",
-        "sha256": "e91262b8b8e258801aa08400809b1b8eb9882583ce6188ccbc3eb7a74f757664"
+        "sha256": "178b0099f648133140617c720c2f65f6d026bc99470ad16e92e91c5b50029f65"
       },
       "copies": {
         "go": "contracts/requirements/media-multipart.md",
@@ -26481,7 +26481,7 @@
     {
       "source": {
         "path": "specifications/scenarios/media-multipart.json",
-        "sha256": "d801365223cc345b0e276282e8106f2a984808a05ac40f839c558698b9ac074b"
+        "sha256": "aee1caae45debf2a1ba446179f44b4ae5cb509186cbbf2aa5c69c7c5282020d1"
       },
       "copies": {
         "go": "contracts/scenarios/media-multipart.json",
