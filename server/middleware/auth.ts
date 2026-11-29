@@ -12,6 +12,7 @@ import {
 import { useRuntimeConfig } from '#imports';
 import { touchActiveSession } from '../utils/auth-session';
 import { verifyV2SessionToken } from '../utils/auth-session-token';
+import { authorizeMediaSession } from '../utils/media-session';
 
 const runtimeConfig = useRuntimeConfig();
 
@@ -231,6 +232,17 @@ export default defineEventHandler(async event => {
   }
 
   let connection: oracledb.Connection | null = null;
+  if (process.env.NEKO_MEDIA_DRAFT_COMPILED === '1' && event.method === 'POST' &&
+      /^\/api\/v2\/media\/uploads\/(?:init|[^/]+\/complete)$/.test(pathname)) {
+    const payload=verifyV2SessionToken(token,String(runtimeConfig.accessSecret ?? ''),'access');
+    if (!payload || (!getCookie(event,'access_token') && !/^Bearer\s+\S+$/i.test(getHeader(event,'authorization') ?? ''))) {
+      throw authError(policy,'Token无效或已过期');
+    }
+    const context=event.context as unknown as AuthEventContext;
+    await authorizeMediaSession(()=>context.getOracleConnection(),payload);
+    context.auth=payload;
+    return;
+  }
   let verifiedPayload: CommonAuthPayload | null = null;
   try {
     const secret = String(runtimeConfig.accessSecret ?? '');

@@ -167,6 +167,9 @@ export default defineNuxtConfig({
   },
 
   nitro: {
+    ...(process.env.NEKO_NUXT_MEDIA_DRAFT === '1' && {
+      handlers: [{route:'/api/v2/media/uploads/init',method:'post',handler:fileURLToPath(new URL('./server/handlers/media-init.post.ts',import.meta.url))}]
+    }),
     replace: { 'process.env.NEKO_MEDIA_DRAFT_COMPILED': JSON.stringify(process.env.NEKO_NUXT_MEDIA_DRAFT === '1' ? '1' : '0') },
     debug: false,
     typescript: {
