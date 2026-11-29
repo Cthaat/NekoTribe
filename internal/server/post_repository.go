@@ -96,7 +96,7 @@ func (s OracleSessions) ReadPostMedia(ctx context.Context, id int64) ([]PostMedi
 func readPostMedia(ctx context.Context, db interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, id int64) ([]PostMedia, error) {
-	rows, err := db.QueryContext(ctx, previewSelect(ctx, postMediaSQL), sql.Named("post_id", id))
+	rows, err := queryMediaProjection(ctx, db, postMediaSQL, sql.Named("post_id", id))
 	if err != nil {
 		return nil, errSessionStore
 	}
