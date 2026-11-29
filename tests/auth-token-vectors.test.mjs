@@ -2,7 +2,7 @@
 // No HTTP server, network, database, environment file, or real credentials.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { createRequire, isBuiltin } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
@@ -19,6 +19,7 @@ const compiled = await build({
   bundle: true, write: false, platform: 'node', format: 'esm',
   plugins: [{ name: 'token-vector-clock', setup(builder) {
     builder.onResolve({ filter: /.*/ }, args => {
+      if (isBuiltin(args.path)) return { path: args.path, external: true };
       if (args.path.startsWith('file:')) return { path: args.path, external: true };
       if (args.path === '#imports' || args.path === 'jsonwebtoken') return { path: args.path, namespace: 'vector-stub' };
       if (!args.path.startsWith('.') && !args.path.startsWith(root)) return { path: pathToFileURL(require.resolve(args.path)).href, external: true };
