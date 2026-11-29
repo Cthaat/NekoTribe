@@ -1589,6 +1589,10 @@
         "sha256": "9335ded9fb0293c43e44976d36be79b266851e7082f64939666f95e480c7bd3a"
       },
       {
+        "path": "server/handlers/call-history/history.get.ts",
+        "sha256": "1b3dd02d4789754edcbe4590546e5bd41d8f37bc786fd71b1736d6976b50408c"
+      },
+      {
         "path": "server/handlers/chat-search/search.get.ts",
         "sha256": "7d342a79b96c14f3440e78872a081894709a80fcb6976ab13b711ad7b2e6999e"
       },
@@ -1606,7 +1610,7 @@
       },
       {
         "path": "server/middleware/auth.ts",
-        "sha256": "bbbbea23e7183cf04fa468c78c143001cc1811639dd8c8f90bd72fdf86c1b5cb"
+        "sha256": "f6861e5aa52a038ac8e9661fc835e0f3aa10ebd4a7c2ee665fc62aa83414b6f7"
       },
       {
         "path": "server/middleware/rate-limit.ts",
@@ -1626,7 +1630,7 @@
       },
       {
         "path": "server/plugins/02-oracle.ts",
-        "sha256": "05ebf683d3f29ebc50f2239e97fd69738549f12091a490a812ef03bf9ad3ba28"
+        "sha256": "b0c4e44968a434c7f6e9ee409ddbf15a8bb2c5089238ea2667598d7b58495e80"
       },
       {
         "path": "server/plugins/03-log.ts",
@@ -1849,8 +1853,40 @@
         "sha256": "d45baa9ce4e589c4969803dc9a7b76f6a1e9f855c86b046f460329baf25deaec"
       },
       {
+        "path": "server/services/v2/call-history-persistence.ts",
+        "sha256": "9809d5912c34a0660887a86e67e010cc84bdd93ec26a5743f57dc578ea53a4e0"
+      },
+      {
+        "path": "server/services/v2/call-history-read.ts",
+        "sha256": "e9b88df51a6c2a821f2e58811cfc8f94a496fbae711c76f847470f5582f782f5"
+      },
+      {
+        "path": "server/services/v2/call-history-schema.ts",
+        "sha256": "99a4ffa48da51071a255366f7f9afc53429665ba037be8451f4285139ec5ce84"
+      },
+      {
+        "path": "server/services/v2/call-history-values.ts",
+        "sha256": "f75d8f16c21af2db553a04af6d735a8925dcbc5bb51ed064fa6ce5b14bd71822"
+      },
+      {
+        "path": "server/services/v2/call-history-worker.ts",
+        "sha256": "247a3c9b3a0ea497aab6f3f3b81d08ee39891bd763304f668673b2c8532158e8"
+      },
+      {
+        "path": "server/services/v2/call-redis-wire.ts",
+        "sha256": "9c2ee5e409815a49460e8d7f747699ab1b75e41929edc3f2d63e0ea699d1cc2f"
+      },
+      {
+        "path": "server/services/v2/call-terminal-fact.ts",
+        "sha256": "f4b19b0504de24ffc4ba4096f9fb5b1b5e39df5d853ba9901a3a8a17b35415d1"
+      },
+      {
         "path": "server/services/v2/chat-channel-visibility.ts",
         "sha256": "419486d416db559e8b33930cd9821633172904626dacb40e04edfb58e697fdb6"
+      },
+      {
+        "path": "server/services/v2/chat-direct-visibility.ts",
+        "sha256": "d665b8152e548b3058cbc48a70c680e432ef08320cf505f022d8fee1b8479884"
       },
       {
         "path": "server/services/v2/chat-discovery-read.ts",
@@ -1858,7 +1894,7 @@
       },
       {
         "path": "server/services/v2/chat-global-search.ts",
-        "sha256": "04efbdd8fc0f5e8c59a34d94b96a38584b558c25f1d1f2ee41c16056f79012d5"
+        "sha256": "e92f415e18ebc689a5ba03a686039b56690c02d2bc3bb832aaa6c10123deafe4"
       },
       {
         "path": "server/services/v2/chat-message-search.ts",
@@ -1866,7 +1902,7 @@
       },
       {
         "path": "server/services/v2/chat-thread-read.ts",
-        "sha256": "819e5323d3943c448da9ffadfa0cefe9ad7d5aa174362d8305b3156a33076ddf"
+        "sha256": "71b15ab036b45499f9fed56b08f33b1042a2adc5089a9619df3c06b3b9e639b5"
       },
       {
         "path": "server/services/v2/chat.ts",
@@ -1994,7 +2030,7 @@
       },
       {
         "path": "server/services/v2/webrtc-socket.ts",
-        "sha256": "122459336ff5dcb06e5b733785d16b54848923afb370b1021769717a6bf9a1e4"
+        "sha256": "782bd946dc1924fb0d1d7df8df544b3710b4057e372fa78aafe63de207b83cee"
       },
       {
         "path": "server/storage/config.ts",
@@ -2050,7 +2086,7 @@
       },
       {
         "path": "server/utils/api-cache.ts",
-        "sha256": "c792b13831c7fd8a00db7aa5a08b4bd5cd4b38f9019dc49b4049c1ceebb0f8d5"
+        "sha256": "2d3932ee640e47bc711ebc90fe5ee9be027406f0bf03ae0a15adc7079828f7ce"
       },
       {
         "path": "server/utils/auth-entry-errors.ts",
@@ -2102,7 +2138,7 @@
       },
       {
         "path": "server/utils/chat-discovery-routes.ts",
-        "sha256": "d902d59879317c14c6ad65e3b9acadac6b54691d8c788a80cc611f0d3eaee447"
+        "sha256": "6898f561fe08fddde02a7d82e14fc6b166f4e8e88d74c25159e6d71dd9e418d3"
       },
       {
         "path": "server/utils/chat-realtime-details.ts",
@@ -2138,7 +2174,7 @@
       },
       {
         "path": "server/utils/oracle-query-cache.ts",
-        "sha256": "50dedf55339fecda6209926b938b674caebb485ee16cf91f608fab5e2d43ae86"
+        "sha256": "842f008ccb97fefaf5a46653632cbedccaa419d78ae121643980c7f6023bd246"
       },
       {
         "path": "server/utils/oracle.ts",
@@ -21332,6 +21368,13 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-handlers-call-history-history.get.ts",
+      "source": "server/handlers/call-history/history.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-handlers-chat-search-search.get.ts",
       "source": "server/handlers/chat-search/search.get.ts",
       "disposition": "unreviewed",
@@ -21461,8 +21504,64 @@
       "reason": "B0.1 covers the common admission or post-login alert boundary."
     },
     {
+      "id": "SOURCE-server-services-v2-call-history-persistence.ts",
+      "source": "server/services/v2/call-history-persistence.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-call-history-read.ts",
+      "source": "server/services/v2/call-history-read.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-call-history-schema.ts",
+      "source": "server/services/v2/call-history-schema.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-call-history-values.ts",
+      "source": "server/services/v2/call-history-values.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-call-history-worker.ts",
+      "source": "server/services/v2/call-history-worker.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-call-redis-wire.ts",
+      "source": "server/services/v2/call-redis-wire.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-call-terminal-fact.ts",
+      "source": "server/services/v2/call-terminal-fact.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-services-v2-chat-channel-visibility.ts",
       "source": "server/services/v2/chat-channel-visibility.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-chat-direct-visibility.ts",
+      "source": "server/services/v2/chat-direct-visibility.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
