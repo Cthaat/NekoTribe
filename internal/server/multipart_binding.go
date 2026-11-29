@@ -47,7 +47,11 @@ func verifyPublished(ctx context.Context, q mediaQueryRow, cfg LocalStorageConfi
 	var u uploadSession
 	var mime, original string
 	var thumb, medium sql.NullString
-	e := q.QueryRowContext(ctx, `SELECT s.upload_id,s.media_id,s.owner_id,s.access_scope,s.store_id,s.staging_key,a.storage_key,a.mime_type,a.thumbnail_url,a.medium_storage_key FROM n_media_upload_sessions s JOIN n_media_assets a ON a.media_id=s.media_id AND a.owner_user_id=s.owner_id WHERE s.upload_id=:id AND s.media_id=:media AND s.owner_id=:owner AND s.state='complete' AND a.status='ready'`, p.id, p.mediaID, p.owner).Scan(&u.ID, &u.MediaID, &u.Owner, &u.Scope, &u.Store, &u.Stage, &original, &mime, &thumb, &medium)
+	query := `SELECT s.upload_id,s.media_id,s.owner_id,s.access_scope,s.store_id,s.staging_key,a.storage_key,a.mime_type,a.thumbnail_url,a.medium_storage_key FROM n_media_upload_sessions s JOIN n_media_assets a ON a.media_id=s.media_id AND a.owner_user_id=s.owner_id WHERE s.upload_id=:id AND s.media_id=:media AND s.owner_id=:owner AND s.state='complete' AND a.status='ready'`
+	if p.role != "original" {
+		query += previewSetSQL
+	}
+	e := q.QueryRowContext(ctx, query, p.id, p.mediaID, p.owner).Scan(&u.ID, &u.MediaID, &u.Owner, &u.Scope, &u.Store, &u.Stage, &original, &mime, &thumb, &medium)
 	if errors.Is(e, sql.ErrNoRows) {
 		return "", claimError(404)
 	}

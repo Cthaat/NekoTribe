@@ -167,9 +167,7 @@ func finishClaim(ctx context.Context, store multipartCompleteStore, c RefreshCon
 	}
 	// A lost commit acknowledgement leaves staging and finals intact. The
 	// current owner can replay the durable receipt across backends.
-	if res, e := cfg.s3.objectRequest(ctx, "DELETE", u.Stage, nil, nil, nil, 0, ""); e == nil {
-		res.Body.Close()
-	}
+	removeCompleteStage(ctx, cfg, u)
 	return media, nil
 }
 func completeUploadID(path string) (string, bool) {

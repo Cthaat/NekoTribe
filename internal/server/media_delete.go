@@ -111,21 +111,18 @@ func deleteMedia(w http.ResponseWriter, r *http.Request, codec *auth.TokenManage
 		respond(w, 404, 40401, "媒体不存在", nil)
 		return
 	}
-	if record.MediumKey != "" && ownedPreviewKey(record.Key, record.MediumKey, "medium") {
-		err = deleteMediaReference(config.LocalStorage, config.Storage, record.MediumKey, "")
-	}
-	if err == nil {
-		err = deleteMediaReference(config.LocalStorage, config.Storage, record.Key, record.PublicURL)
-	}
-	if err == nil {
-		if record.MediumKey != "" {
-			key, _ := mediaManagedKey(config.Storage, record.ThumbnailURL)
-			if ownedPreviewKey(record.Key, key, "thumb") {
-				err = deleteMediaReference(config.LocalStorage, config.Storage, key, "")
-			}
-		} else {
-			err = deleteMediaReference(config.LocalStorage, config.Storage, "", record.ThumbnailURL)
+	err = deleteMediaReference(config.LocalStorage, config.Storage, record.Key, record.PublicURL)
+	if record.MediumKey != "" {
+		// Attempt each owned sibling even when a preceding removal failed.
+		if ownedPreviewKey(record.Key, record.MediumKey, "medium") {
+			err = errors.Join(err, deleteMediaReference(config.LocalStorage, config.Storage, record.MediumKey, ""))
 		}
+		thumb, _ := mediaManagedKey(config.Storage, record.ThumbnailURL)
+		if ownedPreviewKey(record.Key, thumb, "thumb") {
+			err = errors.Join(err, deleteMediaReference(config.LocalStorage, config.Storage, thumb, ""))
+		}
+	} else if err == nil {
+		err = deleteMediaReference(config.LocalStorage, config.Storage, "", record.ThumbnailURL)
 	}
 	if err != nil {
 		respond(w, 500, 50001, "服务器内部错误", nil)

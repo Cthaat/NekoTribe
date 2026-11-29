@@ -16,6 +16,7 @@ func (s OracleSessions) RunMultipartSweep(ctx context.Context, c RefreshConfig) 
 	if !cfg.mediaDraft || cfg.s3 == nil || !storeIDPattern.MatchString(cfg.storeID) {
 		return
 	}
+	var expired, deleted, verifying, staged string
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
 	for {
@@ -23,23 +24,37 @@ func (s OracleSessions) RunMultipartSweep(ctx context.Context, c RefreshConfig) 
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			sweep, cancel := context.WithTimeout(ctx, 40*time.Second)
-			if s.CheckMultipartSchema(sweep, cfg.mediaCatalog, false) == nil {
-				s.expireMultipart(sweep, cfg)
-				s.reconcileDeleted(sweep, cfg)
+			probe, cancel := context.WithTimeout(ctx, 10*time.Second)
+			ready := s.CheckMultipartSchema(probe, cfg.mediaCatalog, false) == nil
+			cancel()
+			if !ready {
+				continue
 			}
+			// A slow provider in one queue must not exhaust another queue's budget.
+			sweep, cancel := context.WithTimeout(ctx, 15*time.Second)
+			s.expireMultipart(sweep, cfg, &expired)
+			cancel()
+			sweep, cancel = context.WithTimeout(ctx, 15*time.Second)
+			s.reconcileDeleted(sweep, cfg, &deleted)
+			cancel()
+			sweep, cancel = context.WithTimeout(ctx, 10*time.Second)
+			s.reconcileCompleteStages(sweep, cfg, &staged)
 			cancel()
 			recovery, end := context.WithTimeout(ctx, 20*time.Minute)
 			if s.CheckMultipartSchema(recovery, cfg.mediaCatalog, false) == nil {
-				s.resumeMultipart(recovery, c)
+				s.resumeMultipart(recovery, c, &verifying)
 			}
 			end()
 		}
 	}
 }
 
-func (s OracleSessions) expireMultipart(ctx context.Context, cfg LocalStorageConfig) {
-	rows, e := s.DB.QueryContext(ctx, `SELECT upload_id FROM n_media_upload_sessions WHERE store_id=:store AND ((state='open' AND expires_at<=`+dbUTC+`) OR state IN ('expired','rejected')) ORDER BY expires_at FETCH FIRST 24 ROWS ONLY`, cfg.storeID)
+// UUIDs sort after '!'. Advance past attempted rows even if they must be
+// retained, and wrap only at the end of a pass.
+const nextUploadPage = " AND upload_id>NVL(:after_id,'!') ORDER BY upload_id FETCH FIRST "
+
+func (s OracleSessions) expireMultipart(ctx context.Context, cfg LocalStorageConfig, after *string) {
+	rows, e := s.DB.QueryContext(ctx, `SELECT upload_id FROM n_media_upload_sessions WHERE store_id=:store AND ((state='open' AND expires_at<=`+dbUTC+`) OR state IN ('expired','rejected'))`+nextUploadPage+"24 ROWS ONLY", cfg.storeID, *after)
 	if e != nil {
 		return
 	}
@@ -56,10 +71,14 @@ func (s OracleSessions) expireMultipart(ctx context.Context, cfg LocalStorageCon
 	if rows.Close() != nil || e != nil {
 		return
 	}
+	if len(ids) == 0 {
+		*after = ""
+	}
 	for _, id := range ids {
 		if ctx.Err() != nil {
 			return
 		}
+		*after = id
 		s.expireOneUpload(ctx, cfg, id)
 	}
 }
