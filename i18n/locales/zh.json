@@ -1388,6 +1388,16 @@
       "backHome": "返回首页"
     }
   },
+  "unreadSummary": {
+    "title": "未读与待办",
+    "notifications_unread": "未读通知",
+    "dm_unread": "未读私信",
+    "channel_unread": "未读频道消息",
+    "mentions_unread": "未读提及",
+    "group_invites_pending": "待处理群组邀请",
+    "moderation_pending": "待审核案件",
+    "stale": "未读数更新失败。"
+  },
   "notifications": {
     "desktop": {
       "setting": "桌面通知",
