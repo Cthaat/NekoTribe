@@ -6,14 +6,15 @@ import { createRequire } from 'node:module';
 import { resolve, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const candidate = '9e283c5259b6c8d9ff1b42c59e70063bdcae13dc';
+const partialCandidate = '9e283c5259b6c8d9ff1b42c59e70063bdcae13dc';
+const callCandidate = '52b6a05eeea519295369ae9a0a9e3e28c56e300d';
 const schemaPath = 'server/database/schema-definition.mjs';
 const enabledSchema = '8077d7f3296746f2cf324550765bd119bac3ba59';
 const expected = new Map([
   ['/api/v2/chat/messages/search', 'b6cef7a83749438f5c7cf45fb7634237af7b78e9'],
   ['/api/v2/chat/channels/{channel_id}/messages/{message_id}/thread', 'cefd435bdb607005bac520f77c302d65adb0a7cc'],
 ]);
-const pending = '/api/v2/calls/history';
+const callPath = '/api/v2/calls/history';
 const [candidateTree, mode, ...extra] = process.argv.slice(2);
 assert(candidateTree && (mode === 'off' || mode === 'on') && !extra.length,
   'Usage: node scripts/b22-nitro-discovery.mjs CANDIDATE_TREE off|on');
@@ -23,7 +24,10 @@ const blob = file => {
   const bytes = readFileSync(file);
   return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
 };
-assert.equal(git('rev-parse', 'HEAD'), candidate, 'Expected exact #206 candidate');
+const candidate = git('rev-parse', 'HEAD');
+assert(candidate === partialCandidate || candidate === callCandidate, 'Expected exact #206 or #212 candidate');
+const includesCall = candidate === callCandidate;
+if (includesCall) expected.set(callPath, '1cf81c4c39dc8daf71602bcfa70a288944f0ea7e');
 const enabled = mode === 'on';
 const dirty = git('status', '--porcelain=v1', '--untracked-files=all');
 assert(enabled ? dirty === ` M ${schemaPath}` : dirty === '', 'Unexpected candidate overlay');
@@ -33,6 +37,7 @@ assert.equal(schema, enabled ? enabledSchema : git('rev-parse', `HEAD:${schemaPa
 const flag = enabled ? '1' : '0';
 process.env.NEKO_NUXT_CHAT_THREADS_DRAFT = flag;
 process.env.NEKO_NUXT_CHAT_SEARCH_DRAFT = flag;
+process.env.NEKO_NUXT_CALL_HISTORY_DRAFT = includesCall ? flag : '0';
 const require = createRequire(resolve(root, 'package.json'));
 const packageFile = require.resolve('nuxt/package.json');
 const nuxt = JSON.parse(readFileSync(packageFile)).version;
@@ -58,6 +63,6 @@ const routes = registrations.map(registration => {
   return { method: 'GET', path, handler, gitBlob: digest };
 });
 console.log(JSON.stringify({
-  candidate, mode, schema, nuxt, routes, complete: false,
-  missing: enabled ? [`GET ${pending}`] : [],
+  candidate, mode, schema, nuxt, routes, complete: enabled && includesCall,
+  missing: enabled && !includesCall ? [`GET ${callPath}`] : [],
 }));

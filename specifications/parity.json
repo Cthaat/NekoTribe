@@ -457,7 +457,7 @@
     ],
     "openapi": {
       "path": "doc/v2.openapi.json",
-      "sha256": "5699a9212f2dc4f6d76857ba61e7802a4671e9b4e71273c42c998f246da7e288"
+      "sha256": "1931058f828fbcce016aed3063410955e12332522a458d9f4f6b61c6d48d8091"
     },
     "sources": [
       {
@@ -26218,7 +26218,7 @@
     {
       "source": {
         "path": "specifications/requirements/b22-chat-discovery.md",
-        "sha256": "dc983adad0ad335400545cd125baf36409434e011f864dcc3ec58cdad6218af3"
+        "sha256": "919b701efa11621abc03e8846444dd1d27542abbdc53ce5aef59ad6f0623895c"
       },
       "copies": {
         "go": "contracts/requirements/b22-chat-discovery.md",

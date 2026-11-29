@@ -13,8 +13,8 @@
     {
       "path": "v2.openapi.json",
       "sourcePath": "doc/v2.openapi.json",
-      "sha256": "5699a9212f2dc4f6d76857ba61e7802a4671e9b4e71273c42c998f246da7e288",
-      "gitBlob": "1b5045d6f03f636674553c5635b445a220955ebd",
+      "sha256": "1931058f828fbcce016aed3063410955e12332522a458d9f4f6b61c6d48d8091",
+      "gitBlob": "6ee6489484a09a1753116663ffb0e0589e354446",
       "committedSource": {
         "commit": "a14069d827c8b11bbc89db141f8d05907667b2ee",
         "gitBlob": "79d1d91e0a5117b1a2e5b6de20ddbac419c7cc57",

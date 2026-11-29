@@ -55,6 +55,6 @@ Oracle T13 追加 chat-threads 两步，call-history 六步，后两步为防重
 
 显式候选为独立 B2.2 增量，基于正式 225，对应 228 个操作。既有 B1/B2.1 草稿的发布与严格门禁仍是前序部署约束，组合后重新核对实际操作数、严格账本目录与 Go/Rust/Flutter 副本。新端点的 40001、40101、40401、42901、50301 与可达发言 40301 均使用 v2 信封。任何数据缺口或未知等待由现场逐项记证。
 
-Nuxt #206 的固定候选发现用 `node scripts/b22-nitro-discovery.mjs CANDIDATE_TREE off|on`。先在独立工作树检出 `9e283c5259b6c8d9ff1b42c59e70063bdcae13dc` 并安装锁定依赖。关闭模式用原始树。开启模式只从本契约固定提交装配 `server/database/schema-definition.mjs`，blob 为 `8077d7f3296746f2cf324550765bd119bac3ba59`。脚本加载真实 Nuxt 配置，比对 OpenAPI 路径、实际 GET 和 Git handler。该候选开启时只证明搜索和线程两路，`GET /api/v2/calls/history` 仍缺 Nuxt handler。探测输出带 `complete:false`，四树严格门禁仍须以实际完整候选通过。
+Nuxt 固定候选发现用 `node scripts/b22-nitro-discovery.mjs CANDIDATE_TREE off|on`。分别在独立工作树检出 #206 `9e283c5259b6c8d9ff1b42c59e70063bdcae13dc` 或 #212 `52b6a05eeea519295369ae9a0a9e3e28c56e300d` 并安装锁定依赖。关闭模式用原始树，开启模式只从本契约固定提交装配 `server/database/schema-definition.mjs`，blob 为 `8077d7f3296746f2cf324550765bd119bac3ba59`。脚本加载真实 Nuxt 配置，比对 OpenAPI 路径、实际 GET 和 Git handler。#206 证明搜索和线程两路，开启时仍缺通话历史。#212 开启时增加 `GET /api/v2/calls/history`，handler 是 `server/handlers/call-history/history.get.ts`，blob 为 `1cf81c4c39dc8daf71602bcfa70a288944f0ea7e`。`complete` 仅表示 Nuxt 三个新增 handler 的发现是否齐全。四树严格门禁与现场运行仍用实际组合候选分别验证。
 
 事项 #26 e530 确认首版的本人隐藏、复授权窗口、转发与通话保留规则。硬删根级联及运维能力仍须通过向量验收。

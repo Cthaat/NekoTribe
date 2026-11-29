@@ -39947,7 +39947,7 @@
         "operationId": "listOwnCallHistory",
         "description": "仅当前仍有权访问的私信会话内、结束后未满 90 天的本人记录。answered_at 为合法接受邀请时刻，可能为空。没有信令、设备或媒体资料。续页两键整组提供。",
         "tags": ["私聊消息"],
-        "x-implementation-source": "server/api/v2/calls/history.get.ts",
+        "x-implementation-source": "server/handlers/call-history/history.get.ts",
         "parameters": [
           {
             "name": "limit",
