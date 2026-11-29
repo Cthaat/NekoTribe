@@ -23,44 +23,34 @@ use axum::{
 };
 use chrono::{DateTime, Datelike};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
-use std::{fs::File, io::Read, path::PathBuf, sync::Arc};
+use std::sync::Arc;
 
 const MAX_ID: i64 = 9_007_199_254_740_991;
-const CATALOG_SHA256: &str = "d4dee579d6bb96d7f23aebffc52151dd48183c0d5a57f9d683a59938498dbe94";
-const CATALOG_LIMIT: usize = 512 * 1024;
+const CATALOG_SHA256: &str = "d9903011e1fe379bd0745c8f6b5feececdff2b90aa2895dad6df62839fe9a368";
 
 struct Settings {
     catalog: Value,
-    offset_minutes: i64,
+    message_offset: i64,
+    membership_offset: i64,
 }
 
 fn settings() -> Option<Settings> {
     if !effective_join_verified() {
         return None;
     }
-    let offset_minutes = offset_minutes(&std::env::var("NEKOTRIBE_B22_CHANNEL_UTC_OFFSET").ok()?)?;
     Some(Settings {
         catalog: load_catalog()?,
-        offset_minutes,
+        message_offset: offset_minutes(
+            &std::env::var("NEKOTRIBE_B22_CHANNEL_MESSAGE_UTC_OFFSET").ok()?,
+        )?,
+        membership_offset: offset_minutes(
+            &std::env::var("NEKOTRIBE_B22_CHANNEL_MEMBERSHIP_UTC_OFFSET").ok()?,
+        )?,
     })
 }
 
 pub(crate) fn load_catalog() -> Option<Value> {
-    let path = PathBuf::from(std::env::var_os("NEKOTRIBE_B22_THREAD_CATALOG")?);
-    if !path.is_absolute() {
-        return None;
-    }
-    let mut input = Vec::new();
-    File::open(path)
-        .ok()?
-        .take((CATALOG_LIMIT + 1) as u64)
-        .read_to_end(&mut input)
-        .ok()?;
-    if input.len() > CATALOG_LIMIT || format!("{:x}", Sha256::digest(&input)) != CATALOG_SHA256 {
-        return None;
-    }
-    serde_json::from_slice(&input).ok()
+    readiness::load_b22_catalog("NEKOTRIBE_B22_THREAD_CATALOG", CATALOG_SHA256)
 }
 
 pub(crate) fn effective_join_verified() -> bool {
@@ -68,8 +58,7 @@ pub(crate) fn effective_join_verified() -> bool {
         == Ok("verified-effective-joined-at")
 }
 
-// The deployment must attest the same fixed write offset for historical
-// channel messages and membership timestamps before enabling this slice.
+// A fixed write offset is accepted only for an independently verified source.
 pub(crate) fn offset_minutes(raw: &str) -> Option<i64> {
     let b = raw.as_bytes();
     if b.len() != 6
@@ -197,7 +186,9 @@ WITH channel_access AS (
 ), readable AS (
     SELECT m.* FROM visible_messages m
     WHERE m.thread_root_id IS NULL OR EXISTS (
-        SELECT 1 FROM visible_messages r WHERE r.message_id=m.thread_root_id AND r.thread_root_id IS NULL
+        SELECT 1 FROM visible_messages r
+        WHERE r.message_id=m.thread_root_id AND r.thread_root_id IS NULL
+          AND r.channel_id=m.channel_id AND r.group_id=m.group_id
     )
 )
 "#;
@@ -275,12 +266,15 @@ fn read_snapshot(
             ("viewer_id".into(), DbValue::I64(viewer)),
             ("channel_id".into(), DbValue::I64(channel)),
             ("root".into(), DbValue::I64(root)),
-            ("membership_delta".into(), DbValue::I64(0)),
+            (
+                "membership_delta".into(),
+                DbValue::I64(settings.message_offset - settings.membership_offset),
+            ),
         ]);
         let mut projection_binds = binds.clone();
         projection_binds.insert(
             "offset_minute".into(),
-            DbValue::I64(settings.offset_minutes),
+            DbValue::I64(settings.message_offset),
         );
         let roots = query(
             db,
