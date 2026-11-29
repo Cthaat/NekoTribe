@@ -37,6 +37,10 @@ pub(crate) fn normalize_attachment_urls(
     if canonical.as_deref()==Some(public.as_str()) {
         object.remove("blurhash");
         object.remove("variants");
+    } else if object.contains_key("variants") && (policy.managed_key(&public)?.is_none()
+        || policy.managed_key(thumbnail.as_str().unwrap_or_default())?.is_none()) {
+        object.remove("blurhash");
+        object.remove("variants");
     } else if let Some(variants)=object.get_mut("variants") {
         let medium=policy.normalize_avatar(variants["medium"].as_str().ok_or(())?)?;
         *variants=serde_json::json!({"thumb":thumbnail,"medium":medium,"original":public});

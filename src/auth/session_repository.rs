@@ -4490,13 +4490,10 @@ fn post_json(row: &DbRow, viewer: Option<u64>) -> serde_json::Value {
 }
 pub(crate) fn media_json(row: &DbRow) -> serde_json::Value {
     let mut item=serde_json::json!({"media_id":row_number(row,"MEDIA_ID"),"media_type":row_text(row,"MEDIA_TYPE"),"file_name":row_text(row,"FILE_NAME"),"public_url":row_text(row,"PUBLIC_URL"),"file_size":row_number(row,"FILE_SIZE"),"mime_type":row_text(row,"MIME_TYPE"),"width":nullable_number(row,"WIDTH"),"height":nullable_number(row,"HEIGHT"),"duration":nullable_number(row,"DURATION"),"thumbnail_url":nullable_text(row,"THUMBNAIL_URL"),"alt_text":nullable_text(row,"ALT_TEXT"),"description":nullable_text(row,"DESCRIPTION"),"status":row_text(row,"STATUS"),"created_at":nullable_text(row,"CREATED_AT").map(|x|profile_date(&x)).unwrap_or_default()});
-    if crate::media::preview::enabled() && !matches!(row_text(row,"ACCESS_SCOPE").as_str(),"post"|"chat") &&
-        crate::media::private_read::content_url(row_number(row,"MEDIA_ID")).as_deref()!=Some(row_text(row,"PUBLIC_URL").as_str()) {
-        if let (Some(hash),Some(key),Some(thumb))=(nullable_text(row,"BLURHASH"),nullable_text(row,"MEDIUM_STORAGE_KEY"),nullable_text(row,"THUMBNAIL_URL")){
-            if hash.len()==28 && key.starts_with("posts/") && crate::storage::local_policy::normalize_local_key(&key).as_deref()==Ok(key.as_str()) {
-                item["blurhash"]=hash.into();
-                item["variants"]=serde_json::json!({"thumb":thumb,"medium":format!("/storage/{key}"),"original":item["public_url"]});
-            }
+    if crate::media::preview::enabled() {
+        if let Some((_, medium)) = crate::media::preview::published_variants(row) {
+            item["blurhash"] = row_text(row, "BLURHASH").into();
+            item["variants"] = serde_json::json!({"thumb":item["thumbnail_url"],"medium":format!("/storage/{medium}"),"original":item["public_url"]});
         }
     }
     item

@@ -111,7 +111,7 @@ pub(crate) fn append_details(
     }
     let keys = keys.join(",");
     let media_sql=if crate::media::preview::enabled() {
-        MEDIA.replace("ma.thumbnail_url","ma.blurhash,ma.medium_storage_key,ma.thumbnail_url")
+        format!("SELECT a.message_id,ma.* FROM {}", MEDIA.split_once("FROM ").expect("media query").1)
     } else { MEDIA.to_owned() };
     for row in query(conn, &media_sql.replace("%s", &keys), binds.clone())? {
         let index = *indexes
