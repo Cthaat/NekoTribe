@@ -1,0 +1,10 @@
+{
+  "backend/backend-io.mjs": "8996eeac82e0d204aad6ddc22853765901491dd5dad30a44e53f5d66c3901866",
+  "backend/backend-cases.mjs": "54eda4afeb8a053842553d1cf5ae1d97c9e727ecb05d85446019b955c91c2e0e",
+  "backend/backend-ws.mjs": "884d3a695f48dc7326dd62fe14982003522fd0706623e817081e4c24028fec76",
+  "client/client_ui.py": "5cbfcd7703ca32a231ae5e85557d9a4dad3209ca5f4a264049af57e9a7770655",
+  "client/ui_surface.py": "771e8119e3dcb2b15fcc6baa5eb07f57dad70e51f1e4a2f0a1f0e84801f3872f",
+  "client/ui_wire.py": "ea24141c50708aa17737292110f1368f38c9030a0fe3f21b66d3a971b0c7aa0c",
+  "client/ui_ws_gate.py": "2912ae1b97f7f6cd5fe3301839a66690c8346b2688ff6b2c0580d16853055b18",
+  "backend/backend-boundaries.mjs": "c32935c887614cb757af5720cd0c85bdc3ed3cc6707b7e9676a0493b65c8949f"
+}

@@ -1,0 +1,51 @@
+{
+  "sourceCommit": "a060f5bae2859b3a4f730c7c3ea2af2811471a14",
+  "sourceTree": "5f22de6ae4dd4b3af52e62e0525cab86f45ef650",
+  "bundleSha256": "86a2a5d91a9a7e8a348ceea385fc1fbc212f030bf28be767a0543cbb80f6f0dd",
+  "files": {
+    "INTEGRATION.md": {
+      "mode": "100644",
+      "gitBlob": "292337a7e345d07e332d1ae6000d1116a34e682c"
+    },
+    "client_ui.py": {
+      "mode": "100755",
+      "gitBlob": "edaab847e66a1a42d01607826e1a1ba0413d343b"
+    },
+    "profile.example.json": {
+      "mode": "100644",
+      "gitBlob": "a84f085c419b6a89f5b9326090a189d48e148eb9"
+    },
+    "ui_surface.py": {
+      "mode": "100644",
+      "gitBlob": "fe9e639de23beac65a2aa61be9a951cb4d279c07"
+    },
+    "ui_wire.py": {
+      "mode": "100644",
+      "gitBlob": "b47d62df104927f5ed13417c2c7930706b24e863"
+    },
+    "ui_ws_gate.py": {
+      "mode": "100644",
+      "gitBlob": "d5e6ee2223aa004f4a788b0099cd58bf5d9652d8"
+    }
+  },
+  "mode": [
+    "default",
+    "enabled"
+  ],
+  "client": {
+    "conditional": [
+      "lifecycle-reads",
+      "reconnect"
+    ],
+    "partial": [
+      "late-backend-response"
+    ],
+    "needsBarrier": [
+      "inflight-hints",
+      "revoked-retry",
+      "moderator-revoked",
+      "invite-expiry",
+      "delivery-isolation"
+    ]
+  }
+}

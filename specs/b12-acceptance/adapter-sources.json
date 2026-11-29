@@ -1,0 +1,26 @@
+{
+  "client": {
+    "commit": "a060f5bae2859b3a4f730c7c3ea2af2811471a14",
+    "tree": "5f22de6ae4dd4b3af52e62e0525cab86f45ef650",
+    "bundleSha256": "86a2a5d91a9a7e8a348ceea385fc1fbc212f030bf28be767a0543cbb80f6f0dd"
+  },
+  "backend": {
+    "commit": "224d026867adedc71776a1fcbb4b204d3538046c",
+    "tree": "0a32c958439a78ed74417293fe1c7ade72193b37",
+    "bundleSha256": "e3163a09c2b7d94c7121be212714d92f505fc1cc60a558483492e94bbcaac99a"
+  },
+  "policy": {
+    "commit": "46eb80945aeca01005eff42abbb551eeaa84f733",
+    "tree": "2a2a9996f03f45a77bc23c376652fa299a7dc153"
+  },
+  "broker": {
+    "commit": "aba9d2038a88acdbaa379d8e8c7fd8ac2d093be6",
+    "tree": "ff57161a987d0a08e62c9a2a40ff0e1de43508c4",
+    "bundleSha256": "a4465d43d1e2a812150d4a7765b86cc3518eee9bb2d7db95a4961b50a6cdf5d2"
+  },
+  "interop": {
+    "commit": "7a437b679b3782a1270d60b960cba79a4758d81d",
+    "tree": "2a388757d9e04dee97c0187c8a1a5cac140c0972",
+    "bundleSha256": "ababf1061e38c16155467fdfca91746b748aa6e24adc4775ebf594ac69075aef"
+  }
+}

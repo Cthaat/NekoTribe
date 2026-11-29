@@ -1,0 +1,16 @@
+{
+  "group": "interop",
+  "target": "five-targets",
+  "adapter": "interop.py",
+  "status": "unexecuted",
+  "cases": {
+    "partial-commit": "Go1 runCase / Nuxt batch and independent rollback",
+    "snapshot-consistency": "Nuxt runCase / one DM",
+    "moderator-revoked": "Go1 runCase / one policy change",
+    "delivery-isolation": "Go runCase / one ordered delivery scenario",
+    "cache-unavailable": "read-only authority probes",
+    "reconnect": "one prepared commit while both devices are offline",
+    "late-backend-response": "normal switch journeys and selective callback barriers",
+    "revoked-retry": "one prepared role revocation and normal retry controls"
+  }
+}

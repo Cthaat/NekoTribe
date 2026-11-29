@@ -1,0 +1,22 @@
+{
+  "isolated": true,
+  "run": "replace-with-the-run-output-directory-name",
+  "sites": {
+    "go1": {"origin":"https://go1.b12.invalid:8443","backend":"go","head":"COPY_RUN_GO_HEAD","tree":"COPY_RUN_GO_TREE"},
+    "goFormal": {"origin":"https://go225.b12.invalid:8443","backend":"go","head":"COPY_FORMAL_GO_HEAD","tree":"COPY_FORMAL_GO_TREE"}
+  },
+  "cases": {
+    "go": {
+      "overlap": {
+        "site":"go1","disposableWrites":true,"groupId":71,"conversationId":91,
+        "actors":{"a":{"userId":42,"tokenEnv":"B12_OVERLAP_A"},"b":{"userId":43,"tokenEnv":"B12_OVERLAP_B"}}
+      },
+      "default": {
+        "site":"go1","formalSite":"goFormal","actors":{"a":{"userId":52,"tokenEnv":"B12_DEFAULT_A"}}
+      },
+      "http-unauthenticated": {
+        "site":"go1","actors":{"revoked":{"userId":62,"tokenEnv":"B12_WIRE_REVOKED"}}
+      }
+    }
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "sourceCommit": "224d026867adedc71776a1fcbb4b204d3538046c",
+  "sourceTree": "0a32c958439a78ed74417293fe1c7ade72193b37",
+  "files": {
+    "INTEGRATION.md": {
+      "mode": "100644",
+      "gitBlob": "73b93fc6579f814edeca682ca1acdd8eb70cdaea"
+    },
+    "backend-boundaries.mjs": {
+      "mode": "100644",
+      "gitBlob": "6fb56bd293b24c739f585ce85419e9d0d253f546"
+    },
+    "backend-cases.mjs": {
+      "mode": "100644",
+      "gitBlob": "a29a7ddfcbe77cd21c8ecdec7f1857d0deaeaea9"
+    },
+    "backend-driver.mjs": {
+      "mode": "100755",
+      "gitBlob": "b2f024be78e308e66ca05062964fc58e9e1e65ca"
+    },
+    "backend-io.mjs": {
+      "mode": "100644",
+      "gitBlob": "ce40b3c7d4d89c4127f86d998114ac2d8010731b"
+    },
+    "backend-ws.mjs": {
+      "mode": "100644",
+      "gitBlob": "14809a5d983d1a4b3b6f2762c26c2275674a9bf5"
+    },
+    "fixtures.example.json": {
+      "mode": "100644",
+      "gitBlob": "e0e2d2b736a2b3fcd5ee63d45ec4bced44009049"
+    }
+  },
+  "mode": [
+    "default",
+    "enabled"
+  ],
+  "http": {
+    "observable": [
+      "overlap"
+    ],
+    "requiresWitness": [
+      "notification-retention",
+      "channel-scope",
+      "snapshot-consistency",
+      "readonly-and-errors",
+      "http-bad-input",
+      "http-unauthenticated",
+      "http-forbidden",
+      "http-rate-limit",
+      "http-dependency",
+      "cache-unavailable",
+      "moderator-revoked",
+      "invite-expiry",
+      "snapshot-ttl",
+      "partial-commit"
+    ],
+    "partial": [
+      "dm-history",
+      "delivery-isolation"
+    ]
+  },
+  "parentCommit": "997a2d40601b4ce0a30354e9d29cad75fcf0c052",
+  "bundleSha256": "e3163a09c2b7d94c7121be212714d92f505fc1cc60a558483492e94bbcaac99a"
+}

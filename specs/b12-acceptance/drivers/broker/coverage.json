@@ -1,0 +1,122 @@
+[
+  {
+    "id": "summary-self",
+    "mode": "product",
+    "gap": "把本人一条未读通知标为已读，核对单次发布、两实例本人各收一次及来源实例。"
+  },
+  {
+    "id": "summary-other",
+    "mode": "static",
+    "gap": "缺少自然产生的错投本人频道样本；其他设备静默无法证明拒绝分支。"
+  },
+  {
+    "id": "summary-room",
+    "mode": "static",
+    "gap": "缺少自然出现在房间频道的摘要提示。"
+  },
+  {
+    "id": "summary-presence",
+    "mode": "static",
+    "gap": "缺少自然出现在 presence 频道的摘要提示。"
+  },
+  {
+    "id": "summary-extra-actor",
+    "mode": "static",
+    "gap": "合法提示只带 server_id，缺少含 actor 的拒绝观测。"
+  },
+  {
+    "id": "summary-extra-resource_id",
+    "mode": "static",
+    "gap": "缺少含 resource_id 的拒绝观测。"
+  },
+  {
+    "id": "summary-extra-moderation_pending",
+    "mode": "static",
+    "gap": "缺少含 moderation_pending 的拒绝观测。"
+  },
+  {
+    "id": "summary-extra-top",
+    "mode": "static",
+    "gap": "缺少顶层出现 room 的摘要提示拒绝观测。"
+  },
+  {
+    "id": "summary-missing-server-id",
+    "mode": "static",
+    "gap": "缺少自然产生的来源字段缺失样本。"
+  },
+  {
+    "id": "summary-empty-server-id",
+    "mode": "static",
+    "gap": "缺少自然产生的来源字段空字符串样本。"
+  },
+  {
+    "id": "summary-clock",
+    "mode": "static",
+    "gap": "正常产品时钟不提供负值样本。"
+  },
+  {
+    "id": "notification-raw",
+    "mode": "static",
+    "gap": "缺少含单个未配对 UTF-16 代理项转义的合法原始通知及逐字节投递回执。"
+  },
+  {
+    "id": "notification-negative-clock",
+    "mode": "static",
+    "gap": "缺少自然产生的负数通知时钟。"
+  },
+  {
+    "id": "notification-fractional-clock",
+    "mode": "static",
+    "gap": "缺少自然产生的非整数通知时钟。"
+  },
+  {
+    "id": "notification-overflow-clock",
+    "mode": "static",
+    "gap": "缺少自然产生的超过安全整数上限的通知时钟。"
+  },
+  {
+    "id": "direct-matches",
+    "mode": "partial",
+    "gap": "正常发送私信可核对双层会话 ID 和双设备投递，缺少 12/12.0 原始字面量与零时钟的组合证据。"
+  },
+  {
+    "id": "direct-mismatched-ids",
+    "mode": "static",
+    "gap": "缺少内外会话 ID 不一致的真实事件。"
+  },
+  {
+    "id": "direct-wrong-user-channel",
+    "mode": "static",
+    "gap": "缺少本人合法观察范围内且投错目标频道的真实事件。"
+  },
+  {
+    "id": "direct-delete-matches",
+    "mode": "product",
+    "gap": "由原发送人删除本轮新建私信，核对消息 ID、会话、来源与三路计数。"
+  },
+  {
+    "id": "direct-delete-no-content",
+    "mode": "static",
+    "gap": "冻结反例实际携带额外 content；合法删除事件无此字段。"
+  },
+  {
+    "id": "chat-matches",
+    "mode": "conditional",
+    "gap": "正常在已加入频道发言可观测投递；仅 broker 真正出现显式 room:null 才能闭合该变体。"
+  },
+  {
+    "id": "chat-on-user-channel",
+    "mode": "static",
+    "gap": "缺少房间消息自然发至用户频道的样本。"
+  },
+  {
+    "id": "chat-missing-channel",
+    "mode": "static",
+    "gap": "缺少已加入频道内自然缺少 data.channel_id 的样本。"
+  },
+  {
+    "id": "chat-empty-room",
+    "mode": "static",
+    "gap": "缺少合法频道业务产生的空字符串 room 样本。"
+  }
+]

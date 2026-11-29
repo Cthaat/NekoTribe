@@ -1,0 +1,32 @@
+{
+  "group": "policy",
+  "targets": [
+    "nuxt",
+    "go",
+    "rust"
+  ],
+  "cases": [
+    "two-instances-atomic-revocation"
+  ],
+  "entry": "drivers/policy/policy.mjs",
+  "runtime": "node",
+  "requires": [
+    "direct target instance",
+    "second target instance",
+    "pinned other backend",
+    "isolated deployment rotation and request observer"
+  ],
+  "sharedModule": {
+    "path": "drivers/backend/backend-io.mjs",
+    "gitBlob": "ce40b3c7d4d89c4127f86d998114ac2d8010731b"
+  },
+  "contract": "7a5669a1151c479eb78070fc9579555ee5ca98bb",
+  "observedRuntime": "NOT_RUN",
+  "excludedGroups": [
+    "http",
+    "interop",
+    "broker",
+    "client",
+    "mode"
+  ]
+}

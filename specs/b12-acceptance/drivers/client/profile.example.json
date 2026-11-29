@@ -1,0 +1,36 @@
+{
+  "modeBackend": "go",
+  "leases": {
+    "web/enabled/go": {
+      "sessionUrl": "http://127.0.0.1:4444/session/REPLACE_WEB_SESSION",
+      "wireDir": "/private/b12/web-enabled-go",
+      "buildReceipt": "/private/b12/web-enabled-go/build.json",
+      "switchBackends": [],
+      "synchronizedDeviceClock": false,
+      "actions": {
+        "prepareSignedOut": [["visible",["css selector","form input[autocomplete=username]"]]],
+        "identityA": [["visible",["css selector","a[href=\"/user/1001\"]"]]],
+        "identityB": [["visible",["css selector","a[href=\"/user/1002\"]"]]],
+        "notifications": [["click",["css selector","a[href$=\"/notifications\"]"]],["visible",["xpath","//*[normalize-space(text())='Inbox']"]]],
+        "panelReady": [["visible",["xpath","//*[normalize-space(text())='Inbox']"]]],
+        "ensurePanel": [["visible",["xpath","//*[normalize-space(text())='Inbox']"]]]
+      }
+    },
+    "flutter/enabled/go": {
+      "sessionUrl": "http://127.0.0.1:4723/session/REPLACE_ANDROID_SESSION",
+      "appId": "REPLACE_INSTALLED_APP_ID",
+      "wireDir": "/private/b12/flutter-enabled-go",
+      "buildReceipt": "/private/b12/flutter-enabled-go/build.json",
+      "synchronizedDeviceClock": false,
+      "switchBackends": ["rust"],
+      "actions": {
+        "prepareSignedOut": [["visible",["xpath","//android.widget.EditText[@password='true']"]]],
+        "identityA": [["visible",["accessibility id","FIXTURE_A_DISPLAY_NAME"]]],
+        "identityB": [["visible",["accessibility id","FIXTURE_B_DISPLAY_NAME"]]],
+        "notifications": [["click",["accessibility id","Alerts"]]],
+        "panelReady": [["visible",["xpath","//*[@clickable='false' and (@text='Unread summary' or @content-desc='Unread summary')]"]]],
+        "ensurePanel": [["clickIfVisible",["xpath","//*[@clickable='true' and @content-desc='Unread summary']"]]]
+      }
+    }
+  }
+}
