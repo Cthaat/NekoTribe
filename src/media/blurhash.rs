@@ -1,6 +1,10 @@
 use image::RgbImage;
 const BASE: &[u8] =
     b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~";
+pub(super) fn valid(value: &str) -> bool {
+    value.len() == 28 && value.starts_with('L') && value.bytes().all(|b| BASE.contains(&b))
+}
+
 fn base83(out: &mut String, n: u32, width: u32) {
     for p in (0..width).rev() {
         out.push(BASE[((n / 83u32.pow(p)) % 83) as usize] as char);
