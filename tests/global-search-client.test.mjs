@@ -16,23 +16,42 @@ const vueExports = Object.keys(vue).filter(name => /^[a-zA-Z_$][\w$]*$/.test(nam
 const wrapper = tag => `{setup(_, {slots}) { return () => globalThis.__searchVue.h('${tag}', slots.default?.()); }}`;
 const stubs = new Map([
   ['vue', vueExports],
-  ['lucide-vue-next', 'export const Search = {};'],
+  ['lucide-vue-next', 'export const Search = {}, AlertTriangle = {}, ArrowLeft = {}, Hash = {};'],
+  ['vue-router', 'export const useRoute = () => globalThis.__searchRoute;'],
+  ['vue-sonner', 'export const toast = {};'],
+  ['@/stores/user', 'export const usePreferenceStore = () => globalThis.__searchPreferences;'],
+  ['@/services/posts', `
+    export const v2ListPosts = () => globalThis.__legacyPosts();
+    export const v2BookmarkPost = null, v2CreateRetweet = null, UnconfirmedRetweetError = Error,
+      v2DeletePost = null, v2LikePost = null, v2ListTagPosts = null, v2UnlikePost = null, v2UnbookmarkPost = null;`],
+  ['@/api/v2/posts', 'export const v2SearchTags = async () => [], v2GetTagAnalytics = async () => null;'],
+  ['@/components/TweetList.vue', `export default ${wrapper('div')};`],
+  ['@/components/TweetCardSkeleton.vue', `export default ${wrapper('div')};`],
+  ['@/components/ui/pagination', 'export const Pagination = {}, PaginationContent = {}, PaginationItem = {}, PaginationNext = {}, PaginationPrevious = {};'],
   ['#components', `export const NuxtLink = ${wrapper('a')};`],
   ['@/components/ui/skeleton', `export const Skeleton = ${wrapper('div')};`],
   ['@/components/ui/button', `export const Button = ${wrapper('button')};`],
   ['@/components/app/AppEmptyState.vue', `export default ${wrapper('aside')};`],
   ['@/composables/useApi', 'export const apiFetch = (...args) => globalThis.__searchRequest(...args);']
 ]);
+const searchPage = 'app/pages/tweet/search/[search].vue';
+const pageSfc = parse(readFileSync(root + searchPage, 'utf8'), { filename: searchPage }).descriptor;
+const pageScript = compileScript(pageSfc, { id: 'search-page', inlineTemplate: true });
 const compiled = await build({
-  stdin: { contents: panel.content + '\nexport * from "@/api/v2/global-search";', loader: 'ts', resolveDir: root },
+  stdin: { contents: panel.content + '\nexport * from "@/api/v2/global-search"; export {default as Page} from "search-page"; export {authQueueFor} from "@/services/auth-request-queue";', loader: 'ts', resolveDir: root },
   bundle: true, write: false, format: 'esm', platform: 'node', alias: { '@': root + 'app' },
-  banner: { js: 'const useNuxtApp = () => ({runWithContext: fn => fn()}); const useAppLocale = () => ({t: key => key}); const useLocalePath = () => path => path;' },
+  banner: { js: 'const useNuxtApp = () => globalThis.__searchApp; const useRuntimeConfig = () => globalThis.__searchConfig; const useAppLocale = () => ({t: key => key}); const useLocalePath = () => path => path;' },
   plugins: [{ name: 'search-fixture', setup(builder) {
+    builder.onResolve({ filter: /^search-page$/ }, () => ({path: searchPage, namespace: 'sfc'}));
+    builder.onResolve({ filter: /GlobalSearchResults\.vue$/ }, () => ({path: file, namespace: 'sfc'}));
+    builder.onLoad({ filter: /.*/, namespace: 'sfc' }, ({path}) =>
+      ({ contents: path === file ? panel.content : pageScript.content, resolveDir: root, loader: 'ts' }));
     builder.onResolve({ filter: /.*/ }, ({ path }) => stubs.has(path) ? { path, namespace: 'fixture' } : undefined);
     builder.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({ contents: stubs.get(path) }));
   } }]
 });
-const { default: Panel, normalizeSearchTerm, searchHitPath } =
+globalThis.__searchApp = { runWithContext: fn => fn() };
+const { default: Panel, Page, authQueueFor, normalizeSearchTerm, searchHitPath } =
   await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`);
 
 function detach(node) {
@@ -119,4 +138,55 @@ test('renders ordered sections, scalar highlights, opaque continuation, failures
   requests[3].resolve(response({ posts: [hit('2', 'old viewer')] }));
   await flush();
   assert.equal(find(n => n.text === 'old viewer'), undefined);
+});
+
+test('existing search route gates service activation and replaces cursors when the account changes', async () => {
+  globalThis.__searchPreferences = vue.reactive({ isLoggedIn: true });
+  globalThis.__searchRoute = vue.reactive({ path: '/tweet/search/cat', params: { search: 'cat' }, query: { scope: 'all' } });
+  globalThis.__searchConfig = { public: { globalSearchEnabled: false } };
+  let legacy = 0;
+  globalThis.__legacyPosts = () => { legacy++; return { items: [], total: 0 }; };
+  const requests = [];
+  globalThis.__searchRequest = (_, options) => new Promise(resolve => requests.push({ ...options, resolve }));
+  function mount() {
+    const host = { children: [] };
+    const ui = renderer.createApp(Page);
+    ui.component('NuxtLink', { setup: (_, { slots }) => () => vue.h('a', slots.default?.()) });
+    ui.component('RetweetModal', {});
+    ui.mount(host);
+    return { ui, host };
+  }
+  const legacyView = mount();
+  await flush();
+  assert.equal(legacy, 1);
+  assert.equal(requests.length, 0);
+  legacyView.ui.unmount();
+
+  globalThis.__searchConfig.public.globalSearchEnabled = true;
+  const { ui, host } = mount();
+  await flush();
+  assert.equal(legacy, 1);
+  assert.equal(requests.length, 1);
+  const queue = authQueueFor(globalThis.__searchApp);
+  let finishChange;
+  const change = queue.runIdentityChange(() => new Promise(resolve => { finishChange = resolve; }));
+  await flush();
+  assert.equal(requests[0].signal.aborted, true);
+  requests[0].resolve(response({ posts: [hit('1', 'previous account')] }));
+  await flush();
+  assert(!nodes(host).some(node => node.text === 'previous account'));
+  finishChange();
+  await change;
+  await flush();
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[1].query, { q: 'cat', limit: 20 });
+  globalThis.__searchRoute.params.search = 'owl';
+  await flush();
+  assert.equal(requests[1].signal.aborted, true);
+  assert.deepEqual(requests[2].query, { q: 'owl', limit: 20 });
+  globalThis.__searchPreferences.isLoggedIn = false;
+  await flush();
+  assert.equal(requests[2].signal.aborted, true);
+  assert.equal(requests.length, 3);
+  ui.unmount();
 });

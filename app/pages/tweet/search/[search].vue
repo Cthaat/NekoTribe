@@ -48,6 +48,10 @@ const selectedTweetForRetweet = ref<PostVM | null>(null);
 const isSubmittingRetweet = ref(false);
 const hasMounted = ref(false);
 const authChange = ref(0);
+const searchOwner = computed(() => {
+  const revision = authChange.value;
+  return preferences.isLoggedIn && !auth.isIdentityChanging ? revision : null;
+});
 const tagStats = ref<V2TagAnalytics | null>(null);
 const matchingTags = ref<V2TagItem[]>([]);
 const tagStatsRetry = ref(0);
@@ -324,8 +328,8 @@ async function handleBookmarkTweet(
     </header>
 
     <template v-if="allResults">
-      <GlobalSearchResults v-if="hasMounted && preferences.isLoggedIn && !auth.isIdentityChanging"
-        :key="JSON.stringify([currentSearchQuery(), authChange])" :query="currentSearchQuery()" />
+      <GlobalSearchResults v-if="hasMounted && searchOwner !== null"
+        :key="JSON.stringify([currentSearchQuery(), searchOwner])" :query="currentSearchQuery()" />
     </template>
     <div v-else class="space-y-3">
       <section v-if="tagStats" class="rounded-[20px] bg-card p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:shadow-none" aria-labelledby="tag-analytics-title">
