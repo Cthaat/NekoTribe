@@ -124,6 +124,10 @@ func (s OracleSessions) ListChatChannels(ctx context.Context, user, group int64)
 	if err := tx.QueryRowContext(ctx, countChatChannelsSQL, groupBind).Scan(&total); err != nil {
 		return nil, errSessionStore
 	}
+	threaded, err := chatThreadColumn(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
 	if total == 0 {
 		var owner int64
 		err := tx.QueryRowContext(ctx, lockChatGroupSQL, groupBind).Scan(&owner)
@@ -156,7 +160,7 @@ func (s OracleSessions) ListChatChannels(ctx context.Context, user, group int64)
 			}
 		}
 	}
-	rows, err := tx.QueryContext(ctx, listChatChannelsSQL, userBind, groupBind)
+	rows, err := tx.QueryContext(ctx, chatThreadLegacyChannelSQL(listChatChannelsSQL, threaded), userBind, groupBind)
 	if err != nil {
 		return nil, errSessionStore
 	}
@@ -206,6 +210,8 @@ func chatChannelsRoute(w http.ResponseWriter, r *http.Request, codec *auth.Token
 	}
 	items, err := store.ListChatChannels(r.Context(), user, group)
 	switch {
+	case errors.Is(err, errChatThreadUnavailable):
+		respond(w, 503, 50301, "聊天暂不可用", nil)
 	case errors.Is(err, errChatGroupForbidden):
 		respond(w, 403, 40301, "无权访问该群组聊天", nil)
 	case err != nil:

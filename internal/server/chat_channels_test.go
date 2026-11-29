@@ -305,6 +305,8 @@ func (c *chatChannelConn) QueryContext(_ context.Context, query string, args []d
 		}
 	}
 	switch query {
+	case chatThreadLegacySchemaSQL:
+		result = []driver.Value{int64(0)}
 	case chatMemberListSQL:
 		if len(args) != 2 || args[1].Name != "user_id" || args[1].Value != int64(42) {
 			return nil, errors.New("missing viewer scope")
@@ -362,6 +364,9 @@ func (c *chatChannelConn) QueryContext(_ context.Context, query string, args []d
 		result = []driver.Value{int64(8), int64(7), int64(6), int64(42), "text", "hello",
 			int64(0), int64(0), nil, nil, nil, nil, "reader", nil, nil, nil, nil, nil,
 			int64(0), int64(0), int64(0), int64(0), int64(0), "self", nil, "hidden", "hidden"}
+		if query == chatMessagePageSQL {
+			result = append(result, int64(1))
+		}
 	case readChatChannelSQL:
 		result = []driver.Value{int64(1)}
 	case chatChannelGroupSQL:

@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
@@ -54,9 +56,22 @@ LEFT JOIN ranked r ON r.rn BETWEEN :start_row AND :end_row
 ORDER BY r.rn`
 
 func (s OracleSessions) ListChatGroups(ctx context.Context, viewer int64, page SessionPage) ([]chatGroup, int64, error) {
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, 0, errSessionStore
+	}
+	defer tx.Rollback()
+	threaded, err := chatThreadColumn(ctx, tx)
+	if err != nil {
+		return nil, 0, err
+	}
+	query := chatGroupListSQL
+	if threaded {
+		query = strings.Replace(query, "m.is_deleted=0", "m.is_deleted=0"+chatThreadRootGuard("m"), 1)
+	}
 	user := sql.Named("user_id", viewer)
 	var total int64
-	rows, err := s.DB.QueryContext(ctx, chatGroupListSQL, user, sql.Named("start_row", page.Start), sql.Named("end_row", page.End))
+	rows, err := tx.QueryContext(ctx, query, user, sql.Named("start_row", page.Start), sql.Named("end_row", page.End))
 	if err != nil {
 		return nil, 0, errSessionStore
 	}
@@ -108,6 +123,10 @@ func chatGroupsRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenMa
 	}
 	page := sessionPagination(parseSessionQuery(r.URL.RawQuery))
 	items, total, err := store.ListChatGroups(r.Context(), user, page)
+	if errors.Is(err, errChatThreadUnavailable) {
+		respond(w, 503, 50301, "聊天暂不可用", nil)
+		return true
+	}
 	if err != nil {
 		respond(w, 500, 50001, "服务器内部错误", nil)
 		return true
