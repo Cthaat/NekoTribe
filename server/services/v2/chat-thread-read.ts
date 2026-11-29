@@ -108,13 +108,16 @@ export async function v2ReadChatThread(
     const last = replies.at(-1);
     if (hasNext && !last) v2ServiceUnavailable();
     await connection.commit();
-    return v2Ok({ root, replies }, 'success', {
+    return { ...v2Ok({ root, replies }), meta: {
       has_next: hasNext,
       next_before: hasNext && last ? { before_at: last.created_at, before_id: last.message_id } : null
-    });
+    } };
   } catch (error) {
     try { await connection.rollback(); } catch { /* Keep the dependency error sanitized. */ }
-    if (isError(error) && error.statusCode === 404 && error.data?.code === 40401) return null;
+    if (isError(error) && error.statusCode === 404) {
+      const data = error.data;
+      if (typeof data === 'object' && data !== null && 'code' in data && data.code === 40401) return null;
+    }
     v2ServiceUnavailable();
   }
 }
