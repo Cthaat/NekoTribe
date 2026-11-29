@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -61,11 +62,7 @@ func searchIdentity(r *http.Request, codec *auth.TokenManager, repo SessionRepos
 	} else if cookie.Value == "" {
 		return 0, 401
 	}
-	token := accessToken(r)
-	if token == "" {
-		return 0, 401
-	}
-	claims, err := codec.Verify(token, auth.Access)
+	claims, err := codec.Verify(accessToken(r), auth.Access)
 	if err != nil {
 		return 0, 401
 	}
@@ -88,28 +85,16 @@ func searchIdentity(r *http.Request, codec *auth.TokenManager, repo SessionRepos
 	return 0, 401
 }
 
-func searchResource(method, path string) string {
-	if method == http.MethodDelete && path == "/api/v2/users/me/search-history" {
-		return "delete"
-	}
-	if method != http.MethodGet {
-		return ""
-	}
-	switch path {
-	case "/api/v2/search":
-		return "search"
-	case "/api/v2/search/suggestions":
-		return "suggestions"
-	case "/api/v2/search/trending":
-		return "trending"
-	case "/api/v2/users/me/search-history":
-		return "history"
-	}
-	return ""
+var searchResources = map[string]string{
+	"GET /api/v2/search":                     "search",
+	"GET /api/v2/search/suggestions":         "suggestions",
+	"GET /api/v2/search/trending":            "trending",
+	"GET /api/v2/users/me/search-history":    "history",
+	"DELETE /api/v2/users/me/search-history": "delete",
 }
 
 func globalSearchRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repo SessionRepository, config RefreshConfig) bool {
-	resource := searchResource(r.Method, r.URL.EscapedPath())
+	resource := searchResources[r.Method+" "+r.URL.EscapedPath()]
 	if len(config.searchPreview) == 0 || resource == "" {
 		return false
 	}
@@ -150,40 +135,31 @@ func globalSearchRoute(w http.ResponseWriter, r *http.Request, codec *auth.Token
 }
 
 func (q searchRequest) execute(ctx context.Context, sources searchSources, history searchHistory, events searchTrends, viewer int64) (any, *searchPosition, error) {
+	historyRoute := q.resource == "history" || q.resource == "delete"
+	recordHistory := q.resource == "search" && q.after == nil && viewer > 0
+	if (historyRoute || recordHistory) && history == nil || !historyRoute && sources == nil || q.resource == "trending" && events == nil {
+		return nil, nil, errSessionStore
+	}
 	switch q.resource {
-	case "history", "delete":
-		if history == nil {
-			return nil, nil, errSessionStore
-		}
-		if q.resource == "delete" {
-			count, err := history.DeleteSearchHistory(ctx, viewer, q.term, q.clear)
-			return map[string]int64{"deleted": count}, nil, err
-		}
+	case "history":
 		return q.historyPage(ctx, history, viewer)
+	case "delete":
+		count, err := history.DeleteSearchHistory(ctx, viewer, q.term, q.clear)
+		return map[string]int64{"deleted": count}, nil, err
 	case "trending":
-		if events == nil || sources == nil {
-			return nil, nil, errSessionStore
-		}
-		data, err := q.trends(ctx, sources, events, viewer)
+		data, err := events.RankSearchTerms(ctx, q.window, q.limit, func(kind, id string) (func(string) bool, error) {
+			return searchSourceMatcher(ctx, sources, viewer, kind, id)
+		})
 		return data, nil, err
 	case "suggestions":
-		if sources == nil {
-			return nil, nil, errSessionStore
-		}
 		data, err := q.suggestions(ctx, sources, viewer)
 		return data, nil, err
-	}
-	if sources == nil {
-		return nil, nil, errSessionStore
 	}
 	data, next, public, err := q.search(ctx, sources, viewer)
 	if err != nil || q.after != nil {
 		return data, next, err
 	}
-	if viewer > 0 {
-		if history == nil {
-			return nil, nil, errSessionStore
-		}
+	if recordHistory {
 		if err := history.SaveSearch(ctx, viewer, q.term, q.display); err != nil {
 			return nil, nil, err
 		}
@@ -200,13 +176,10 @@ func (q searchRequest) historyPage(ctx context.Context, s searchHistory, viewer 
 		UpdatedAt string `json:"updated_at"`
 	}
 	list := []entry{}
-	stamp, key := "", ""
-	if q.after != nil {
-		stamp, key = q.after.stamp, q.after.term
-	}
+	after := cmp.Or(q.after, &searchPosition{})
 	var last searchPosition
 	more := false
-	err := s.VisitSearchHistory(ctx, viewer, stamp, key, q.limit+1, func(term, display, at string) {
+	err := s.VisitSearchHistory(ctx, viewer, after.stamp, after.term, q.limit+1, func(term, display, at string) {
 		if len(list) == q.limit {
 			more = true
 			return

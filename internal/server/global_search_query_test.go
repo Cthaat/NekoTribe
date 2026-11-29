@@ -6,17 +6,27 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
+func TestSearchCanonicalCombiningRuns(t *testing.T) {
+	marks := strings.Repeat("\u0301", 100)
+	for _, tc := range [][2]string{{marks, marks}, {"a" + marks, "á" + marks[2:]}, {"x" + marks + "\u0327", "x\u0327" + marks}, {marks + "\u034f" + marks, marks + "\u034f" + marks}} {
+		if got := searchNFC(tc[0]); got != tc[1] {
+			t.Errorf("canonical sequence differs for %q", tc[0])
+		}
+	}
+	q, err := parseGlobalSearch("search", "q="+marks, "guest", nil)
+	if err != nil || q.term != marks || !validSearchTerm(q.term) {
+		t.Fatal("lost valid 100-scalar key")
+	}
+}
 func TestSearchPreviewCursorBindings(t *testing.T) {
 	if !validSearchTerm(searchFold(searchText("J\u030c"))) {
 		t.Fatal("lost legitimate ASCII-folded history key")
 	}
 	key := make([]byte, 32)
-	for i := range key {
-		key[i] = byte(i)
-	}
 	q := searchRequest{resource: "search", viewer: "guest", term: "café<&", kind: "all", limit: 2}
 	last := searchPosition{kind: "posts", class: 0, id: "10"}
 	token := q.cursor(last, key)

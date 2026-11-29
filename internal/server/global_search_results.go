@@ -7,8 +7,6 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
-
-	"golang.org/x/text/unicode/norm"
 )
 
 type searchSources interface {
@@ -21,7 +19,7 @@ type searchHistory interface {
 }
 type searchTrends interface {
 	RecordSearchEvent(context.Context, string, string, string) error
-	ReadSearchEvents(context.Context, string) (map[[3]string]int, error)
+	RankSearchTerms(context.Context, string, int, func(kind, id string) (func(term string) bool, error)) ([]map[string]any, error)
 }
 
 type searchRange struct {
@@ -45,10 +43,6 @@ type searchSuggestion struct {
 	Text       string        `json:"text"`
 	Highlights []searchRange `json:"highlights"`
 }
-type searchTrend struct {
-	Term  string `json:"term"`
-	Count int    `json:"count"`
-}
 
 func searchHighlights(label, term string) []searchRange {
 	var spans []searchRange
@@ -68,7 +62,7 @@ func searchHighlights(label, term string) []searchRange {
 	return spans
 }
 func matchSearchLabel(label, key string) (string, int) {
-	label = norm.NFC.String(label)
+	label = searchNFC(label)
 	folded := searchFold(label)
 	switch {
 	case folded == key:
@@ -82,16 +76,11 @@ func matchSearchLabel(label, key string) (string, int) {
 }
 
 func comparePositions(a, b searchPosition) int {
-	if v := cmp.Compare(slices.Index(searchKinds, a.kind), slices.Index(searchKinds, b.kind)); v != 0 {
-		return v
+	idOrder := strings.Compare(a.id, b.id)
+	if a.kind != "tags" {
+		idOrder = cmp.Or(cmp.Compare(len(a.id), len(b.id)), idOrder)
 	}
-	if v := cmp.Compare(a.class, b.class); v != 0 {
-		return v
-	}
-	if a.kind != "tags" && len(a.id) != len(b.id) {
-		return cmp.Compare(len(a.id), len(b.id))
-	}
-	return strings.Compare(a.id, b.id)
+	return cmp.Or(cmp.Compare(slices.Index(searchKinds, a.kind), slices.Index(searchKinds, b.kind)), cmp.Compare(a.class, b.class), idOrder)
 }
 
 // Keep one global page plus its lookahead. The repository yields one row per
@@ -153,16 +142,14 @@ func (q searchRequest) suggestions(ctx context.Context, s searchSources, viewer 
 	for _, kind := range searchKinds {
 		err := s.VisitSearch(ctx, viewer, kind, q.term, "", func(_, primary, alternate string, _ bool) {
 			for _, raw := range []string{primary, alternate} {
-				display := norm.NFC.String(raw)
+				display := searchNFC(raw)
 				key := searchFold(display)
 				if !strings.HasPrefix(key, q.term) {
 					continue
 				}
 				i, found := slices.BinarySearch(keys, key)
 				if found {
-					if display < labels[key] {
-						labels[key] = display
-					}
+					labels[key] = min(labels[key], display)
 					continue
 				}
 				if i >= q.limit {
@@ -188,37 +175,20 @@ func (q searchRequest) suggestions(ctx context.Context, s searchSources, viewer 
 	return result, nil
 }
 
-func (q searchRequest) trends(ctx context.Context, s searchSources, events searchTrends, viewer int64) ([]searchTrend, error) {
-	counts, err := events.ReadSearchEvents(ctx, q.window)
-	if err != nil {
-		return nil, err
+// A trend source is eligible only while it still matches publicly and for
+// this viewer. Load both visible fields once for all terms sharing an ID.
+func searchSourceMatcher(ctx context.Context, s searchSources, viewer int64, kind, id string) (func(string) bool, error) {
+	if !slices.Contains(searchKinds, kind) || !validSearchID(kind, id) {
+		return nil, nil
 	}
-	terms := map[string]int{}
-	for source, count := range counts {
-		term, kind, id := source[0], source[1], source[2]
-		if !validSearchTerm(term) || !slices.Contains(searchKinds, kind) || !validSearchID(kind, id) {
-			continue
-		}
-		err = s.VisitSearch(ctx, viewer, kind, term, id, func(actual, primary, alternate string, public bool) {
-			_, a := matchSearchLabel(primary, term)
-			_, b := matchSearchLabel(alternate, term)
-			if actual == id && public && min(a, b) < 3 {
-				terms[term] += count
+	var matches func(string) bool
+	err := s.VisitSearch(ctx, viewer, kind, "", id, func(actual, primary, alternate string, public bool) {
+		if public && actual == id {
+			a, b := searchFold(searchNFC(primary)), searchFold(searchNFC(alternate))
+			matches = func(term string) bool {
+				return validSearchTerm(term) && (strings.Contains(a, term) || strings.Contains(b, term))
 			}
-		})
-		if err != nil {
-			return nil, err
 		}
-	}
-	list := make([]searchTrend, 0, len(terms))
-	for term, n := range terms {
-		list = append(list, searchTrend{term, n})
-	}
-	slices.SortFunc(list, func(a, b searchTrend) int {
-		if a.Count != b.Count {
-			return cmp.Compare(b.Count, a.Count)
-		}
-		return strings.Compare(a.Term, b.Term)
 	})
-	return list[:min(len(list), q.limit)], nil
+	return matches, err
 }

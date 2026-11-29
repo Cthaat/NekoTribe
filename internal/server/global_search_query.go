@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -8,6 +9,7 @@ import (
 	"errors"
 	"net/url"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -27,7 +29,52 @@ func searchDecode(s string) ([]byte, bool) {
 	return b, err == nil && searchEncoding.EncodeToString(b) == s
 }
 
-func searchText(s string) string { return norm.NFC.String(strings.TrimSpace(s)) }
+// x/text uses stream-safe NFC and inserts a CGJ after 30 non-starters.
+// In the uncommon overflow case retain original CGJs, fully decompose,
+// canonically order each run and compose only unblocked pairs (UAX #15).
+func searchNFC(s string) string {
+	normalized := norm.NFC.String(s)
+	if strings.Count(normalized, norm.GraphemeJoiner) == strings.Count(s, norm.GraphemeJoiner) {
+		return normalized
+	}
+	var units []rune
+	for _, r := range s {
+		units = append(units, []rune(norm.NFD.String(string(r)))...)
+	}
+	ccc := func(r rune) uint8 { return norm.NFD.PropertiesString(string(r)).CCC() }
+	for start := 0; start < len(units); {
+		if ccc(units[start]) == 0 {
+			start++
+			continue
+		}
+		end := start + 1
+		for end < len(units) && ccc(units[end]) != 0 {
+			end++
+		}
+		marks := units[start:end]
+		sort.SliceStable(marks, func(i, j int) bool { return ccc(marks[i]) < ccc(marks[j]) })
+		start = end
+	}
+	out := units[:0]
+	starter, lastClass := -1, uint8(0)
+	for _, r := range units {
+		class := ccc(r)
+		if starter >= 0 && (lastClass == 0 || lastClass < class) {
+			pair := norm.NFC.String(string(out[starter]) + string(r))
+			if composed, n := utf8.DecodeRuneInString(pair); n == len(pair) {
+				out[starter] = composed
+				continue
+			}
+		}
+		if class == 0 {
+			starter = len(out)
+		}
+		out = append(out, r)
+		lastClass = class
+	}
+	return string(out)
+}
+func searchText(s string) string { return searchNFC(strings.TrimSpace(s)) }
 func searchFold(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r >= 'A' && r <= 'Z' {
@@ -42,17 +89,31 @@ func validSearchTerm(s string) bool {
 	if s == "" || strings.TrimSpace(s) != s || searchFold(s) != s || utf8.RuneCountInString(s) > 100 {
 		return false
 	}
-	for len(s) > 0 {
-		n := norm.NFC.NextBoundaryInString(s, true)
-		part := s[:n]
-		if !norm.NFC.IsNormalString(part) {
-			if part[0] < 'a' || part[0] > 'z' || !norm.NFC.IsNormalString(string(part[0]-32)+part[1:]) {
+	// Only an ASCII letter has two possible preimages. In either case it is
+	// a starter, so the spans between consecutive ASCII letters are independent.
+	if searchNFC(s) == s {
+		return true
+	}
+	check := func(span string) bool {
+		if searchNFC(span) == span {
+			return true
+		}
+		if span[0] < 'a' || span[0] > 'z' {
+			return false
+		}
+		upper := strings.ToUpper(span[:1]) + span[1:]
+		return searchNFC(upper) == upper
+	}
+	start := 0
+	for i, r := range s {
+		if i > 0 && r >= 'a' && r <= 'z' {
+			if !check(s[start:i]) {
 				return false
 			}
+			start = i
 		}
-		s = s[n:]
 	}
-	return true
+	return check(s[start:])
 }
 
 type searchPosition struct {
@@ -67,7 +128,7 @@ type searchRequest struct {
 }
 
 func parseGlobalSearch(resource, raw, viewer string, secret []byte) (searchRequest, error) {
-	q := searchRequest{resource: resource, viewer: viewer, kind: "all", window: "24h", limit: 20}
+	q := searchRequest{resource: resource, viewer: viewer}
 	allowed := map[string][]string{
 		"search": {"q", "type", "cursor", "limit"}, "suggestions": {"q", "limit"},
 		"trending": {"window", "limit"}, "history": {"limit", "cursor"}, "delete": {"q", "clear"},
@@ -88,27 +149,15 @@ func parseGlobalSearch(resource, raw, viewer string, secret []byte) (searchReque
 			return q, errSearchQuery
 		}
 	}
-	if v.Has("limit") {
-		raw := v.Get("limit")
-		if strings.Trim(raw, "0123456789") != "" {
-			return q, errSearchQuery
-		}
-		q.limit, err = strconv.Atoi(raw)
-		if err != nil || q.limit < 1 || q.limit > 50 {
-			return q, errSearchQuery
-		}
+	rawLimit := cmp.Or(v.Get("limit"), "20")
+	q.limit, err = strconv.Atoi(rawLimit)
+	q.kind = cmp.Or(v.Get("type"), "all")
+	q.window = cmp.Or(v.Get("window"), "24h")
+	if err != nil || strings.Trim(rawLimit, "0123456789") != "" || q.limit < 1 || q.limit > 50 {
+		return q, errSearchQuery
 	}
-	if v.Has("type") {
-		q.kind = v.Get("type")
-		if q.kind != "all" && !slices.Contains(searchKinds, q.kind) {
-			return q, errSearchQuery
-		}
-	}
-	if v.Has("window") {
-		q.window = v.Get("window")
-		if q.window != "24h" && q.window != "7d" {
-			return q, errSearchQuery
-		}
+	if q.kind != "all" && !slices.Contains(searchKinds, q.kind) || q.window != "24h" && q.window != "7d" {
+		return q, errSearchQuery
 	}
 	if resource == "delete" {
 		q.clear = v.Get("clear") == "true"
@@ -118,11 +167,8 @@ func parseGlobalSearch(resource, raw, viewer string, secret []byte) (searchReque
 	}
 	if v.Has("cursor") {
 		q.after, err = q.readCursor(v.Get("cursor"), secret)
-		if err != nil {
-			return q, err
-		}
 	}
-	return q, nil
+	return q, err
 }
 
 func searchMAC(secret []byte, encoded string) []byte {
@@ -143,7 +189,7 @@ func (q searchRequest) cursor(p searchPosition, secret []byte) string {
 
 func validSearchID(kind, id string) bool {
 	if kind == "tags" {
-		return id != "" && !strings.HasPrefix(id, "#") && norm.NFC.IsNormalString(id)
+		return id != "" && !strings.HasPrefix(id, "#") && searchNFC(id) == id
 	}
 	return id != "" && id[0] != '0' && strings.Trim(id, "0123456789") == ""
 }
