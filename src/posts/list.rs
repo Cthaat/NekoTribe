@@ -8,7 +8,7 @@ use crate::{
     posts::detail::{attached_content, hydrate_post_details},
 };
 use axum::{
-    extract::{OriginalUri, Path, State},
+    extract::{Extension, OriginalUri, Path, State},
     http::HeaderMap,
     response::{IntoResponse, Response},
     Json,
@@ -58,9 +58,24 @@ pub fn parse_post_list_query(raw: &str) -> PostListQuery {
 pub(crate) async fn list_posts(
     State(state): State<NativeState>,
     OriginalUri(uri): OriginalUri,
+    pool: Option<Extension<crate::db::pool::OraclePool>>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    list_with_target(state, uri, headers, None).await
+    let filtered = super::bookmark_filter::requested(&uri);
+    let result = list_with_target(
+        state,
+        uri.clone(),
+        headers,
+        None,
+        pool.map(|ext| ext.0),
+        filtered,
+    )
+    .await;
+    if filtered {
+        Ok(result.unwrap_or_else(|err| super::bookmark_collections::respond(&uri, Err(err))))
+    } else {
+        result
+    }
 }
 
 pub(crate) async fn scoped_posts(
@@ -69,7 +84,7 @@ pub(crate) async fn scoped_posts(
     Path(target): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    list_with_target(state, uri, headers, Some(target)).await
+    list_with_target(state, uri, headers, Some(target), None, false).await
 }
 
 async fn list_with_target(
@@ -77,6 +92,8 @@ async fn list_with_target(
     uri: axum::http::Uri,
     headers: HeaderMap,
     target: Option<String>,
+    pool: Option<crate::db::pool::OraclePool>,
+    filtered: bool,
 ) -> Result<Response, ApiError> {
     let token = access_token(&headers);
     let mode = match uri.path() {
@@ -131,11 +148,18 @@ async fn list_with_target(
     if viewer.is_none() && (query.timeline == "following" || query.timeline == "mentions") {
         return Err(ApiError::unauthorized("未认证或 token 无效"));
     }
-    let (rows, total) = state
-        .repository
-        .list_visible_posts(viewer, &query)
-        .await
-        .map_err(|_| ApiError::server_error("服务器内部错误"))?;
+    let (rows, total) = if filtered {
+        let filter = super::bookmark_filter::parse(uri.query().unwrap_or_default())?;
+        let pool = pool.ok_or_else(super::bookmark_collections::unavailable)?;
+        let actor = viewer.ok_or_else(|| ApiError::unauthorized("请先登录"))?;
+        super::bookmark_filter::list(pool, actor, query.clone(), filter).await?
+    } else {
+        state
+            .repository
+            .list_visible_posts(viewer, &query)
+            .await
+            .map_err(|_| ApiError::server_error("服务器内部错误"))?
+    };
     let mut posts = Vec::with_capacity(rows.len());
     let attachments = attached_content(&state, viewer, &rows).await?;
     for (row, attached) in rows.into_iter().zip(attachments) {

@@ -92,9 +92,7 @@ fn post_list_sql(
                     if mode == 5 { filter.push_str(" AND EXISTS (SELECT 1 FROM n_post_tags pt JOIN n_tags t ON t.tag_id=pt.tag_id WHERE pt.post_id=v.post_id AND t.name_lower=LOWER(:tag_name))"); }
                     if mode == 6 { filter.push_str(" AND v.reply_to_post_id=:target_post_id"); }
                     if mode == 7 { filter.push_str(" AND v.repost_of_post_id=:target_post_id"); }
-                    if timeline == 1 { filter.push_str(" AND EXISTS (SELECT 1 FROM n_user_follows f WHERE f.follower_id=:viewer_id AND f.following_id=v.author_id AND f.status='active')"); }
-                    if timeline == 2 { filter.push_str(" AND EXISTS (SELECT 1 FROM n_post_mentions pm WHERE pm.post_id=v.post_id AND pm.mentioned_user_id=:viewer_id)"); }
-                    if search == 1 { filter.push_str(" AND (LOWER(DBMS_LOB.SUBSTR(v.content,4000,1)) LIKE :q OR LOWER(NVL(v.location,'')) LIKE :q OR EXISTS (SELECT 1 FROM n_post_tags pt JOIN n_tags t ON t.tag_id=pt.tag_id WHERE pt.post_id=v.post_id AND t.name_lower LIKE :tag_q))"); }
+                    append_post_list_conditions(&mut filter, timeline, search == 1);
                     let order = if mode == 3 && sort != 2 {
                         if sort == 1 { "(SELECT MAX(l.created_at) FROM n_post_likes l WHERE l.post_id=v.post_id AND l.user_id=:viewer_id) ASC" }
                         else { "(SELECT MAX(l.created_at) FROM n_post_likes l WHERE l.post_id=v.post_id AND l.user_id=:viewer_id) DESC" }
@@ -136,6 +134,11 @@ fn post_list_sql(
     (count, page)
 }
 
+pub(crate) fn append_post_list_conditions(filter: &mut String, timeline: usize, search: bool) {
+    if timeline == 1 { filter.push_str(" AND EXISTS (SELECT 1 FROM n_user_follows f WHERE f.follower_id=:viewer_id AND f.following_id=v.author_id AND f.status='active')"); }
+    if timeline == 2 { filter.push_str(" AND EXISTS (SELECT 1 FROM n_post_mentions pm WHERE pm.post_id=v.post_id AND pm.mentioned_user_id=:viewer_id)"); }
+    if search { filter.push_str(" AND (LOWER(DBMS_LOB.SUBSTR(v.content,4000,1)) LIKE :q OR LOWER(NVL(v.location,'')) LIKE :q OR EXISTS (SELECT 1 FROM n_post_tags pt JOIN n_tags t ON t.tag_id=pt.tag_id WHERE pt.post_id=v.post_id AND t.name_lower LIKE :tag_q))"); }
+}
 const POST_LIST_VISIBILITY: &str = " WHERE fn_can_view_post(:viewer_id,v.post_id)=1";
 
 fn post_list_queries(filter: &str, order: &str) -> (String, String) {
@@ -4474,7 +4477,7 @@ pub(crate) fn nullable_text(row: &DbRow, key: &str) -> Option<String> {
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
 }
-fn post_json(row: &DbRow, viewer: Option<u64>) -> serde_json::Value {
+pub(crate) fn post_json(row: &DbRow, viewer: Option<u64>) -> serde_json::Value {
     let author = row_number(row, "AUTHOR_ID");
     let date = |key| {
         nullable_text(row, key)

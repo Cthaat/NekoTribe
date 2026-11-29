@@ -1,5 +1,7 @@
 pub(crate) mod bookmark;
 pub(crate) mod bookmark_collections;
+mod bookmark_filter;
+pub(crate) mod bookmark_membership;
 pub(crate) mod likers;
 pub mod comment_create;
 pub mod comment_delete;
