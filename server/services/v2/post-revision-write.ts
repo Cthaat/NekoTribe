@@ -1,9 +1,10 @@
 import oracledb, { type Connection } from 'oracledb';
-import { requireFeatureSchema } from '~/server/database/readiness';
+import { readOnlyAdapter, requireFeatureSchema } from '~/server/database/readiness';
 import type { SchemaFeature } from '~/server/database/schema.mjs';
 import { v2ServiceUnavailable } from '~/server/utils/auth-entry-errors';
 import { v2Execute } from '~/server/utils/v2';
-import { readPostMarkdown } from './post-markdown';
+import { postRevisionMarkdownState } from '../../database/post-revision-markdown.mjs';
+import { readInstalledPostMarkdown } from './post-markdown';
 
 export type StagePostRevision = (
   connection: Connection,
@@ -26,9 +27,13 @@ export const stagePostRevision: StagePostRevision = async (connection, postId, e
     const row = original.rows?.[0];
     if (!row || (row.CONTENT !== null && typeof row.CONTENT !== 'string')) v2ServiceUnavailable();
     const oldContent = row.CONTENT;
-    const oldMarkdown = await readPostMarkdown(connection, 'post', postId) ?? null;
+    if (edit.content === undefined && edit.markdown === undefined) return oldContent;
+    const markdownState = await postRevisionMarkdownState(readOnlyAdapter(connection));
+    if (markdownState === 'absent' && edit.markdown !== undefined) v2ServiceUnavailable();
+    const oldMarkdown = markdownState === 'ready'
+      ? await readInstalledPostMarkdown(connection, 'post', postId) ?? null
+      : null;
     if (oldMarkdown !== null && typeof oldMarkdown !== 'string') v2ServiceUnavailable();
-    if (oldMarkdown !== null) await requireFeatureSchema(connection, 'post-markdown');
 
     const contentChanged = edit.content !== undefined && (edit.content || null) !== oldContent;
     const markdownChanged = edit.markdown !== undefined && edit.markdown !== oldMarkdown;

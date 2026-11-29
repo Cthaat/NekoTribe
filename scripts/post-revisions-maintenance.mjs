@@ -1,16 +1,17 @@
 import { pathToFileURL } from 'node:url';
+import { postRevisionMarkdownState } from '../server/database/post-revision-markdown.mjs';
 import { assertSchemaReady } from '../server/database/schema.mjs';
 import { loadOracleDriver } from './migrate-db.mjs';
 
 const batchSize = 500;
 
-async function readOnlySchema(connection, driver, feature) {
-  await assertSchemaReady({
+function schemaAdapter(connection, driver) {
+  return {
     execute(sql, binds = {}) {
       if (!/^SELECT\b/i.test(sql.trim())) throw new Error('Unexpected readiness statement.');
       return connection.execute(sql, binds, { outFormat: driver.OUT_FORMAT_OBJECT });
     }
-  }, feature);
+  };
 }
 
 async function purgeExpired(connection) {
@@ -36,9 +37,11 @@ async function erasePost(connection, driver, postId) {
     SELECT post_id FROM n_posts WHERE post_id=:post_id AND post_type='post' FOR UPDATE
   `, key);
   if (target.rows?.length !== 1) throw new Error('Post absent.');
-  await readOnlySchema(connection, driver, 'post-markdown');
+  const markdownState = await postRevisionMarkdownState(schemaAdapter(connection, driver));
   await connection.execute('DELETE FROM n_post_revisions WHERE post_id=:post_id', key, { autoCommit: false });
-  await connection.execute('DELETE FROM n_post_markdown WHERE post_id=:post_id', key, { autoCommit: false });
+  if (markdownState === 'ready') {
+    await connection.execute('DELETE FROM n_post_markdown WHERE post_id=:post_id', key, { autoCommit: false });
+  }
   const result = await connection.execute(`
     UPDATE n_posts SET content=NULL, updated_at=CURRENT_TIMESTAMP WHERE post_id=:post_id
   `, key, { autoCommit: false });
@@ -61,7 +64,7 @@ export async function maintainPostRevisions(args = [], env = process.env) {
   const driver = imported.default ?? imported;
   const connection = await driver.getConnection({ user, password, connectString: `${host}:${port}/${service}` });
   try {
-    await readOnlySchema(connection, driver, 'post-revisions');
+    await assertSchemaReady(schemaAdapter(connection, driver), 'post-revisions');
     const result = purge ? await purgeExpired(connection) : await erasePost(connection, driver, postId);
     await connection.commit();
     return result;
