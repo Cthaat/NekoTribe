@@ -122,7 +122,7 @@ pub(crate) fn claim(
     let state = row_text(row, "STATE");
     let scope = row_text(row, "ACCESS_SCOPE");
     if scope != "public" {
-        db.query(super::upload_transaction::PRIVATE_SCOPE_PREFLIGHT_SQL, &[])?;
+        crate::auth::readiness::check_private_scope(db)?;
     }
     if state == "complete" {
         let value = asset(db, row, policy)?;
@@ -188,6 +188,9 @@ pub(crate) fn claim(
 }
 
 pub(crate) fn transition(db: &oracle::Connection, s: &Session, state: &str) -> Result<(), DbError> {
+    if state == "open" && s.recovering {
+        return Err(DbError::SchemaNotReady);
+    }
     let n=db.execute("UPDATE n_media_upload_sessions SET state=:1, lease_until=NULL,receipt_sha256=CASE WHEN :2='open' THEN NULL ELSE receipt_sha256 END WHERE upload_id=:3 AND owner_id=:4 AND state='verifying' AND lease_epoch=:5 AND receipt_sha256=:6 AND lease_until>SYS_EXTRACT_UTC(SYSTIMESTAMP)",&[&state,&state,&s.id,&s.owner,&s.epoch,&s.fingerprint])?.row_count()?;
     if n != 1 {
         return Err(DbError::SchemaNotReady);
