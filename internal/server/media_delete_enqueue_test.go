@@ -37,7 +37,11 @@ type enqueueConn struct {
 	failAt int
 }
 
-func (c *enqueueConn) QueryContext(context.Context, string, []driver.NamedValue) (driver.Rows, error) {
+func (c *enqueueConn) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	c.state.reads = append(c.state.reads, listQueryCall{query, args})
+	if c.state.mode == "shared" && args[2].Value == "posts/historical.jpg" {
+		return &alertRows{values: []driver.Value{int64(1)}}, nil
+	}
 	return emptyRows{&c.state.driverState}, nil
 }
 func (c *enqueueConn) ExecContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Result, error) {
@@ -45,6 +49,24 @@ func (c *enqueueConn) ExecContext(ctx context.Context, q string, args []driver.N
 		return nil, errors.New("injected insert failure")
 	}
 	return c.mediaDeleteConn.ExecContext(ctx, q, args)
+}
+
+func TestOrdinaryDeleteBlocksSharedHistoricalThumbnailBeforeReserve(t *testing.T) {
+	state := &mediaDeleteDBState{mode: "shared"}
+	db := sql.OpenDB(enqueueConnector{state: state})
+	defer db.Close()
+	ctx := context.Background()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	proof := new(deleteProofFixture)
+	cfg := LocalStorageConfig{localStoreID: "test-volume", DeleteAdapter: proof}
+	err = enqueueMediaDelete(ctx, tx, cfg, StorageURLPolicy{}, 20, 42, "posts/original.jpg", "", "/uploads/posts/historical.jpg?size=1", "")
+	if err != errMediaInUse || len(proof.roles) != 0 || len(state.writes) != 0 || len(state.reads) != 2 {
+		t.Fatal(err, proof.roles, state.writes, state.reads)
+	}
 }
 
 func TestOrdinaryDeleteIntentInsertionUsesCallerTransaction(t *testing.T) {

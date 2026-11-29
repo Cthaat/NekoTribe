@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"database/sql"
+	"net/url"
 	"os"
 	"strings"
 	"unicode/utf8"
@@ -79,6 +80,42 @@ func validCleanupIdentity(kind string, identity MediaDeleteIdentity) bool {
 		len(identity.Value) <= 1024 && utf8.ValidString(identity.Value) && !strings.ContainsAny(identity.Value, "\r\n\x00")
 }
 
+// A deployment may resolve a recorded historical URL using its provenance
+// inventory. An empty key is safe only with affirmative external evidence.
+type mediaDeleteURLResolver interface {
+	ResolveRecordedMediaURL(context.Context, *sql.Tx, int64, string, string) (key string, external bool, err error)
+}
+
+func recordedDeleteKey(ctx context.Context, tx *sql.Tx, cfg LocalStorageConfig, policy StorageURLPolicy, media int64, role, raw string) (string, error) {
+	value := strings.TrimFunc(raw, jsTrimSpace)
+	if value == "" {
+		return "", nil
+	}
+	parsed, err := url.Parse(value)
+	if err != nil || parsed.User != nil || strings.Contains(value, "\\") {
+		return "", errMediaSchema
+	}
+	ref := *parsed
+	ref.RawQuery, ref.Fragment, ref.ForceQuery = "", "", false
+	if key, err := mediaManagedKey(policy, ref.String()); err != nil || key != "" {
+		return key, err
+	}
+	policy.CDNBaseURL = ""
+	if key, err := mediaManagedKey(policy, ref.String()); err != nil || key != "" {
+		return key, err
+	}
+	if resolver, ok := cfg.DeleteAdapter.(mediaDeleteURLResolver); ok {
+		key, external, err := resolver.ResolveRecordedMediaURL(ctx, tx, media, role, value)
+		if err == nil && key != "" && !external {
+			return key, nil
+		}
+		if err == nil && key == "" && external && parsed.Host != "" && (parsed.Scheme == "https" || parsed.Scheme == "http") {
+			return "", nil
+		}
+	}
+	return "", errMediaSchema
+}
+
 // Keys are taken exclusively from the locked asset. A historical recorded
 // thumbnail may have a different name; its generation still needs proof.
 func enqueueMediaDelete(ctx context.Context, tx *sql.Tx, cfg LocalStorageConfig, policy StorageURLPolicy, media, owner int64, original, public, thumb, medium string) error {
@@ -87,12 +124,12 @@ func enqueueMediaDelete(ctx context.Context, tx *sql.Tx, cfg LocalStorageConfig,
 	}
 	if original == "" {
 		var err error
-		original, err = mediaManagedKey(policy, public)
+		original, err = recordedDeleteKey(ctx, tx, cfg, policy, media, "original", public)
 		if err != nil {
 			return errMediaSchema
 		}
 	}
-	thumbnail, err := mediaManagedKey(policy, thumb)
+	thumbnail, err := recordedDeleteKey(ctx, tx, cfg, policy, media, "thumb", thumb)
 	if err != nil || medium != "" && (!ownedPreviewKey(original, medium, "medium") || !ownedPreviewKey(original, thumbnail, "thumb")) {
 		return errMediaSchema
 	}
@@ -109,16 +146,18 @@ func enqueueMediaDelete(ctx context.Context, tx *sql.Tx, cfg LocalStorageConfig,
 		seen[object.key] = true
 		key, err := normalizeLocalFileKey(object.key)
 		if err != nil || key != object.key || len(key) > 500 || reservedMediaKey(key) ||
-			!(strings.HasPrefix(key, "posts/") || strings.HasPrefix(key, "avatars/") || object.role == "original" && isPrivateStorageKey(key)) ||
-			kind == "" || cfg.DeleteAdapter == nil {
+			!(strings.HasPrefix(key, "posts/") || strings.HasPrefix(key, "avatars/") || object.role == "original" && isPrivateStorageKey(key)) {
 			return errMediaSchema
 		}
-		if err := checkPublishedURLs(ctx, tx, policy, key, "", ""); err != nil {
+		if err := checkDeleteObjectReferences(ctx, tx, media, key, media); err != nil {
 			return err
 		}
 		targets = append(targets, MediaDeleteObject{media, owner, object.role, kind, storeID, key})
 	}
 	for _, target := range targets {
+		if kind == "" || cfg.DeleteAdapter == nil {
+			return errMediaSchema
+		}
 		identity, err := cfg.DeleteAdapter.Reserve(ctx, tx, target)
 		if err != nil || !validCleanupIdentity(kind, identity) {
 			return errMediaSchema

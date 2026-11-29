@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -82,14 +83,30 @@ func TestDeleteS3RecordedGenerationOnly(t *testing.T) {
 	}
 }
 
-func TestOrdinaryDeleteNeedsAttestedBinding(t *testing.T) {
-	for _, cfg := range []LocalStorageConfig{{}, {localStoreID: " changed"}, {localStoreID: "volume-1"}, {provider: "s3", s3: &s3Storage{}, storeID: "bucket-1"}} {
-		err := enqueueMediaDelete(context.Background(), nil, cfg, StorageURLPolicy{}, 10, 41, "posts/fixture", "/storage/posts/fixture", "", "")
-		if err != errMediaSchema {
-			t.Fatal("owned key accepted without adapter", err)
+type deleteURLProofFixture struct{ deleteProofFixture }
+
+func (*deleteURLProofFixture) ResolveRecordedMediaURL(_ context.Context, _ *sql.Tx, _ int64, _, value string) (string, bool, error) {
+	return "", value == "https://external.invalid/file", nil
+}
+
+func TestOrdinaryDeleteRecordedURLClassification(t *testing.T) {
+	p := StorageURLPolicy{PublicBase: "/assets", BaseURL: "https://app.invalid", CDNBaseURL: "https://cdn.invalid"}
+	for _, tc := range []struct {
+		url, key string
+		ok       bool
+	}{
+		{" https://app.invalid/assets/posts/thumb.jpg?size=1 ", "posts/thumb.jpg", true},
+		{"https://cdn.invalid/uploads/posts/thumb.jpg", "posts/thumb.jpg", true},
+		{"https://old.invalid/retired/posts/thumb.jpg", "", false},
+		{"/retired/posts/thumb.jpg", "", false},
+		{"https://external.invalid/file", "", true},
+	} {
+		key, err := recordedDeleteKey(context.Background(), nil, LocalStorageConfig{DeleteAdapter: &deleteURLProofFixture{}}, p, 20, "thumb", tc.url)
+		if key != tc.key || (err == nil) != tc.ok {
+			t.Fatal(tc.url, key, err)
 		}
 	}
-	if err := enqueueMediaDelete(context.Background(), nil, LocalStorageConfig{}, StorageURLPolicy{}, 10, 41, "", "https://external.invalid/file", "", ""); err != nil {
-		t.Fatal(err)
+	if _, err := recordedDeleteKey(context.Background(), nil, LocalStorageConfig{}, p, 20, "thumb", "https://external.invalid/file"); err != errMediaSchema {
+		t.Fatal("unclassified URL accepted", err)
 	}
 }

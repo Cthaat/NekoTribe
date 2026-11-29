@@ -116,7 +116,7 @@ func (s OracleSessions) replayDelete(ctx context.Context, cfg RefreshConfig, int
 	if kind == intent.StoreKind && store == intent.StoreID && validDeleteIntent(intent) && c.DeleteAdapter != nil {
 		var observed MediaDeleteDecision
 		act := func(volume *os.Root) (MediaDeleteDecision, error) {
-			ok, err := deleteUnreferenced(ctx, tx, cfg.Storage, intent)
+			ok, err := deleteUnreferenced(ctx, tx, intent)
 			if err != nil {
 				return DeleteTransient, err
 			}
@@ -157,30 +157,8 @@ func validDeleteIntent(i MediaDeleteIntent) bool {
 	return false
 }
 
-func deleteUnreferenced(ctx context.Context, tx *sql.Tx, p StorageURLPolicy, i MediaDeleteIntent) (bool, error) {
-	var hit int
-	const asset = `SELECT 1 FROM dual WHERE EXISTS (SELECT 1 FROM n_media_assets WHERE media_id=:media OR storage_key=:key OR medium_storage_key=:key
-OR SUBSTR(REGEXP_REPLACE(TRIM(thumbnail_url),'[?#].*$'),-(LENGTH(:key)+1))='/'||:key
-OR SUBSTR(REGEXP_REPLACE(TRIM(public_url),'[?#].*$'),-(LENGTH(:key)+1))='/'||:key)`
-	media := sql.Named("media", i.MediaID)
-	key := sql.Named("key", i.Key)
-	err := tx.QueryRowContext(ctx, asset, media, key).Scan(&hit)
-	if err == nil {
-		return false, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return false, err
-	}
-	const missingRow = `FROM (SELECT :media AS media_id,:key AS storage_key,'/storage/'||:key AS public_url,CAST(NULL AS VARCHAR2(500)) AS thumbnail_url FROM dual) asset`
-	refs := strings.Replace(mediaReferences.CheckReferences, "FROM n_media_assets asset", missingRow, 1)
-	err = tx.QueryRowContext(ctx, refs, media, key, sql.Named("media_id", i.MediaID)).Scan(&hit)
-	if err == nil {
-		return false, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return false, err
-	}
-	if err := checkPublishedURLs(ctx, tx, p, i.Key, "", ""); err != nil {
+func deleteUnreferenced(ctx context.Context, tx *sql.Tx, i MediaDeleteIntent) (bool, error) {
+	if err := checkDeleteObjectReferences(ctx, tx, i.MediaID, i.Key, 0); err != nil {
 		if errors.Is(err, errMediaInUse) {
 			return false, nil
 		}
