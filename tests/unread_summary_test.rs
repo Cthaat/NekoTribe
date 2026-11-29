@@ -84,7 +84,13 @@ async fn unread_route_uses_one_authorized_read_and_reopens_policy() {
         }),
         CorsPolicy::default(),
         Arc::new(|| 1_700_000_000),
-    );
+    )
+    .layer(axum::Extension(
+        nekotribe_backend::ai::conversation_http::ModerationSettings {
+            allow_all: "true".into(),
+            accounts: "aLiCe,AdMiN".into(),
+        },
+    ));
     let columns = [
         "NOTIFICATIONS_UNREAD",
         "DM_UNREAD",
@@ -111,17 +117,30 @@ async fn unread_route_uses_one_authorized_read_and_reopens_policy() {
         json!({"notifications_unread":3,"dm_unread":1,"channel_unread":0,
         "mentions_unread":1,"group_invites_pending":1,"moderation_pending":0,"updated_at":"2026-11-29T00:00:00.000Z"})
     );
+    std::fs::write(&path, "alice,bob").unwrap();
+    let (status, error) = get(&app, "", token, "").await;
+    assert_eq!(status, 503);
+    assert_eq!(error["data"]["code"], 50301);
+    assert!(error["data"]["data"].is_null());
+    assert_eq!(
+        store.lookups.lock().unwrap().len(),
+        1,
+        "no query with extra grants"
+    );
+    std::fs::write(&path, "alice").unwrap();
+    assert_eq!(get(&app, "", token, "").await.0, 200);
     std::fs::write(&path, "").unwrap();
     assert_eq!(get(&app, "", token, "").await.0, 200);
     {
         let calls = store.lookups.lock().unwrap();
-        assert_eq!(calls.len(), 2);
+        assert_eq!(calls.len(), 3);
         assert_eq!(calls[0]["viewer"], DbValue::I64(42));
         assert_eq!(
             calls[0]["admins"],
             DbValue::String(r#"["admin","alice"]"#.into())
         );
-        assert_eq!(calls[1]["admins"], DbValue::String("[]".into()));
+        assert_eq!(calls[1]["admins"], DbValue::String(r#"["alice"]"#.into()));
+        assert_eq!(calls[2]["admins"], DbValue::String("[]".into()));
     }
     for (suffix, credential, body, expected) in [
         ("?user_id=9", token, "", 400),
