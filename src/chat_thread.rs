@@ -36,6 +36,9 @@ struct Settings {
 }
 
 fn settings() -> Option<Settings> {
+    if !effective_join_verified() {
+        return None;
+    }
     let path = PathBuf::from(std::env::var_os("NEKOTRIBE_B22_THREAD_CATALOG")?);
     if !path.is_absolute() {
         return None;
@@ -54,6 +57,11 @@ fn settings() -> Option<Settings> {
         catalog: serde_json::from_slice(&input).ok()?,
         offset_minutes,
     })
+}
+
+pub(crate) fn effective_join_verified() -> bool {
+    std::env::var("NEKOTRIBE_B22_CHANNEL_JOIN_BASIS").as_deref()
+        == Ok("verified-effective-joined-at")
 }
 
 // The deployment must attest the same fixed write offset for historical
@@ -165,6 +173,7 @@ WITH channel_access AS (
     FROM n_chat_channels c
     JOIN n_groups g ON g.group_id=c.group_id AND g.is_active=1 AND g.is_deleted=0
     JOIN n_group_members gm ON gm.group_id=c.group_id AND gm.user_id=:viewer_id
+    JOIN n_users viewer ON viewer.user_id=gm.user_id AND viewer.is_active=1 AND viewer.status='active'
     WHERE c.channel_id=:channel_id AND c.is_deleted=0 AND gm.status IN ('active','muted')
       AND (c.is_private=0 OR gm.role IN ('owner','admin','moderator'))
 ), visible_messages AS (
