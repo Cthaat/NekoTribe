@@ -11,6 +11,7 @@ import {
   chatDiscoveryId, chatDiscoveryQuery, chatPositiveId, chatUtcFormat, isChatUtc,
   provenChannelClock, requireChatOffset, requireRecordedChatThreads
 } from './chat-discovery-read';
+import { activeDirectParticipants, readableDirectConversation } from './chat-direct-visibility';
 
 const sourceRank = { channel: 2, direct: 1 } as const;
 const rangeTimestamp = /^(\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d)(?:\.(\d{1,6}))?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
@@ -86,16 +87,10 @@ const directHits = `
          SYS_EXTRACT_UTC(FROM_TZ(m.created_at, :direct_offset)) AS created_utc,
          ${sourceRank.direct} AS source_rank
   FROM n_direct_conversations c
-  JOIN n_users lo ON lo.user_id = c.user_low_id AND lo.is_active = 1 AND lo.status = 'active'
-  JOIN n_users hi ON hi.user_id = c.user_high_id AND hi.is_active = 1 AND hi.status = 'active'
+  ${activeDirectParticipants}
   JOIN n_direct_messages m ON m.conversation_id = c.conversation_id
     AND m.sender_id IN (c.user_low_id, c.user_high_id) AND m.is_deleted = 0
-  WHERE c.is_deleted = 0 AND :user_id IN (c.user_low_id, c.user_high_id)
-    AND NOT EXISTS (
-      SELECT 1 FROM n_user_blocks b
-      WHERE (b.user_id = c.user_low_id AND b.target_user_id = c.user_high_id)
-         OR (b.user_id = c.user_high_id AND b.target_user_id = c.user_low_id)
-    )`;
+  WHERE ${readableDirectConversation}`;
 
 function provenDirectOffset(): string {
   // The current schema has no per-viewer deletion authority. During draft

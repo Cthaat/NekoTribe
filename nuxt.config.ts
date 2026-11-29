@@ -8,7 +8,8 @@ import { parseTermsCatalog } from './server/services/ai/public-terms-source';
 
 const chatThreadsDraft = process.env.NEKO_NUXT_CHAT_THREADS_DRAFT === '1';
 const chatSearchDraft = process.env.NEKO_NUXT_CHAT_SEARCH_DRAFT === '1';
-if (chatThreadsDraft || chatSearchDraft) {
+const callHistoryDraft = process.env.NEKO_NUXT_CALL_HISTORY_DRAFT === '1';
+if (chatThreadsDraft || chatSearchDraft || callHistoryDraft) {
   const source = readFileSync(new URL('./server/database/schema-definition.mjs', import.meta.url));
   const blob = createHash('sha1').update(`blob ${source.length}\0`).update(source).digest('hex');
   // Authority #199 R2 at 031670d7767e9ddc6da9aea30b29c2b43ac3dde4.
@@ -190,6 +191,11 @@ export default defineNuxtConfig({
         route: '/api/v2/chat/messages/search',
         method: 'get' as const,
         handler: fileURLToPath(new URL('./server/handlers/chat-search/search.get.ts', import.meta.url))
+      }] : []),
+      ...(callHistoryDraft ? [{
+        route: '/api/v2/calls/history',
+        method: 'get' as const,
+        handler: fileURLToPath(new URL('./server/handlers/call-history/history.get.ts', import.meta.url))
       }] : [])
     ],
     debug: false,
