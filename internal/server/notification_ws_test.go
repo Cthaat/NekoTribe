@@ -186,6 +186,10 @@ func (s *chatSocketTestSessions) CanReadChatChannel(_ context.Context, user, cha
 	return user == 42 && channel == 7 && s.allowed.Load(), nil
 }
 
+func (s *chatSocketTestSessions) chatThreadDelivery(context.Context, int64, int64, int64, bool) (chatThreadDeliveryView, error) {
+	return chatThreadDeliveryView{visible: true}, nil
+}
+
 func (s *chatSocketTestSessions) CanDeliverDirectMessage(_ context.Context, user, conversation, message int64, deleted bool) (bool, error) {
 	return user == 42 && conversation == 12 && ((!deleted && message == 9) || (deleted && message == 10)), nil
 }
