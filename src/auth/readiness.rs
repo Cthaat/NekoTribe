@@ -29,8 +29,8 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
             let path = std::env::var_os("NEKOTRIBE_B13_SCHEMA_CATALOG")
                 .unwrap_or_else(|| "contracts/requirements/media-multipart-schema-catalog.json".into());
             supplied = std::fs::read_to_string(path).map_err(|_| SessionStoreError)?.replace("\r\n","\n");
-            if hex::encode(Sha256::digest(supplied.as_bytes())) != "f74daa8ba317348ca0688b68be97033d1caeceef7dc8c3ee7400a3ba902719df" { return Err(SessionStoreError); }
-            (supplied.as_str(),"MEDIA-MULTIPART-SCHEMA-CATALOG",4)
+            if hex::encode(Sha256::digest(supplied.as_bytes())) != "1b90dbb99f7e57b4a9c0baad20841750ad73927ea212ea2a1a54c8840868005a" { return Err(SessionStoreError); }
+            (supplied.as_str(),"MEDIA-MULTIPART-SCHEMA-CATALOG",6)
         }
         "media" => (
             include_str!("../../contracts/requirements/media-schema-catalog.json"),
@@ -95,7 +95,7 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
         _ => return Err(SessionStoreError),
     };
     let value: Value = serde_json::from_str(content).map_err(|_| SessionStoreError)?;
-    let revision = if feature == "ai-conversations" { 4 } else { 1 };
+    let revision = match feature { "ai-conversations" => 4, "media-multipart" => 2, _ => 1 };
     if value["id"] != expected_id
         || value["revision"] != revision
         || value["feature"]["id"] != feature

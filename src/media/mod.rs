@@ -1,3 +1,5 @@
+mod delete_authority;
+pub(crate) mod delete_outbox;
 pub mod content_detection;
 pub mod delete;
 pub mod local_publish;
