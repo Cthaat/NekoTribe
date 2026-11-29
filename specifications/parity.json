@@ -1282,11 +1282,11 @@
       },
       {
         "path": "server/api/v2/posts/[id]/bookmarks.delete.ts",
-        "sha256": "fcb1171caf66958ff9ff04f87a7c11b381ca12bd7968beef62df4e30a03cbd87"
+        "sha256": "14557627497967a3803a0d5fa00b3582b0253e115193c55c512c8db6e0581cd9"
       },
       {
         "path": "server/api/v2/posts/[id]/bookmarks.post.ts",
-        "sha256": "f2499b6b0515a5237d014d6993b73beed8bde35a58a23033dc3bb5aeda89f64b"
+        "sha256": "5c03b1bd887526aec1effc5c29259041baaa1e700285d01d3d8b7fbb680e4a52"
       },
       {
         "path": "server/api/v2/posts/[id]/comments.get.ts",
@@ -1466,7 +1466,7 @@
       },
       {
         "path": "server/api/v2/users/me/bookmarks.get.ts",
-        "sha256": "bf216b7b8e74ef72bc9e70c64f3c78167884c3dbf601aca642aa2c734cd72b55"
+        "sha256": "dc0dd47e68cf4176e7279b6fd08cedd06648a841516684c17a64fc3bd926fc9f"
       },
       {
         "path": "server/api/v2/users/me/drafts/[id].delete.ts",
@@ -1570,7 +1570,7 @@
       },
       {
         "path": "server/database/readiness.ts",
-        "sha256": "7744e55e0b05905dbf889b31a76209a967f4729c630925a9722697b237c98990"
+        "sha256": "b3863f631758257f29b98a87b6e2ce7ac6138771351c19e99da933de32f82650"
       },
       {
         "path": "server/database/schema-definition.d.mts",
@@ -1930,7 +1930,7 @@
       },
       {
         "path": "server/services/v2/posts.ts",
-        "sha256": "c3211a1679af5be1fbae211b14878723f19a33b0cfd37a31c36d2891164d5d2f"
+        "sha256": "693c96e3f1c374bc770936dda3bf0ecd91483b18e6ed4f0650cb554b1673cb9b"
       },
       {
         "path": "server/services/v2/presence.ts",
@@ -2026,11 +2026,11 @@
       },
       {
         "path": "server/utils/api-cache.ts",
-        "sha256": "5d37f3b226a66a4408e9cd9bc9b443a55fa93455fd9e0956a3d569eb305ec3ea"
+        "sha256": "bf20b744adac6efca02c9b37d0e6ad85c2d3b55fca457bda3d1b78d551e98ade"
       },
       {
         "path": "server/utils/auth-entry-errors.ts",
-        "sha256": "bdbd85dd78f48d43d2fa6118f679221a967062cf642d043bdf47d3505f00d622"
+        "sha256": "0a356e7b15c8b4243f1800f1aa681814629a4aee24fc41f63d0bdffd0081b6e8"
       },
       {
         "path": "server/utils/auth-refresh-request.ts",
@@ -2267,6 +2267,46 @@
       {
         "path": "server/utils/observability.ts",
         "sha256": "bad7c997847079cb9d0b87fc2573fabc10579b3c4da96c671f1d3a662a52034a"
+      },
+      {
+        "path": "server/handlers/bookmark-collections/create.post.ts",
+        "sha256": "631250176973159353d64d89bc7c4b0059f9d64c6770f8ac941c927bb9a3d1b2"
+      },
+      {
+        "path": "server/handlers/bookmark-collections/delete.delete.ts",
+        "sha256": "5575a71dc370ca46da7cb24afb62de4fd30c5691312f329fc8bc3f92af41120e"
+      },
+      {
+        "path": "server/handlers/bookmark-collections/list.get.ts",
+        "sha256": "a0e180d7cb6eb93aaa76b267243fc2f6adade67fbd72b7bf645b940334481319"
+      },
+      {
+        "path": "server/handlers/bookmark-collections/update.patch.ts",
+        "sha256": "c1d1578a76cfba4441e58d89cb309daef3266379f100feca48cd066fb9e74e09"
+      },
+      {
+        "path": "server/services/v2/bookmark-collection-sql.ts",
+        "sha256": "c03a71a29d5f0de6e790da58e8aff4596fb8cbf9561d021c5aff0c07f0a59af2"
+      },
+      {
+        "path": "server/services/v2/bookmark-collections.ts",
+        "sha256": "3904694ce3afa44bb69204fa1c9816c3ed92314cb5be11c3c3e6f2e0f9a05e76"
+      },
+      {
+        "path": "server/handlers/bookmark-collections/item.delete.ts",
+        "sha256": "b0560a109b27b1c5b779a921581bf44cd9d44e8f437003d7606979788af2f5de"
+      },
+      {
+        "path": "server/handlers/bookmark-collections/item.put.ts",
+        "sha256": "102d9b2fe8e58b47123ef8372d91a5e54544ec16da0eb22fda08d77f188c3a15"
+      },
+      {
+        "path": "server/services/v2/bookmark-collection-items.ts",
+        "sha256": "719dc4da1537a530213af8ff7385c7f743d471bab3aedbd3582bd50ff69e566e"
+      },
+      {
+        "path": "server/services/v2/post-interaction-access.ts",
+        "sha256": "bb7b595a251f392324ee074890e29fd9a3ff937d7ccc76cc6363e1b815509005"
       }
     ]
   },
@@ -21753,6 +21793,76 @@
         "NOTIFICATION-WEBSOCKET"
       ],
       "reason": "Connection-owned remote subscription foundation with explicit generation/cancellation, bounded acknowledgments and transparent failure handling. Isolated tests only; production _ws.ts and wsSession integration remain pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-bookmark-collections-create.post.ts",
+      "source": "server/handlers/bookmark-collections/create.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-bookmark-collections-delete.delete.ts",
+      "source": "server/handlers/bookmark-collections/delete.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-bookmark-collections-list.get.ts",
+      "source": "server/handlers/bookmark-collections/list.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-bookmark-collections-update.patch.ts",
+      "source": "server/handlers/bookmark-collections/update.patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-bookmark-collection-sql.ts",
+      "source": "server/services/v2/bookmark-collection-sql.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-bookmark-collections.ts",
+      "source": "server/services/v2/bookmark-collections.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-bookmark-collections-item.delete.ts",
+      "source": "server/handlers/bookmark-collections/item.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-bookmark-collections-item.put.ts",
+      "source": "server/handlers/bookmark-collections/item.put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-bookmark-collection-items.ts",
+      "source": "server/services/v2/bookmark-collection-items.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-post-interaction-access.ts",
+      "source": "server/services/v2/post-interaction-access.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
     }
   ],
   "sharedFiles": [
