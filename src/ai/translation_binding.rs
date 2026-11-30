@@ -19,6 +19,8 @@ struct Approval {
     approved: bool,
     approval_generation: u64,
     #[serde(default)]
+    group_ids: Vec<i64>,
+    #[serde(default)]
     binding_generation: Option<String>,
     model_profile: String,
     model_configuration: Box<RawValue>,
@@ -31,6 +33,7 @@ pub(super) struct BindingFile(PathBuf, Purpose);
 enum Purpose {
     Translation,
     PostSummary,
+    ChannelDigest,
 }
 
 impl Purpose {
@@ -38,13 +41,15 @@ impl Purpose {
         match self {
             Self::Translation => "translation",
             Self::PostSummary => "post_summary",
+            Self::ChannelDigest => "channel_digest",
         }
     }
 
     fn authorizes(self, class: &str) -> Option<bool> {
         match (self, class) {
             (Self::Translation, "caller-submitted-text")
-            | (Self::PostSummary, "public-post-and-comments") => Some(false),
+            | (Self::PostSummary, "public-post-and-comments")
+            | (Self::ChannelDigest, "channel-message-text") => Some(false),
             (Self::PostSummary, "ordinary-post-and-comments") => Some(true),
             _ => None,
         }
@@ -55,6 +60,7 @@ impl Purpose {
 pub(super) struct Binding {
     pub selection: SelectionSnapshot,
     pub allow_restricted: bool,
+    group_ids: Vec<i64>,
     pub generation: Option<String>,
     digest: [u8; 32],
     token: Option<Arc<str>>,
@@ -90,6 +96,13 @@ impl BindingFile {
         )
     }
 
+    pub fn for_channel_digest() -> Option<Self> {
+        Self::open(
+            "NEKOTRIBE_B23_CHANNEL_DIGEST_APPROVAL_FILE",
+            Purpose::ChannelDigest,
+        )
+    }
+
     fn open(variable: &str, purpose: Purpose) -> Option<Self> {
         let path = PathBuf::from(std::env::var_os(variable)?);
         path.is_absolute().then_some(Self(path, purpose))
@@ -114,7 +127,19 @@ impl BindingFile {
         }
         let allow_restricted = self.1.authorizes(&approval.data_class)?;
         let generation = approval.binding_generation.filter(|v| valid_namespace(v));
-        if matches!(self.1, Purpose::PostSummary) && generation.is_none() {
+        if !matches!(self.1, Purpose::Translation) && generation.is_none() {
+            return None;
+        }
+        if matches!(self.1, Purpose::ChannelDigest) {
+            if approval.group_ids.is_empty()
+                || approval
+                    .group_ids
+                    .iter()
+                    .any(|id| !(1..=999_999_999_999_999).contains(id))
+            {
+                return None;
+            }
+        } else if !approval.group_ids.is_empty() {
             return None;
         }
         let selection = ModelRouter::from_json(approval.model_configuration.get())
@@ -145,6 +170,7 @@ impl BindingFile {
         Some(Binding {
             selection,
             allow_restricted,
+            group_ids: approval.group_ids,
             generation,
             digest: Sha256::digest(raw.as_bytes()).into(),
             token,
@@ -164,6 +190,10 @@ impl BindingFile {
 }
 
 impl Binding {
+    pub fn allows_group(&self, group_id: i64) -> bool {
+        self.group_ids.contains(&group_id)
+    }
+
     fn same_approval(&self, other: &Self) -> bool {
         self.digest == other.digest && self.token == other.token
     }

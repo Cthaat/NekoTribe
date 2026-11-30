@@ -53,6 +53,7 @@ impl Tier {
                 "ai/media/describe"
                 | "ai/translate"
                 | "ai/posts/{id}/summarize"
+                | "ai/chat/channels/{id}/digest"
                 | "users/me/ai-provider/test"
                 | "ai/conversations/{id}/generate"
                 | "ai/conversations/{id}/knowledge-generate"
@@ -152,6 +153,9 @@ pub(crate) async fn admit(request: Request<Body>, next: Next) -> Response {
     let protected_candidate = match (request.method(), template) {
         (&Method::POST, Some(crate::ai::translation::PATH)) => Some(crate::ai::translation::PATH),
         (&Method::POST, Some(crate::ai::post_summary::PATH)) => Some(crate::ai::post_summary::PATH),
+        (&Method::POST, Some(crate::ai::channel_digest::PATH)) => {
+            Some(crate::ai::channel_digest::PATH)
+        }
         _ => None,
     };
     let tier = template.and_then(|path| Tier::classify(request.method(), path));
