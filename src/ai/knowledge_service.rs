@@ -81,6 +81,17 @@ pub trait KnowledgeStore: Send + Sync {
         Box::pin(async { Err(TurnError::Dependency) })
     }
 
+    fn discover_document_hits<'a>(
+        &'a self,
+        viewer: i64,
+        query: &'a str,
+        run: &'a DocumentRun,
+    ) -> TurnFuture<'a, Vec<Hit>> {
+        Box::pin(async move {
+            Ok(knowledge_turn::lexical_hits(&self.discover_documents(viewer, query, run).await?))
+        })
+    }
+
     fn hydrate_documents<'a>(
         &'a self,
         _viewer: i64,
@@ -205,12 +216,51 @@ impl KnowledgeStore for OracleKnowledgeStore {
                     run.check(connection, viewer, scope)?;
                     let mut rows = knowledge_document::discover(connection, viewer, group, &query, 10)
                         .map_err(source_error)?;
-                    rows.extend(knowledge_source::discover_scoped_sources(
-                        connection, viewer, scope, &query, 20 - rows.len(),
+                    rows.extend(knowledge_source::discover_approved_group_sources(
+                        connection, viewer, group, &query, 20 - rows.len(), run.source_kinds(),
                     ).map_err(source_error)?);
                     Ok(rows)
                 })())
             }).await.map_err(|_| TurnError::Dependency)?
+        })
+    }
+
+    fn discover_document_hits<'a>(
+        &'a self,
+        viewer: i64,
+        query: &'a str,
+        run: &'a DocumentRun,
+    ) -> TurnFuture<'a, Vec<Hit>> {
+        Box::pin(async move {
+            let query = knowledge_source::search_term(query).map_err(|_| TurnError::InvalidSource)?;
+            let mut indexed = Vec::new();
+            if knowledge_document::index_enabled() {
+                let admitted = run.clone();
+                self.0.run_blocking(move |connection| {
+                    connection.execute("SET TRANSACTION READ ONLY", &[])?;
+                    Ok(admitted.check(connection, viewer, Scope::Group(admitted.group_id())))
+                }).await.map_err(|_| TurnError::Dependency)??;
+                run.check_approval().await?;
+                let hits = super::knowledge_index::discover_documents(viewer, run.group_id(), query, 10).await;
+                run.check_approval().await?;
+                if let Some(mut hits) = hits.filter(|hits| !hits.is_empty()) {
+                    let refs: Vec<_> = hits.iter().map(|hit| hit.source.clone()).collect();
+                    let current = self.hydrate_documents(viewer, &refs, run, false).await?;
+                    hits.retain(|hit| current.iter().any(|row| {
+                        row.reference() == hit.source
+                            && hit.chunk.is_some_and(|chunk| knowledge_turn::indexed_chunk(&row.content, chunk).is_some())
+                    }));
+                    indexed = hits;
+                }
+            }
+            let lexical = self.discover_documents(viewer, query, run).await?;
+            indexed.retain(|hit| !lexical.iter().any(|row| {
+                row.kind == hit.source.kind && row.id == hit.source.id && row.reference() != hit.source
+            }));
+            let mut seen = std::collections::HashSet::new();
+            Ok(indexed.into_iter().chain(knowledge_turn::lexical_hits(&lexical))
+                .filter(|hit| seen.insert((hit.source.kind.clone(), hit.source.id)))
+                .take(20).collect())
         })
     }
 
@@ -229,6 +279,7 @@ impl KnowledgeStore for OracleKnowledgeStore {
                 Ok((|| {
                     let scope = Scope::Group(run.group_id());
                     run.check(connection, viewer, scope)?;
+                    run.check_sources(&candidates)?;
                     if strict {
                         knowledge_document::check_references(connection, viewer, run.group_id(), &candidates)?;
                     }
@@ -349,8 +400,8 @@ impl<S: KnowledgeStore + ?Sized, T: KnowledgeTransport> Dependencies for Service
             .discover_scoped(self.viewer, self.scope, self.search_phrase)
     }
     fn discover_hits(&self) -> TurnFuture<'_, Vec<Hit>> {
-        if self.document.is_some() {
-            return Box::pin(async move { Ok(knowledge_turn::lexical_hits(&self.discover().await?)) });
+        if let Some(ref doc) = self.document {
+            return self.store.discover_document_hits(self.viewer, self.search_phrase, doc.run);
         }
         self.store
             .discover_scoped_hits(self.viewer, self.scope, self.search_phrase)

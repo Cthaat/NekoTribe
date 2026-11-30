@@ -1171,6 +1171,9 @@ fn run_append_knowledge_guarded(
     if (scope == Scope::Public) != dependencies.is_none() {
         return Err(Error::Invalid);
     }
+    if let Some(run) = document_run {
+        run.check_sources(dependencies.unwrap_or(sources)).map_err(|_| Error::SchemaUnavailable)?;
+    }
     for reference in dependencies.unwrap_or(sources) {
         if let Some(identity) = reference.document {
             if document_run.is_none() || scope != Scope::Group(identity.group_id) {

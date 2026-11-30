@@ -16,6 +16,8 @@ struct Approval {
     schema_version: u32,
     purpose: String,
     data_class: String,
+    #[serde(default)]
+    data_categories: Vec<String>,
     approved: bool,
     approval_generation: u64,
     #[serde(default)]
@@ -65,6 +67,7 @@ pub(super) struct Binding {
     pub allow_restricted: bool,
     group_ids: Vec<i64>,
     pub generation: Option<String>,
+    knowledge_kinds: Vec<&'static str>,
     digest: [u8; 32],
     token: Option<Arc<str>>,
 }
@@ -133,6 +136,30 @@ impl BindingFile {
             return None;
         }
         let allow_restricted = self.1.authorizes(&approval.data_class)?;
+        let knowledge_kinds = if matches!(self.1, Purpose::GroupKnowledge) {
+            let mut kinds = vec![super::knowledge_document::KIND];
+            let mut categories = std::collections::HashSet::new();
+            for category in &approval.data_categories {
+                if !categories.insert(category.as_str()) {
+                    return None;
+                }
+                match category.as_str() {
+                    "group-knowledge-document" => {}
+                    "group-post" => kinds.push("group_post"),
+                    "group-comment" => kinds.push("group_comment"),
+                    _ => return None,
+                }
+            }
+            if !categories.is_empty() && !categories.contains("group-knowledge-document") {
+                return None;
+            }
+            kinds
+        } else {
+            if !approval.data_categories.is_empty() {
+                return None;
+            }
+            Vec::new()
+        };
         let generation = approval.binding_generation.filter(|v| valid_namespace(v));
         if !matches!(self.1, Purpose::Translation) && generation.is_none() {
             return None;
@@ -180,6 +207,7 @@ impl BindingFile {
             allow_restricted,
             group_ids: approval.group_ids,
             generation,
+            knowledge_kinds,
             digest: Sha256::digest(raw.as_bytes()).into(),
             token,
         })
@@ -200,6 +228,10 @@ impl BindingFile {
 impl Binding {
     pub fn allows_group(&self, group_id: i64) -> bool {
         self.group_ids.contains(&group_id)
+    }
+
+    pub fn knowledge_kinds(&self) -> &[&'static str] {
+        &self.knowledge_kinds
     }
 
     fn same_approval(&self, other: &Self) -> bool {
