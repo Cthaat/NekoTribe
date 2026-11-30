@@ -725,13 +725,26 @@ impl Transport {
         resolver: Option<CredentialResolver>,
         timeout_ms: Option<u64>,
     ) -> Result<Self, TransportError> {
+        Self::build(resolver, timeout_ms, false)
+    }
+
+    pub(super) fn new_direct(resolver: Option<CredentialResolver>) -> Result<Self, TransportError> {
+        Self::build(resolver, None, true)
+    }
+
+    fn build(
+        resolver: Option<CredentialResolver>,
+        timeout_ms: Option<u64>,
+        direct: bool,
+    ) -> Result<Self, TransportError> {
         let timeout = timeout_ms.unwrap_or(30000);
         if !(1..=300000).contains(&timeout) {
             return Err(INVALID_REQUEST);
         }
-        let client = reqwest::Client::builder()
+        let builder = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
+            .retry(reqwest::retry::never());
+        let client = if direct { builder.no_proxy() } else { builder }
             .build()
             .map_err(|_| TransportError("PROVIDER_UNAVAILABLE"))?;
         Ok(Self {
