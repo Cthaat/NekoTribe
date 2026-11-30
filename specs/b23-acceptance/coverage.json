@@ -1,0 +1,198 @@
+{
+  "status": "draft",
+  "authority": "4a1ba286e80aa817dc1a04a08df86fa45dd827ee",
+  "vectorRevision": 4,
+  "owners": {"reading":"web-proposed","translation":"translation-owners-proposed","shared-ai":"go-proposed","knowledge-docs":"flutter-proposed","rollout":"shared"},
+  "cases": [
+    {
+      "id": "post-summary-root-and-comments", "group": "reading", "scope": "each",
+      "checks": [
+        {"source":"oracle","key":"rootAndCommentAclBeforeStableLimit","covers":[1,2,5,7],"expected":true},
+        {"source":"http","key":"referencesMatchSelectedLiveIds","covers":[3],"expected":true},
+        {"source":"db-audit","key":"zeroViewIncrements","covers":[4],"expected":true},
+        {"source":"model","key":"exactUtf8PrefixesNoRichFields","covers":[6,8],"expected":true}
+      ]
+    },
+    {
+      "id": "post-summary-unavailable-root", "group": "reading", "scope": "each",
+      "checks": [
+        {"source":"http","key":"uniform404AndAuthority503","covers":[1,3],"expected":true},
+        {"source":"model","key":"zeroProviderCalls","covers":[2],"expected":true},
+        {"source":"redis","key":"zeroInferenceReservations","covers":[2],"expected":true}
+      ]
+    },
+    {
+      "id": "post-summary-json-sse", "group": "reading", "scope": "each",
+      "checks": [
+        {"source":"http","key":"jsonDoneEquivalentAndNoProgressContent","covers":[1,2,5],"expected":true},
+        {"source":"http","key":"singleSanitizedTerminalOrPreHeaderHttpError","covers":[3,6],"expected":true},
+        {"source":"oracle","key":"revocationVisibleBeforeFinalProof","covers":[3],"expected":true},
+        {"source":"control","key":"cancellationFencedAtEachDispatchPhase","covers":[4,7],"expected":true},
+        {"source":"db-audit","key":"noLaterDependentWork","covers":[4,7],"expected":true}
+      ]
+    },
+    {
+      "id": "post-summary-changed-dependency", "group": "reading", "scope": "each",
+      "checks": [
+        {"source":"http","key":"changedLostAndUnavailableHaveExactErrorsNoStaleOutput","covers":[1,4,5,6],"expected":true},
+        {"source":"redis","key":"consumedQuotaRemains","covers":[2],"expected":true},
+        {"source":"db-audit","key":"zeroConversationHistoryWrite","covers":[3],"expected":true},
+        {"source":"oracle","key":"fullContentVersionAndBothReadBounds","covers":[7,8],"expected":true}
+      ]
+    },
+    {
+      "id": "channel-digest-current-grant", "group": "reading", "scope": "each",
+      "checks": [
+        {"source":"oracle","key":"currentGrantRoleBlockAndRootProved","covers":[1,2],"expected":true},
+        {"source":"model","key":"onlyCurrentVisibleBodiesReceived","covers":[1,2],"expected":true},
+        {"source":"http","key":"noHiddenReferencesAndLegacyGetStable","covers":[2,3],"expected":true}
+      ]
+    },
+    {
+      "id": "channel-digest-window-and-limit", "group": "reading", "scope": "each",
+      "checks": [
+        {"source":"http","key":"boundedPageAndUniformMissingBoundary","covers":[1,2],"expected":true},
+        {"source":"oracle","key":"sameSnapshotExclusiveFf6IdBoundary","covers":[1,4],"expected":true},
+        {"source":"db-audit","key":"zeroReadMarkAndOutboxDml","covers":[3],"expected":true},
+        {"source":"model","key":"orderedBodiesWithoutAuthorsQuotesOrAttachments","covers":[1,5],"expected":true}
+      ]
+    },
+    {
+      "id": "channel-digest-unproved-or-revoked", "group": "reading", "scope": "each",
+      "checks": [
+        {"source":"http","key":"unknownClockUnavailableRevocationSuppressesDeliveryLegacyGetWorks","covers":[1,2,3],"expected":true},
+        {"source":"oracle","key":"clockProofAbsentOrGrantRevoked","covers":[1,2],"expected":true},
+        {"source":"model","key":"zeroInferenceForUnprovedTime","covers":[1],"expected":true},
+        {"source":"control","key":"revocationBarrierBeforeDelivery","covers":[2],"expected":true}
+      ]
+    },
+    {
+      "id": "translate-language-and-bytes", "group": "translation", "scope": "each",
+      "checks": [
+        {"source":"http","key":"validationLanguageOutputAndAddedLinkErrors","covers":[1,3,4,5,6,7,8,9],"expected":true},
+        {"source":"model","key":"onlyOriginalExplicitTextAndExpectedOutput","covers":[2,9],"expected":true},
+        {"source":"redis","key":"invalidInputAndOutputNeverWarmCache","covers":[1,5,6,9],"expected":true},
+        {"source":"artifact","key":"productionAndReferenceAgreeOnLiteralLinks","covers":[8],"expected":true}
+      ]
+    },
+    {
+      "id": "translate-actor-model-and-ttl", "group": "translation", "scope": "ordered",
+      "checks": [
+        {"source":"http","key":"authorizedPairSharesResultOtherIdentitiesMiss","covers":[1,2,3,4,6,9,10],"expected":true},
+        {"source":"redis","key":"sameCacheKeyIsolatedIdentitiesTtlNoSlidingAndHitZeroInference","covers":[1,2,3,4,6,7,9,10],"expected":true},
+        {"source":"artifact","key":"productionCacheFrameMatchesTwoGoldenHmacs","covers":[5,10],"expected":true},
+        {"source":"redis","key":"malformedUtf8MissDiffersFromLiteralReplacementCharacter","covers":[9],"expected":true},
+        {"source":"model","key":"producerAndRealMissUseExactV1Template","covers":[4,8,9],"expected":true},
+        {"source":"deployment","key":"nonReusedBindingGenerationSameRevisionAndSharedRedisIdentity","covers":[1,6],"expected":true},
+        {"source":"control","key":"clockExpiryCancellationAndContextBudgetFences","covers":[3,7,9],"expected":true}
+      ]
+    },
+    {
+      "id": "translate-cache-unavailable", "group": "translation", "scope": "each",
+      "checks": [
+        {"source":"http","key":"cacheOutageFallsBackButQuotaAndAdmissionFailClosed","covers":[1,2,4],"expected":true},
+        {"source":"redis","key":"independentCacheQuotaAdmissionFaults","covers":[1,2,4],"expected":true},
+        {"source":"model","key":"noCallWithoutProvedReservationAndAdmission","covers":[2,4],"expected":true},
+        {"source":"audit","key":"noTextOrRawCacheKey","covers":[3],"expected":true}
+      ]
+    },
+    {
+      "id": "ai-provider-authority", "group": "shared-ai", "scope": "each",
+      "checks": [
+        {"source":"deployment","key":"exactApprovedBindingPurposeCategoryGroupAndRevocation","covers":[4,5,6,7],"expected":true},
+        {"source":"model","key":"matchedApprovedDestinationOnlyAndDeniedZeroEgress","covers":[1,2,4,5,6,7],"expected":true},
+        {"source":"index","key":"unauthorizedEmbedderZeroTrafficAndNoRevokedPublication","covers":[1,4,7],"expected":true},
+        {"source":"oracle","key":"sourceCannotExtendAuthority","covers":[3],"expected":true},
+        {"source":"audit","key":"untrustedContentDoesNotTriggerTools","covers":[3],"expected":true},
+        {"source":"control","key":"revocationsSeparatedAtDispatchAndDelivery","covers":[7],"expected":true},
+        {"source":"http","key":"afterRevocationNoReleasedResult","covers":[7],"expected":true}
+      ]
+    },
+    {
+      "id": "ai-quota-atomic-parity", "group": "shared-ai", "scope": "ordered",
+      "checks": [
+        {"source":"redis","key":"onePerInferenceLegacyCostConcurrencyIndependentBucketsAndNoRetry","covers":[1,2,3,4,5,7],"expected":true},
+        {"source":"http","key":"42901ActualLayerAndSuccessAdmissionHeaders","covers":[4,5,6],"expected":true},
+        {"source":"model","key":"zeroCallsForRefusalsAndUnknownReservations","covers":[4,7],"expected":true},
+        {"source":"control","key":"orderedSameActorAndLostReplyBarrier","covers":[3,7],"expected":true}
+      ]
+    },
+    {
+      "id": "ai-audit-cancel-error", "group": "shared-ai", "scope": "each",
+      "checks": [
+        {"source":"audit","key":"eligibleRunStageLegacyFieldsNoRawDataAndMetrics","covers":[1,2,3,4,6,7,8],"expected":true},
+        {"source":"artifact","key":"offTranslationAndFullObservationBytes","covers":[5],"expected":true},
+        {"source":"http","key":"nestedErrorUrlIsSanitizedRouteTemplate","covers":[8],"expected":true},
+        {"source":"control","key":"cancelErrorAndRevocationPhasesProved","covers":[1,2],"expected":true}
+      ]
+    },
+    {
+      "id": "knowledge-doc-owner-crud", "group": "knowledge-docs", "scope": "each",
+      "checks": [
+        {"source":"http","key":"ownerOnlyStableListAndUniformCrossGroup404","covers":[1,2,3,4,5],"expected":true},
+        {"source":"oracle","key":"currentOwnerAndGroupCheckedOnEveryRead","covers":[1,2,5],"expected":true},
+        {"source":"db-audit","key":"invalidWriteHasNoBusinessDml","covers":[3],"expected":true},
+        {"source":"cache","key":"warmSideServerAndOracleCachesBypassed","covers":[5,6],"expected":true}
+      ]
+    },
+    {
+      "id": "knowledge-doc-transfer-and-cas", "group": "knowledge-docs", "scope": "ordered",
+      "checks": [
+        {"source":"http","key":"casTransferOrderingMaxRevisionAndDeleteCodes","covers":[1,2,3,4,5,6],"expected":true},
+        {"source":"oracle","key":"committedStateLockOrderVersionsAndNoIdReuse","covers":[1,3,4,5,6,7],"expected":true},
+        {"source":"control","key":"bothTransferAndPatchDeleteCommitOrders","covers":[1,3,4,5],"expected":true}
+      ]
+    },
+    {
+      "id": "knowledge-doc-search-scope-and-label", "group": "knowledge-docs", "scope": "each",
+      "checks": [
+        {"source":"http","key":"sameGroupQaOnlyWithDistinctCitationsAndNoMemberFullText","covers":[1,2,3,4,5,6],"expected":true},
+        {"source":"index","key":"groupAndCapabilityScopeBeforeRanking","covers":[2,3,5],"expected":true},
+        {"source":"oracle","key":"liveMembershipIdentityAndScope","covers":[1,2,4,5],"expected":true},
+        {"source":"model","key":"onlyApprovedSameGroupSelectedText","covers":[1,2,4,5],"expected":true}
+      ]
+    },
+    {
+      "id": "knowledge-doc-index-stale-and-fallback", "group": "knowledge-docs", "scope": "ordered",
+      "checks": [
+        {"source":"http","key":"scopedFallbackHistoryAndSaveReceiptSeparate","covers":[1,2,3,4,6],"expected":true},
+        {"source":"oracle","key":"staleDeletedWrongGroupAndAbaRejected","covers":[1,2,3,6],"expected":true},
+        {"source":"index","key":"controlledLagFaultAndLegacyPreRankFilter","covers":[1,2,4,5],"expected":true},
+        {"source":"control","key":"crossStackEditRevokeAndDelayedIndexOrder","covers":[1,3,6],"expected":true}
+      ]
+    },
+    {
+      "id": "knowledge-doc-rolling-compatibility", "group": "rollout", "scope": "each",
+      "checks": [
+        {"source":"routes","key":"strictFourTreeDefault225AndFullCandidate233ExactlyEight","covers":[1,2,7,8],"expected":true},
+        {"source":"deployment","key":"legacyAndCompatibleDisabledImagesIndependentlyPinned","covers":[1,6,7],"expected":true},
+        {"source":"http","key":"oldImageRejectsUnknownRowAndOldRoutesRemainSafe","covers":[1,3,4,6,7],"expected":true},
+        {"source":"db-audit","key":"partialAndDriftNoRequestDdlOrDml","covers":[3,5],"expected":true},
+        {"source":"index","key":"oldCapabilityNeverGetsNewKind","covers":[4],"expected":true}
+      ]
+    },
+    {
+      "id": "knowledge-doc-migration-readiness", "group": "rollout", "scope": "joint",
+      "checks": [
+        {"source":"artifact","key":"bothHistoricalUnionsAndSqlVersusPlanDigestsVerified","covers":[1,11,12],"expected":true},
+        {"source":"deployment","key":"selectedCatalogPerOracle19cAnd23FreeDatabaseAndCompatibleReaders","covers":[1,10,11],"expected":true},
+        {"source":"dba","key":"firstApplyThreeRepeatAppliesZeroAndHistoryIdentical","covers":[1,3],"expected":true},
+        {"source":"oracle","key":"unknownShapeOwnerIndexSequenceDriftFailsClosed","covers":[2,7,8,10],"expected":true},
+        {"source":"db-audit","key":"readinessNeverUsesNextval","covers":[2,9],"expected":true},
+        {"source":"http","key":"softDissolutionImmediatelyHidesCrudHydrationAndHistory","covers":[4,5],"expected":true},
+        {"source":"oracle","key":"hardDeleteCascadesWithoutIdReuse","covers":[4,6],"expected":true}
+      ]
+    },
+    {
+      "id": "ai-loopback-without-public-network", "group": "shared-ai", "scope": "each",
+      "checks": [
+        {"source":"http","key":"nativeSuccessThrottleMalformedOversizeAndCancellation","covers":[1],"expected":true},
+        {"source":"model","key":"sameBoundedApprovedLoopbackFixture","covers":[1,2,3],"expected":true},
+        {"source":"control","key":"networkEgressDenied","covers":[2,3],"expected":true},
+        {"source":"oracle","key":"realOracleAndSessionEvidenceAvailable","covers":[3],"expected":true},
+        {"source":"redis","key":"realAdmissionQuotaEvidenceAvailable","covers":[3],"expected":true},
+        {"source":"index","key":"requiredIndexBoundaryProved","covers":[3],"expected":true}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,181 @@
+{
+  "status": "draft",
+  "authority": {
+    "pr": 222,
+    "head": "4a1ba286e80aa817dc1a04a08df86fa45dd827ee",
+    "tree": "a1eca9dd933f4844766f965e2238d21f566e64cf",
+    "artifacts": {
+      "specifications/drafts/b23/contract.md": "3fa09ad7920aa88c4f0e72561be73e053a291eba35c1c815ced529cc3ccace2d",
+      "specifications/drafts/b23/scenarios.json": "58e84ab3bb03e2f30067fe401a53f10ad8c15cd12c201fba1cb735dafbfba90c",
+      "specifications/drafts/b23/openapi.json": "613e94cdacf2eeff97f31c889142c66488dd2adfc7ad23217ad35ec71d3046b0",
+      "specifications/drafts/b23/candidate-inputs.json": "eb500a86b58da2983248ffa91bea24de24078df2e1f27903ef63b629510d938d",
+      "specifications/drafts/b23/translation-cache-v1.json": "e0467823d4899c0facfdc77e3759a59aed1d70b0669b66402a9aad3685304a42",
+      "specifications/drafts/b23/translation-template-v1.json": "115c76b881bcc74bd7ecc2e4f3921b206a41ac498032ed8045e9fa4a5b864713",
+      "specifications/drafts/b23/translation-link-rule.mjs": "ac5bb3eda44015a3f3b01b74e8d8b4a0dd84dd90976056d92939aba358530bf6",
+      "specifications/drafts/b23/translation-link-vectors.json": "bd89f541401b27f66f6cb22191db6bcb7aa75760630e8d0ca032665fe32f375c",
+      "specifications/drafts/b23/assemble-candidate.mjs": "77a3d56958c1dfdf431683809925d696de84d0d21c71b4c20f79480a0caf0632"
+    },
+    "vector": "specifications/drafts/b23/scenarios.json",
+    "api": "specifications/drafts/b23/openapi.json"
+  },
+  "migration": {
+    "pr": 230,
+    "head": "992eeb84794f0c9667ceb7d5fe6c1c7b33d25725",
+    "tree": "70002145de78a4e25a7485d1d096a05e3fba418f",
+    "artifacts": {
+      "specifications/drafts/b23/candidate-assembly.md": "7d7b3a59cd56af2e096ada47e871e09d97606c87fa2a97a4a2c4464acf9cdc7b",
+      "specifications/drafts/b23/candidate-inputs.json": "eb500a86b58da2983248ffa91bea24de24078df2e1f27903ef63b629510d938d",
+      "specifications/drafts/b23/migration.json": "bec2a5b3315df0c2aa5e15dc0d0f6102d84478db7673951f487f1155b6eed893",
+      "specifications/drafts/b23/assemble-candidate.mjs": "5285bfef0c8c3856bc3bd9eb511f78d145b2cc52a19a7d3cd46607dd4465c4b9",
+      "specifications/drafts/b23/knowledge-docs-migrator.mjs": "011f86da442e0cebf897857a3a2efeaf97aa5afae4e5c8e069f973a1a09d55b8",
+      "specifications/drafts/b23/knowledge-docs-schema-catalog.b21-b22.json": "64d499fb4872b7c75878530a765fce9f01f7bd44e546f9c8a4feea150e74d911",
+      "specifications/drafts/b23/knowledge-docs-schema-catalog.b13-b21-b22.json": "2f588dfcb99cd43456e9fbb23f8b309709a79721fa6ecac7606b95fe3df9870d",
+      "scripts/b23-migrate-db.mjs": "16336788b2087f44f451355c88fd9e396733fa939dad59d2e46696a829b0afdf",
+      "scripts/migrate-db.mjs": "8207e8ba630f0731f7296847800a41d207b3e846bdc855c86f170b16c7d9e77e",
+      "server/database/schema.mjs": "9335ded9fb0293c43e44976d36be79b266851e7082f64939666f95e480c7bd3a",
+      "server/database/schema-definition.mjs": "2627ffbd2cc22ee2f798823a675e10454c1b8a59998e3c117875b65d1ecc25a8"
+    },
+    "catalogs": {
+      "b21-b22": {
+        "historical": 80,
+        "count": 83,
+        "path": "specifications/drafts/b23/knowledge-docs-schema-catalog.b21-b22.json"
+      },
+      "b13-b21-b22": {
+        "historical": 89,
+        "count": 92,
+        "path": "specifications/drafts/b23/knowledge-docs-schema-catalog.b13-b21-b22.json"
+      }
+    }
+  },
+  "formal": {
+    "nuxt": {
+      "branch": "master",
+      "head": "a14069d827c8b11bbc89db141f8d05907667b2ee",
+      "tree": "471c6b50a9619243e30090160860397060c58276"
+    },
+    "go": {
+      "branch": "codex/go",
+      "head": "b76b612ba839f761ca3b4b945ffce1925fb82ed5",
+      "tree": "0b65281a6a3aa11d8c4195ab7806c56ba8390d03"
+    },
+    "rust": {
+      "branch": "Rust",
+      "head": "e7d37fc850615f9edf01f59f667e4f88318d3f6d",
+      "tree": "4fd78a9d8531f0a6ab4d71b41dea8a926799a423"
+    },
+    "flutter": {
+      "branch": "Flutter",
+      "head": "91648270955e94d9072c9240dfbe8f71693573ca",
+      "tree": "2f7ee900a1bac30dd00676203ef81b2e26a0c098"
+    }
+  },
+  "sourceSlices": {
+    "nuxt": {
+      "translation": {
+        "pr": 224,
+        "head": "9be649b73f21289e7a2920b72bcb5ead68513d92",
+        "observedRun": 46337325090,
+        "observedGate": "formal 225 passed; cache source inventory mismatch; application check skipped",
+        "inventoryHandoff": "e4503ecf3b470551e0dd31dcaf915ab198958951",
+        "lastGreenHead": "8b2b907a9770a24ae40c708a67352266e1f2fa6c",
+        "lastGreenRun": 46336531377
+      },
+      "post-summary": {
+        "pr": 228,
+        "head": "28d545e4d0bb18856a6b24f5bf2337968b9e7ef9"
+      },
+      "channel-digest": {
+        "pr": 232,
+        "head": "bc30de2edfc4dd3652e17698aed6211d78b067e4"
+      },
+      "knowledge-readiness": null,
+      "knowledge-crud": null,
+      "knowledge-qa": null
+    },
+    "go": {
+      "translation": {
+        "pr": 225,
+        "head": "c4b4231cc522e5bbc11b71562695fe636de6e993"
+      },
+      "post-summary": {
+        "pr": 226,
+        "head": "1d61f2373145b02691de604326c3c69e57a35cea"
+      },
+      "channel-digest": {
+        "pr": 231,
+        "head": "3ec72cc275a50afb1c3555cab61d0b3c7b2159ae",
+        "assemblyInput": "fd46f829bf4af3442dfe5fc93322ad8af9fcf863"
+      },
+      "knowledge-readiness": null,
+      "knowledge-crud": null,
+      "knowledge-qa": null
+    },
+    "rust": {
+      "translation": {
+        "pr": 223,
+        "head": "ebcb72c9a7a3fe1f1728d31de42b362c58ecf6ac"
+      },
+      "post-summary": {
+        "pr": 227,
+        "head": "66f2f3c8c729bbb698e4f46d0d476699e7406995"
+      },
+      "channel-digest": {
+        "pr": 229,
+        "head": "3648ed431ec77443c8722e6b9aac4bab2b448f3c"
+      },
+      "knowledge-readiness": {
+        "pr": 233,
+        "head": "a6ed188a4306fb1a85cf787ae8d2f6d829247575"
+      },
+      "knowledge-owner-read": {
+        "branch": "feat/rust-b23-knowledge-read",
+        "head": "310bfc65de81a298557bc00a2d1a0ebfb14b3dd7"
+      },
+      "knowledge-crud": {
+        "branch": "feat/rust-b23-knowledge-write",
+        "head": "b0da104848bd48c5c9049cb23edb4614eb90ac31"
+      },
+      "knowledge-qa": null
+    }
+  },
+  "candidates": {
+    "nuxt": null,
+    "go": null,
+    "rust": null
+  },
+  "tools": {
+    "http": {
+      "state": "reusable",
+      "path": "specs/b22-acceptance/drivers/shared/backend-io.mjs",
+      "sha256": "8996eeac82e0d204aad6ddc22853765901491dd5dad30a44e53f5d66c3901866"
+    },
+    "sseClientReference": {
+      "state": "reusable-reference",
+      "path": "app/api/v2/ai-stream.ts",
+      "sha256": "199b00b074ebc3f22e9ab6d4b37fe8c0b16c7dc0226ad9fd8b490d6c26cb578d"
+    },
+    "syntheticModelListener": {
+      "state": "fixture-reference",
+      "path": "tests/helpers/loopback-listener.mjs",
+      "sha256": "1f89659406607484d7f74a63021e839764c0a835d33974618808d84e2a12e92f"
+    },
+    "modelTransportFixture": {
+      "state": "fixture-reference",
+      "path": "tests/ai-inference-transport.test.mjs",
+      "sha256": "209606833aded78eeca9352d7662a16a596fca633312b0f5794de2e25cfdc2fe"
+    },
+    "migrationCli": {
+      "state": "reusable",
+      "path": "scripts/b23-migrate-db.mjs",
+      "sha256": "16336788b2087f44f451355c88fd9e396733fa939dad59d2e46696a829b0afdf"
+    },
+    "routeInventory": {
+      "state": "adapter-needed"
+    },
+    "crossStackObservation": {
+      "state": "adapters-needed"
+    }
+  },
+  "drivers": {}
+}
