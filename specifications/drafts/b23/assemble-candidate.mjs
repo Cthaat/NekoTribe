@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createCatalog } from './knowledge-docs-migrator.mjs';
 
 const local = name => JSON.parse(readFileSync(new URL(name, import.meta.url)));
 const pins = local('candidate-inputs.json');
@@ -8,7 +9,7 @@ const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const gitBlob = bytes => createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
 const assert = (ok, message) => { if (!ok) throw new Error(message); };
 const [command, input, mode, ...extra] = process.argv.slice(2);
-assert(input && mode && !extra.length, 'Usage: observability FILE off|translation|full, or ledger REPO b21-b22|b13-b21-b22');
+assert(input && mode && !extra.length, 'Usage: observability FILE off|translation|full, or ledger|catalog REPO b21-b22|b13-b21-b22');
 
 if (command === 'observability') {
   const pin = pins.observability;
@@ -23,7 +24,7 @@ if (command === 'observability') {
     policy.aiOperations.push(...operations);
     process.stdout.write(JSON.stringify(policy, null, 2) + '\n');
   }
-} else if (command === 'ledger') {
+} else if (command === 'ledger' || command === 'catalog') {
   const scope = pins.combinations[mode];
   assert(scope && Array.isArray(scope.sources), 'Unknown historical ledger composition');
   const catalogs = scope.sources.map(name => {
@@ -48,14 +49,25 @@ if (command === 'observability') {
   const canonical = ordered.map(([id, checksum]) => id + '\t' + checksum + '\n').join('');
   assert(entries.size === scope.count && sha(canonical) === scope.sha256, 'Historical ledger union drift');
   assert([...seen.values()].filter(count => count === catalogs.length).length === scope.shared, 'Shared migration count differs');
-  const proposal = local('migration.json').steps;
-  assert(new Set(proposal.map(step => step.id)).size === proposal.length, 'Duplicate proposed migration IDs');
-  for (const step of proposal) assert(!entries.has(step.id), 'Proposed migration overlaps a historical step');
-  process.stdout.write(JSON.stringify({
-    scope: mode, sources: scope.sources, historicalCount: entries.size, shared: scope.shared,
-    historicalSha256: scope.sha256, projectedCount: entries.size + proposal.length,
-    proposedSql: proposal.map(step => ({ id: step.id, sqlSha256: sha(step.ddl) })),
-  }, null, 2) + '\n');
+  const historical = Object.fromEntries(ordered);
+  const catalog = createCatalog(mode, historical);
+  assert(JSON.stringify(catalog.ledger) === JSON.stringify(catalogs[0].ledger), 'Candidate ledger definition differs');
+  const newSteps = catalog.feature.steps.map(({ id }) => ({
+    id, sqlSha256: catalog.sqlSha256[id], checksum: catalog.migrationChecksums[id],
+  }));
+  const inherited = Object.fromEntries(scope.sources.map(name => {
+    const pin = pins.catalogs[name];
+    return [name, { commit: pin.commit, gitBlob: pin.git_blob, count: pin.count }];
+  }));
+  if (command === 'catalog') {
+    process.stdout.write(JSON.stringify({ ...catalog, inherited, historicalSha256: scope.sha256 }, null, 2) + '\n');
+  } else {
+    process.stdout.write(JSON.stringify({
+      scope: mode, sources: scope.sources, historicalCount: entries.size, shared: scope.shared,
+      historicalSha256: scope.sha256, projectedCount: Object.keys(catalog.migrationChecksums).length,
+      proposedSql: newSteps.map(({ id, sqlSha256 }) => ({ id, sqlSha256 })), historical, newSteps,
+    }, null, 2) + '\n');
+  }
 } else {
   throw new Error('Unknown assembly command');
 }

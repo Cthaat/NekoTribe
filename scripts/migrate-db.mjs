@@ -17,7 +17,8 @@ export async function loadOracleDriver(root = defaultRoot) {
   }
   return await import(pathToFileURL(location).href);
 }
-export async function migrateDatabase({ args = [], env = process.env, root = defaultRoot, loadDriver, output = console.log } = {}) {
+const defaultMigrator = { applySchema, checkSchema, planSchema };
+export async function migrateDatabase({ args = [], env = process.env, root = defaultRoot, loadDriver, output = console.log, migrator = defaultMigrator } = {}) {
   let action; let dotenv;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -30,7 +31,7 @@ export async function migrateDatabase({ args = [], env = process.env, root = def
     } else throw new Error('Use --plan, --check or --apply with optional --dotenv PATH; credentials belong in environment configuration.');
   }
   const mode = action ?? '--plan';
-  if (mode === '--plan') { const plan = planSchema(); output(JSON.stringify({ mode: 'offline-plan', plan })); return plan; }
+  if (mode === '--plan') { const plan = migrator.planSchema(); output(JSON.stringify({ mode: 'offline-plan', plan })); return plan; }
   // Only an explicit connected command reads .env or loads the Oracle driver.
   const envPath = resolve(root, dotenv ?? '.env');
   if (dotenv !== undefined && !existsSync(envPath)) throw new Error('The requested environment file does not exist.');
@@ -53,7 +54,7 @@ export async function migrateDatabase({ args = [], env = process.env, root = def
         return await connection.execute(sql, parameters, { outFormat: driver.OUT_FORMAT_OBJECT, autoCommit: true });
       }
     };
-    const result = mode === '--check' ? await checkSchema(adapter) : await applySchema(adapter);
+    const result = mode === '--check' ? await migrator.checkSchema(adapter) : await migrator.applySchema(adapter);
     output(JSON.stringify({ mode: mode.slice(2), result }));
     if (mode === '--check' && result.some(step => step.status !== 'ready')) throw new Error('Database schema check failed.');
     return result;
