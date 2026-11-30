@@ -134,6 +134,7 @@ async function requireOwner(connection: oracledb.Connection, groupId: number, cl
   const binds = { group_id: groupId, user_id: claims.userId };
   if (write) {
     const group = await v2One(connection, groupMembershipLockSql, { group_id: groupId });
+    await requireSession(connection, claims);
     if (!group || group.IS_ACTIVE !== 1 || group.IS_DELETED !== 0) v2NotFound();
     await v2One(connection, groupMembershipReadSql, binds);
     // Transfer and dissolution take the same group then membership locks.
