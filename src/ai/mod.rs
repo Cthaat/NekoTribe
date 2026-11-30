@@ -33,4 +33,5 @@ pub(crate) mod post_summary;
 mod post_summary_source;
 mod translation_binding;
 mod translation_cache;
+mod translation_links;
 mod run_audit;
