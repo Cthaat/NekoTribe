@@ -287,6 +287,17 @@ func runTranslation(ctx context.Context, store translationSessionStore, c Refres
 	}
 	if cache != nil && key != "" {
 		cache.writeTranslationCache(ctx, key, text)
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		// Redis may wait after the previous authorization. Recheck before
+		// returning a body even if the write was not acknowledged.
+		if err := checkTranslationSession(ctx, store, claims); err != nil {
+			return "", err
+		}
+		if err := confirmTranslationBinding(c, binding); err != nil {
+			return "", err
+		}
 	}
 	if ctx.Err() != nil {
 		return "", ctx.Err()
