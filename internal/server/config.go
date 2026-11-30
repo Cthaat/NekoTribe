@@ -81,6 +81,9 @@ func LoadConfig(lookup func(string) (string, bool)) (Config, error) {
 	c.Refresh.CookieSecure = shared("COOKIE_SECURE") == "true"
 	c.Refresh.Storage = storageURLConfig(lookup)
 	c.Refresh.LocalStorage = localStorageConfig(lookup)
+	c.Refresh.callHistory = loadCallHistory(lookup)
+	c.Refresh.chatGlobalSearch = loadChatGlobalSearchConfig(lookup)
+	c.Refresh.chatThread = loadChatThreadConfig(lookup, c.Refresh.chatGlobalSearch.enabled)
 	c.Refresh.ModerationAllowAll = get("MODERATION_ALLOW_ALL")
 	c.Refresh.ModerationAdminAccounts = get("MODERATION_ADMIN_ACCOUNTS")
 	c.Refresh.AIModelConfig = get("AI_MODEL_CONFIG_JSON")

@@ -52,6 +52,9 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 		refresh.linkPreview = newLinkPreviewService(refresh.NotificationPublisher)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if refresh.chatThread.effectiveJoinVerified {
+			r = r.WithContext(context.WithValue(r.Context(), chatThreadContextKey{}, refresh.chatThread))
+		}
 		privateMediaID, privateMedia := privateMediaContentSegment(r.URL.EscapedPath())
 		if privateMedia {
 			w.Header().Set("Cache-Control", "private, no-store")
@@ -135,6 +138,9 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			chatMembersRoute(w, r, codec, repository, refresh.Storage) ||
 			chatChannelsRoute(w, r, codec, repository) ||
 			chatChannelStatusRoute(w, r, codec, repository) ||
+			callHistoryRoute(w, r, codec, repository, refresh) ||
+			chatGlobalSearchRoute(w, r, codec, repository, refresh) ||
+			chatThreadRoute(w, r, codec, repository, refresh) ||
 			chatMessageRoute(w, r, codec, repository, refresh) ||
 			chatMutationRoute(w, r, codec, repository, refresh) ||
 			chatChannelWriteRoute(w, r, codec, repository) {
@@ -490,6 +496,12 @@ func accessToken(r *http.Request) string {
 	return strings.TrimSpace(bearerPrefix.ReplaceAllString(r.Header.Get("Authorization"), ""))
 }
 func respond(w http.ResponseWriter, status, code int, message string, data interface{}) {
+	if status >= http.StatusBadRequest {
+		if v2, ok := w.(interface{ writeV2Error(int, int, string) }); ok {
+			v2.writeV2Error(status, code, message)
+			return
+		}
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(struct {

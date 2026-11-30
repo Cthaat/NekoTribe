@@ -28,6 +28,9 @@ type RefreshRepository interface {
 }
 
 type RefreshConfig struct {
+	callHistory                   callHistoryConfig
+	chatGlobalSearch              chatGlobalSearchConfig
+	chatThread                    chatThreadConfig
 	Admission                     admissionStore
 	loginRegions                  loginRegionMap
 	AccessSeconds, RefreshSeconds int

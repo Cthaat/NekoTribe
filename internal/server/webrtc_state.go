@@ -19,10 +19,13 @@ var webRTCStateScript = func() string {
 	if json.Unmarshal(contracts.WebRTCCallState, &script) != nil || len(script.Lines) == 0 {
 		panic("invalid WebRTC call state contract")
 	}
-	return strings.Join(script.Lines, "\n")
+	return strings.Replace(strings.Join(script.Lines, "\n"), "local call = cjson.decode(raw)",
+		"local call = cjson.decode(raw)\nif call.history_v1 then return outcome('forbidden') end", 1)
 }()
 
 type webRTCCall struct {
+	durableClockState bool
+	observedClock     int64
 	webRTCIdentity
 	callerConnection, calleeConnection string
 	stage                              string
@@ -95,7 +98,7 @@ func (store webRTCRedisStore) find(ctx context.Context, id string) (webRTCCall, 
 		return webRTCCall{}, false, nil
 	}
 	call, ok := decodeWebRTCCallState(entry)
-	if err != nil || !ok || call.id != id {
+	if err != nil || !ok || call.id != id || call.durableClockState {
 		return webRTCCall{}, false, errWebRTCState
 	}
 	return call, true, nil
@@ -114,6 +117,7 @@ func decodeWebRTCCallState(entry string) (webRTCCall, bool) {
 		CalleeConnection string `json:"callee_connection"`
 		Stage            string `json:"stage"`
 		Deadline         int64  `json:"deadline"`
+		HistoryV1        bool   `json:"history_v1"`
 	}
 	if json.Unmarshal([]byte(entry), &row) != nil {
 		return webRTCCall{}, false
@@ -126,7 +130,7 @@ func decodeWebRTCCallState(entry string) (webRTCCall, bool) {
 			id: row.ID, mode: row.Mode, callerClient: row.CallerClient, calleeClient: row.CalleeClient,
 			conversation: conversation, caller: caller, callee: callee,
 		},
-		callerConnection: row.CallerConnection, calleeConnection: row.CalleeConnection, stage: row.Stage, deadline: row.Deadline,
+		callerConnection: row.CallerConnection, calleeConnection: row.CalleeConnection, stage: row.Stage, deadline: row.Deadline, durableClockState: row.HistoryV1,
 	}
 	if err != nil || callerErr != nil || calleeErr != nil || !call.valid() || call.callerConnection == "" || call.deadline <= 0 {
 		return webRTCCall{}, false

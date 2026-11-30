@@ -71,6 +71,13 @@ func (s OracleSessions) WriteChatChannel(ctx context.Context, user, id int64, ch
 		}
 	}
 
+	var threaded bool
+	if !change.remove {
+		threaded, err = chatThreadColumn(ctx, tx)
+		if err != nil {
+			return channel, err
+		}
+	}
 	var query string
 	var binds []any
 	switch {
@@ -117,7 +124,9 @@ func (s OracleSessions) WriteChatChannel(ctx context.Context, user, id int64, ch
 		}
 	}
 	if !change.remove {
-		channel, err = scanChatChannel(tx.QueryRowContext(ctx, chatChannelByIDSQL, userBind, groupBind, channelBind))
+		view := threadViewer(ctx, user)
+		query := chatThreadLegacyChannelSQL(chatChannelByIDSQL, threaded, view)
+		channel, err = scanChatChannel(tx.QueryRowContext(ctx, query, view.binds(query, userBind, groupBind, channelBind)...))
 		if err != nil {
 			return chatChannel{}, errSessionStore
 		}
@@ -245,6 +254,8 @@ func chatChannelWriteRoute(w http.ResponseWriter, r *http.Request, codec *auth.T
 	}
 	channel, err := store.WriteChatChannel(r.Context(), user, target, change)
 	switch {
+	case errors.Is(err, errChatThreadUnavailable):
+		respond(w, 503, 50301, "聊天暂不可用", nil)
 	case errors.Is(err, errChatGroupForbidden):
 		respond(w, 403, 40301, "需要群组管理权限", nil)
 	case err != nil:

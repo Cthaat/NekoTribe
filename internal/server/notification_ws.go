@@ -227,6 +227,7 @@ func notificationWebSocket(w http.ResponseWriter, r *http.Request, codec *auth.T
 		return e == nil && n == 1
 	}
 	chatAccess, _ := repository.(chatChannelAccess)
+	chatDelivery, _ := repository.(chatThreadDeliveryStore)
 	directAccess, _ := repository.(directMessageAccess)
 	signalAccess, _ := repository.(directSignalAccess)
 	typing, _ := config.DirectEvents.(typingPublisher)
@@ -397,6 +398,7 @@ func notificationWebSocket(w http.ResponseWriter, r *http.Request, codec *auth.T
 				continue
 			}
 			event := delivery.frame
+			body := delivery.body
 			if isTypingEvent(event.Type) {
 				actor := numericChatSocketID(event.Data["user_id"])
 				if actor == 0 || actor == claims.UserID || !freshTypingSignal(event.Timestamp, time.Now()) {
@@ -409,7 +411,18 @@ func notificationWebSocket(w http.ResponseWriter, r *http.Request, codec *auth.T
 					continue
 				}
 			}
-			if !writeBody(delivery.body) {
+			if !isTypingEvent(event.Type) {
+				checkCtx, finish := context.WithTimeout(ctx, 5*time.Second)
+				body = chatThreadDeliveryBody(checkCtx, chatDelivery, claims.UserID, delivery.room.id, event, body, config.Storage)
+				finish()
+				if body == nil {
+					continue
+				}
+				if !alive() {
+					return
+				}
+			}
+			if !writeBody(body) {
 				return
 			}
 		case body, ok := <-events:

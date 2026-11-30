@@ -47,6 +47,13 @@ func (socket *webRTCSocket) currentPeer(ctx context.Context, conversation int64)
 	return peer
 }
 
+func (socket *webRTCSocket) stateClock(call webRTCCall) int64 {
+	if call.observedClock > 0 {
+		return call.observedClock
+	}
+	return socket.clock().UnixMilli()
+}
+
 func (socket *webRTCSocket) request(ctx context.Context, kind string, raw []byte) (response string, data map[string]any) {
 	invalid := func() (string, map[string]any) {
 		return "error", map[string]any{"message": "通话请求无效"}
@@ -84,7 +91,7 @@ func (socket *webRTCSocket) request(ctx context.Context, kind string, raw []byte
 		return invalid()
 	case "timeout":
 		socket.clearBound(call.id)
-		socket.publishControl(ctx, webRTCTimeout, call)
+		socket.publishControl(ctx, callDeadlineEvent(call), call)
 		return "", nil
 	case "ok":
 	default:
@@ -103,7 +110,7 @@ func (socket *webRTCSocket) request(ctx context.Context, kind string, raw []byte
 		socket.stopRing()
 		socket.bound = step
 		if kind == webRTCInvite {
-			milliseconds := max(0, call.deadline-socket.clock().UnixMilli())
+			milliseconds := max(0, call.deadline-socket.stateClock(call))
 			socket.ring = time.NewTimer(time.Duration(milliseconds) * time.Millisecond)
 		}
 	case webRTCReject, webRTCCancel, webRTCHangup:
@@ -173,7 +180,7 @@ func (socket *webRTCSocket) disconnect(ctx context.Context) {
 	}
 	switch {
 	case status == "timeout":
-		socket.publishControl(cleanup, webRTCTimeout, call)
+		socket.publishControl(cleanup, callDeadlineEvent(call), call)
 	case status == "ok" && call.stage == "ringing":
 		socket.publishControl(cleanup, webRTCCancel, call)
 	case status == "ok":
@@ -196,7 +203,7 @@ func (socket *webRTCSocket) canDeliver(ctx context.Context, kind string, event w
 		return false
 	}
 	current, found, err := socket.state.find(ctx, call.id)
-	if err != nil || !found || current.webRTCIdentity != call || current.deadline <= socket.clock().UnixMilli() {
+	if err != nil || !found || current.webRTCIdentity != call || current.deadline <= socket.stateClock(current) {
 		return false
 	}
 	switch kind {
