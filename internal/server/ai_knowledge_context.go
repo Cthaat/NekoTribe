@@ -19,7 +19,7 @@ type knowledgeContext struct {
 func knowledgeCitationReferences(citations []knowledgeCitation) []knowledgeCandidate {
 	refs := make([]knowledgeCandidate, 0, len(citations))
 	for _, c := range citations {
-		refs = append(refs, knowledgeCandidate{Kind: c.Kind, ID: c.ID, Version: c.Version})
+		refs = append(refs, c.reference())
 	}
 	return refs
 }

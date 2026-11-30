@@ -22,19 +22,23 @@ var knowledgeVersion = regexp.MustCompile(`^[0-9a-f]{64}$`)
 const knowledgeMaxID int64 = 999999999999999
 
 type knowledgeCandidate struct {
-	Kind    string `json:"kind"`
-	ID      int64  `json:"id"`
-	Version string `json:"version"`
+	Kind     string `json:"kind"`
+	ID       int64  `json:"id"`
+	Version  string `json:"version"`
+	GroupID  int64  `json:"-"`
+	Revision int64  `json:"-"`
 }
 type knowledgeSource struct {
-	Kind    string `json:"kind"`
-	ID      int64  `json:"id"`
-	PostID  int64  `json:"post_id,omitempty"`
-	GroupID int64  `json:"group_id,omitempty"`
-	Content string `json:"content"`
-	Version string `json:"version"`
-	Chunk   *int   `json:"-"`
-	indexed bool
+	Kind     string `json:"kind"`
+	ID       int64  `json:"id"`
+	PostID   int64  `json:"post_id,omitempty"`
+	GroupID  int64  `json:"group_id,omitempty"`
+	Content  string `json:"content"`
+	Version  string `json:"version"`
+	Chunk    *int   `json:"-"`
+	Revision int64  `json:"-"`
+	Title    string `json:"-"`
+	indexed  bool
 }
 type knowledgeReader interface {
 	get(context.Context, int64, knowledgeCandidate) (knowledgeSource, bool, error)
@@ -52,6 +56,9 @@ func isGroupKnowledgeKind(kind string) bool {
 }
 
 func validKnowledgeLocation(kind string, id, postID, groupID int64) bool {
+	if kind == knowledgeDocKind {
+		return postID == 0 && groupID > 0 && groupID <= maxKnowledgeGroupID
+	}
 	if kind == "terms" {
 		return postID == 0 && groupID == 0
 	}
@@ -78,7 +85,10 @@ func validateKnowledgeCandidates(viewer int64, candidates []knowledgeCandidate) 
 	}
 	seen := make(map[string]bool, len(candidates))
 	for _, c := range candidates {
-		if (c.Kind != "post" && c.Kind != "comment" && c.Kind != "terms" && !isGroupKnowledgeKind(c.Kind)) || !validKnowledgeID(c.ID) || (c.Kind == "terms" && c.ID > 8) || !knowledgeVersion.MatchString(c.Version) {
+		validKind := c.Kind == "post" || c.Kind == "comment" || c.Kind == "terms" || isGroupKnowledgeKind(c.Kind)
+		validKind = (validKind && c.GroupID == 0 && c.Revision == 0) ||
+			(c.Kind == knowledgeDocKind && validKnowledgeLocation(c.Kind, c.ID, 0, c.GroupID) && validKnowledgeID(c.Revision))
+		if !validKind || !validKnowledgeID(c.ID) || (c.Kind == "terms" && c.ID > 8) || !knowledgeVersion.MatchString(c.Version) {
 			return errKnowledgeInvalid
 		}
 		key := fmt.Sprintf("%s:%d", c.Kind, c.ID)
@@ -105,11 +115,14 @@ func hydrateKnowledge(ctx context.Context, reader knowledgeReader, viewer int64,
 		if row.Kind != c.Kind || row.ID != c.ID || !validKnowledgeLocation(row.Kind, row.ID, row.PostID, row.GroupID) || !utf8.ValidString(row.Content) {
 			return nil, errSessionStore
 		}
-		if row.Content == "" || len(row.Content) > 65536 {
+		if row.Content == "" || (c.Kind != knowledgeDocKind && len(row.Content) > 65536) {
 			continue
 		}
 		version := row.Version
-		if c.Kind != "terms" {
+		if c.Kind == knowledgeDocKind && (c.GroupID != row.GroupID || c.Revision != row.Revision) {
+			continue
+		}
+		if c.Kind != "terms" && c.Kind != knowledgeDocKind {
 			version = knowledgeSourceVersion(c.Kind, c.ID, row.PostID, row.Content)
 		}
 		if version == c.Version {
