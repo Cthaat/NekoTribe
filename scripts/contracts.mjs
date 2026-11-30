@@ -112,7 +112,7 @@ function filesUnder(directory) {
   });
 }
 
-function validateRoutes(projectRoot, inventory) {
+function validateRoutes(projectRoot, inventory, configuredRoutes = []) {
   const routes = new Map();
   const routeRoot = resolve(projectRoot, 'server/api/v2');
   let catchalls = 0;
@@ -124,7 +124,14 @@ function validateRoutes(projectRoot, inventory) {
     const url = '/api/v2/' + match[1].replace(/(^|\/)index$/, '').replace(/\[([^\]]+)\]/g, '{$1}');
     const key = operationKey(match[2], url);
     requireThat(inventory.operations.has(key), `Undocumented source route: ${key}`);
+    if (configuredRoutes.length) requireThat(!routes.has(key), `Duplicate source route: ${key}`);
     routes.set(key, relative(projectRoot, file).split(sep).join('/'));
+  }
+  for (const { method, path, handler } of configuredRoutes) {
+    const key = operationKey(method, path);
+    requireThat(inventory.operations.has(key), `Undocumented configured route: ${key}`);
+    requireThat(!routes.has(key), `Duplicate source route: ${key}`);
+    routes.set(key, handler);
   }
   for (const [key, { path, operation }] of inventory.operations) {
     const source = operation['x-implementation-source'];
@@ -181,22 +188,32 @@ function validateManifest(manifest, spec, bytes) {
   }
 }
 
-function run() {
+async function run() {
   const args = process.argv.slice(2);
   const command = args.shift() ?? 'check';
-  requireThat(['check', 'sync'].includes(command), 'Usage: node scripts/contracts.mjs [check|sync] [--workspace-root PATH]');
-  let workspaceRoot;
-  if (args.length) {
-    requireThat(args.length === 2 && args[0] === '--workspace-root' && args[1], 'Expected --workspace-root PATH');
-    workspaceRoot = realpathSync.native(args[1]);
+  requireThat(['check', 'sync'].includes(command), 'Usage: node scripts/contracts.mjs [check|sync] [--workspace-root PATH] [--b22-candidate SHA]');
+  let workspaceRoot, b22Candidate;
+  while (args.length) {
+    const option = args.shift();
+    const value = args.shift();
+    requireThat(value && !value.startsWith('--'), `Missing value for ${option}`);
+    if (option === '--workspace-root' && !workspaceRoot) workspaceRoot = realpathSync.native(value);
+    else if (option === '--b22-candidate' && !b22Candidate) b22Candidate = value;
+    else fail(`Unexpected option: ${option}`);
   }
+  requireThat(!b22Candidate || (command === 'check' && workspaceRoot), 'B2.2 candidate needs the four-tree check');
   requireThat(command !== 'sync' || workspaceRoot, 'sync requires explicit --workspace-root PATH');
   const projectRoot = realpathSync.native(process.cwd());
   if (workspaceRoot) requireThat(realpathSync.native(resolve(workspaceRoot, 'nuxt')) === projectRoot, '--workspace-root must contain this Nuxt checkout at nuxt/');
   const bytes = sources.map((path) => read(resolve(projectRoot, path), command === 'sync'));
   const spec = JSON.parse(bytes[0]);
   const inventory = validateSpec(spec);
-  const routes = validateRoutes(projectRoot, inventory);
+  let configuredRoutes = [];
+  if (b22Candidate) {
+    const { discoverB22Candidate } = await import('./b22-candidate-nitro.mjs');
+    configuredRoutes = await discoverB22Candidate(projectRoot, b22Candidate);
+  }
+  const routes = validateRoutes(projectRoot, inventory, configuredRoutes);
   // Preflight all destinations before writing anything; never infer or create sibling projects.
   if (workspaceRoot) for (const [project] of copies) requireThat(statSync(resolve(workspaceRoot, project, 'contracts')).isDirectory(), `Missing ${project}/contracts`);
   const manifest = command === 'sync' ? makeManifest(projectRoot, spec, bytes) : JSON.parse(read(resolve(projectRoot, manifestPath)));
@@ -233,4 +250,4 @@ function run() {
   console.log(JSON.stringify({ command, scope: workspaceRoot ? 'workspace' : 'Nuxt-only offline', contractVersion: spec.info.version, sha256: hash(bytes[0]), operations: inventory.operations.size, ...routes, proxyOperations: inventory.proxyOperations, schemaGaps: inventory.schemaGaps, schemasChecked: inventory.schemasChecked }));
 }
 
-try { run(); } catch (error) { console.error(`contracts: ${error.message}`); process.exitCode = 1; }
+try { await run(); } catch (error) { console.error(`contracts: ${error.message}`); process.exitCode = 1; }

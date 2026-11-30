@@ -457,7 +457,7 @@
     ],
     "openapi": {
       "path": "doc/v2.openapi.json",
-      "sha256": "1931058f828fbcce016aed3063410955e12332522a458d9f4f6b61c6d48d8091"
+      "sha256": "51856a55f2faefab095141616120f95b3c979a0fb73ff8d33accdf49ed9cbd61"
     },
     "sources": [
       {

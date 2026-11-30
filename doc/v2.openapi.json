@@ -26054,7 +26054,7 @@
       "post": {
         "summary": "发送频道消息",
         "deprecated": false,
-        "description": "活跃成员发送消息，公告频道仅管理角色可发言。消息、附件和摘要一起提交，提交后广播。正文最多 4000 个 UTF-8 字节，最多 32 个不同附件。 启用 B2.2 后可使用 thread_root_id 或同频道脱敏转发。旧普通回复语义保持。",
+        "description": "活跃成员发送消息，公告频道仅管理角色可发言。消息、附件和摘要一起提交，提交后广播。正文最多 4000 个 UTF-8 字节，最多 32 个不同附件。启用 B2.2 线程写入时可指定 thread_root_id。预留来源字段即使为空也以 40001 拒绝。不可读、已删除或跨话题的线程目标返回 40401。旧普通回复语义保持。",
         "operationId": "createChatMessage",
         "tags": [
           "频道消息"
@@ -26118,6 +26118,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden",
             "description": "权限不足，或账号当前不可发布内容（禁言生效或账号已停用）"
+          },
+          "404": {
+            "$ref": "#/components/responses/B22V2Error404"
           },
           "422": {
             "$ref": "#/components/responses/Unprocessable",
