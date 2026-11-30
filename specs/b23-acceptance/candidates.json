@@ -94,12 +94,13 @@
       "knowledge-readiness": null,
       "knowledge-crud": {
         "branch": "feat/nuxt-b23-knowledge-docs",
-        "head": "095acace9c982a782191c9794e770b1ea1fb5705",
+        "head": "e256b59abac3c154d050b68aecf2622d455c646e",
         "routeDiscovery": {
           "off": 0,
           "docs": 5,
           "on": 8,
-          "producer": "author"
+          "producer": "author",
+          "sourceHead": "095acace9c982a782191c9794e770b1ea1fb5705"
         },
         "pr": 239
       },
@@ -286,14 +287,15 @@
       "runtime": "node",
       "entry": "driver.mjs",
       "files": {
-        "driver.mjs": "06b47e20277ed1d503c16c5158eba26bcea17f8a8f724baa1e68cc98fed10810",
-        "knowledge-cases.mjs": "f1a4afeb9d015a5e808203d07007fa5f8dbbde59e92bf5a808b28bd8d005a16c",
-        "INTEGRATION.md": "ab2b52bf83a36a7aee1dc72751b7f3d7700e9d069c7710ebbcd573bcb0c2c000"
+        "driver.mjs": "a1ef8bc4201ac9da67e5ef8a18016c79a64571a4998decf37571503f8ed9164f",
+        "knowledge-cases.mjs": "7e8079c6dcd111bd2282029b8c7ad04412f1b41aac265e293281c29c7e59bba8",
+        "INTEGRATION.md": "ca12e2bf27954343b23e4a18912f48babd3f9369940990d892bf8244bcdb5331"
       },
       "shared": {
         "../b22-acceptance/drivers/shared/backend-io.mjs": "8996eeac82e0d204aad6ddc22853765901491dd5dad30a44e53f5d66c3901866"
       },
-      "packageSha256": "705d5a08ecc85ed156c8ffb6735e200d590f74b3b7d648d4f6988d75955a0afe"
+      "packageSha256": "ca198488623d440a4bdfdfb662f3dfc20afa87e410f5b74655f46f42572f7905",
+      "registrationSha256": "b2a790e77f538702ba80fa39e45e89fd315840e1ed34b3f15c21939a6f0ea40a"
     },
     "translation": {
       "runtime": "node",

@@ -5,7 +5,7 @@ import { isAbsolute, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual as same, promisify } from 'node:util';
 import { Observer, Blocked, need } from '../../../b22-acceptance/drivers/shared/backend-io.mjs';
-import { businessCode, cases, witnessSteps } from './knowledge-cases.mjs';
+import { businessCode, cases, qualifiedWitnessValue, witnessSteps } from './knowledge-cases.mjs';
 
 const stacks = new Set(['nuxt', 'go', 'rust']);
 const token = /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$/;
@@ -74,13 +74,15 @@ class Trial {
       this.request.trial, {flag:'wx', mode:0o600});
   }
 
-  async http(step, method, path, actor, body, endpoint = this.producer) {
+  async http(step, method, path, actor, body, endpoint = this.producer, requestId = randomUUID()) {
     need(safeLabel.test(step), 'invalid operation label');
     if (actor !== null) await this.io.owner(actor, endpoint);
     const result = await this.io.http(method, path, actor, body, endpoint,
-      {id:randomUUID(), step:'b23-' + this.request.trial + '-' + step});
+      {id:requestId, step:'b23-' + this.request.trial + '-' + step});
+    const {start, end} = this.log[result.phase];
     this.audit.push({step, requestId:result.id, instanceReceipt:endpoint.instanceReceipt,
-      status:result.status, code:businessCode(result)});
+      status:result.status, code:businessCode(result), startedAt:new Date(start).toISOString(),
+      finishedAt:new Date(end).toISOString()});
     return result;
   }
 
@@ -109,7 +111,11 @@ class Trial {
     try {
       // execFile has no stdin input option. The controller receives structured
       // stdin through the child stream, without passing fixture fields in argv.
-      const child = exec(config.executable, [], {encoding:'utf8', timeout:30000, maxBuffer:65536, windowsHide:true});
+      const fixtureCredentials = new Set(Object.values(this.fixture.actors ?? {})
+        .map(actor => actor?.tokenEnv).filter(name => typeof name === 'string').map(name => name.toUpperCase()));
+      const env = Object.fromEntries(Object.entries(process.env)
+        .filter(([key]) => !fixtureCredentials.has(key.toUpperCase())));
+      const child = exec(config.executable, [], {env, encoding:'utf8', timeout:30000, maxBuffer:65536, windowsHide:true});
       child.child.stdin.on('error', () => {});
       child.child.stdin.end(JSON.stringify({binding, phase, issuedAt, lease:this.fixture.lease, input,
         requests:this.audit}));
@@ -176,10 +182,12 @@ class Trial {
       const families = witnessSteps[key] ?? [];
       const covered = Array.isArray(linked) && families.length > 0 && families.every(family => {
         const hits = this.audit.filter(entry => family.endsWith('-') ? entry.step.startsWith(family) : entry.step === family);
-        return hits.length > 0 && hits.every(entry => linked.includes(entry.requestId));
+        return hits.length > 0 && hits.every(entry => linked.includes(entry.requestId) &&
+          (!proof.facts?.[key] || (start <= Date.parse(entry.startedAt) && Date.parse(entry.finishedAt) <= end)));
       });
       if (covered && linked.every(id => proof.requestIds.includes(id))) {
-        values[key] = value;
+        const qualified = qualifiedWitnessValue(key, value, proof.facts?.[key], this.details, this.audit);
+        if (qualified !== undefined) values[key] = qualified;
       }
     }
     return {...proof, values};
@@ -194,10 +202,16 @@ try {
   trial.claim();
   const def = cases.get(request.case);
   try {
-    await def.run(trial);
-  } catch (error) {
-    if (error instanceof Invariant) trial.record(def.httpKey, false);
-    else trial.details.incomplete = true;
+    for (const operation of [def, def.additional]) {
+      if (!operation || (operation === def.additional &&
+          !request.measurements.some(row => row.source === 'http' && row.key === operation.httpKey))) continue;
+      try {
+        await operation.run(trial);
+      } catch (error) {
+        if (error instanceof Invariant) trial.record(operation.httpKey, false);
+        else trial.details.incomplete = true;
+      }
+    }
   } finally {
     if (trial.controllerStarted) {
       try { await trial.control('release'); }

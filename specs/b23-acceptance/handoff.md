@@ -9,8 +9,8 @@
 | POST `/api/v2/ai/posts/{id}/summarize` | Nuxt #228、Go #226、Rust #227 | 最终 SHA、独立评审、JSON/SSE 和 source/audit 对拍 |
 | POST `/api/v2/ai/chat/channels/{id}/digest` | Nuxt #232、Go #231、Rust #229 | 最终 SHA 与 B2.2 的获权窗口、FF6、同线程授权/时基的接线证明 |
 | POST `/api/v2/ai/translate` | Nuxt #224、Go #225、Rust #223 | 精确候选回读、R3 字节边界和同 Redis 跨端证据 |
-| GET、POST `/api/v2/groups/{id}/knowledge-docs` | #230 DDL/目录、Rust #233 与 Go #236 readiness，Nuxt `095acace`、Rust #234/#235 与 Go #237 管理实现 | Nuxt 群锁后会话复查意见、三端所有者权限评审 |
-| GET、PATCH、DELETE `/api/v2/groups/{id}/knowledge-docs/{doc_id}` | Nuxt `095acace`、Rust #235 和 Go #237 管理实现 | 三端 CAS、移交、直接全文访问边界和缓存 bypass |
+| GET、POST `/api/v2/groups/{id}/knowledge-docs` | #230 DDL/目录、Rust #233 与 Go #236 readiness，Nuxt #239 `e256b59a`、Rust #234/#235 与 Go #237 管理实现 | 三端群主现权与真实缓存对照 |
+| GET、PATCH、DELETE `/api/v2/groups/{id}/knowledge-docs/{doc_id}` | Nuxt #239 `e256b59a`、Rust #235 和 Go #237 管理实现 | 三端 CAS、移交、直接全文访问边界和缓存 bypass |
 
 同群问答、引用和历史复用既有入口及各端权威的旧交付路径。候选测试必须验证该入口的群文档能力接线、现权限定及旧协议兼容，同群问答本身不增加第九条路由。只有 3 个生成、5 个管理操作的最终三端制品及评审收齐，才登记完整候选。已存在的翻译单开/三生成阶段可作为现场对照，不能代表最终 233。
 
@@ -43,7 +43,7 @@ python3 "$BATCH" --plan
 python3 "$BATCH" --preflight --authority "$AUTHORITY" --migration "$MIGRATION" --formal "$FORMAL" --trees "$CANDIDATES"
 ```
 
-离线预检已核对 #222、#230 和四个旧版本正式树，rollout 已可按哈希分派。三个最终候选、原作者驱动和现场信源见 `candidates.json`。草稿模式只运行离线计划和预检。最终冻结后由独立服务器统一执行：
+离线预检已核对 #222、#230 和四个旧版本正式树，五组驱动已可按哈希分派。最终候选和现场信源仍待固定。草稿模式只运行离线计划和预检。最终冻结后由独立服务器统一执行：
 
 ```bash
 python3 "$BATCH" --execute --authority "$AUTHORITY" --migration "$MIGRATION" \

@@ -20,13 +20,13 @@
 | 场景 | 私有 fixture 字段 |
 | --- | --- |
 | knowledge-doc-owner-crud | `groupId,otherDocId,missingDocId,unusedBeforeId`。本群为私密群，owner/member/admin/outsider/successor 分属五个实际账号。successor 可转让且原 owner 仍是成员。otherDocId 在另一群，missingDocId 与分页上界在本群均不存在。 |
-| knowledge-doc-transfer-and-cas | `casGroup,deleteGroup,transferFirstGroup,patchFirstGroup,maxGroup,maxDocId`。五群互异且生产者、消费者真正共享隔离库。owner 和 successor 对应同一身份，具备五群明确角色。maxDocId 是 DBA 独立准备的受支持最大 revision 文档。 |
+| knowledge-doc-transfer-and-cas | `casGroup,deleteGroup,transferFirstGroup,patchFirstGroup,maxGroup,maxDocId`。五群互异且生产者、消费者真正共享隔离库。owner 和 successor 各自可跨栈使用，具备五群明确角色。maxDocId 是 DBA 独立准备的受支持最大 revision 文档。群锁对照另要求 `groupLock.revoked` 和 `groupLock.active`，每组含 `{groupId,docId,revision,actor}`，两个测试群与原五群互异，两个 actor 是各自有效独立群主，账号和会话与原 owner、successor 全部相异。 |
 | knowledge-doc-search-scope-and-label | `groupId,otherGroupId,termId,legacyGroupPostId,legacy`。owner 拥有两个群，member 与 otherMember 各在对应群，departed 已退出主群。两个文档由试次真实创建并共享问题，合成模型/索引让正确群的文档可命中，公开 platform terms 独立可引用。legacy 独立别名的旧能力仍能引用现有群帖。 |
 | knowledge-doc-index-stale-and-fallback | `groupId,otherGroupId,legacyGroupPostId,legacy`。owner、member、revokingMember、otherMember 四个不同账号。后续由原群管理入口撤销 revokingMember。实际模型夹具须返回可识别的受控答案、引用与原历史依赖。与主要试次用同库，另一群须能独立触发错误 scope 对照。 |
 
 ## 独立阶段控制与见证
 
-索引两项使用 `knowledgeDocs.controller.{executable,sha256}`，由现场部署方固定受保护的绝对可执行文件。每次 stdin 一个 JSON，字段为原始 `binding`、`phase`、`issuedAt`、`lease`、业务 `input` 和已发起的 `requests`。stdout 原样回显 binding、phase、lease，并返回 `status="ready",receipt,observedAt`。证据应关联真实索引、模型准入和业务提交，observedAt 处于本次请求执行期。错误或缺失阻塞后续阶段，已记录的操作保留。最后由 `release` 尝试恢复现场控制，提供者也应在连接中止时清理遗留控制状态。
+索引两项和 CAS 群锁对照使用 `knowledgeDocs.controller.{executable,sha256}`，由现场部署方固定受保护的绝对可执行文件。每次 stdin 一个 JSON，字段为原始 `binding`、`phase`、`issuedAt`、`lease`、业务 `input` 和已完成的 `requests`。stdout 原样回显 binding、phase、lease，并返回 `status="ready",receipt,observedAt`。证据应关联真实索引、模型准入或 Oracle 业务提交，observedAt 处于本次请求执行期。错误或缺失阻塞后续阶段，已记录的操作保留。最后由 `release` 尝试恢复现场控制，提供者也应在连接中止时清理遗留控制状态。
 
 控制器按下表等待事实或在隔离索引上运行已授权故障。测试驱动业务写入只用公开业务路由。控制器不会收到模型密钥、用户口令或由 runner 提供的预期答案。
 
@@ -38,26 +38,49 @@
 | wrong-group-and-old-capability | 保留 A 旧版本，给另一群真实索引准备同 ID 异群候选并确认老能力只接受旧种类。 |
 | index-unavailable / confirm-revoke-before-read | 索引故障真实可观测，禁用窗口内的群内回退依然走真实服务。DBA 确认成员撤权提交先于旧历史和后续问答。 |
 | delay-index-removal / release | 退出宕机状态后实际保留已删文档的旧索引候选，供重读。随后解除隔离故障和索引屏障。 |
+| group-lock-{revoked,active}-arm | 验证 lease 对应预置的隔离群、文档、版本和 actor 实际有效会话，在 Oracle 同一库中持有该群行锁；回执关联 `input.requestId`。 |
+| group-lock-{revoked,active}-finish | 通过 Oracle 锁等待见证确证消费端的指定 PATCH 已排队。revoked 分支在排队之后经独立连接提交该会话撤销或轮换，再由持锁方提交群解散。active 分支保留原会话且由持锁方提交群解散。回执关联 arm、实际等待请求及下面的 `order`。 |
 
 见证文件为 `<trial>.<source>.json`，包含 `request` 原始封套、`binding,trial,complete,receipt,observer,startedAt,finishedAt,requestIds,values,valueRequests`。时间窗从 openedAt 起，finishedAt 不得晚于消费时刻。每个 key 的 `valueRequests[key]` 覆盖代码 `witnessSteps` 中的每项实际业务请求族。HTTP 用 `X-Request-ID` 和既有 `X-B12-Step=b23-<trial>-<step>` 对齐。模型和索引用隔离标记及阶段回执关联请求，部署观察方负责确证真实接收和完整窗口。部分证据按键保留。见证 source 的 `values` 只能由独立提供者根据实际日志、Oracle 或索引写入。
+
+群锁工装只接受一次性隔离样本。驱动先真实读回两组有效群主的文档，再将已编号 PATCH 发往消费栈，同时启动 finish。编排必须在共享 HTTP 的 7 秒实际上限内完成。finish 回 `requestId` 和 `order`，其 `held,waiting,authChanged,dissolvedCommitted,waiterResumed` 为同一有序观察流中的事件序号，按所列顺序递增。失效组的 `authChangeKind` 为 `revoked` 或 `rotated`，有效组的 `authChanged` 和 `authChangeKind` 均为 null。`activeAtWait` 两组均为 true，`activeAtResume` 仅有效组为 true。有效的前置观察和两组完整 HTTP 结果分别验证 `40101`、`40401`。release 必须按 lease 清理失败时仍持有的连接和锁。超时后的样本由现场回读后重新分配。
+
+下列独立来源键仍按原封套给 `values[key]`，并附 `facts[key]`。其见证窗口须覆盖所有关联请求：
+
+- 群锁的 control 和 db-audit 事实分别为 `{revoked,active}`。每组含 `requestId,armReceipt,finishReceipt`；control 另附独立 Oracle/控制证据的 `order`。db-audit 另附 `documentDmlWindowComplete:true,documentDmlCount`，以完整业务请求窗口及锁事件对齐。按两个被拒文档业务请求关联 DML，统计实际文档写入尝试（含回滚），排除控制器自己的会话修改、群解散与准备数据。任何正计数形成实际不符。
+- CRUD 的 cache 和 Oracle 事实均附 `singleBackendConfirmed,redisCacheEnabled,cacheableControlConfirmedHit,previousOwnerReadBeforeTransfer,transferCommittedBeforeReadback` 为 true，并提供实际观测的 `formerOwnerReadCheckedOracle,successorReadCheckedOracle` 布尔值。缓存启用证明来自同一部署实例及同窗的可缓存对照读真实命中；Oracle 观察须分别关联实际旧群主暖读、移交提交、原群主和新群主读回时查询的当前群状态、群主和成员。cache 再给 `serverResponseCacheBypassed,oracleQueryCacheBypassed`，由独立服务缓存和 Oracle 查询缓存探针捕捉。缓存启用或命中对照、暖读和移交依据不全时按缺证处理；有效窗口观察到未查询 Oracle 或走缓存则形成不符。
+- 真实索引的发布、正常检索与水合三项在 `facts[key].phaseReceipts` 关联 `scope-index-and-model-ready` 回执。回退项关联 `index-unavailable` 和 `confirm-revoke-before-read`，并须证明 `realClientIndexUnavailableDuringFallback:true`。每个独立来源证实下表布尔字段。具备完整观察且实际不符时给 false，缺少探针、发布回执或实际绑定时省略该键。
+
+| 键 | 所需布尔事实及独立来源 |
+| --- | --- |
+| index.approvedEmbeddingAndPublicationMatchGroupAndRevision | `approvedServerEmbeddingObserved,bothPublicationsMatchOracleGroupDocumentRevisionAndVersion`。共用索引服务的实际嵌入出网、模型准入与收件记录关联两份真实创建，分别查询真实入索引后的 group/doc/revision/version；控制入口带两份实际写回版本及长度帧摘要供关联。原 model 键另证明问答实际收到合规文本。 |
+| index.groupAndCapabilityScopeBeforeRanking | `clientQueriesReachedRealIndex,clientGroupAndCapabilityMatchedBeforeRanking`。实际 Nuxt/Go/Rust 客户端请求及共用服务的索引轨迹，对齐站点绑定，分别观察正向群、另一群、公开/个人及旧能力。记录实际客户端、索引服务实例及启用能力。 |
+| oracle.indexedCandidatesHydrateAgainstCurrentOracle | `clientCandidatesCorrelatedToOracleHydration,hydratedCurrentGroupDocumentRevisionAndMembership`。独立 Oracle 采集将有索引时进入客户端的候选与实际 SQL 及同试次两群问答关联，核当前 group/doc/revision、成员及可见性。 |
+| oracle.noIndexFallbackUsesCurrentExactGroup | `oracleFallbackReadCurrentDocumentAndMembership,fallbackStayedWithinExactGroup,revokedFallbackAndOldHistoryExcluded`。关联客户端实际不可用窗口与独立 Oracle 读取。证明回退查当前版本和成员状态，另一群取不到原群文档，已撤权的新请求和旧历史不再暴露内容。 |
 
 ## 逐测量覆盖
 
 | 向量 | 来源与键 | 实际观测与缺项 |
 | --- | --- | --- |
 | owner CRUD | http.ownerOnlyStableListAndUniformCrossGroup404 | 五管理路由、当前 owner 与四类权限对照、温读后真实移交、跨群和不存在错误完全一致、limit+1 稳定分页、纯文本边界及列表响应无全文字段。 |
-| owner CRUD | oracle.currentOwnerAndGroupCheckedOnEveryRead | Oracle/事务见证核列表、详情和断言相关读的实时群与成员。HTTP 权限结果不填此键。 |
+| owner CRUD | oracle.currentOwnerAndGroupCheckedOnEveryRead | Oracle/事务见证核列表、详情和断言相关读的实时群与成员。在实际启用且可命中的缓存实例上，核暖读移交后原群主和新群主均读 Oracle 现权。 |
 | owner CRUD | db-audit.invalidWriteHasNoBusinessDml | 真实无效 POST/PATCH/DELETE 关联零业务 DML。会话触达单列。 |
-| owner CRUD | cache.warmSideServerAndOracleCachesBypassed | 读侧实际缓存探针，涵盖暖后移交的服务和 Oracle 查询缓存。HTTP 私有头单独观测。 |
+| owner CRUD | cache.warmSideServerAndOracleCachesBypassed | 读侧实际缓存探针，要求缓存启用并有命中对照，暖读移交后分别核服务响应缓存和 Oracle 查询缓存旁路及 Oracle 现权。HTTP 私有头单独观测。 |
 | transfer / CAS | http.casTransferOrderingMaxRevisionAndDeleteCodes | 两栈并发同版本 PATCH，判一胜一 409。两种 PATCH/DELETE 顺序、移交前后权限及版本、上限 PATCH 拒绝和匹配 DELETE、读回及试次内身份不复用。 |
 | transfer / CAS | oracle.committedStateLockOrderVersionsAndNoIdReuse | 另核群、成员、文档锁顺序、CAS 实际提交、最大版本和序列全局不复用。 |
 | transfer / CAS | control.bothTransferAndPatchDeleteCommitOrders | 独立对拍两个方向的提交先后与同版本冲突。驱动只安排真实请求与因果顺序。 |
+| transfer / CAS | http.groupLockWaitUsesSessionBeforeGroupState | 原六个有向试次各发两次真实 PATCH。排队后会话失效且群解散为 40101，有效会话且群解散为 40401。 |
+| transfer / CAS | control.groupLockWaitRevocationAndDissolutionOrdered | 已绑定两组实际 Oracle 等锁、会话状态、解散提交和请求恢复时序。 |
+| transfer / CAS | db-audit.groupLockRejectedWritesAreZero | 两组独立完整窗口内的文档业务 DML 各为零。 |
 | search scope | http.sameGroupQaOnlyWithDistinctCitationsAndNoMemberFullText | 同问句分群引用，核 group/doc/revision/version 及长度帧摘要。platform term 使用既有独立类型。公开、个人、已退成员和旧能力均无群文档引用。普通成员管理列表/详情拒绝，原问答和历史正常。 |
+| search scope | index.approvedEmbeddingAndPublicationMatchGroupAndRevision | 实际服务端嵌入与两群索引发布分别关联原始写入和版本。 |
 | search scope | index.groupAndCapabilityScopeBeforeRanking | 实际候选在排名前记录群和能力过滤，观察同问句两个命名空间。 |
 | search scope | oracle.liveMembershipIdentityAndScope | 正负问答、历史及管理读的实时成员、身份和 group 证明。 |
+| search scope | oracle.indexedCandidatesHydrateAgainstCurrentOracle | 两组实际索引候选与 Oracle 水合请求相连，核当前文档与成员。 |
 | search scope | model.onlyApprovedSameGroupSelectedText | 合成接收端和出网审计核实际被选文本、真实目的地、未许可 scope 零传输和旧能力。 |
 | stale / fallback | http.scopedFallbackHistoryAndSaveReceiptSeparate | A→B→A、保存回执独立、stale/wrong-group/删后引用和历史遮挡、索引宕机对照、旧能力群帖仍可引用、真实撤权后历史和问答失见。 |
 | stale / fallback | oracle.staleDeletedWrongGroupAndAbaRejected | 独立即时核 Oracle 版本、已删、错误群、会话依赖和 ABA 拒绝。 |
+| stale / fallback | oracle.noIndexFallbackUsesCurrentExactGroup | 索引实不可用时核 Oracle 当前群、成员和版本；同试次另证异群与撤权路径。 |
 | stale / fallback | index.controlledLagFaultAndLegacyPreRankFilter | 真实索引候选、故障窗口、延迟刨除、旧读者排名前隔离。 |
 | stale / fallback | control.crossStackEditRevokeAndDelayedIndexOrder | 对拍 B 提交、回退、ABA、撤权和删除/索引迟到顺序。 |
 

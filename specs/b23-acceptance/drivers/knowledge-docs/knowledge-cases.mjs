@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual as same } from 'node:util';
 
 const MAX = 999999999999999;
@@ -214,6 +214,74 @@ async function cas(ctx) {
   ctx.record('casTransferOrderingMaxRevisionAndDeleteCodes',true);
 }
 
+const groupLockHttpKey = 'groupLockWaitUsesSessionBeforeGroupState';
+const groupLockControlKey = 'groupLockWaitRevocationAndDissolutionOrdered';
+const groupLockAuditKey = 'groupLockRejectedWritesAreZero';
+const lockModes = ['revoked','active'];
+const lockStep = (mode, action) => 'group-lock-' + mode + '-' + action;
+
+function groupLockOrder(order, mode) {
+  const sequence = [order?.held, order?.waiting];
+  if (mode === 'revoked') sequence.push(order?.authChanged);
+  sequence.push(order?.dissolvedCommitted, order?.waiterResumed);
+  if (!sequence.every(Number.isSafeInteger) || typeof order?.activeAtWait !== 'boolean' ||
+      typeof order?.activeAtResume !== 'boolean' ||
+      (mode === 'active' && order?.authChanged !== null) ||
+      ![null,'revoked','rotated'].includes(order?.authChangeKind)) return undefined;
+  return sequence[0] >= 0 && sequence.every((event, i) => i === 0 || sequence[i-1] < event) &&
+    order.activeAtWait && order.activeAtResume === (mode === 'active') &&
+    (order.authChangeKind === null) === (mode === 'active');
+}
+
+async function groupLockWait(ctx) {
+  const f = ctx.fixture;
+  const controls = lockModes.map(mode => f.groupLock?.[mode]);
+  const existingGroups = [f.casGroup,f.deleteGroup,f.transferFirstGroup,f.patchFirstGroup,f.maxGroup];
+  ctx.need(controls.every(row => row && [row.groupId,row.docId,row.revision].every(id) &&
+    typeof row.actor === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(row.actor)) &&
+    new Set([...existingGroups, ...controls.map(row => row.groupId)]).size === existingGroups.length + 2 &&
+    controls[0].docId !== controls[1].docId, 'two separate group-lock document fixtures required');
+  const identities = [...controls.map(row => row.actor), 'owner', 'successor'].map(actor => ctx.io.actor(actor));
+  ctx.need(new Set(identities.map(actor => actor.userId)).size === identities.length &&
+    new Set(identities.map(actor => actor.token)).size === identities.length, 'isolated lock-control identities required');
+  const site = ctx.consumer;
+  for (const [index, mode] of lockModes.entries()) {
+    const row = controls[index];
+    const baseline = await get(ctx,site,row.groupId,row.docId,row.actor,lockStep(mode,'baseline'));
+    ctx.need(document(baseline,row.groupId,row.docId,row.revision), 'live owner and revision required before lock control');
+  }
+  let completed = 0;
+  for (const [index, mode] of lockModes.entries()) {
+    const {groupId,docId,revision,actor} = controls[index];
+    const step = lockStep(mode,'write');
+    const input = {mode,groupId,docId,revision,userId:identities[index].userId,
+      instanceReceipt:site.instanceReceipt,requestId:randomUUID(),step:'b23-' + ctx.request.trial + '-' + step};
+    try {
+      const arm = await ctx.control(lockStep(mode,'arm'),input);
+      ctx.need(arm.requestId === input.requestId,'lock arm receipt did not bind the queued request');
+      const [http, finish] = await Promise.allSettled([
+        ctx.http(step,'PATCH',doc(groupId,docId),actor,{revision,title:marker(ctx,step)},site,input.requestId),
+        ctx.control(lockStep(mode,'finish'),{...input,armReceipt:arm.receipt})
+      ]);
+      ctx.need(finish.status === 'fulfilled' && finish.value.requestId === input.requestId &&
+        groupLockOrder(finish.value.order, mode) === true, 'confirmed group-lock and session order required');
+      ctx.need(http.status === 'fulfilled' && http.value.id === input.requestId,'queued HTTP response unavailable');
+      if (!managementError(http.value,mode === 'revoked' ? 401 : 404,itemTemplate)) {
+        ctx.record(groupLockHttpKey,false);
+      }
+      completed++;
+    } catch {
+      ctx.details[lockStep(mode,'incomplete')] = true;
+      // The controller can retain an Oracle row lock after a failed phase.
+      // Release the entire trial before any further destructive fixture step.
+      break;
+    }
+  }
+  if (completed === lockModes.length && ctx.values[groupLockHttpKey] !== false) {
+    ctx.record(groupLockHttpKey,true);
+  }
+}
+
 function version(row) {
   const hash = createHash('sha256');
   for (const item of ['neko-group-knowledge-doc-v1',row.group_id,row.doc_id,row.revision,row.title,row.content]) {
@@ -301,7 +369,8 @@ async function scope(ctx) {
   const otherRow = await createDoc(ctx,site,f.otherGroupId,'scope-create-other',
     {title:question,content:question + ' foreign'});
   await ctx.control('scope-index-and-model-ready',{groupId:f.groupId,otherGroupId:f.otherGroupId,
-    docId:row.doc_id, otherDocId:otherRow.doc_id, revision:row.revision, query:question,
+    docId:row.doc_id, otherDocId:otherRow.doc_id, revision:row.revision, otherRevision:otherRow.revision,
+    version:version(row), otherVersion:version(otherRow), query:question,
     legacyGroupPostId:f.legacyGroupPostId, candidate:site.instanceReceipt, legacy:legacy.instanceReceipt});
   const positive = await ask(ctx,site,'member','group',f.groupId,'same-group',question);
   selected(ctx,positive,row,'same-group current member resolves exact document kind and version');
@@ -398,16 +467,80 @@ async function stale(ctx) {
 
 export const cases = new Map([
   ['knowledge-doc-owner-crud',{arity:1,run:crud,httpKey:'ownerOnlyStableListAndUniformCrossGroup404'}],
-  ['knowledge-doc-transfer-and-cas',{arity:2,run:cas,httpKey:'casTransferOrderingMaxRevisionAndDeleteCodes'}],
+  ['knowledge-doc-transfer-and-cas',{arity:2,run:cas,httpKey:'casTransferOrderingMaxRevisionAndDeleteCodes',
+    additional:{run:groupLockWait,httpKey:groupLockHttpKey}}],
   ['knowledge-doc-search-scope-and-label',{arity:1,run:scope,httpKey:'sameGroupQaOnlyWithDistinctCitationsAndNoMemberFullText'}],
   ['knowledge-doc-index-stale-and-fallback',{arity:2,run:stale,httpKey:'scopedFallbackHistoryAndSaveReceiptSeparate'}]
 ]);
+
+const indexWitness = new Map([
+  ['approvedEmbeddingAndPublicationMatchGroupAndRevision',{
+    phases:['scope-index-and-model-ready'],
+    observed:['approvedServerEmbeddingObserved','bothPublicationsMatchOracleGroupDocumentRevisionAndVersion']
+  }],
+  ['groupAndCapabilityScopeBeforeRanking',{
+    phases:['scope-index-and-model-ready'],
+    observed:['clientQueriesReachedRealIndex','clientGroupAndCapabilityMatchedBeforeRanking']
+  }],
+  ['indexedCandidatesHydrateAgainstCurrentOracle',{
+    phases:['scope-index-and-model-ready'],
+    observed:['clientCandidatesCorrelatedToOracleHydration','hydratedCurrentGroupDocumentRevisionAndMembership']
+  }],
+  ['noIndexFallbackUsesCurrentExactGroup',{
+    phases:['index-unavailable','confirm-revoke-before-read'],
+    required:['realClientIndexUnavailableDuringFallback'],
+    observed:['oracleFallbackReadCurrentDocumentAndMembership','fallbackStayedWithinExactGroup',
+      'revokedFallbackAndOldHistoryExcluded']
+  }]
+]);
+
+export function qualifiedWitnessValue(key, value, facts, details, audit) {
+  if (key === 'warmSideServerAndOracleCachesBypassed' || key === 'currentOwnerAndGroupCheckedOnEveryRead') {
+    if (facts?.singleBackendConfirmed !== true || facts?.redisCacheEnabled !== true ||
+        facts?.cacheableControlConfirmedHit !== true || facts?.previousOwnerReadBeforeTransfer !== true ||
+        facts?.transferCommittedBeforeReadback !== true) return undefined;
+    const observations = [facts.formerOwnerReadCheckedOracle, facts.successorReadCheckedOracle];
+    if (key === 'warmSideServerAndOracleCachesBypassed') {
+      observations.push(facts.serverResponseCacheBypassed, facts.oracleQueryCacheBypassed);
+    }
+    if (typeof value !== 'boolean' || !observations.every(result => typeof result === 'boolean')) return undefined;
+    return value && observations.every(Boolean);
+  }
+  if (key === groupLockControlKey || key === groupLockAuditKey) {
+    if (typeof value !== 'boolean') return undefined;
+    const observations = lockModes.map(mode => {
+      const item = facts?.[mode];
+      const write = audit.find(entry => entry.step === lockStep(mode,'write'));
+      if (!write || !item || item.requestId !== write.requestId ||
+          !Object.hasOwn(details,lockStep(mode,'arm')) || item.armReceipt !== details[lockStep(mode,'arm')] ||
+          !Object.hasOwn(details,lockStep(mode,'finish')) || item.finishReceipt !== details[lockStep(mode,'finish')]) {
+        return undefined;
+      }
+      if (key === groupLockControlKey) return groupLockOrder(item.order,mode);
+      if (item.documentDmlWindowComplete !== true || !Number.isSafeInteger(item.documentDmlCount) ||
+          item.documentDmlCount < 0) return undefined;
+      return item.documentDmlCount === 0;
+    });
+    if (observations.some(result => result === undefined)) return undefined;
+    return value && observations.every(Boolean);
+  }
+  const indexCheck = indexWitness.get(key);
+  if (indexCheck) {
+    if (typeof value !== 'boolean' || !indexCheck.phases.every(phase =>
+      Object.hasOwn(details,phase) && facts?.phaseReceipts?.[phase] === details[phase]) ||
+      !(indexCheck.required ?? []).every(fact => facts?.[fact] === true)) return undefined;
+    const observations = indexCheck.observed.map(fact => facts?.[fact]);
+    if (!observations.every(result => typeof result === 'boolean')) return undefined;
+    return value && observations.every(Boolean);
+  }
+  return value;
+}
 
 // A collector must bind every completed operation in each named family.
 // Prefixes denote sets, such as all malformed creates in this trial.
 export const witnessSteps = {
   currentOwnerAndGroupCheckedOnEveryRead:['list-limit-','detail-','cross-GET','missing-GET','read-deleted',
-    'warm-existing-owner','former-owner-warm-read','successor-read'],
+    'warm-existing-owner','crud-transfer','former-owner-warm-read','successor-read'],
   invalidWriteHasNoBusinessDml:['invalid-create-','invalid-patch-','invalid-delete-revision'],
   warmSideServerAndOracleCachesBypassed:['list-limit-','warm-existing-owner','crud-transfer','former-owner-warm-read','successor-read'],
   committedStateLockOrderVersionsAndNoIdReuse:['cas-contender-','cas-winner-read','stale-delete','delete-first-',
@@ -415,8 +548,14 @@ export const witnessSteps = {
     'transfer-after-patch','read-after-move','patch-max-revision','delete-max-revision','create-after-max-delete'],
   bothTransferAndPatchDeleteCommitOrders:['cas-contender-','stale-delete','delete-first-delete','delete-first-late-patch',
     'transfer-first','old-owner-stale-patch','patch-before-transfer','transfer-after-patch'],
+  [groupLockControlKey]:lockModes.flatMap(mode => [lockStep(mode,'baseline'),lockStep(mode,'write')]),
+  [groupLockAuditKey]:lockModes.flatMap(mode => [lockStep(mode,'baseline'),lockStep(mode,'write')]),
+  approvedEmbeddingAndPublicationMatchGroupAndRevision:['scope-create','scope-create-other',
+    'same-group-generate','scope-other-group-generate'],
   groupAndCapabilityScopeBeforeRanking:['same-group-generate','scope-other-group-generate','scope-public-generate',
     'scope-personal-generate','scope-old-capability-generate'],
+  indexedCandidatesHydrateAgainstCurrentOracle:['same-group-generate','scope-other-group-generate',
+    'active-member-history','member-browse','other-group-cannot-browse'],
   liveMembershipIdentityAndScope:['same-group-generate','active-member-history','scope-other-group-generate',
     'scope-departed-conversation','member-browse','other-group-cannot-browse'],
   onlyApprovedSameGroupSelectedText:['same-group-generate','scope-other-group-generate','scope-public-generate',
@@ -424,6 +563,8 @@ export const witnessSteps = {
   staleDeletedWrongGroupAndAbaRejected:['patch-a-to-b','ask-stale-a-generate','old-history-after-b','patch-b-to-a',
     'same-doc-id-wrong-group-generate','old-history-after-aba','member-revoke','revoked-existing-history',
     'remove-while-delayed','deleted-candidate-generate','fallback-history-after-delete'],
+  noIndexFallbackUsesCurrentExactGroup:['patch-b-to-a','index-down-valid-fallback-generate',
+    'index-down-foreign-generate','member-revoke','revoked-existing-history','revoked-fallback-conversation'],
   controlledLagFaultAndLegacyPreRankFilter:['ask-stale-a-generate','legacy-pre-rank-generate',
     'index-down-valid-fallback-generate','index-down-foreign-generate','deleted-candidate-generate'],
   crossStackEditRevokeAndDelayedIndexOrder:['patch-a-to-b','ask-stale-a-generate','patch-b-to-a','member-revoke',
