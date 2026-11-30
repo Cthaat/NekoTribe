@@ -39,8 +39,11 @@ pub(super) fn enabled() -> bool {
 }
 
 pub(super) fn valid_namespace(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 128
+    value.len() <= 64
+        && value
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
         && value
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))

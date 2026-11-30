@@ -6,13 +6,15 @@ use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use tokio::sync::OnceCell;
 
-use super::translation_binding::valid_namespace;
+use super::{translation_binding::valid_namespace, translation_links};
+use crate::auth::login::js_trim;
 
 const DOMAIN: &str = "neko-ai-translation-v1";
 const PREFIX: &str = "neko:ai:translate:v1:";
 const TEMPLATE_VERSION: &str = "1";
 const TTL_SECONDS: u32 = 120;
 pub(super) const MAX_OUTPUT_BYTES: usize = 16384;
+const MAX_CACHE_JSON: usize = MAX_OUTPUT_BYTES * 6 + 32;
 
 #[derive(Clone)]
 pub(super) struct Cache {
@@ -31,7 +33,14 @@ struct Entry<'a> {
 }
 
 pub(super) fn valid_output(text: &str) -> bool {
-    text.len() <= MAX_OUTPUT_BYTES && !text.trim().is_empty()
+    text.len() <= MAX_OUTPUT_BYTES && !js_trim(text).is_empty()
+}
+
+fn valid_generation(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 15
+        && !value.starts_with('0')
+        && value.bytes().all(|b| b.is_ascii_digit())
 }
 
 impl Cache {
@@ -42,12 +51,10 @@ impl Cache {
             &mut secret,
         )
         .ok()?;
-        let generation = std::env::var("NEKOTRIBE_B23_TRANSLATE_CACHE_KEY_GENERATION")
-            .ok()?
-            .parse::<u64>()
-            .ok()
-            .filter(|value| *value > 0)?
-            .to_string();
+        let generation = std::env::var("NEKOTRIBE_B23_TRANSLATE_CACHE_KEY_GENERATION").ok()?;
+        if !valid_generation(&generation) {
+            return None;
+        }
         let deployment = std::env::var("NEKOTRIBE_B23_TRANSLATE_CACHE_DEPLOYMENT").ok()?;
         if !valid_namespace(&deployment) {
             return None;
@@ -87,13 +94,18 @@ impl Cache {
         )
     }
 
-    pub async fn get(&self, key: &str) -> Option<String> {
-        let raw: Vec<u8> = self.run(redis::cmd("GET").arg(key)).await?;
-        if raw.len() > MAX_OUTPUT_BYTES * 6 + 64 {
+    pub async fn get(&self, key: &str, original: &str) -> Option<String> {
+        let raw: Vec<u8> = self
+            .run(redis::cmd("GETRANGE").arg(key).arg(0).arg(MAX_CACHE_JSON))
+            .await?;
+        if raw.len() > MAX_CACHE_JSON {
             return None;
         }
         let entry: Entry<'_> = serde_json::from_slice(&raw).ok()?;
-        (entry.version == 1 && valid_output(&entry.text)).then(|| entry.text.into_owned())
+        (entry.version == 1
+            && valid_output(&entry.text)
+            && translation_links::permits(original, &entry.text))
+        .then(|| entry.text.into_owned())
     }
 
     pub async fn insert(&self, key: &str, text: &str) {
