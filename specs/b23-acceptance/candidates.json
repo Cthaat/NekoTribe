@@ -179,7 +179,34 @@
         "head": "4d23d93e1f2d0f20544039942ee55af5e412eba6",
         "pr": 235
       },
-      "knowledge-qa": null
+      "knowledge-qa": {
+        "pr": 240,
+        "branch": "feat/rust-b23-knowledge-qa",
+        "head": "954d227c25e953a6533cc1907383f419de241134",
+        "tree": "79e7c9a55b6f3972d6659151ab0f8ebb55f306af",
+        "authorReceiptSha256": "2b2d717d1cf4e6ddb3ec303171cab14efbd05888488b4c2361aded4284549f16"
+      },
+      "knowledge-qa-combinations": {
+        "b21-b22": {
+          "branch": "feat/rust-b23-knowledge-83-combination",
+          "head": "1e2f182df27bcf1d4de3fe14628afbd62d719538",
+          "tree": "0ec3d1179b980e4b8428b2e62ef9fac2a81c7be8"
+        },
+        "b13-b21-b22": {
+          "branch": "feat/rust-b23-knowledge-92-combination",
+          "head": "82099c6faa76eeb229b88b22e83411094dab5214",
+          "tree": "c68d8796af9c7dd0f4c4ff212fa438e64a88436a"
+        }
+      },
+      "knowledge-enable": {
+        "scope": "NEKOTRIBE_B23_LEDGER_SCOPE",
+        "ownerCrud": "NEKOTRIBE_B23_KNOWLEDGE_DOCS=1",
+        "scopedHistory": "NEKOTRIBE_B23_GROUP_DOC_READ=1",
+        "clientCapability": "X-Neko-Knowledge-Capability: group-knowledge-doc-v1",
+        "qa": "NEKOTRIBE_B23_GROUP_DOC_QA=1",
+        "search": "NEKOTRIBE_B23_GROUP_DOC_SEARCH=oracle-lexical",
+        "approvalFile": "NEKOTRIBE_B23_GROUP_DOC_GENERATION_APPROVAL_FILE"
+      }
     }
   },
   "candidates": {
