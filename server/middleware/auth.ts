@@ -12,9 +12,9 @@ import {
 } from 'h3';
 import { useRuntimeConfig } from '#imports';
 import { readActiveSession, touchActiveSession } from '../utils/auth-session';
-import { b23RequestTemplate } from '~/server/utils/translation-draft';
-import { sendB23Error } from '~/server/utils/b23-http';
-import { v2ServiceUnavailable } from '~/server/utils/auth-entry-errors';
+import { b23RequestTemplate } from '../utils/translation-draft';
+import { sendB23Error } from '../utils/b23-http';
+import { v2ServiceUnavailable } from '../utils/v2-service-unavailable';
 import { verifyV2SessionToken } from '../utils/auth-session-token';
 
 const runtimeConfig = useRuntimeConfig();

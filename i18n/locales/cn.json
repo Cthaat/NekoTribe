@@ -768,6 +768,7 @@
     "comment": "评论",
     "group_post": "群帖子",
     "group_comment": "群评论",
+    "group_knowledge_doc": "群知识文档",
     "terms": "平台条款"
   },
   "aiModelVersion": "模型版本",

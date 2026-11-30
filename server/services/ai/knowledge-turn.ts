@@ -1,4 +1,5 @@
 import type { IndexedSource, KnowledgeSource } from './knowledge-source';
+import { referenceKey, sourceReference } from './knowledge-citations';
 
 export class KnowledgeTurnError extends Error {
   constructor(readonly code:'CANCELLED'|'INVALID_SOURCE'|'SOURCE_CHANGED'|'INVALID_ANSWER') { super(code); this.name='KnowledgeTurnError'; }
@@ -11,7 +12,7 @@ export interface KnowledgeTurnDependencies {
   selectEvidence?:(sources:KnowledgeSource[], hits:KnowledgeHit[])=>KnowledgeSource[];
   infer:(sources:KnowledgeSource[],signal?:AbortSignal)=>Promise<string>;
 }
-const candidate=(source:IndexedSource):IndexedSource=>({kind:source.kind,id:source.id,version:source.version});
+const candidate=sourceReference;
 const key=(source:IndexedSource)=>`${source.kind}:${source.id}`;
 export function indexedChunk(content:string,chunk:number):string[]|null {
   if(!Number.isInteger(chunk) || chunk<0 || chunk>102) return null;
@@ -22,11 +23,11 @@ export function indexedChunk(content:string,chunk:number):string[]|null {
 function checkCancelled(signal?:AbortSignal):void { if(signal?.aborted) throw new KnowledgeTurnError('CANCELLED'); }
 function checkedRows(candidates:IndexedSource[],rows:KnowledgeSource[]):KnowledgeSource[] {
   if (!Array.isArray(rows) || rows.length>candidates.length) throw new KnowledgeTurnError('INVALID_SOURCE');
-  const expected=new Map(candidates.map(value=>[key(value),value.version]));
+  const expected=new Map(candidates.map(value=>[key(value),referenceKey(value)]));
   const seen=new Set<string>();
   for(const row of rows) {
     const id=key(row);
-    if(seen.has(id) || !expected.has(id) || expected.get(id)!==row.version) throw new KnowledgeTurnError('INVALID_SOURCE');
+    if(seen.has(id) || !expected.has(id) || expected.get(id)!==referenceKey(row)) throw new KnowledgeTurnError('INVALID_SOURCE');
     seen.add(id);
   }
   return rows;

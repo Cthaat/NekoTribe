@@ -1569,8 +1569,16 @@
         "sha256": "c20c26760eea84ae166aba42b4f926439cec79b320761f73742bad41525a92b2"
       },
       {
+        "path": "server/database/b23-authority.d.mts",
+        "sha256": "201ba42e5b62e0e3b95924f0bf80a3bd62b19d9e60e90f9be41e974783ab686c"
+      },
+      {
+        "path": "server/database/b23-authority.mjs",
+        "sha256": "65a876be7d016cd86f70ffeb9ddcd3192b12831acfab89bcebe4a459b8a38d2c"
+      },
+      {
         "path": "server/database/readiness.ts",
-        "sha256": "7744e55e0b05905dbf889b31a76209a967f4729c630925a9722697b237c98990"
+        "sha256": "8ad780f59521bcee45c4ca359fadc2e4bf309159602b9d55bdb9ca3575453fed"
       },
       {
         "path": "server/database/schema-definition.d.mts",
@@ -1582,15 +1590,43 @@
       },
       {
         "path": "server/database/schema.d.mts",
-        "sha256": "c1e447abd3f1dd6289000a158167fc2e3b79e90780755b1b98704482d61786d1"
+        "sha256": "0e0cdbd4be4d0828b9de79cf1357af989612dccf89ceef107183a0f74806d9b1"
       },
       {
         "path": "server/database/schema.mjs",
-        "sha256": "9335ded9fb0293c43e44976d36be79b266851e7082f64939666f95e480c7bd3a"
+        "sha256": "749a0215f6e2191918733248f631eb9c8be533a7910f5e0fe69dc5bdd1998e04"
+      },
+      {
+        "path": "server/handlers/ai-channel-digest/digest.post.ts",
+        "sha256": "e1e9b4052a618d4f3d5a747c320bf048acbb4e203fbf95c0c419261f950d06d5"
+      },
+      {
+        "path": "server/handlers/ai-post-summary/summarize.post.ts",
+        "sha256": "ea8ba0027be0b64da1d899857057971abf4b44950a40e9360a4be429b9726145"
       },
       {
         "path": "server/handlers/ai-translation/translate.post.ts",
         "sha256": "c486c4f7664227064dc0e2dc329bc7928325aeb01ac551f49a6bd900119213e4"
+      },
+      {
+        "path": "server/handlers/group-knowledge-docs/collection.get.ts",
+        "sha256": "f68dd4cb82169f78b6497c85e1984a48340518db64ae15d7554d63dd7c0659e4"
+      },
+      {
+        "path": "server/handlers/group-knowledge-docs/collection.post.ts",
+        "sha256": "5f81a611b54e49874102dc9e5a6c6f860a4d7e212ec09bcdfbd97db2f7071ecd"
+      },
+      {
+        "path": "server/handlers/group-knowledge-docs/document.delete.ts",
+        "sha256": "1e5ae0c5bc717f6670ac84e3b49b50a39f6c516527ab27b8c6d04b5b87f5b718"
+      },
+      {
+        "path": "server/handlers/group-knowledge-docs/document.get.ts",
+        "sha256": "6b0b1ae488f031d640d245c6e6cb2864011f3ce161e63701e27bad245e5cb767"
+      },
+      {
+        "path": "server/handlers/group-knowledge-docs/document.patch.ts",
+        "sha256": "985c5e58c4f56f4438f24cd2c7c98b14bb42ef06b8ebf4e25805fcf9198a9098"
       },
       {
         "path": "server/middleware/00-cors.ts",
@@ -1602,11 +1638,11 @@
       },
       {
         "path": "server/middleware/auth.ts",
-        "sha256": "4cb98806b2ec0b71d46a606a8f7e3538e5a820ded0122630716d14ecba803363"
+        "sha256": "83fdae158484dffa42beca6f33d4f7b392bb1257583e3fd95f42bfa57ca96534"
       },
       {
         "path": "server/middleware/rate-limit.ts",
-        "sha256": "d3b9bad26b4b37e6d2fcf5410f02e5829daeb1ecfd6fb8b63639f71581649d5b"
+        "sha256": "2cfa4540e554d97a4295fe783ccd1708b4654a59746a91c2a0d24f7e06aa5b42"
       },
       {
         "path": "server/models/v2.ts",
@@ -1626,11 +1662,11 @@
       },
       {
         "path": "server/plugins/03-log.ts",
-        "sha256": "f0ace6888a02cd362e042bd6ef807ec2ae35bddf6aa444c984840cbd6da05695"
+        "sha256": "5b6139ce238662314e58ee9ed3d18d08e6fd6e7e23eec96c8f5e77d1ea5eb9ab"
       },
       {
         "path": "server/plugins/04-global-hooks.ts",
-        "sha256": "56879a3060e53a2acf1e0eeb38a26cc91fc257f5bab73696fa090d0d168f7d44"
+        "sha256": "a6e58824a58332062929735af6440a088b98b5ddfdbd8faff6eef236bbf8ab6e"
       },
       {
         "path": "server/plugins/05-security-headers.ts",
@@ -1669,16 +1705,28 @@
         "sha256": "33a0f8d009eb0959ab7e9be1352f9f14595c2c616bfb63c4d87ff89c26c0a98b"
       },
       {
+        "path": "server/services/ai/channel-digest-evidence.ts",
+        "sha256": "3d76d287670a74290cae70300235f3ee192a98b3dc8d4415e2401a5aa893802f"
+      },
+      {
+        "path": "server/services/ai/channel-digest-output.ts",
+        "sha256": "b652464ad7ef4287de2bb0baaad2b957eb069936ca083cb32dcb948041ee1f13"
+      },
+      {
+        "path": "server/services/ai/channel-digest.ts",
+        "sha256": "c989693f9e3f78d1dcb2510730cf7e12e0594aa4c7a167b35e213a6a58a088ca"
+      },
+      {
         "path": "server/services/ai/conversation-access.ts",
         "sha256": "bca682dbc6930e64b465db105e0c324358c3d71711d55247af1f109cde51cb15"
       },
       {
         "path": "server/services/ai/conversation-http.ts",
-        "sha256": "131c80c9faae614cc44ff7de0c7a0debd77b1a0772372f72054744fbd22f65d6"
+        "sha256": "ae2084d855f4b28383e9b965f503bb7f76cd1c89fd9eb7e71e069175de81d880"
       },
       {
         "path": "server/services/ai/conversation-store.ts",
-        "sha256": "570c7dc639de8eaae31e348f08b9f2c5cec4019967f23815432176056b334509"
+        "sha256": "572641b43361e7b3694cc7299fb213c92ba68cc2468ccd7a498a83329ad7b105"
       },
       {
         "path": "server/services/ai/group-draft-record.ts",
@@ -1698,27 +1746,35 @@
       },
       {
         "path": "server/services/ai/knowledge-citations.ts",
-        "sha256": "a34d21042a0b0d5cf4825f5850ad39172a7258ebec22030f3faab48e789564ad"
+        "sha256": "ac5261c3ef81638c13c0b4477eab5d8437cdecf0272759d2441c6eab921e5701"
       },
       {
         "path": "server/services/ai/knowledge-context.ts",
-        "sha256": "2a34159e19a93190cfac0daf5862c7c07866cef9054463940a0c95089d192f11"
+        "sha256": "b4642dcfcf6a07fe1be1d138921411586379cb730e9000471be2c516ddafdf6d"
       },
       {
         "path": "server/services/ai/knowledge-conversation-service.ts",
-        "sha256": "032ce516b0196b8f3305dec518ee5b7cd037a37fa215914163d300cf97e342f4"
+        "sha256": "5aa363902b6087e40628265eab22b8090f9a3f33ef3acdc207ec0df8936df025"
+      },
+      {
+        "path": "server/services/ai/knowledge-doc-approval.ts",
+        "sha256": "dfbfcdaeb7b1540dc58cc2e03c0d017423048ae88a828cf3a4c30d72ca337139"
+      },
+      {
+        "path": "server/services/ai/knowledge-document-source.ts",
+        "sha256": "b9de9f3f35711f8d42c091301ea6e08a2564ac6b353d7dddf1d203f61013ff15"
       },
       {
         "path": "server/services/ai/knowledge-history.ts",
-        "sha256": "bdb8425b9a48d89fc1ffc3f84239c3054eabb49f6759279cfabb4e6be0a5ba95"
+        "sha256": "64976f315497a2a2872cf6b9c24fb12527335136f7f6d8235bd73ada2e4037d2"
       },
       {
         "path": "server/services/ai/knowledge-index.ts",
-        "sha256": "9a69f0df40214c0e672bce1ffe983ae29a8d2aad7e17ac346d5760e4211473bb"
+        "sha256": "f2fab1b3a6397d6baa5685a795d6fd91f016a5e0a7a079926a00b85d07731c2a"
       },
       {
         "path": "server/services/ai/knowledge-scope.ts",
-        "sha256": "4bca054c7160ad665bc5d8544a0229a5214005d9274a0e9d363fbbc24f0b3149"
+        "sha256": "d2f269663de6ee73ca0e9d8e50d59db26373e9356af34bdefd139188af44ce44"
       },
       {
         "path": "server/services/ai/knowledge-search-body.ts",
@@ -1726,15 +1782,15 @@
       },
       {
         "path": "server/services/ai/knowledge-service.ts",
-        "sha256": "7d9634de741b5123435e571a25fda4acbbb061ade749e0431b40d19aa44aafb3"
+        "sha256": "f0a3e0fefe434c0a4b84c375d2d9244e685a3d64f30df60e8b1f4441a7973e98"
       },
       {
         "path": "server/services/ai/knowledge-source.ts",
-        "sha256": "7af29df262c066691f5ae3553929e5011d0399a7f0e930da77b76ccb2ed843b6"
+        "sha256": "88edee04ea1eab1622e4f29d124ea8697cdf93baf1e66cc8f8b3303122a8cd32"
       },
       {
         "path": "server/services/ai/knowledge-turn.ts",
-        "sha256": "9fe1817a2df2ddde1d593eee16d475feca243b65706be17b06bd7c185fb75690"
+        "sha256": "04d89e181434617c855ce282662513eafca3d8cd7fd61522b11d53b749cb75db"
       },
       {
         "path": "server/services/ai/model-configuration.ts",
@@ -1759,6 +1815,18 @@
       {
         "path": "server/services/ai/operations.ts",
         "sha256": "1f1cd87eda079c9718b6bb306111db310b709d7342faba637bc9e18c3b0482e3"
+      },
+      {
+        "path": "server/services/ai/post-summary-binding.ts",
+        "sha256": "1194b4016952b7e1890092631a33d81820b2f392dd8a767c37c6a6ad33f8a3c1"
+      },
+      {
+        "path": "server/services/ai/post-summary-evidence.ts",
+        "sha256": "452af079a9a59b15a877e5b901d38bfe0459b32e8f29a9f886cbf00a338837bd"
+      },
+      {
+        "path": "server/services/ai/post-summary.ts",
+        "sha256": "dfc9840ed841ea3b424400a6103ab001e82340afc3a103f5f20b73394398fbd1"
       },
       {
         "path": "server/services/ai/private-http.ts",
@@ -1810,15 +1878,15 @@
       },
       {
         "path": "server/services/ai/translation-cache.ts",
-        "sha256": "4a60b9f35e477dacbd86ac70d27f35cadac5426c142fef7a2bae245b24e1a8f6"
+        "sha256": "3357505af9df0b1b5b24219100dc7daf8f66694ce0e7330417b905712c81dfbb"
       },
       {
         "path": "server/services/ai/translation-input.ts",
-        "sha256": "48192106e5eb6ae217ae8fa95aa83cf9477d98edef6e3bcf5d04c9159659a3bb"
+        "sha256": "e46b8781cf1d58694ed7c6b60595259489c6f04057588f42327a2b5e1a7a7ab4"
       },
       {
         "path": "server/services/ai/translation.ts",
-        "sha256": "9a56aa51a86e20d04e4c43c32e8ed1b1618773deb2c989898711059e0c050939"
+        "sha256": "bbe8ca1950b63a4c72d79cc35c718300658b31f8ab95851fce0ba214e1d6be62"
       },
       {
         "path": "server/services/ai/user-provider-crypto.ts",
@@ -1861,6 +1929,10 @@
         "sha256": "d45baa9ce4e589c4969803dc9a7b76f6a1e9f855c86b046f460329baf25deaec"
       },
       {
+        "path": "server/services/v2/chat-channel-visibility.ts",
+        "sha256": "69f081bf095fdda8ad732f3ed9d58cc89434ae643be3a09f2045a5a9baddfee1"
+      },
+      {
         "path": "server/services/v2/chat-message-search.ts",
         "sha256": "7c5d856d2917fe8ecfa77b10dc5b8cd5be72329c5a03cd3342d516f935a4282b"
       },
@@ -1881,8 +1953,16 @@
         "sha256": "4b2e670ef420335413dbef29fa9db2354b1f77a2ed32b9b7c19257db7161ba77"
       },
       {
+        "path": "server/services/v2/group-knowledge-docs.ts",
+        "sha256": "a893828defa0c5bd1da1ba380acc8a02ba73c94784cba0a8e17789b0be460b24"
+      },
+      {
+        "path": "server/services/v2/group-membership-lock.ts",
+        "sha256": "0104ecd32ccaeb3af8d3bdaab9753c0619d4b0b1a0498d0c8135245db4bdee5d"
+      },
+      {
         "path": "server/services/v2/groups.ts",
-        "sha256": "1ebd0ccf583c6b13e85fdfc94a2752e590af6ad2987a11a135f6678cea86ff1b"
+        "sha256": "989c710a3e26bcff7ce6b8c09187134549b9bef5191a8fe9b18372c7336f904f"
       },
       {
         "path": "server/services/v2/media.ts",
@@ -2050,7 +2130,7 @@
       },
       {
         "path": "server/utils/auth-entry-errors.ts",
-        "sha256": "2514743caad7db74bb91e5391955b34c1ecffc8fd3b26df77b1bf052e92a8c1a"
+        "sha256": "2e76a106589c70e4a64090a4440e510f665ce6bb4a8154d22ec2e0e7b899d2a6"
       },
       {
         "path": "server/utils/auth-refresh-request.ts",
@@ -2134,7 +2214,7 @@
       },
       {
         "path": "server/utils/oracle-query-cache.ts",
-        "sha256": "50dedf55339fecda6209926b938b674caebb485ee16cf91f608fab5e2d43ae86"
+        "sha256": "2acb854f72789643391e8f40fcacd3420ab299cfa5504e04f6bbfd2f3c9caf38"
       },
       {
         "path": "server/utils/oracle.ts",
@@ -2182,7 +2262,7 @@
       },
       {
         "path": "server/utils/translation-draft.ts",
-        "sha256": "e1335d6bedd6225d2aa6545550e12001e1493be9d98df72c04aac1b29dcd49c7"
+        "sha256": "1b05346648ddf66f7d5607f6667c563cf68c1728a36bff5a5949ec87620b0442"
       },
       {
         "path": "server/utils/type.d.ts",
@@ -2195,6 +2275,10 @@
       {
         "path": "server/utils/users/upload-avatar-check.ts",
         "sha256": "da2be4886e3a5b797e2297391d72c5cfba134e965bf124f34f7f3612bb26196b"
+      },
+      {
+        "path": "server/utils/v2-service-unavailable.ts",
+        "sha256": "3830747217d0314eca050c67e595cf85a8f408b03180ba72319bb3a1ca68eb20"
       },
       {
         "path": "server/utils/v2.ts",
@@ -2294,7 +2378,11 @@
       },
       {
         "path": "server/utils/observability.ts",
-        "sha256": "ef49c9f6fcb64734995551784731a389f711ee7738c5f1560f466640ae9373aa"
+        "sha256": "7a9249297cc64cdbfd98a1e972eab59ed105b023bdb0ad36a09c6dc70dd84edc"
+      },
+      {
+        "path": "server/services/ai/translation-links.ts",
+        "sha256": "dd685db89a11ebcbee5d6bb95e220224780abd7e1a0bfed58294ec0e905d4665"
       }
     ]
   },
@@ -21297,6 +21385,20 @@
       "reason": "Rejects undeclared operations in the retired namespace."
     },
     {
+      "id": "SOURCE-server-database-b23-authority.d.mts",
+      "source": "server/database/b23-authority.d.mts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-database-b23-authority.mjs",
+      "source": "server/database/b23-authority.mjs",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-database-readiness.ts",
       "source": "server/database/readiness.ts",
       "disposition": "unreviewed",
@@ -21332,8 +21434,57 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-handlers-ai-channel-digest-digest.post.ts",
+      "source": "server/handlers/ai-channel-digest/digest.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-ai-post-summary-summarize.post.ts",
+      "source": "server/handlers/ai-post-summary/summarize.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-handlers-ai-translation-translate.post.ts",
       "source": "server/handlers/ai-translation/translate.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-group-knowledge-docs-collection.get.ts",
+      "source": "server/handlers/group-knowledge-docs/collection.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-group-knowledge-docs-collection.post.ts",
+      "source": "server/handlers/group-knowledge-docs/collection.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-group-knowledge-docs-document.delete.ts",
+      "source": "server/handlers/group-knowledge-docs/document.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-group-knowledge-docs-document.get.ts",
+      "source": "server/handlers/group-knowledge-docs/document.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-group-knowledge-docs-document.patch.ts",
+      "source": "server/handlers/group-knowledge-docs/document.patch.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
@@ -21445,6 +21596,62 @@
       "reason": "Retired public upload URL with a shared 410 response."
     },
     {
+      "id": "SOURCE-server-services-ai-channel-digest-evidence.ts",
+      "source": "server/services/ai/channel-digest-evidence.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-channel-digest-output.ts",
+      "source": "server/services/ai/channel-digest-output.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-channel-digest.ts",
+      "source": "server/services/ai/channel-digest.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-knowledge-doc-approval.ts",
+      "source": "server/services/ai/knowledge-doc-approval.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-knowledge-document-source.ts",
+      "source": "server/services/ai/knowledge-document-source.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-post-summary-binding.ts",
+      "source": "server/services/ai/post-summary-binding.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-post-summary-evidence.ts",
+      "source": "server/services/ai/post-summary-evidence.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-post-summary.ts",
+      "source": "server/services/ai/post-summary.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-services-ai-translation-binding.ts",
       "source": "server/services/ai/translation-binding.ts",
       "disposition": "unreviewed",
@@ -21482,8 +21689,29 @@
       "reason": "B0.1 covers the common admission or post-login alert boundary."
     },
     {
+      "id": "SOURCE-server-services-v2-chat-channel-visibility.ts",
+      "source": "server/services/v2/chat-channel-visibility.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-services-v2-chat.ts",
       "source": "server/services/v2/chat.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-group-knowledge-docs.ts",
+      "source": "server/services/v2/group-knowledge-docs.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-group-membership-lock.ts",
+      "source": "server/services/v2/group-membership-lock.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
@@ -21793,6 +22021,13 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-utils-v2-service-unavailable.ts",
+      "source": "server/utils/v2-service-unavailable.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-utils-v2.ts",
       "source": "server/utils/v2.ts",
       "disposition": "unreviewed",
@@ -21830,6 +22065,13 @@
         "NOTIFICATION-WEBSOCKET"
       ],
       "reason": "Connection-owned remote subscription foundation with explicit generation/cancellation, bounded acknowledgments and transparent failure handling. Isolated tests only; production _ws.ts and wsSession integration remain pending."
+    },
+    {
+      "id": "SOURCE-server-services-ai-translation-links.ts",
+      "source": "server/services/ai/translation-links.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
     }
   ],
   "sharedFiles": [
@@ -22095,7 +22337,7 @@
     {
       "source": {
         "path": "specifications/requirements/two-factor-schema-catalog.json",
-        "sha256": "8abf9dbcd8c304472275f4ac48b3b5d454c8d2d7c1bdce7b7b50b1bc3d86dd4f"
+        "sha256": "e546420f28cc77cd87355525b72b8d44b34b0d02e40f0da69e2910815a145cb2"
       },
       "copies": {
         "rust": "contracts/requirements/two-factor-schema-catalog.json",

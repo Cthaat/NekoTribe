@@ -71,13 +71,7 @@ publicMessages[400] = new Set([...publicMessages[400]!, 'GitHub 授权参数错�
 publicMessages[404] = new Set([...publicMessages[404]!, 'GitHub 绑定不存在']);
 publicMessages[409] = new Set([...publicMessages[409]!, 'GitHub 账号已绑定']);
 
-export function v2ServiceUnavailable(): never {
-  throw createError({
-    statusCode: 503,
-    statusMessage: 'Service temporarily unavailable',
-    data: {code:50301,message:'服务暂不可用，请稍后重试。',data:null,meta:null},
-  });
-}
+export { v2ServiceUnavailable } from './v2-service-unavailable';
 
 function sanitizedPublicError(error: unknown): ReturnType<typeof createError> | null {
   if (!isError(error)) return null;

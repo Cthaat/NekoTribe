@@ -91,6 +91,11 @@ export async function rebuildGroupIndex(publicPath, groupPath, profilePath, {sig
     if (publicLocation === groupLocation) throw Error('INDEX_ACTIVE_PROFILE_CONFLICT');
   }
   signal?.throwIfAborted();
+  if (process.env.AI_B23_KNOWLEDGE_GROUP_EMBEDDING_APPROVAL_FILE !== undefined ||
+      process.env.NEKO_NUXT_B23_AUTHORITY_ROOT !== undefined) {
+    const {rebuildApprovedGroup} = await import('./group-document-index.mjs');
+    return rebuildApprovedGroup(resolve(profilePath),resolve(groupPath),signal);
+  }
   const profile = await readProfile(profilePath,'group');
   const expected = await activeProfileFingerprint(groupPath,'group');
   const {buildIndex} = await import('./build.mjs');
