@@ -83,7 +83,9 @@ func LoadConfig(lookup func(string) (string, bool)) (Config, error) {
 	c.Refresh.LocalStorage = localStorageConfig(lookup)
 	c.Refresh.callHistory = loadCallHistory(lookup)
 	c.Refresh.chatGlobalSearch = loadChatGlobalSearchConfig(lookup)
-	c.Refresh.chatThread = loadChatThreadConfig(lookup, c.Refresh.chatGlobalSearch.enabled)
+	c.Refresh.channelDigestEnabled = get("NEKO_B23_CHANNEL_DIGEST") == "1"
+	c.Refresh.channelDigestApprovalFile = get("NEKO_B23_CHANNEL_DIGEST_APPROVAL_FILE")
+	c.Refresh.chatThread = loadChatThreadConfig(lookup, c.Refresh.chatGlobalSearch.enabled || c.Refresh.channelDigestEnabled)
 	c.Refresh.ModerationAllowAll = get("MODERATION_ALLOW_ALL")
 	c.Refresh.ModerationAdminAccounts = get("MODERATION_ADMIN_ACCOUNTS")
 	c.Refresh.AIModelConfig = get("AI_MODEL_CONFIG_JSON")
