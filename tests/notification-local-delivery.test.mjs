@@ -241,6 +241,19 @@ test('direct send rolls back all writes and only delivers after commit', async (
   }
 });
 
+test('channel POST rejects an inexact thread ID before Oracle work', async () => {
+  for (const rawId of ['1.00000000000000000001', '9007199254740993', 'null']) {
+    const payload = Buffer.from('{"thread_root_id":' + rawId + ',"content":"hello"}');
+    const req = Readable.from([payload]);
+    req.method = 'POST';
+    req.headers = {'content-type': 'application/json', 'content-length': String(payload.length)};
+    const event = createEvent(req, {});
+    event.context.auth = {userId: 42};
+    const connection = {execute() { assert.fail('invalid thread ID reached Oracle'); }};
+    await assert.rejects(subject.v2CreateChatMessage(event, connection, 7), {statusCode: 400});
+  }
+});
+
 test('channel sends and edits roll back on an active account mute', async () => {
   for (const [action, method, id] of [
     ['v2CreateChatMessage', 'POST', 7],

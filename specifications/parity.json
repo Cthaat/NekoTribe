@@ -1909,8 +1909,12 @@
         "sha256": "f15fab2859d942463fc74cab2cb8cb78d0db23dafb12394151b4b8b84cb36134"
       },
       {
+        "path": "server/services/v2/chat-thread-write.ts",
+        "sha256": "f4483d2216b3ab595ba241ac75d38b9f5d90c741f8824449426a4d17af38fc8c"
+      },
+      {
         "path": "server/services/v2/chat.ts",
-        "sha256": "aed19e0ed23a5908bb779e29767b48463398f378c995a24df2f789ec1901e9d8"
+        "sha256": "f51b4bddc9d7f7c1f3cbe9371ea6361354de7dd6ae474c807c6ca7a29639d75d"
       },
       {
         "path": "server/services/v2/content-analytics.ts",
@@ -21594,6 +21598,13 @@
     {
       "id": "SOURCE-server-services-v2-chat-thread-visibility.ts",
       "source": "server/services/v2/chat-thread-visibility.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-chat-thread-write.ts",
+      "source": "server/services/v2/chat-thread-write.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""

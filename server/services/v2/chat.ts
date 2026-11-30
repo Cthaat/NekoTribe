@@ -69,6 +69,11 @@ import { canBindMedia } from './private-media-binding';
 import { chatMessageSearch } from './chat-message-search';
 import { readActiveSession, type AccessSessionClaims } from '../../utils/auth-session';
 import { channelReadVisibility, storedThreadRootGuard, type ChannelReadVisibility } from './chat-thread-visibility';
+import {
+  assertChannelThreadReferences, lockChannelThreadReferences, parseChannelMessageBody, threadRootFromBody
+} from './chat-thread-write';
+import { requireRecordedChatThreads } from './chat-discovery-read';
+import { v2ServiceUnavailable } from '~/server/utils/auth-entry-errors';
 import { channelManagementRoles, channelMemberEligibility, channelMemberFrom } from './chat-channel-visibility';
 import { attachDirectMessageExtras, directMessageEmoji, directMessageExtras, directMessageIds, directMessageInput,
   hydrateDirectMessageExtras, lockDirectAttachments } from './direct-message-extras';
@@ -1429,13 +1434,15 @@ async function v2LockChatChannelManagement(
   v2AssertCanManage(await v2ChatMembership(connection, userId, groupId, true));
 }
 
-async function v2ChatChannelBody(event: H3Event, optional = false): Promise<Record<string, unknown>> {
+async function v2ChatChannelBody(
+  event: H3Event, optional = false, parse: (raw: string) => unknown = JSON.parse
+): Promise<Record<string, unknown>> {
   const raw = await readRawBody(event);
   if (raw && Buffer.byteLength(raw, 'utf8') > 1024 * 1024) v2BadRequest('请求体格式错误');
   if (optional && !raw?.trim()) return {};
   if (!raw) v2BadRequest('请求体格式错误');
   let body: unknown;
-  try { body = JSON.parse(raw); }
+  try { body = parse(raw); }
   catch { v2BadRequest('请求体格式错误'); }
   if (optional && body === null) return {};
   if (!body || typeof body !== 'object' || Array.isArray(body)) v2BadRequest('请求体格式错误');
@@ -1737,7 +1744,8 @@ export async function v2CreateChatMessage(
   channelId: number
 ): Promise<V2Response<V2ChatMessage>> {
   const auth = v2Auth(event);
-  const body = await v2ChatChannelBody(event);
+  const body = await v2ChatChannelBody(event, false, parseChannelMessageBody);
+  const threadRootId = threadRootFromBody(body);
   if (body.content != null && typeof body.content !== 'string') v2BadRequest('content 参数错误');
   const content = typeof body.content === 'string' ? body.content.trim() : '';
   if (Buffer.byteLength(content, 'utf8') > 4000) v2BadRequest('content 超过最大长度');
@@ -1756,11 +1764,18 @@ export async function v2CreateChatMessage(
   let message: V2ChatMessage;
   let visibility: ChannelReadVisibility | null = null;
   try {
-    const access = await v2LockChatChannelStatus(connection, auth.userId, channelId);
-    visibility = await channelReadVisibility(connection, auth.userId);
+    const access = await v2LockChatChannelStatus(connection, auth.userId, channelId, threadRootId !== null);
     v2AssertCanSend(access);
+    visibility = await channelReadVisibility(connection, auth.userId);
+    if (threadRootId !== null) {
+      if (!visibility?.grantProven) v2ServiceUnavailable();
+      await requireRecordedChatThreads(connection).catch(() => v2ServiceUnavailable());
+    }
     await requirePublishAccess(connection, auth.userId);
-    if (replyToMessageId !== null) {
+    if (visibility) {
+      await lockChannelThreadReferences(connection, channelId, access.groupId, threadRootId, replyToMessageId);
+      await assertChannelThreadReferences(connection, channelId, access.groupId, threadRootId, replyToMessageId, visibility);
+    } else if (replyToMessageId !== null) {
       const reply = await v2One(
         connection,
         `
@@ -1768,13 +1783,12 @@ export async function v2CreateChatMessage(
         FROM n_chat_messages m
         WHERE m.message_id = :message_id
           AND m.channel_id = :channel_id
-          AND m.is_deleted = 0 ${visibility?.predicate('m') ?? ''}
+          AND m.is_deleted = 0
         FOR UPDATE OF m.is_deleted
         `,
         {
           message_id: replyToMessageId,
-          channel_id: channelId,
-          ...visibility?.binds
+          channel_id: channelId
         }
       );
       if (!reply) v2BadRequest('回复消息不存在');
@@ -1793,6 +1807,9 @@ export async function v2CreateChatMessage(
       }
     }
 
+    if (visibility) {
+      await assertChannelThreadReferences(connection, channelId, access.groupId, threadRootId, replyToMessageId, visibility);
+    }
     messageId = await v2NextId(
       connection,
       'seq_chat_message_id'
@@ -1808,7 +1825,7 @@ export async function v2CreateChatMessage(
         author_id,
         message_type,
         content,
-        reply_to_message_id
+        reply_to_message_id${threadRootId !== null ? ', thread_root_id' : ''}
       ) VALUES (
         :message_id,
         :channel_id,
@@ -1816,7 +1833,7 @@ export async function v2CreateChatMessage(
         :author_id,
         'text',
         :content,
-        :reply_to_message_id
+        :reply_to_message_id${threadRootId !== null ? ', :thread_root_id' : ''}
       )
       `,
       {
@@ -1825,7 +1842,8 @@ export async function v2CreateChatMessage(
         group_id: access.groupId,
         author_id: auth.userId,
         content,
-        reply_to_message_id: replyToMessageId
+        reply_to_message_id: replyToMessageId,
+        ...(threadRootId !== null ? { thread_root_id: threadRootId } : {})
       },
       false
     );
@@ -1880,9 +1898,13 @@ export async function v2CreateChatMessage(
     );
     if (updated !== 1) v2ServerError();
     message = await v2GetChatMessage(connection, auth.userId, messageId, access, visibility);
+    if (visibility) {
+      await assertChannelThreadReferences(connection, channelId, access.groupId, threadRootId, replyToMessageId, visibility);
+      if ((message.reply_to?.message_id ?? null) !== replyToMessageId) v2NotFound('聊天消息不存在');
+    }
     await connection.commit();
   } catch (error) {
-    await connection.rollback();
+    try { await connection.rollback(); } catch { /* Preserve the rejection. */ }
     throw error;
   }
 
@@ -2211,17 +2233,26 @@ export async function v2SetChatChannelMuteStatus(
 async function v2LockChatChannelStatus(
   connection: oracledb.Connection,
   userId: number,
-  channelId: number
+  channelId: number,
+  forThread = false
 ): Promise<ChatChannelAccess> {
-  const { groupId } = await v2RequireChatChannelAccess(connection, userId, channelId);
+  const { groupId } = await v2RequireChatChannelAccess(connection, userId, channelId, false, forThread);
   const group = await v2One(
     connection,
     `SELECT group_id FROM n_groups WHERE group_id = :group_id
      AND is_active = 1 AND is_deleted = 0 FOR UPDATE`,
     { group_id: groupId }
   );
-  if (!group) v2Forbidden('无权访问该聊天频道');
-  return v2RequireChatChannelAccess(connection, userId, channelId, true);
+  if (!group) {
+    if (forThread) v2NotFound('话题不存在');
+    v2Forbidden('无权访问该聊天频道');
+  }
+  const locked = await v2RequireChatChannelAccess(connection, userId, channelId, true, forThread);
+  if (locked.groupId !== groupId) {
+    if (forThread) v2NotFound('话题不存在');
+    v2Forbidden('无权访问该聊天频道');
+  }
+  return locked;
 }
 
 export async function v2ListDirectConversations(
