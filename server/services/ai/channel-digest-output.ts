@@ -11,7 +11,7 @@ const citation = /(?:\[[^\]\r\n]+\]\s*[(\[]|\[?\^\d+\]?|[\[【〔]\s*(?:(?:sourc
 export function isChannelDigestText(value: string): boolean {
   if (!value.isWellFormed() || !/[^\p{White_Space}]/u.test(value) || Buffer.byteLength(value, 'utf8') > 16384) return false;
   const normalized = value.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
-  return permitsTranslationLinks('', normalized) &&
+  return /[^\p{White_Space}]/u.test(normalized) && permitsTranslationLinks('', normalized) &&
     !explicitUrl.test(normalized) && !emailAddress.test(normalized) &&
     !handle.test(normalized) && !identifier.test(normalized) &&
     !phone.test(normalized.replace(date, ' ')) && !citation.test(normalized) &&

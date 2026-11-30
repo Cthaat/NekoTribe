@@ -121,8 +121,9 @@ export function indexStore(profile) {
     const payload = marker?.payload;
     if (marker?.id !== markerId || payload?.fingerprint !== fingerprint ||
         !Number.isSafeInteger(payload.points) || payload.points < 0 || payload.points >= Number.MAX_SAFE_INTEGER ||
+        (payload.approval !== undefined && (typeof payload.approval !== 'string' || !versionPattern.test(payload.approval))) ||
         (payload.snapshot !== undefined && (typeof payload.snapshot !== 'string' || !versionPattern.test(payload.snapshot)))) throw Error('INDEX_PROFILE_MISMATCH');
-    return {points:payload.points,snapshot:payload.snapshot};
+    return {points:payload.points,snapshot:payload.snapshot,...(payload.approval === undefined ? {} : {approval:payload.approval})};
   }
 
   async function checkMarker(signal) {
@@ -187,10 +188,10 @@ export function indexStore(profile) {
       }
       return result;
     },
-    async seal(points, probe, snapshot, signal) {
+    async seal(points, probe, snapshot, signal, approval) {
       if (await count(signal) !== points || (!documents && (await query(probe,1,signal)).length !== (points > 0 ? 1 : 0))) throw Error('INDEX_VERIFICATION_FAILED');
       signal?.throwIfAborted();
-      await upsert([{id:markerId,vector:probe,payload:{fingerprint,points,snapshot}}],signal);
+      await upsert([{id:markerId,vector:probe,payload:{fingerprint,points,snapshot,...(approval === undefined ? {} : {approval})}}],signal);
     },
     async verify(probe, signal) {
       const {points} = await checkEmbedding(probe,signal);

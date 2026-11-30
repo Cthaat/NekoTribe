@@ -5,7 +5,7 @@ import { configuredB23Authority } from '../../server/database/b23-authority.mjs'
 import { chunkSize, chunkOverlap, credential, documentEmbeddingFingerprint, embeddingBatch, profileFingerprint, readProfile, verificationText } from './config.mjs';
 import { assertMatchingProbe, embed } from './embedding.mjs';
 import { approvedGroupCapability, documentCapability, documentId, documentKind, documentVersion, readableDocument } from './group-doc-contract.mjs';
-import { openReadOnlySnapshot } from './oracle.mjs';
+import { openReadOnlySnapshot, readApprovedGroupPage } from './oracle.mjs';
 import { indexStore } from './qdrant.mjs';
 import { withActivationLock } from './lifecycle.mjs';
 
@@ -97,13 +97,22 @@ export async function searchApprovedGroup({query,limit,groupId,viewerId}, signal
   const approval = await currentApproval(path,true);
   if (!approval.groups.has(groupId)) throw Error('GROUP_INDEX_UNAPPROVED');
   const store = indexStore(approval.profile);
-  const {points,vector:storedProbe} = await store.readEmbeddingMarker(signal);
-  if (!await store.hasExpectedPoints(points,signal)) throw Error('INDEX_INCOMPLETE');
+  const {points,vector:storedProbe,approval:publishedApproval} = await store.readEmbeddingMarker(signal);
+  if (publishedApproval !== approval.digest || !await store.hasExpectedPoints(points,signal)) {
+    throw Error('INDEX_APPROVAL_PROVENANCE_UNAVAILABLE');
+  }
   await withSnapshot(signal,(connection,options)=>requireViewer(connection,options,groupId,viewerId),false);
   const [probe,vector] = await approvedEmbed(path,approval,[verificationText,query],signal);
   assertMatchingProbe(approval.profile,storedProbe,probe);
-  const candidates = await store.searchGroup(vector,limit,signal,groupId);
-  await withSnapshot(signal,(connection,options)=>requireViewer(connection,options,groupId,viewerId),false);
+  const hits = await store.searchGroup(vector,limit,signal,groupId);
+  const candidates = await withSnapshot(signal,async (connection,options)=>{
+    await requireViewer(connection,options,groupId,viewerId);
+    const current = [];
+    for (const hit of hits) {
+      if (await findApprovedLegacySource(connection,options,{...hit,group_id:groupId})) current.push(hit);
+    }
+    return current;
+  },false);
   await requireSameApproval(path,approval,signal);
   return {version:1,capability:approvedGroupCapability,group_id:groupId,candidates};
 }
@@ -113,8 +122,10 @@ export async function searchGroupDocuments({query,limit,groupId,viewerId}, signa
   const approval = await currentApproval(path);
   if (!approval.groups.has(groupId)) throw Error('DOCUMENT_INDEX_UNAPPROVED');
   const store = indexStore(approval.profile);
-  const {points,vector:storedProbe} = await store.readEmbeddingMarker(signal);
-  if (!await store.hasExpectedPoints(points,signal)) throw Error('INDEX_INCOMPLETE');
+  const {points,vector:storedProbe,approval:publishedApproval} = await store.readEmbeddingMarker(signal);
+  if (publishedApproval !== approval.digest || !await store.hasExpectedPoints(points,signal)) {
+    throw Error('INDEX_APPROVAL_PROVENANCE_UNAVAILABLE');
+  }
   await withSnapshot(signal,(connection,options)=>requireViewer(connection,options,groupId,viewerId));
   const [probe,vector] = await approvedEmbed(path,approval,[verificationText,query],signal);
   assertMatchingProbe(approval.profile,storedProbe,probe);
@@ -146,49 +157,77 @@ export async function rebuildGroupDocuments(path,signal) {
   return withActivationLock(active,()=>buildAndActivate(path,active,signal));
 }
 
-async function buildAndActivate(path,active,signal) {
-  const approval = await currentApproval(path);
+export async function rebuildApprovedGroup(path,active,signal) {
+  if (!active || path === active) throw Error('GROUP_INDEX_UNAPPROVED');
+  return withActivationLock(active,()=>buildAndActivate(path,active,signal,true));
+}
+
+async function findApprovedLegacySource(connection,options,ref) {
+  const [source] = await readApprovedGroupPage(connection,options,ref.kind,ref.group_id,ref.id-1,ref.id);
+  return source?.version === ref.version ? source : null;
+}
+
+async function readPage(signal,group,kind,after,legacy) {
+  return withSnapshot(signal,async (connection,options)=>{
+    if (legacy) return readApprovedGroupPage(connection,options,kind,group,after);
+    const {rows} = await connection.execute(readDocs+
+      ' AND d.doc_id>:after_id ORDER BY d.doc_id FETCH FIRST :page_size ROWS ONLY',
+    {group_id:group,after_id:after,page_size:pageSize},options);
+    if (!rows || rows.length>pageSize) throw Error('INVALID_DOCUMENT_ROW');
+    return rows.map(row=>checkedRow(row,group));
+  },!legacy);
+}
+
+async function* approvedSources(signal,groups,legacy) {
+  for (const group of [...groups].sort((a,b)=>a-b)) {
+    for (const kind of (legacy ? ['group_post','group_comment'] : [documentKind])) {
+      let after = 0;
+      for (;;) {
+        const rows = await readPage(signal,group,kind,after,legacy);
+        if (!rows.length) break;
+        for (const row of rows) {
+          const id = legacy ? row.id : row.doc_id;
+          if (!documentId(id) || id <= after) throw Error('INVALID_SOURCE_ROW');
+          after = id;
+          yield row;
+        }
+      }
+    }
+  }
+}
+
+async function buildAndActivate(path,active,signal,legacy=false) {
+  const approval = await currentApproval(path,legacy);
   const store = indexStore(approval.profile);
   const [probe] = await approvedEmbed(path,approval,[verificationText],signal);
   await store.create(signal);
-  let documents = 0, points = 0;
+  let sources = 0, points = 0;
   const snapshot = createHash('sha256');
-  for (const group of [...approval.groups].sort((a,b)=>a-b)) {
-    let after = 0;
-    for (;;) {
-      const page = await withSnapshot(signal,async (connection,options)=>{
-        const {rows} = await connection.execute(readDocs+
-          ' AND d.doc_id>:after_id ORDER BY d.doc_id FETCH FIRST :page_size ROWS ONLY',
-        {group_id:group,after_id:after,page_size:pageSize},options);
-        if (!rows || rows.length>pageSize) throw Error('INVALID_DOCUMENT_ROW');
-        return rows.map(row=>checkedRow(row,group));
-      });
-      for (const {text,...ref} of page) {
-        if (ref.doc_id <= after) throw Error('INVALID_DOCUMENT_ROW');
-        after = ref.doc_id;
-        const parts = chunks(text);
-        const verify = ()=>withSnapshot(signal,(connection,options)=>findDocument(connection,options,ref));
-        const staged = [];
-        for (let i=0; i<parts.length; i+=embeddingBatch) {
-          const batch = parts.slice(i,i+embeddingBatch);
-          if (!await verify()) throw Error('DOCUMENT_SOURCE_CHANGED');
-          const vectors = await approvedEmbed(path,approval,batch.map(part=>part.value),signal);
-          staged.push(...batch.map(({chunk},index)=>({
-            id:randomUUID(),vector:vectors[index],payload:{...ref,chunk,scope:'group-document',capability:documentCapability}
-          })));
-        }
-        if (!await verify()) throw Error('DOCUMENT_SOURCE_CHANGED');
-        await requireSameApproval(path,approval,signal);
-        if (staged.length) await store.upsert(staged,signal);
-        points += staged.length;
-        snapshot.update(ref.version);
-        documents++;
-      }
-      if (page.length<pageSize) break;
+  for await (const {text,...ref} of approvedSources(signal,approval.groups,legacy)) {
+    if (!text || Buffer.byteLength(text,'utf8') > (legacy ? 65536 : 65793)) continue;
+    const parts = chunks(text);
+    const verify = ()=>withSnapshot(signal,(connection,options)=>legacy
+      ? findApprovedLegacySource(connection,options,ref) : findDocument(connection,options,ref),!legacy);
+    const staged = [];
+    for (let i=0; i<parts.length; i+=embeddingBatch-1) {
+      const batch = parts.slice(i,i+embeddingBatch-1);
+      if (!await verify()) throw Error('INDEX_SOURCE_CHANGED');
+      const [batchProbe,...vectors] = await approvedEmbed(path,approval,[verificationText,...batch.map(part=>part.value)],signal);
+      assertMatchingProbe(approval.profile,probe,batchProbe);
+      staged.push(...batch.map(({chunk},index)=>({
+        id:randomUUID(),vector:vectors[index],payload:{...ref,chunk,scope:approval.profile.scope,
+          ...(legacy ? {} : {capability:documentCapability})}
+      })));
     }
+    if (!await verify()) throw Error('INDEX_SOURCE_CHANGED');
+    await requireSameApproval(path,approval,signal);
+    if (staged.length) await store.upsert(staged,signal);
+    points += staged.length;
+    snapshot.update(ref.version);
+    sources++;
   }
   await requireSameApproval(path,approval,signal);
-  await store.seal(points,probe,snapshot.digest('hex'),signal);
+  await store.seal(points,probe,snapshot.digest('hex'),signal,approval.digest);
   if (!await store.hasExpectedPoints(points,signal)) throw Error('INDEX_INCOMPLETE');
   const temporary = active + '.' + randomUUID() + '.tmp';
   try {
@@ -196,5 +235,5 @@ async function buildAndActivate(path,active,signal) {
     await requireSameApproval(path,approval,signal);
     await rename(temporary,active);
   } finally { await rm(temporary,{force:true}); }
-  return {documents,points,capability:documentCapability};
+  return {sources,points,capability:legacy ? approvedGroupCapability : documentCapability};
 }
