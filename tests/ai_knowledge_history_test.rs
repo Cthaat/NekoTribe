@@ -4,6 +4,7 @@ use nekotribe_backend::ai::{
 };
 fn candidate() -> Candidate {
     Candidate {
+        document: None,
         kind: "post".into(),
         id: 1,
         version: "a".repeat(64),
@@ -13,6 +14,7 @@ fn candidate() -> Candidate {
 fn mixed_terms_history_omits_post_id_and_revalidates() {
     let post = candidate();
     let terms = Candidate {
+        document: None,
         kind: "terms".into(),
         id: 3,
         version: "b".repeat(64),
@@ -20,6 +22,7 @@ fn mixed_terms_history_omits_post_id_and_revalidates() {
     let encoded = encode("answer", &[post.clone(), terms.clone()]).unwrap();
     let rows = vec![
         Source {
+            revision: None,
             kind: post.kind.clone(),
             id: 1,
             post_id: 1,
@@ -28,6 +31,7 @@ fn mixed_terms_history_omits_post_id_and_revalidates() {
             version: post.version.clone(),
         },
         Source {
+            revision: None,
             kind: terms.kind.clone(),
             id: 3,
             post_id: 0,
@@ -54,6 +58,7 @@ fn restores_only_current_sources() {
     let result = restore(&encoded, |refs| {
         assert_eq!(refs, [ref_.clone()]);
         Ok(vec![Source {
+            revision: None,
             kind: "post".into(),
             id: 1,
             post_id: 1,
@@ -73,6 +78,7 @@ fn restores_only_current_sources() {
 #[test]
 fn group_history_returns_only_current_location() {
     let reference = Candidate {
+        document: None,
         kind: "group_comment".into(),
         id: 21,
         version: "b".repeat(64),
@@ -80,6 +86,7 @@ fn group_history_returns_only_current_location() {
     let encoded = encode("group answer", std::slice::from_ref(&reference)).unwrap();
     assert!(!encoded.contains("group_id"));
     let source = Source {
+        revision: None,
         kind: reference.kind.clone(),
         id: reference.id,
         post_id: 11,
@@ -116,6 +123,7 @@ fn refuses_invalid_references_and_oversized_storage() {
 #[test]
 fn comment_citation_has_authorized_parent_without_source_content() {
     let reference = Candidate {
+        document: None,
         kind: "comment".into(),
         id: 23,
         version: "b".repeat(64),
@@ -123,6 +131,7 @@ fn comment_citation_has_authorized_parent_without_source_content() {
     let encoded = encode("回答", std::slice::from_ref(&reference)).unwrap();
     let result = restore(&encoded, |_| {
         Ok(vec![Source {
+            revision: None,
             kind: "comment".into(),
             id: 23,
             post_id: 99,
@@ -138,6 +147,7 @@ fn comment_citation_has_authorized_parent_without_source_content() {
         .contains("internal text"));
     assert_eq!(
         restore(&encoded, |_| Ok(vec![Source {
+            revision: None,
             kind: "comment".into(),
             id: 23,
             post_id: 0,

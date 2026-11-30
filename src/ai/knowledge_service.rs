@@ -2,10 +2,12 @@
 use super::{
     knowledge_citations,
     knowledge_context::{self, Context, ContextError},
+    knowledge_document::{self, DocumentRun},
     knowledge_history,
     knowledge_source::{self, Candidate, Scope, Source},
     knowledge_turn::{self, Dependencies, Hit, TurnError, TurnFuture, TurnResult},
     model_config::{ModelRouter, SelectionSnapshot},
+    model_quota::{self, AiModelQuota},
     transport::{CredentialResolver, Transport, TransportError},
 };
 use crate::db::pool::OraclePool;
@@ -68,6 +70,25 @@ pub trait KnowledgeStore: Send + Sync {
                 Ok(knowledge_turn::lexical_hits(&sources))
             }),
         }
+    }
+
+    fn discover_documents<'a>(
+        &'a self,
+        _viewer: i64,
+        _query: &'a str,
+        _run: &'a DocumentRun,
+    ) -> TurnFuture<'a, Vec<Source>> {
+        Box::pin(async { Err(TurnError::Dependency) })
+    }
+
+    fn hydrate_documents<'a>(
+        &'a self,
+        _viewer: i64,
+        _candidates: &'a [Candidate],
+        _run: &'a DocumentRun,
+        _strict: bool,
+    ) -> TurnFuture<'a, Vec<Source>> {
+        Box::pin(async { Err(TurnError::Dependency) })
     }
 
     fn hydrate_scoped<'a>(
@@ -166,6 +187,58 @@ impl KnowledgeStore for OracleKnowledgeStore {
                 .map_err(source_error)
         })
     }
+    fn discover_documents<'a>(
+        &'a self,
+        viewer: i64,
+        query: &'a str,
+        run: &'a DocumentRun,
+    ) -> TurnFuture<'a, Vec<Source>> {
+        let run = run.clone();
+        let query = knowledge_source::search_term(query).map(str::to_owned);
+        Box::pin(async move {
+            let query = query.map_err(|_| TurnError::InvalidSource)?;
+            self.0.run_blocking(move |connection| {
+                connection.execute("SET TRANSACTION READ ONLY", &[])?;
+                Ok((|| {
+                    let group = run.group_id();
+                    let scope = Scope::Group(group);
+                    run.check(connection, viewer, scope)?;
+                    let mut rows = knowledge_document::discover(connection, viewer, group, &query, 10)
+                        .map_err(source_error)?;
+                    rows.extend(knowledge_source::discover_scoped_sources(
+                        connection, viewer, scope, &query, 20 - rows.len(),
+                    ).map_err(source_error)?);
+                    Ok(rows)
+                })())
+            }).await.map_err(|_| TurnError::Dependency)?
+        })
+    }
+
+    fn hydrate_documents<'a>(
+        &'a self,
+        viewer: i64,
+        candidates: &'a [Candidate],
+        run: &'a DocumentRun,
+        strict: bool,
+    ) -> TurnFuture<'a, Vec<Source>> {
+        let run = run.clone();
+        let candidates = candidates.to_vec();
+        Box::pin(async move {
+            self.0.run_blocking(move |connection| {
+                connection.execute("SET TRANSACTION READ ONLY", &[])?;
+                Ok((|| {
+                    let scope = Scope::Group(run.group_id());
+                    run.check(connection, viewer, scope)?;
+                    if strict {
+                        knowledge_document::check_references(connection, viewer, run.group_id(), &candidates)?;
+                    }
+                    knowledge_source::hydrate_scoped_sources(connection, viewer, scope, &candidates)
+                        .map_err(source_error)
+                })())
+            }).await.map_err(|_| TurnError::Dependency)?
+        })
+    }
+
     fn hydrate<'a>(
         &'a self,
         viewer: i64,
@@ -220,6 +293,11 @@ impl KnowledgeTransport for Transport {
         })
     }
 }
+pub(super) struct DocumentInference<'a> {
+    pub run: &'a DocumentRun,
+    pub quota: Option<&'a AiModelQuota>,
+}
+
 struct Service<'a, S: ?Sized, T> {
     store: &'a S,
     transport: &'a T,
@@ -230,6 +308,8 @@ struct Service<'a, S: ?Sized, T> {
     selection: SelectionSnapshot,
     system: String,
     numbered: bool,
+    schema: bool,
+    document: Option<DocumentInference<'a>>,
     messages: Option<&'a [Value]>,
     selected: Mutex<Option<Context>>,
 }
@@ -245,13 +325,15 @@ impl<S: KnowledgeStore + ?Sized, T: KnowledgeTransport> Service<'_, S, T> {
         if context.sources.is_empty() {
             return Ok(());
         }
-        let encoded = knowledge_history::encode("context", &context.sources)
+        let dependencies = context.sources.iter().any(|source| source.document.is_some())
+            .then_some(context.sources.as_slice());
+        let encoded = knowledge_history::encode_with_dependencies("context", &context.sources, dependencies)
             .map_err(|_| TurnError::SourceChanged)?;
         let rows = self
-            .hydrate(&context.sources)
+            .rehydrate(&context.sources)
             .await
             .map_err(|error| match error {
-                TurnError::Forbidden => error,
+                TurnError::Forbidden | TurnError::Hidden | TurnError::Session | TurnError::Dependency => error,
                 _ => TurnError::SourceChanged,
             })?;
         knowledge_history::restore(&encoded, |_| Ok(rows)).map_err(|_| TurnError::SourceChanged)?;
@@ -260,10 +342,16 @@ impl<S: KnowledgeStore + ?Sized, T: KnowledgeTransport> Service<'_, S, T> {
 }
 impl<S: KnowledgeStore + ?Sized, T: KnowledgeTransport> Dependencies for Service<'_, S, T> {
     fn discover(&self) -> TurnFuture<'_, Vec<Source>> {
+        if let Some(ref doc) = self.document {
+            return self.store.discover_documents(self.viewer, self.search_phrase, doc.run);
+        }
         self.store
             .discover_scoped(self.viewer, self.scope, self.search_phrase)
     }
     fn discover_hits(&self) -> TurnFuture<'_, Vec<Hit>> {
+        if self.document.is_some() {
+            return Box::pin(async move { Ok(knowledge_turn::lexical_hits(&self.discover().await?)) });
+        }
         self.store
             .discover_scoped_hits(self.viewer, self.scope, self.search_phrase)
     }
@@ -282,15 +370,25 @@ impl<S: KnowledgeStore + ?Sized, T: KnowledgeTransport> Dependencies for Service
     }
     fn hydrate<'a>(&'a self, candidates: &'a [Candidate]) -> TurnFuture<'a, Vec<Source>> {
         Box::pin(async move {
-            let rows = self
-                .store
-                .hydrate_scoped(self.viewer, self.scope, candidates)
-                .await?;
+            let rows = if let Some(ref doc) = self.document {
+                self.store.hydrate_documents(self.viewer, candidates, doc.run, false).await?
+            } else {
+                if candidates.iter().any(|candidate| candidate.document.is_some()) {
+                    return Err(TurnError::InvalidSource);
+                }
+                self.store.hydrate_scoped(self.viewer, self.scope, candidates).await?
+            };
             if rows.iter().any(|source| !self.scope.allows_source(source)) {
                 return Err(TurnError::InvalidSource);
             }
             Ok(rows)
         })
+    }
+    fn rehydrate<'a>(&'a self, candidates: &'a [Candidate]) -> TurnFuture<'a, Vec<Source>> {
+        if let Some(ref doc) = self.document {
+            return self.store.hydrate_documents(self.viewer, candidates, doc.run, true);
+        }
+        self.hydrate(candidates)
     }
     fn select_evidence(&self, sources: &[Source], hits: &[Hit]) -> Result<Vec<Source>, TurnError> {
         let envelope = json!({"question":self.query,"history":[],"sources":[]});
@@ -370,7 +468,7 @@ impl<S: KnowledgeStore + ?Sized, T: KnowledgeTransport> Dependencies for Service
                 return Err(TurnError::ContextTooLarge);
             }
             let mut input = json!({"messages":[{"role":"system","content":self.system},{"role":"user","content":data}]});
-            if self.numbered {
+            if self.schema {
                 let mut schema: Value = serde_json::from_str(include_str!(
                     "../../contracts/requirements/ai-knowledge-answer.json"
                 ))
@@ -378,6 +476,26 @@ impl<S: KnowledgeStore + ?Sized, T: KnowledgeTransport> Dependencies for Service
                 schema["properties"]["citations"]["items"]["enum"] =
                     json!((1..=sources.len()).collect::<Vec<_>>());
                 input["responseSchema"] = schema;
+            }
+            if let Some(ref doc) = self.document {
+                model_quota::require(doc.quota, self.viewer as u64, 1).await.map_err(TurnError::Quota)?;
+                let mut expected: Vec<_> = sources.iter().map(Source::reference).collect();
+                if let Some(ref context) = context {
+                    for reference in &context.sources {
+                        if let Some(prior) = expected.iter().find(|r| r.kind == reference.kind && r.id == reference.id) {
+                            if prior != reference {
+                                return Err(TurnError::SourceChanged);
+                            }
+                        } else {
+                            expected.push(reference.clone());
+                        }
+                    }
+                }
+                let observed = self.rehydrate(&expected).await?;
+                if observed.len() != expected.len() || observed.iter().any(|row| !expected.contains(&row.reference())) {
+                    return Err(TurnError::SourceChanged);
+                }
+                doc.run.check_approval().await?;
             }
             let answer = self.transport.infer(&self.selection, &input).await?;
             if let Some(ref context) = context {
@@ -454,6 +572,7 @@ pub(crate) async fn generate_scoped_with_history<
         transport,
         signal,
         Some(messages),
+        None,
     )
     .await
 }
@@ -479,10 +598,27 @@ pub async fn generate_with_transport_and_search<
         transport,
         signal,
         None,
+        None,
     )
     .await?;
     Ok(result.turn)
 }
+pub(super) async fn generate_documents_with_history<S: KnowledgeStore + ?Sized>(
+    store: &S,
+    viewer: i64,
+    query: &str,
+    search_phrase: Option<&str>,
+    document: DocumentInference<'_>,
+    signal: Option<watch::Receiver<bool>>,
+    messages: &[Value],
+) -> Result<Generated, TurnError> {
+    let transport = document.run.transport()?;
+    generate_internal(
+        store, viewer, Scope::Group(document.run.group_id()), query, search_phrase,
+        document.run.selection().clone(), &transport, signal, Some(messages), Some(document),
+    ).await
+}
+
 async fn generate_internal<S: KnowledgeStore + ?Sized, T: KnowledgeTransport>(
     store: &S,
     viewer: i64,
@@ -493,14 +629,16 @@ async fn generate_internal<S: KnowledgeStore + ?Sized, T: KnowledgeTransport>(
     transport: &T,
     signal: Option<watch::Receiver<bool>>,
     messages: Option<&[Value]>,
+    document: Option<DocumentInference<'_>>,
 ) -> Result<Generated, TurnError> {
     if !(1..=9_007_199_254_740_991).contains(&viewer) || selection.role != "knowledge" {
         return Err(TurnError::InvalidSource);
     }
-    let numbered = selection
+    let schema = selection
         .capabilities
         .iter()
         .any(|capability| capability == "structured-output");
+    let numbered = schema || document.is_some();
     let citation_instruction = if numbered {
         NUMBERED_CITATIONS
     } else {
@@ -516,6 +654,8 @@ async fn generate_internal<S: KnowledgeStore + ?Sized, T: KnowledgeTransport>(
         selection,
         system: format!("{SYSTEM_PREFIX}{citation_instruction}"),
         numbered,
+        schema,
+        document,
         messages,
         selected: Mutex::new(None),
     };
@@ -537,7 +677,7 @@ async fn generate_internal<S: KnowledgeStore + ?Sized, T: KnowledgeTransport>(
                     .iter()
                     .find(|r| r.kind == reference.kind && r.id == reference.id)
                 {
-                    if existing.version != reference.version {
+                    if existing != reference {
                         return Err(TurnError::SourceChanged);
                     }
                 } else {
