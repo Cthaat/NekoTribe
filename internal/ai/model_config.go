@@ -205,10 +205,13 @@ func ParseTranslationBinding(data []byte) (Selection, string, error) {
 	return config.selections["translation"], config.bindingGeneration, nil
 }
 
-// ParsePostSummaryModel reads the dedicated binding from an approved service entry.
-func ParsePostSummaryModel(data []byte) (Selection, error) {
-	config, err := parseModelConfiguration(data, []string{"post_summary"}, false)
-	return config.selections["post_summary"], err
+// ParseReadingSummaryModel reads the purpose-specific binding from an approved service entry.
+func ParseReadingSummaryModel(data []byte, purpose string) (Selection, error) {
+	if purpose != "post_summary" && purpose != "channel_digest" {
+		return Selection{}, ErrUnknownRole
+	}
+	config, err := parseModelConfiguration(data, []string{purpose}, false)
+	return config.selections[purpose], err
 }
 
 func parseModelConfiguration(data []byte, roles []string, translation bool) (configuration, error) {

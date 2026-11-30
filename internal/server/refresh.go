@@ -50,6 +50,8 @@ type RefreshConfig struct {
 	aiTranslation                 *aiTranslationConfig
 	postSummaryEnabled            bool
 	postSummaryApprovalFile       string
+	channelDigestEnabled          bool
+	channelDigestApprovalFile     string
 	sentiment                     *sentimentClient
 	userProvider                  userProviderSettings
 	webRTCIce                     webRTCIceConfig
