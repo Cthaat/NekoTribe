@@ -319,6 +319,40 @@ fn matches_table(expected: &Value, actual: &Value) -> bool {
         .all(|c| actual_constraints.iter().any(|a| matches_constraint(c, a)))
 }
 
+fn matches_recorded_table(expected: &Value, actual: &Value, ledger: bool) -> bool {
+    let (Some(columns), Some(actual_columns), Some(expected_keys), Some(keys)) = (
+        array(expected, "columns"), array(actual, "columns"),
+        array(expected, "constraints"), array(actual, "constraints"),
+    ) else {
+        return false;
+    };
+    if columns.len() != actual_columns.len() || !matches_table(expected, actual) {
+        return false;
+    }
+    let mut seen = BTreeSet::new();
+    for key in keys {
+        if text(key, "CONSTRAINT_TYPE") == Some("C") {
+            let condition = normalized(text(key, "SEARCH_CONDITION_VC"));
+            if columns.iter().any(|column| {
+                column["nullable"] == false && text(column, "name")
+                    .is_some_and(|name| condition == format!("{name}ISNOTNULL"))
+            }) {
+                continue;
+            }
+        }
+        let Some((i, _)) = expected_keys.iter().enumerate().find(|(_, wanted)| {
+            (ledger || text(wanted, "name") == text(key, "CONSTRAINT_NAME"))
+                && matches_constraint(wanted, key)
+        }) else {
+            return false;
+        };
+        if text(key, "DEFERRABLE") != Some("NOT DEFERRABLE") || !seen.insert(i) {
+            return false;
+        }
+    }
+    seen.len() == expected_keys.len()
+}
+
 pub fn validate_snapshot(snapshot: &SchemaSnapshot) -> Result<(), SessionStoreError> {
     validate_feature_snapshot(snapshot, "two-factor")
 }
@@ -351,7 +385,14 @@ fn validate_catalog_snapshot(
     if ledger {
         let expected = spec.get("ledger").ok_or(SessionStoreError)?;
         let actual = tables.get("N_SCHEMA_MIGRATIONS").ok_or(SessionStoreError)?;
-        if !matches_table(expected, actual) {
+        let has_recorded_objects = array(&spec["feature"], "steps")
+            .is_some_and(|steps| steps.iter().any(|step| step["requiresRecorded"] == true));
+        let matches_ledger = if has_recorded_objects {
+            matches_recorded_table(expected, actual, true)
+        } else {
+            matches_table(expected, actual)
+        };
+        if !matches_ledger {
             return Err(SessionStoreError);
         }
         let checksums = spec
@@ -386,10 +427,11 @@ fn validate_catalog_snapshot(
             Some("table" | "column") => {
                 let table = text(step, "table").ok_or(SessionStoreError)?;
                 if !tables.get(table).is_some_and(|actual| {
-                    matches_table(step, actual)
-                        && (!recorded
-                            || array(step, "columns").map(Vec::len)
-                                == array(actual, "columns").map(Vec::len))
+                    if recorded {
+                        matches_recorded_table(step, actual, false)
+                    } else {
+                        matches_table(step, actual)
+                    }
                 }) {
                     return Err(SessionStoreError);
                 }
@@ -416,7 +458,10 @@ fn validate_catalog_snapshot(
                 let wanted = array(step, "columns").ok_or(SessionStoreError)?;
                 let cols = array(actual, "columns").ok_or(SessionStoreError)?;
                 let directions = array(step, "directions");
-                if (recorded && text(actual, "TABLE_OWNER") != Some(user))
+                if (recorded && (text(actual, "TABLE_OWNER") != Some(user)
+                    || text(actual, "VISIBILITY") != Some("VISIBLE")
+                    || !matches!(text(actual, "INDEX_TYPE"), Some("NORMAL" | "FUNCTION-BASED NORMAL"))
+                    || text(actual, "FUNCIDX_STATUS") == Some("DISABLED")))
                     || text(actual, "TABLE_NAME") != text(step, "table")
                     || text(actual, "UNIQUENESS") != Some("NONUNIQUE")
                     || text(actual, "STATUS") != Some("VALID")
@@ -424,7 +469,9 @@ fn validate_catalog_snapshot(
                     || directions.is_some_and(|items| items.len() != wanted.len())
                     || !cols.iter().zip(wanted).enumerate().all(|(i, (a, e))| {
                         let direction = directions.map_or(Some("ASC"), |items| items[i].as_str());
-                        if text(a, "DESCEND") != direction {
+                        if text(a, "DESCEND") != direction
+                            || (recorded && a.get("COLUMN_POSITION").and_then(number) != Some(i as i64 + 1))
+                        {
                             return false;
                         }
                         let (Some(column), Some(name)) = (text(a, "COLUMN_NAME"), e.as_str()) else {
@@ -434,7 +481,10 @@ fn validate_catalog_snapshot(
                             Some("ASC") => column == name,
                             Some("DESC") => {
                                 let expression = normalized(text(a, "COLUMN_EXPRESSION"));
-                                if column.starts_with("SYS_NC") {
+                                let generated = column.strip_prefix("SYS_NC")
+                                    .and_then(|value| value.strip_suffix('$'))
+                                    .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_digit()));
+                                if generated {
                                     expression == name || expression == format!("SYS_OP_DESCEND({name})")
                                 } else {
                                     column == name && (expression.is_empty() || expression == name
@@ -676,7 +726,7 @@ where
             continue;
         }
         let cols = read("SELECT column_name, data_type, data_precision, data_scale, char_length, nullable, data_default, char_used, data_length FROM user_tab_columns WHERE table_name = :table_name", bind("table_name", &table))?;
-        let constraints = read("SELECT c.constraint_name, c.constraint_type, c.search_condition_vc, c.delete_rule, c.status, c.validated, r.table_name AS referenced_table, c.r_owner AS referenced_owner FROM user_constraints c LEFT JOIN user_constraints r ON r.constraint_name = c.r_constraint_name AND c.r_owner = USER WHERE c.table_name = :table_name", bind("table_name", &table))?;
+        let constraints = read("SELECT c.constraint_name, c.constraint_type, c.search_condition_vc, c.delete_rule, c.status, c.validated, c.deferrable, r.table_name AS referenced_table, c.r_owner AS referenced_owner FROM user_constraints c LEFT JOIN user_constraints r ON r.constraint_name = c.r_constraint_name AND c.r_owner = USER WHERE c.table_name = :table_name", bind("table_name", &table))?;
         let constraint_cols = read("SELECT c.constraint_name, c.column_name, c.position, r.column_name AS referenced_column FROM user_cons_columns c LEFT JOIN user_constraints f ON f.constraint_name = c.constraint_name LEFT JOIN user_cons_columns r ON r.constraint_name = f.r_constraint_name AND r.position = c.position AND f.r_owner = USER WHERE c.table_name = :table_name ORDER BY c.constraint_name, c.position", bind("table_name", &table))?;
         let mut enriched = Vec::new();
         for mut item in constraints {
@@ -716,8 +766,8 @@ where
     }
     let mut indexes = Map::new();
     for name in index_names {
-        if let Some(mut row) = read("SELECT index_name, table_name, uniqueness, status, table_owner FROM user_indexes WHERE index_name = :name", bind("name", &name))?.into_iter().next() {
-            let mut cols = read("SELECT column_name, descend FROM user_ind_columns WHERE index_name = :name ORDER BY column_position", bind("name", &name))?;
+        if let Some(mut row) = read("SELECT index_name, table_name, uniqueness, status, table_owner, index_type, visibility, funcidx_status FROM user_indexes WHERE index_name = :name", bind("name", &name))?.into_iter().next() {
+            let mut cols = read("SELECT column_name, descend, column_position FROM user_ind_columns WHERE index_name = :name ORDER BY column_position", bind("name", &name))?;
             if strict {
                 for (i, column) in cols.iter_mut().enumerate() {
                     if text(column, "DESCEND") != Some("DESC") {
