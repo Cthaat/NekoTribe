@@ -1,3 +1,4 @@
+import { groupMembershipLockSql, groupMembershipReadSql } from './group-membership-lock';
 import { requirePublishAccess } from './moderation-publish-policy';
 import { attachPostPoll, readPollCreation, readPostPoll } from './post-polls';
 import { attachPostMarkdown, readPostMarkdown, readPostMarkdownInput } from './post-markdown';
@@ -894,9 +895,6 @@ export async function v2JoinGroupByInviteCode(
     inviteCode
   );
 }
-
-const groupMembershipLockSql = `SELECT owner_id, privacy, join_approval, is_active, is_deleted FROM n_groups WHERE group_id=:group_id FOR UPDATE`;
-const groupMembershipReadSql = `SELECT role,status FROM n_group_members WHERE group_id=:group_id AND user_id=:user_id FOR UPDATE`;
 
 async function v2JoinGroupWithInviteCode(
   event: H3Event,

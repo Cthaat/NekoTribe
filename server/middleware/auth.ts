@@ -12,7 +12,7 @@ import {
 } from 'h3';
 import { useRuntimeConfig } from '#imports';
 import { readActiveSession, touchActiveSession } from '../utils/auth-session';
-import { b23AiRequestTemplate } from '~/server/utils/translation-draft';
+import { b23RequestTemplate } from '~/server/utils/translation-draft';
 import { sendB23Error } from '~/server/utils/b23-http';
 import { v2ServiceUnavailable } from '~/server/utils/auth-entry-errors';
 import { verifyV2SessionToken } from '../utils/auth-session-token';
@@ -275,7 +275,7 @@ async function authenticate(event: H3Event, b23: boolean) {
 }
 
 export default defineEventHandler(async event => {
-  const template = b23AiRequestTemplate(event.method, getRequestURL(event).pathname);
+  const template = b23RequestTemplate(event.method, getRequestURL(event).pathname);
   try {
     await authenticate(event, template !== null);
   } catch (error) {
