@@ -122,6 +122,21 @@ func (transport quotaKnowledgeTransport) Infer(ctx context.Context, selection ai
 		if err := guard(ctx); err != nil {
 			return ai.InferenceResult{}, err
 		}
+		run := currentKnowledgeDocumentRun(ctx)
+		if run == nil {
+			return ai.InferenceResult{}, errKnowledgeProvider
+		}
+		bound, err := ai.NewTransport(func(key string) (string, error) {
+			if selection.APIKeyEnv == nil || key != *selection.APIKeyEnv || run.selectedKey == "" {
+				return "", errKnowledgeProvider
+			}
+			return run.selectedKey, nil
+		})
+		if err != nil {
+			return ai.InferenceResult{}, errKnowledgeProvider
+		}
+		defer bound.CloseIdleConnections()
+		return bound.Infer(ctx, selection, request)
 	}
 	return transport.knowledgeTransport.Infer(ctx, selection, request)
 }

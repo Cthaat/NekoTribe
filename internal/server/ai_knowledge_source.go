@@ -115,7 +115,7 @@ func hydrateKnowledge(ctx context.Context, reader knowledgeReader, viewer int64,
 		if row.Kind != c.Kind || row.ID != c.ID || !validKnowledgeLocation(row.Kind, row.ID, row.PostID, row.GroupID) || !utf8.ValidString(row.Content) {
 			return nil, errSessionStore
 		}
-		if row.Content == "" || len(row.Content) > 65536 {
+		if row.Content == "" || (c.Kind != knowledgeDocKind && len(row.Content) > 65536) {
 			continue
 		}
 		version := row.Version

@@ -81,7 +81,7 @@ const knowledgeDocumentRead = `SELECT d.doc_id,d.group_id,d.revision,d.title,d.c
 FROM n_group_knowledge_docs d
 JOIN n_groups g ON g.group_id=d.group_id AND g.is_active=1 AND g.is_deleted=0
 JOIN n_group_members gm ON gm.group_id=d.group_id AND gm.user_id=:viewer_id AND gm.status='active'
-JOIN n_users u ON u.user_id=gm.user_id AND u.is_active=1
+JOIN n_users u ON u.user_id=gm.user_id AND u.is_active=1 AND u.status='active'
 WHERE d.group_id=:group_id`
 
 func readKnowledgeDocuments(ctx context.Context, q knowledgeQueryer, viewer, group int64, match string, binds ...any) ([]knowledgeSource, error) {
@@ -97,7 +97,7 @@ func readKnowledgeDocuments(ctx context.Context, q knowledgeQueryer, viewer, gro
 		var content string
 		err := rows.Scan(&source.ID, &source.GroupID, &source.Revision, &source.Title, &content)
 		if err != nil || source.GroupID != group || !validKnowledgeID(source.ID) || !validKnowledgeID(source.Revision) ||
-			!utf8.ValidString(source.Title) || !utf8.ValidString(content) || source.Title == "" || content == "" || len(content) > 32768 {
+			!utf8.ValidString(source.Title) || !utf8.ValidString(content) || len(source.Title) == 0 || len(source.Title) > 256 || len(content) == 0 || len(content) > 65536 {
 			return nil, errSessionStore
 		}
 		source.Version = knowledgeDocumentVersion(group, source.ID, source.Revision, source.Title, content)

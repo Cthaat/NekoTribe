@@ -41,7 +41,7 @@ func discoverKnowledgeByKinds(ctx context.Context, reader knowledgeDiscoveryRead
 				return nil, errSessionStore
 			}
 			seen[row.ID] = true
-			if row.Content == "" || len(row.Content) > 65536 {
+			if row.Content == "" || (kind != knowledgeDocKind && len(row.Content) > 65536) {
 				continue
 			}
 			if kind != "terms" && kind != knowledgeDocKind {
