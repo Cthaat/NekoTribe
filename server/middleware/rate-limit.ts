@@ -3,7 +3,7 @@ import type { H3Event } from 'h3';
 import type Redis from 'ioredis';
 import { getClientIp } from '../utils/client-ip';
 import { logWarn } from '../utils/logging';
-import { v2ServiceUnavailable } from '../utils/auth-entry-errors';
+import { v2ServiceUnavailable } from '../utils/v2-service-unavailable';
 import { b23RequestTemplate } from '../utils/translation-draft';
 import { sendB23Error } from '../utils/b23-http';
 

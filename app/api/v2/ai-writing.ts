@@ -11,7 +11,7 @@ export async function readAiMessagePage(
 ): Promise<WritingMessage[]> {
   const page = await v2RequestData<unknown,undefined,{after_sequence?:number;before_sequence?:number;limit:number}>(
     `${path(id)}/messages`, {
-      signal, headers, query: before === undefined ? {after_sequence:after,limit:50} : {before_sequence:before,limit:50}
+      signal, ...(headers ? {headers} : {}), query: before === undefined ? {after_sequence:after,limit:50} : {before_sequence:before,limit:50}
     });
   if (!Array.isArray(page) || page.length > 50) throw Error('invalid message page');
   const messageIds = new Set<string>();

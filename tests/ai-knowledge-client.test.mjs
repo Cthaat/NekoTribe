@@ -66,14 +66,27 @@ test('rechecking saved sources hides unverified answers and only reads history',
   assert.deepEqual(requests,[['id',0],['id',0]]);
 });
 test('knowledge client uses the shared contract and safely encodes conversation IDs',async()=>{
-  const built=await build({stdin:{contents:`export {knowledgeApi} from './app/api/v2/ai-knowledge.ts'`,resolveDir:root,loader:'ts'},bundle:true,write:false,platform:'node',format:'esm',plugins:[{name:'stub',setup(b){b.onResolve({filter:/^\.\/client$/},()=>({path:'client',namespace:'stub'}));b.onLoad({filter:/.*/,namespace:'stub'},()=>({contents:`export async function v2RequestData(path,options){globalThis.__knowledgeCalls.push({path,options});return path.endsWith('/knowledge-generate')?{status:'insufficient_evidence',message:null}:{};}`,loader:'js'}))}}]});
-  const {knowledgeApi}=await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`);
+  const built=await build({stdin:{contents:`export {knowledgeApi, scopedKnowledgeApi} from './app/api/v2/ai-knowledge.ts'`,resolveDir:root,loader:'ts'},bundle:true,write:false,platform:'node',format:'esm',plugins:[{name:'stub',setup(b){b.onResolve({filter:/^\.\/client$/},()=>({path:'client',namespace:'stub'}));b.onLoad({filter:/.*/,namespace:'stub'},()=>({contents:`export async function v2RequestData(path,options){globalThis.__knowledgeCalls.push({path,options});return path.endsWith('/knowledge-generate')?{status:'insufficient_evidence',message:null}:path.endsWith('/messages')?[]:{};}`,loader:'js'}))}}]});
+  const {knowledgeApi,scopedKnowledgeApi}=await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`);
   const {signal} = new AbortController();
   globalThis.__knowledgeCalls=[];await knowledgeApi.create(signal);await knowledgeApi.generate('a/b','猫',signal);
   assert.deepEqual(globalThis.__knowledgeCalls,[{path:'/api/v2/ai/conversations',options:{signal,method:'POST',body:{purpose:'knowledge'}}},{path:'/api/v2/ai/conversations/a%2Fb/knowledge-generate',options:{signal,method:'POST',body:{search_phrase:'猫'}}}]);delete globalThis.__knowledgeCalls;
   globalThis.__knowledgeCalls=[];
   await knowledgeApi.generate('a/b','猫',signal,true,7);
   assert.deepEqual(globalThis.__knowledgeCalls[0].options.body,{search_phrase:'猫',skill_id:'knowledge-answer',expected_sequence:7});
+  globalThis.__knowledgeCalls=[];
+  await scopedKnowledgeApi('personal').generate('a/b',undefined,signal);
+  await knowledgeApi.messages('a/b',7,signal);
+  const group = scopedKnowledgeApi('group',42);
+  await group.generate('a/b','猫',signal);
+  await group.messages('a/b',0,signal,7);
+  const headers = {'x-neko-knowledge-capability':'group-knowledge-doc-v1'};
+  assert.deepEqual(globalThis.__knowledgeCalls,[
+    {path:'/api/v2/ai/conversations/a%2Fb/knowledge-generate',options:{signal,method:'POST'}},
+    {path:'/api/v2/ai/conversations/a%2Fb/messages',options:{signal,query:{after_sequence:7,limit:50}}},
+    {path:'/api/v2/ai/conversations/a%2Fb/knowledge-generate',options:{signal,headers,method:'POST',body:{search_phrase:'猫'}}},
+    {path:'/api/v2/ai/conversations/a%2Fb/messages',options:{signal,headers,query:{before_sequence:7,limit:50}}}
+  ]);
   delete globalThis.__knowledgeCalls;
 });
 test('sends the question once and retries with the updated search phrase',async()=>{

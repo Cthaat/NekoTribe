@@ -14,7 +14,7 @@ function generateKnowledge(headers?: Record<string,string>): WritingApi['generat
   return async (id,phrase,signal,selectSkill,expectedSequence,onDelta) => {
     const result = await v2RequestData<{status: string; message: unknown},{search_phrase?:string;skill_id?:'knowledge-answer';expected_sequence?:number}>(
       `${path(id)}/knowledge-generate`,{
-        signal,headers,method:'POST',
+        signal,...(headers ? {headers} : {}),method:'POST',
         ...(phrase !== undefined || selectSkill || expectedSequence !== undefined ? {body:{
           ...(phrase !== undefined ? {search_phrase:phrase} : {}),
           ...(selectSkill ? {skill_id:'knowledge-answer'} : {}),

@@ -2,7 +2,7 @@ import { createError } from 'h3';
 import oracledb from 'oracledb';
 import { logError } from '~/server/utils/logging';
 import { assertSchemaReady, coalesceReadinessCheck, verifiedB23SchemaAuthority, type SchemaAdapter, type SchemaFeature } from './schema.mjs';
-import { v2ServiceUnavailable } from '~/server/utils/auth-entry-errors';
+import { v2ServiceUnavailable } from '../utils/v2-service-unavailable';
 
 export function requireFeatureSchema(
   connection: oracledb.Connection,

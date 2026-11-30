@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
+import * as groupMembershipLocks from '../server/services/v2/group-membership-lock.ts';
 
 const policy = JSON.parse(readFileSync(new URL('../specifications/requirements/moderation-publish-policy.json', import.meta.url)));
 const media = JSON.parse(readFileSync(new URL('../specifications/requirements/media-delete-references.json', import.meta.url)));
@@ -106,6 +107,7 @@ function fixture({ active = true, visible = true, writeError = false, muted = fa
     }
   };
   const deps = {
+    './group-membership-lock': groupMembershipLocks,
     '../../../specifications/requirements/media-delete-references.json': media,
     '~/server/storage': { managedPublicUrlToStorageKey: () => null },
     '~/server/utils/v2': utils,
