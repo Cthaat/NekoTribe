@@ -1,5 +1,5 @@
 {
-  "revision": 3,
+  "revision": 4,
   "status": "draft",
   "stacks": [
     "nuxt",
@@ -112,7 +112,9 @@
         "Input zh-hANS produces canonical zh-Hans",
         "Whitespace-only input returns 40001 before inference",
         "Empty or whitespace-only model output returns 50301 and does not warm cache",
-        "Translation 200 has no summary status or sources fields"
+        "Translation 200 has no summary status or sources fields",
+        "The shared literal-link vectors agree across the reference and all enabled stacks",
+        "A model-added, changed or repeated link returns 50301 without caching"
       ]
     },
     {
@@ -127,7 +129,10 @@
         "Cache hit performs no inference reservation and still observes outer rate limit",
         "Prove two golden HMACs, omitted language marker and retained original whitespace",
         "Delete/recreate provider at same account revision still misses",
-        "SET NX EX 120 means later hits do not extend TTL"
+        "SET NX EX 120 means later hits do not extend TTL",
+        "All shared cache producers use the exact v1 system template and original UTF-8 user message",
+        "Cached text with a new literal link is a miss; authorized valid hits do not require current model context budget",
+        "A noncanonical key generation such as 03 disables shared caching"
       ]
     },
     {
@@ -182,7 +187,8 @@
         "Stable reviewed operation and stage",
         "No raw provider body, prompts, credentials, account or group IDs",
         "Existing audit consumers retain prior fields",
-        "Metric allowlist accepts three new operation names",
+        "The disabled metrics build uses the exact baseline bytes; translation-only adds only translation; complete B2.3 adds all three operations",
+        "Model quota adds to the translation quota-rejection metric; outer admission rejection has no eligible AI run",
         "Old log shape plus zero skill and tool fields",
         "General HTTP logs and nested error URLs contain a route template only without request identifiers in paths or query parameters"
       ]
@@ -275,7 +281,9 @@
         "Index directions are group_id ASC then doc_id DESC; ASC for doc_id is drift",
         "Mismatched MAX_VALUE, cycle or increment rejects readiness",
         "Sequence readiness does not call NEXTVAL",
-        "Equal old and new compatible readers do not weaken checksum checks"
+        "Equal old and new compatible readers do not weaken checksum checks",
+        "The 80-entry B2.1+B2.2 union is stable; including the fixed B1.3 catalog yields 89",
+        "The three proposed SQL hashes are distinct from applied ledger checksums"
       ]
     },
     {
