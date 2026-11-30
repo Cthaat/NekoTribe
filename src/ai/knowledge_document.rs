@@ -33,9 +33,13 @@ pub(super) fn read_enabled() -> bool {
     std::env::var("NEKOTRIBE_B23_GROUP_DOC_READ").as_deref() == Ok("1")
 }
 
+pub(super) fn selection_requested() -> bool {
+    std::env::var("NEKOTRIBE_B23_GROUP_DOC_QA").as_deref() == Ok("1")
+}
+
 pub(super) fn selection_enabled() -> bool {
     read_enabled()
-        && std::env::var("NEKOTRIBE_B23_GROUP_DOC_QA").as_deref() == Ok("1")
+        && selection_requested()
         && matches!(
             std::env::var("NEKOTRIBE_B23_GROUP_DOC_SEARCH").as_deref(),
             Ok("oracle-lexical" | CAPABILITY)
