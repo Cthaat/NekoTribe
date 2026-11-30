@@ -7,8 +7,7 @@ import { postSummaryScopes, type PostSummaryScope } from './post-summary-evidenc
 
 const approvalLabel = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
-async function readApproval(scope: PostSummaryScope) {
-  const path = process.env.NEKO_NUXT_B23_POST_SUMMARY_APPROVAL_FILE;
+export async function readReadingApprovalDocument(path: string | undefined, fields: number) {
   if (!path) v2ServiceUnavailable();
   const file = await open(path, 'r');
   const buffer = Buffer.alloc(4097);
@@ -28,13 +27,19 @@ async function readApproval(scope: PostSummaryScope) {
   const raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   const record: unknown = JSON.parse(raw);
   if (!record || typeof record !== 'object' || Array.isArray(record)) v2ServiceUnavailable();
-  const { bindingId, approvalGeneration, purpose, scopes, profile, configSha256 } = record as Record<string, unknown>;
-  if (Object.keys(record).length !== 6 || hasTooManyAiBodyMembers(raw, 6) || typeof bindingId !== 'string' || !approvalLabel.test(bindingId) ||
+  if (Object.keys(record).length !== fields || hasTooManyAiBodyMembers(raw, fields)) v2ServiceUnavailable();
+  return { record: record as Record<string, unknown>, digest: createHash('sha256').update(bytes).digest('hex') };
+}
+
+async function readApproval(scope: PostSummaryScope) {
+  const { record, digest } = await readReadingApprovalDocument(process.env.NEKO_NUXT_B23_POST_SUMMARY_APPROVAL_FILE, 6);
+  const { bindingId, approvalGeneration, purpose, scopes, profile, configSha256 } = record;
+  if (typeof bindingId !== 'string' || !approvalLabel.test(bindingId) ||
       typeof approvalGeneration !== 'string' || !approvalLabel.test(approvalGeneration) || purpose !== 'post_summary' ||
       !Array.isArray(scopes) || !scopes.includes(scope) || new Set(scopes).size !== scopes.length ||
       !scopes.every(value => postSummaryScopes.some(candidate => candidate === value)) ||
       typeof profile !== 'string' || typeof configSha256 !== 'string') v2ServiceUnavailable();
-  return { profile, configSha256, digest: createHash('sha256').update(bytes).digest('hex') };
+  return { profile, configSha256, digest };
 }
 
 export async function approvedPostSummaryBinding(scope: PostSummaryScope) {
