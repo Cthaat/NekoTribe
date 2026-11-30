@@ -10,6 +10,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 
 use super::{
+    candidate_session,
     model_quota::{self, AiModelQuota, QuotaError},
     run_audit::AiRunAudit,
     translation_binding::{self, Binding, BindingFile},
@@ -18,8 +19,9 @@ use super::{
 use crate::{
     auth::{
         sessions::{access_token, NativeState},
-        TokenKind,
+        TokenClaims,
     },
+    db::pool::OraclePool,
     httpx::{errors::ApiError, json::ok},
 };
 
@@ -32,14 +34,16 @@ const LANGUAGES: [&str; 12] = [
 
 #[derive(Clone)]
 pub(crate) struct Runtime {
+    pool: OraclePool,
     file: Option<BindingFile>,
     cache: Option<Cache>,
 }
 
 impl Runtime {
-    pub(crate) fn from_env(redis: redis::Client) -> Self {
+    pub(crate) fn from_env(pool: OraclePool, redis: redis::Client) -> Self {
         let enabled = translation_binding::enabled();
         Self {
+            pool,
             file: enabled.then(BindingFile::from_env).flatten(),
             cache: enabled.then(|| Cache::from_env(redis)).flatten(),
         }
@@ -163,32 +167,18 @@ fn bad_input() -> ApiError {
     ApiError::bad_request("Invalid translation request")
 }
 
-async fn actor(state: &NativeState, token: &str) -> Result<u64, ApiError> {
-    let denied = || ApiError::unauthorized("Session is invalid or expired");
-    let claims = state
-        .codec
-        .verify(token, TokenKind::Access, (state.clock)())
-        .map_err(|_| denied())?;
-    match state
-        .repository
-        .touch(&claims)
-        .await
-        .map_err(|_| unavailable())?
-    {
-        1 => Ok(claims.user_id),
-        _ => Err(denied()),
-    }
-}
-
 async fn recheck(
     state: &NativeState,
     token: &str,
+    pool: &OraclePool,
+    claims: &TokenClaims,
     file: &BindingFile,
     binding: &Binding,
     audit: &mut AiRunAudit,
 ) -> Result<(), ApiError> {
     audit.stage = "evidence";
-    actor(state, token).await?;
+    candidate_session::claims(state, token)?;
+    candidate_session::current(pool, claims).await?;
     if !file.remains_current(binding).await {
         return Err(unavailable());
     }
@@ -214,7 +204,10 @@ async fn handle(
     request: Request<Body>,
 ) -> Result<Output, RunError> {
     let token = access_token(request.headers());
-    let account = actor(state, &token).await?;
+    let claims = candidate_session::claims(state, &token)?;
+    let runtime = runtime.ok_or_else(unavailable)?;
+    candidate_session::current(&runtime.pool, &claims).await?;
+    let account = claims.user_id;
     let content_type = request
         .headers()
         .get(CONTENT_TYPE)
@@ -231,17 +224,11 @@ async fn handle(
     let mut audit = AiRunAudit::new("translation", 0);
     let result: Result<Option<Output>, RunError> = async {
         audit.stage = "configuration";
-        let runtime = runtime.ok_or_else(unavailable)?;
+        // Authenticate before opening the approval file.
         let file = runtime.file.as_ref().ok_or_else(unavailable)?;
         let binding = file.current().await.ok_or_else(unavailable)?;
         audit.config_revision = binding.selection.configuration_revision;
         let prompt = input.prompt();
-        let context_budget =
-            binding.selection.context_window_tokens - binding.selection.max_output_tokens;
-        if input.text.len() + prompt.len() + 512 > context_budget as usize {
-            return Err(unavailable().into());
-        }
-
         let cache = runtime
             .cache
             .as_ref()
@@ -259,12 +246,27 @@ async fn handle(
             });
         if let Some((cache, key)) = &cache {
             if let Some(text) = cache.get(key).await {
-                recheck(state, &token, file, &binding, &mut audit).await?;
+                recheck(
+                    state,
+                    &token,
+                    &runtime.pool,
+                    &claims,
+                    file,
+                    &binding,
+                    &mut audit,
+                )
+                .await?;
                 return Ok(Some(Output {
                     text,
                     target_language: input.target,
                 }));
             }
+        }
+
+        let context_budget =
+            binding.selection.context_window_tokens - binding.selection.max_output_tokens;
+        if input.text.len() + prompt.len() + 512 > context_budget as usize {
+            return Err(unavailable().into());
         }
 
         let transport = binding.transport().map_err(|_| unavailable())?;
@@ -274,12 +276,30 @@ async fn handle(
                 { "role": "user", "content": &input.text }
             ]
         });
-        recheck(state, &token, file, &binding, &mut audit).await?;
+        recheck(
+            state,
+            &token,
+            &runtime.pool,
+            &claims,
+            file,
+            &binding,
+            &mut audit,
+        )
+        .await?;
         audit.stage = "quota";
         model_quota::require(quota, account, 1)
             .await
             .map_err(RunError::Quota)?;
-        recheck(state, &token, file, &binding, &mut audit).await?;
+        recheck(
+            state,
+            &token,
+            &runtime.pool,
+            &claims,
+            file,
+            &binding,
+            &mut audit,
+        )
+        .await?;
         audit.stage = "inference";
         let answer = transport
             .infer(&binding.selection, &prompt, None)
@@ -291,7 +311,16 @@ async fn handle(
         {
             return Err(unavailable().into());
         }
-        recheck(state, &token, file, &binding, &mut audit).await?;
+        recheck(
+            state,
+            &token,
+            &runtime.pool,
+            &claims,
+            file,
+            &binding,
+            &mut audit,
+        )
+        .await?;
         if let Some((cache, key)) = cache {
             cache.insert(&key, &answer.text).await;
         }

@@ -100,7 +100,7 @@ fn native_router(
     ).map_err(|_| SessionStoreError)?;
     let redis = redis::Client::open(config.redis.connection_url()).map_err(|_| SessionStoreError)?;
     let admission = crate::middleware::rate_limit::Admission::new(redis.clone())?;
-    let translation = crate::ai::translation::Runtime::from_env(redis.clone());
+    let translation = crate::ai::translation::Runtime::from_env(pool.clone(), redis.clone());
     let readiness = super::readiness::native_route(pool.clone(), redis);
     let realtime = Arc::new(
         crate::local_presence::LocalPresenceEvents::new(Some(source), Some(publisher))
