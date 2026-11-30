@@ -1810,15 +1810,15 @@
       },
       {
         "path": "server/services/ai/translation-cache.ts",
-        "sha256": "4a60b9f35e477dacbd86ac70d27f35cadac5426c142fef7a2bae245b24e1a8f6"
+        "sha256": "3357505af9df0b1b5b24219100dc7daf8f66694ce0e7330417b905712c81dfbb"
       },
       {
         "path": "server/services/ai/translation-input.ts",
-        "sha256": "48192106e5eb6ae217ae8fa95aa83cf9477d98edef6e3bcf5d04c9159659a3bb"
+        "sha256": "e46b8781cf1d58694ed7c6b60595259489c6f04057588f42327a2b5e1a7a7ab4"
       },
       {
         "path": "server/services/ai/translation.ts",
-        "sha256": "9a56aa51a86e20d04e4c43c32e8ed1b1618773deb2c989898711059e0c050939"
+        "sha256": "bbe8ca1950b63a4c72d79cc35c718300658b31f8ab95851fce0ba214e1d6be62"
       },
       {
         "path": "server/services/ai/user-provider-crypto.ts",
@@ -2295,6 +2295,10 @@
       {
         "path": "server/utils/observability.ts",
         "sha256": "ef49c9f6fcb64734995551784731a389f711ee7738c5f1560f466640ae9373aa"
+      },
+      {
+        "path": "server/services/ai/translation-links.ts",
+        "sha256": "dd685db89a11ebcbee5d6bb95e220224780abd7e1a0bfed58294ec0e905d4665"
       }
     ]
   },
@@ -21830,6 +21834,13 @@
         "NOTIFICATION-WEBSOCKET"
       ],
       "reason": "Connection-owned remote subscription foundation with explicit generation/cancellation, bounded acknowledgments and transparent failure handling. Isolated tests only; production _ws.ts and wsSession integration remain pending."
+    },
+    {
+      "id": "SOURCE-server-services-ai-translation-links.ts",
+      "source": "server/services/ai/translation-links.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
     }
   ],
   "sharedFiles": [
