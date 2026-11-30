@@ -1,0 +1,125 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"testing"
+)
+
+type b23DispatchRecorder struct {
+	*httptest.ResponseRecorder
+	handler string
+}
+
+func (w *b23DispatchRecorder) WriteHeader(status int) {
+	var pcs [32]uintptr
+	count := runtime.Callers(2, pcs[:])
+	frames := runtime.CallersFrames(pcs[:count])
+	for {
+		frame, more := frames.Next()
+		name := strings.TrimPrefix(frame.Function, "github.com/Cthaat/NekoTribe/backend-go/internal/server.")
+		name, _, _ = strings.Cut(name, ".")
+		switch name {
+		case "aiTranslationRoute", "postSummaryRoute", "channelDigestRoute", "knowledgeDocsRoute":
+			w.handler = frame.File
+		}
+		if w.handler != "" || !more {
+			break
+		}
+	}
+	w.ResponseRecorder.WriteHeader(status)
+}
+
+func TestB23NativeRouteObservation(t *testing.T) {
+	mode := os.Getenv("B23_GO_ROUTE_MODE")
+	if mode != "off" && mode != "on" {
+		t.Fatal("explicit route probe mode is required")
+	}
+	draft, err := os.ReadFile(os.Getenv("B23_GO_ROUTE_DRAFT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var contract struct {
+		Paths map[string]map[string]json.RawMessage `json:"paths"`
+	}
+	if json.Unmarshal(draft, &contract) != nil || len(contract.Paths) == 0 {
+		t.Fatal("cannot read pinned paths")
+	}
+	env := map[string]string{
+		"ACCESS_SECRET": "synthetic-access", "REFRESH_SECRET": "synthetic-refresh",
+		"ORACLE_HOST": "127.0.0.1", "ORACLE_SERVICE_NAME": "unused",
+		"ORACLE_USER": "unused", "ORACLE_PASSWORD": "unused",
+	}
+	if mode == "on" {
+		for _, key := range []string{"NEKO_B23_TRANSLATION", "NEKO_B23_POST_SUMMARY", "NEKO_B23_CHANNEL_DIGEST", "NEKO_B23_KNOWLEDGE_DOCS"} {
+			env[key] = "1"
+		}
+	}
+	cfg, err := LoadConfig(func(key string) (string, bool) {
+		value, ok := env[key]
+		return value, ok
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := NewHandlerWithConfig(nil, nil, cfg.Cors, cfg.Refresh)
+	type route struct {
+		Method  string `json:"method"`
+		Path    string `json:"path"`
+		Handler string `json:"handler"`
+	}
+	routes := make([]route, 0, 8)
+	expected := 0
+	methods := []string{"GET", "POST", "PATCH", "DELETE", "HEAD", "PUT", "OPTIONS"}
+	for path, operations := range contract.Paths {
+		target := strings.NewReplacer("{id}", "1", "{group_id}", "1", "{doc_id}", "2").Replace(path)
+		if !strings.HasPrefix(target, "/api/v2/") || strings.ContainsAny(target, "{}") {
+			t.Fatalf("unrecognized pinned path %q", path)
+		}
+		for _, method := range methods {
+			_, declared := operations[strings.ToLower(method)]
+			if declared {
+				expected++
+			}
+			recorder := &b23DispatchRecorder{ResponseRecorder: httptest.NewRecorder()}
+			handler.ServeHTTP(recorder, httptest.NewRequest(method, target, nil))
+			if mode == "off" || !declared {
+				if recorder.handler != "" {
+					t.Fatalf("unexpected B2.3 handler for %s %s", method, path)
+				}
+				continue
+			}
+			var response struct {
+				Data struct{ Code int } `json:"data"`
+			}
+			if recorder.Code != http.StatusUnauthorized || json.Unmarshal(recorder.Body.Bytes(), &response) != nil ||
+				response.Data.Code != 40101 || recorder.handler == "" {
+				t.Fatalf("normal router did not reach the B2.3 authentication gate for %s %s", method, path)
+			}
+			file, err := filepath.Rel(os.Getenv("B23_GO_ROUTE_CANDIDATE"), recorder.handler)
+			if err != nil || !filepath.IsLocal(file) {
+				t.Fatalf("source outside the candidate for %s %s", method, path)
+			}
+			routes = append(routes, route{Method: method, Path: path, Handler: filepath.ToSlash(file)})
+		}
+	}
+	if expected != 8 {
+		t.Fatalf("unexpected pinned B2.3 methods: %d", expected)
+	}
+	sort.Slice(routes, func(i, j int) bool {
+		if routes[i].Path == routes[j].Path {
+			return routes[i].Method < routes[j].Method
+		}
+		return routes[i].Path < routes[j].Path
+	})
+	data, err := json.Marshal(routes)
+	if err != nil || os.WriteFile(os.Getenv("B23_GO_ROUTE_OUTPUT"), data, 0600) != nil {
+		t.Fatal("cannot write observed routes")
+	}
+}

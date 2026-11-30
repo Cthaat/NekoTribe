@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-from tempfile import TemporaryFile
+from tempfile import TemporaryDirectory, TemporaryFile
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parent
@@ -110,6 +110,14 @@ def driver_command(group, driver):
     return [executable, str(directory / entry)] if executable else None
 
 
+def pinned_files(files):
+    try:
+        return all((ROOT / name).is_file() and (ROOT / name).resolve().is_relative_to(ROOT)
+                   and sha((ROOT / name).read_bytes()) == digest for name, digest in files.items())
+    except OSError:
+        return False
+
+
 def window(receipt, opened, closed):
     try:
         start, end = (datetime.fromisoformat(receipt[key].replace("Z", "+00:00"))
@@ -148,11 +156,12 @@ def judge(reply, request, checks, opened):
 def observe(command, request, checks, args, opened):
     env = {**os.environ, "B23_SITE_FILE": str(args.site), "B23_AUTHORITY_TREE": str(args.authority),
            "B23_MIGRATION_TREE": str(args.migration), "B23_FORMAL_TREES": str(args.formal),
-           "B23_CANDIDATE_TREES": str(args.trees), "B23_CANDIDATES_FILE": str(ROOT / "candidates.json"),
+           "B23_CANDIDATE_TREES": str(args.trees), "B23_CANDIDATES_FILE": str(args.run_pins),
            "PYTHONDONTWRITEBYTECODE": "1"}
     with TemporaryFile() as output:
+        budget = 1950 if request["group"] == "rollout" else 1200
         result = subprocess.run(command, input=json.dumps(request).encode(), stdout=output,
-                                stderr=subprocess.DEVNULL, env=env, cwd=ROOT, timeout=1200)
+                                stderr=subprocess.DEVNULL, env=env, cwd=ROOT, timeout=budget)
         output.seek(0)
         raw = output.read(MAX_RECEIPT + 1)
     if result.returncode or len(raw) > MAX_RECEIPT:
@@ -166,6 +175,8 @@ def trial(item, case, command, args, pins, site, vector_sha):
     blocked = {"status": "BLOCKED", "missingEvidence": missing}
     if not command:
         return {**blocked, "reason": "Pinned observer unavailable"}
+    if case["id"] in pins["drivers"][case["group"]].get("pendingCases", ()):
+        return {**blocked, "reason": "Observer revision pending for this scenario"}
     if site.get("isolated") is not True or not token(site.get("binding")):
         return {**blocked, "reason": "Private isolated site unavailable"}
     proofs = {stack: site.get("deployments", {}).get(stack, {}) for stack in item["heads"]}
@@ -203,8 +214,13 @@ def main():
         modes.add_argument("--" + flag, action="store_true")
     for flag in ("authority", "migration", "trees", "formal", "site", "out"):
         parser.add_argument("--" + flag, type=lambda value: Path(value).resolve())
+    parser.add_argument("--scope")
     args = parser.parse_args()
     pins, coverage = read(ROOT / "candidates.json"), read(ROOT / "coverage.json")
+    if args.scope:
+        if args.scope not in pins["migration"]["catalogs"]:
+            parser.error("Unknown B2.3 migration scope")
+        pins["candidates"] = pins["candidateSets"][args.scope]
     if args.execute and (pins["status"] != "frozen" or coverage["status"] != "frozen"):
         parser.error("B2.3 draft cannot execute")
     try:
@@ -223,10 +239,18 @@ def main():
     candidates = {stack: pinned(args.trees / stack, pins["candidates"].get(stack))
                   for stack in STACKS} if args.trees else {}
     formal = {stack: pinned(args.formal / stack, pin) for stack, pin in pins["formal"].items()} if args.formal else {}
+    probes = pins["tools"]["routeInventory"]["probes"]
+    route_probes = {stack: bool(probes.get(stack) and pinned_files(probes[stack]["files"]))
+                    for stack in STACKS}
+    composer = pins["tools"]["routeInventory"]["gateComposer"]
+    gate_composer = pinned_files({composer["path"]: composer["sha256"]})
+    pending_cases = [case for driver in pins["drivers"].values() for case in driver.get("pendingCases", ())]
     if args.preflight:
         required_sources = sorted({check["source"] for case, _ in rows for check in case["checks"]})
         print(json.dumps({"status": pins["status"], "observations": len(rows),
                           "drivers": {group: bool(command) for group, command in commands.items()},
+                          "routeProbesPinned": route_probes, "gateComposerPinned": gate_composer,
+                          "pendingObserverCases": pending_cases,
                           "authorityPinned": authority_ready, "migrationPinned": migration_ready,
                           "candidatesPinned": candidates, "formalPinned": formal,
                           "pendingCandidatePins": [stack for stack in STACKS if not pins["candidates"].get(stack)],
@@ -237,12 +261,18 @@ def main():
     if not (args.out and authority_ready and migration_ready and all(candidates.values())
             and len(candidates) == len(STACKS) and len(formal) == 4 and all(formal.values())):
         parser.error("Execution requires the verified authority, migration, four formal and three candidate trees")
+    if not all(route_probes.values()) or not gate_composer:
+        parser.error("Execution requires the pinned native route probes and gate composer")
+    if not args.scope or site.get("catalogScope") != args.scope:
+        parser.error("Execution requires the approved catalog scope from the isolated site")
     run = str(uuid4())
     counts = dict.fromkeys(("PASS", "FAIL", "BLOCKED"), 0)
-    with args.out.open("x", encoding="utf-8") as output:
+    with TemporaryDirectory(prefix="b23-acceptance-") as private, args.out.open("x", encoding="utf-8") as output:
+        args.run_pins = Path(private) / "selected-candidates.json"
+        args.run_pins.write_text(json.dumps(pins), encoding="utf-8")
         for case, target in rows:
             stacks = STACKS if target == "joint" else target.split("->")
-            item = {"run": run, "trial": str(uuid4()), "group": case["group"], "case": case["id"],
+            item = {"run": run, "trial": str(uuid4()), "group": case["group"], "case": case["id"], "scope": args.scope,
                     "target": target, "authority": pins["authority"]["head"], "migration": pins["migration"]["head"],
                     "heads": {stack: pins["candidates"][stack]["head"] for stack in stacks}}
             observed = trial(item, case, commands[case["group"]], args, pins, site, vectors[case["id"]])

@@ -5,6 +5,10 @@ const MAX = 999999999999999;
 const maxTitle = 256;
 const maxContent = 65536;
 const docKind = 'group_knowledge_doc';
+const documentHeader = 'x-neko-knowledge-capability';
+const documentCapability = 'group-knowledge-doc-v1';
+const publicTermsPhrases = ['接受条款','账户责任','用户行为','终止服务',
+  'Acceptance of Terms','Account Responsibilities','User Conduct','Termination of Service'];
 const hex = /^[a-f0-9]{64}$/;
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const conv = '/api/v2/ai/conversations';
@@ -260,7 +264,7 @@ async function groupLockWait(ctx) {
       const arm = await ctx.control(lockStep(mode,'arm'),input);
       ctx.need(arm.requestId === input.requestId,'lock arm receipt did not bind the queued request');
       const [http, finish] = await Promise.allSettled([
-        ctx.http(step,'PATCH',doc(groupId,docId),actor,{revision,title:marker(ctx,step)},site,input.requestId),
+        ctx.http(step,'PATCH',doc(groupId,docId),actor,{revision,title:marker(ctx,step)},site,{requestId:input.requestId}),
         ctx.control(lockStep(mode,'finish'),{...input,armReceipt:arm.receipt})
       ]);
       ctx.need(finish.status === 'fulfilled' && finish.value.requestId === input.requestId &&
@@ -304,7 +308,8 @@ function beforeModel(ctx, question) {
   ctx.need(typeof question === 'string' && /^B23DOC[- A-Za-z0-9]{6,160}$/.test(question),
     'synthetic model question required');
 }
-async function ask(ctx, site, actor, scope, group, label, question, canDeny = false) {
+async function ask(ctx, site, actor, scope, group, label, question,
+  {canDeny = false, documents = scope === 'group', searchPhrase = question} = {}) {
   beforeModel(ctx,question);
   const created = await ctx.http(label+'-conversation','POST',conv,actor,{purpose:'knowledge',knowledge_scope:scope,
     ...(scope === 'group' ? {group_id:group} : {})},site);
@@ -316,30 +321,88 @@ async function ask(ctx, site, actor, scope, group, label, question, canDeny = fa
   const path = conv + '/' + conversationId;
   const appended = await ctx.http(label+'-question','POST',path+'/messages',actor,{content:question},site);
   if (canDeny && [403,404].some(n => errorCode(appended,n))) return {citations:[], denied:true};
-  ctx.assert(ok(appended) && Number.isSafeInteger(data(appended)?.sequence_no) &&
+  const sequence = data(appended)?.sequence_no;
+  ctx.assert(ok(appended) && Number.isSafeInteger(sequence) && sequence > 0 &&
     data(appended).conversation_id === conversationId, 'knowledge question receipt');
   const result = await ctx.http(label+'-generate','POST',path+'/knowledge-generate',actor,
-    {search_phrase:question, expected_sequence:data(appended).sequence_no},site);
+    {search_phrase:searchPhrase, expected_sequence:sequence},site,{documents});
   if (canDeny && [403,404].some(n => errorCode(result,n))) return {citations:[], denied:true};
   ctx.assert(ok(result), 'existing knowledge generation succeeds');
   const receipt = data(result);
   if (receipt?.status === 'insufficient_evidence' && receipt.message === null) return {path,citations:[]};
-  const answer = receipt?.message;
-  ctx.assert(receipt?.status === 'generated' && answer?.conversation_id === conversationId &&
-    uuid.test(answer?.message_id) && Array.isArray(answer.citations) && typeof answer.content === 'string',
-  'legacy answer receipt and citations');
-  return {path, id:answer.message_id, content:answer.content, citations:answer.citations};
+  const written = receipt?.message;
+  ctx.assert(receipt?.status === 'generated' && written?.conversation_id === conversationId &&
+    written.role === 'assistant' && written.sequence_no === sequence + 1 && uuid.test(written.message_id),
+  'generated assistant write receipt');
+  const read = await ctx.http(label+'-readback','GET',path+'/messages?after_sequence='+sequence+'&limit=50',
+    actor,undefined,site,{documents});
+  ctx.assert(ok(read) && Array.isArray(data(read)), 'generated assistant history page');
+  const answers = data(read).filter(item => item?.message_id === written.message_id);
+  const answer = answers[0];
+  ctx.assert(answers.length === 1 && answer.conversation_id === conversationId && answer.role === 'assistant' &&
+    answer.sequence_no === written.sequence_no && typeof answer.content === 'string' && !!answer.content &&
+    Array.isArray(answer.citations) && answer.citations.length > 0, 'generated assistant restored from matching history receipt');
+  return {path,id:answer.message_id,sequence:answer.sequence_no,content:answer.content,citations:answer.citations,documents};
 }
-async function history(ctx, site, actor, prior, label, visible, canDeny = false) {
+async function history(ctx, site, actor, prior, label, visible,
+  {canDeny = false, documents = prior.documents, requirePlaceholder = false} = {}) {
   ctx.assert(prior.id && prior.path, 'answer needed before history comparison');
-  const r = await ctx.http(label,'GET',prior.path+'/messages?after_sequence=0&limit=50',actor,undefined,site);
+  const r = await ctx.http(label,'GET',prior.path+'/messages?after_sequence=0&limit=50',actor,undefined,site,{documents});
   if (!visible && canDeny && [403,404].some(n => errorCode(r,n))) return;
   ctx.assert(ok(r) && Array.isArray(data(r)), 'existing knowledge history receipt');
-  const row = data(r).find(item => item.message_id === prior.id);
+  const matches = data(r).filter(item => item?.message_id === prior.id);
+  ctx.assert(matches.length <= 1,'history message identity is unique');
+  const row = matches[0];
+  if (row) ctx.assert(row.sequence_no === prior.sequence && row.role === 'assistant', 'history message retains its sequence');
   if (visible) ctx.assert(row && row.content === prior.content && same(row.citations,prior.citations), 'active history retains citations');
-  else ctx.assert(!row || (row.content === '资料已变更，历史回答不可用。' &&
+  else ctx.assert((!row && !requirePlaceholder) || (row?.content === '资料已变更，历史回答不可用。' &&
     (row.citations == null || (Array.isArray(row.citations) && row.citations.length === 0))),
   'inaccessible history hides answer and reference');
+}
+
+function origin(value) {
+  try {
+    const url = new URL(value);
+    return ['http:','https:'].includes(url.protocol) && url.origin === value;
+  } catch { return false; }
+}
+
+function headerList(response, name) {
+  return String(response.headers[name] ?? '').toLowerCase().split(',').map(value=>value.trim());
+}
+
+async function goPreflight(ctx, site, path) {
+  const cors = ctx.fixture.cors;
+  ctx.need(cors?.instanceReceipt === site.instanceReceipt && origin(cors.allowedOrigin) && origin(cors.deniedOrigin) &&
+    cors.allowedOrigin !== cors.deniedOrigin && cors.historyCapability === documentCapability &&
+    ['same-group-oracle','same-group-index'].includes(cors.retrievalMode), 'fixed Go CORS configuration unavailable');
+  const result = {};
+  ctx.details.goCors = result;
+  const probe = async (step, requestPath, requestOrigin, method, permitted) => {
+    const requested = ['authorization',documentHeader,...(method === 'POST' ? ['content-type'] : [])];
+    const r = await ctx.http(step,'OPTIONS',requestPath,null,undefined,site,
+      {preflight:{origin:requestOrigin,method,headers:requested.join(', ')}});
+    const allowHeaders = headerList(r,'access-control-allow-headers');
+    const reflected = r.headers['access-control-allow-origin'] === requestOrigin;
+    const credentials = r.headers['access-control-allow-credentials'] === 'true';
+    const methodAllowed = headerList(r,'access-control-allow-methods').includes(method.toLowerCase());
+    const headersAllowed = requested.every(name => allowHeaders.includes(name));
+    const noGrant = ['access-control-allow-origin','access-control-allow-headers','access-control-allow-credentials']
+      .every(header => !r.headers[header]);
+    result[step] = {requestId:r.id,status:r.status,reflected,credentials,methodAllowed,headersAllowed,noGrant};
+    return permitted ? r.status === 204 && reflected && credentials && methodAllowed && headersAllowed
+      : errorCode(r,403) && noGrant;
+  };
+  const checks = [];
+  for (const [step, route, method, wrong] of [
+    ['history',path+'/messages','GET','POST'], ['generate',path+'/knowledge-generate','POST','GET']
+  ]) {
+    checks.push(await probe('cors-'+step+'-allow',route,cors.allowedOrigin,method,true));
+    checks.push(await probe('cors-'+step+'-wrong-origin',route,cors.deniedOrigin,method,false));
+    checks.push(await probe('cors-'+step+'-wrong-method',route,cors.allowedOrigin,wrong,false));
+  }
+  checks.push(await probe('cors-ordinary-route','/api/v2/users/me',cors.allowedOrigin,'GET',false));
+  ctx.assert(checks.every(Boolean),'Go CORS admits the knowledge capability only for enabled routes and methods');
 }
 function selected(ctx, result, row, label) {
   const seen = docCites(result.citations);
@@ -358,25 +421,31 @@ function legacyControl(ctx, answer, postId, groupId) {
 
 async function scope(ctx) {
   const f = ctx.fixture;
-  ctx.need([f.groupId,f.otherGroupId,f.termId,f.legacyGroupPostId].every(id) && f.groupId !== f.otherGroupId,
+  ctx.need([f.groupId,f.otherGroupId,f.termId,f.legacyGroupPostId].every(id) && f.termId <= publicTermsPhrases.length &&
+    f.groupId !== f.otherGroupId,
     'two scoped groups and published terms fixture required');
   for (const actor of ['owner','member','departed','otherMember']) ctx.io.actor(actor);
   const site = ctx.producer;
   const legacy = ctx.endpoint(f.legacy,ctx.roles[0]);
   ctx.need(legacy.alias !== site.alias, 'independent old-capability endpoint required');
   const question = marker(ctx,'scope');
+  const termsQuery = publicTermsPhrases[f.termId-1];
   const row = await createDoc(ctx,site,f.groupId,'scope-create',{title:question,content:question + ' primary'});
   const otherRow = await createDoc(ctx,site,f.otherGroupId,'scope-create-other',
     {title:question,content:question + ' foreign'});
   await ctx.control('scope-index-and-model-ready',{groupId:f.groupId,otherGroupId:f.otherGroupId,
     docId:row.doc_id, otherDocId:otherRow.doc_id, revision:row.revision, otherRevision:otherRow.revision,
-    version:version(row), otherVersion:version(otherRow), query:question,
+    version:version(row), otherVersion:version(otherRow), query:question,termId:f.termId,termsQuery,
     legacyGroupPostId:f.legacyGroupPostId, candidate:site.instanceReceipt, legacy:legacy.instanceReceipt});
   const positive = await ask(ctx,site,'member','group',f.groupId,'same-group',question);
   selected(ctx,positive,row,'same-group current member resolves exact document kind and version');
-  ctx.assert(positive.citations.some(c => c?.kind === 'terms' && c.id === f.termId && !Object.hasOwn(c,'doc_id') &&
-    !Object.hasOwn(c,'group_id') && !Object.hasOwn(c,'post_id')), 'published terms use distinct citation label');
   await history(ctx,site,'member',positive,'active-member-history',true);
+  await history(ctx,site,'member',positive,'no-capability-document-history',false,
+    {documents:false,requirePlaceholder:true});
+  const terms = await ask(ctx,site,'member','public',null,'public-terms',marker(ctx,'terms'),{searchPhrase:termsQuery});
+  noDoc(ctx,terms,[row.content,otherRow.content],'platform terms stay distinct from documents');
+  ctx.assert(terms.citations.some(c => c?.kind === 'terms' && c.id === f.termId && hex.test(c.version) &&
+    same(Object.keys(c).sort(),['id','kind','version'])), 'published terms use distinct citation label');
   const otherGroupAnswer = await ask(ctx,site,'otherMember','group',f.otherGroupId,'scope-other-group',question);
   selected(ctx,otherGroupAnswer,otherRow,'other-group answer may cite only its own document');
   ctx.assert(!(otherGroupAnswer.content ?? '').includes(row.content), 'other-group answer hides the primary group full text');
@@ -386,7 +455,8 @@ async function scope(ctx) {
     [site,'departed','group',f.groupId,'scope-departed',true],
     [legacy,'member','group',f.groupId,'scope-old-capability',false]
   ]) {
-    const answer = await ask(ctx,endpoint,actor,filter,group,label,question,canDeny);
+    const answer = await ask(ctx,endpoint,actor,filter,group,label,question,
+      {canDeny,documents:filter === 'group' && endpoint !== legacy});
     noDoc(ctx,answer,[row.content,otherRow.content],label+' may not cite or return group full text');
     if (endpoint === legacy) {
       legacyControl(ctx,answer,f.legacyGroupPostId,f.groupId);
@@ -399,6 +469,7 @@ async function scope(ctx) {
     'member uses Q&A without owner management browse');
   const outsider = await get(ctx,site,f.groupId,row.doc_id,'otherMember','other-group-cannot-browse');
   ctx.assert(managementError(outsider,404,itemTemplate), 'another group member cannot browse private document');
+  if (site.backend === 'go') await goPreflight(ctx,site,positive.path);
   ctx.record('sameGroupQaOnlyWithDistinctCitationsAndNoMemberFullText',true);
 }
 
@@ -438,7 +509,7 @@ async function stale(ctx) {
     revision:3, legacyGroupPostId:f.legacyGroupPostId, legacy:legacy.instanceReceipt});
   const wrong = await ask(ctx,c,'otherMember','group',f.otherGroupId,'same-doc-id-wrong-group',question);
   noDoc(ctx,wrong,[a.content,b.content],'wrong-group candidate rejected');
-  const old = await ask(ctx,legacy,'member','group',f.groupId,'legacy-pre-rank',question);
+  const old = await ask(ctx,legacy,'member','group',f.groupId,'legacy-pre-rank',question,{documents:false});
   noDoc(ctx,old,[a.content,b.content],'old capability document absent from answer');
   legacyControl(ctx,old,f.legacyGroupPostId,f.groupId);
   await history(ctx,legacy,'member',old,'legacy-history-without-new-kind',true);
@@ -453,8 +524,8 @@ async function stale(ctx) {
     ctx.io.actor('revokingMember').userId,'owner',undefined,p);
   ctx.assert(ok(revoke), 'existing group membership revoke committed');
   await ctx.control('confirm-revoke-before-read',{...identity, revision:3});
-  await history(ctx,c,'revokingMember',retained,'revoked-existing-history',false,true);
-  const revoked = await ask(ctx,c,'revokingMember','group',f.groupId,'revoked-fallback',question,true);
+  await history(ctx,c,'revokingMember',retained,'revoked-existing-history',false,{canDeny:true});
+  const revoked = await ask(ctx,c,'revokingMember','group',f.groupId,'revoked-fallback',question,{canDeny:true});
   noDoc(ctx,revoked,[a.content,b.content],'revoked member cannot receive fallback data');
   const removed = await del(ctx,p,f.groupId,a.doc_id,3,'remove-while-delayed');
   ctx.assert(ok(removed) && data(removed)?.doc_id === a.doc_id,'delete save receipt separate from index');
@@ -559,7 +630,7 @@ export const witnessSteps = {
   liveMembershipIdentityAndScope:['same-group-generate','active-member-history','scope-other-group-generate',
     'scope-departed-conversation','member-browse','other-group-cannot-browse'],
   onlyApprovedSameGroupSelectedText:['same-group-generate','scope-other-group-generate','scope-public-generate',
-    'scope-personal-generate','scope-departed-conversation','scope-old-capability-generate'],
+    'public-terms-generate','scope-personal-generate','scope-departed-conversation','scope-old-capability-generate'],
   staleDeletedWrongGroupAndAbaRejected:['patch-a-to-b','ask-stale-a-generate','old-history-after-b','patch-b-to-a',
     'same-doc-id-wrong-group-generate','old-history-after-aba','member-revoke','revoked-existing-history',
     'remove-while-delayed','deleted-candidate-generate','fallback-history-after-delete'],

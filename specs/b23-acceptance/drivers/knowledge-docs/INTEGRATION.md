@@ -21,10 +21,14 @@
 | --- | --- |
 | knowledge-doc-owner-crud | `groupId,otherDocId,missingDocId,unusedBeforeId`。本群为私密群，owner/member/admin/outsider/successor 分属五个实际账号。successor 可转让且原 owner 仍是成员。otherDocId 在另一群，missingDocId 与分页上界在本群均不存在。 |
 | knowledge-doc-transfer-and-cas | `casGroup,deleteGroup,transferFirstGroup,patchFirstGroup,maxGroup,maxDocId`。五群互异且生产者、消费者真正共享隔离库。owner 和 successor 各自可跨栈使用，具备五群明确角色。maxDocId 是 DBA 独立准备的受支持最大 revision 文档。群锁对照另要求 `groupLock.revoked` 和 `groupLock.active`，每组含 `{groupId,docId,revision,actor}`，两个测试群与原五群互异，两个 actor 是各自有效独立群主，账号和会话与原 owner、successor 全部相异。 |
-| knowledge-doc-search-scope-and-label | `groupId,otherGroupId,termId,legacyGroupPostId,legacy`。owner 拥有两个群，member 与 otherMember 各在对应群，departed 已退出主群。两个文档由试次真实创建并共享问题，合成模型/索引让正确群的文档可命中，公开 platform terms 独立可引用。legacy 独立别名的旧能力仍能引用现有群帖。 |
+| knowledge-doc-search-scope-and-label | `groupId,otherGroupId,termId,legacyGroupPostId,legacy`。owner 拥有两个群，member 与 otherMember 各在对应群，departed 已退出主群。两个文档由试次真实创建并共享问题，合成模型/索引让正确群的文档可命中。公开 platform terms 由独立公开问答读取，termId 为正式目录的 1–8。legacy 独立别名的旧能力仍能引用现有群帖。Go 另需下文的 `cors`。 |
 | knowledge-doc-index-stale-and-fallback | `groupId,otherGroupId,legacyGroupPostId,legacy`。owner、member、revokingMember、otherMember 四个不同账号。后续由原群管理入口撤销 revokingMember。实际模型夹具须返回可识别的受控答案、引用与原历史依赖。与主要试次用同库，另一群须能独立触发错误 scope 对照。 |
 
 ## 独立阶段控制与见证
+
+正常问答生成以公开 API 返回的助手 ID、序列、角色和所属会话为写入回执，另走同一会话的 `GET messages`，以准确的 ID 和序列读取正文与引用。只在支持新文档的群问答生成和历史 GET 带 `X-Neko-Knowledge-Capability: group-knowledge-doc-v1`。旧能力和公开/个人问答省略该头。同一群文档历史还用无头请求核旧客户端占位和无引用。公开条款用固定目录字面词独立请求，准备控制阶段收到 `termId,termsQuery`。常规请求复用原 Observer，专用 headers 请求和生成沿同样的固定源直连与请求关联。生成 HTTP 上限 60 秒，其它请求 7 秒。
+
+Go 的 `fixtures[case].go.cors` 提供 `{instanceReceipt,allowedOrigin,deniedOrigin,historyCapability,retrievalMode}`。部署实例回执须关联真实 CORS 许可清单，两个 Origin 分别为已获准和名单外的对照，格式为无路径的 HTTP(S) Origin。historyCapability 必为 `group-knowledge-doc-v1`，retrievalMode 为 `same-group-index` 或 `same-group-oracle`。在本试次真实会话发 7 个无凭据 OPTIONS，覆盖获准来源的历史 GET/生成 POST、分别改用拒绝 Origin、分别改用错误方法、普通 `/api/v2/users/me`。正例核 204、来源回显、凭据许可、方法和请求头许可。负例核 40301 及无跨域授权。现场缺配置或真实响应未完成时，本行 HTTP 键保持 BLOCKED；实测不符为 false。关闭模式仍由 rollout 见证。
 
 索引两项和 CAS 群锁对照使用 `knowledgeDocs.controller.{executable,sha256}`，由现场部署方固定受保护的绝对可执行文件。每次 stdin 一个 JSON，字段为原始 `binding`、`phase`、`issuedAt`、`lease`、业务 `input` 和已完成的 `requests`。stdout 原样回显 binding、phase、lease，并返回 `status="ready",receipt,observedAt`。证据应关联真实索引、模型准入或 Oracle 业务提交，observedAt 处于本次请求执行期。错误或缺失阻塞后续阶段，已记录的操作保留。最后由 `release` 尝试恢复现场控制，提供者也应在连接中止时清理遗留控制状态。
 
@@ -72,7 +76,7 @@
 | transfer / CAS | http.groupLockWaitUsesSessionBeforeGroupState | 原六个有向试次各发两次真实 PATCH。排队后会话失效且群解散为 40101，有效会话且群解散为 40401。 |
 | transfer / CAS | control.groupLockWaitRevocationAndDissolutionOrdered | 已绑定两组实际 Oracle 等锁、会话状态、解散提交和请求恢复时序。 |
 | transfer / CAS | db-audit.groupLockRejectedWritesAreZero | 两组独立完整窗口内的文档业务 DML 各为零。 |
-| search scope | http.sameGroupQaOnlyWithDistinctCitationsAndNoMemberFullText | 同问句分群引用，核 group/doc/revision/version 及长度帧摘要。platform term 使用既有独立类型。公开、个人、已退成员和旧能力均无群文档引用。普通成员管理列表/详情拒绝，原问答和历史正常。 |
+| search scope | http.sameGroupQaOnlyWithDistinctCitationsAndNoMemberFullText | 同问句分群引用，核 group/doc/revision/version 及长度帧摘要。独立公开问答核原 terms 类型；公开、个人、已退成员和旧能力均无群文档引用。无头旧读者对同一正例历史收到占位。普通成员管理列表/详情拒绝。Go 同行另核两条启用方法的七个 CORS 真请求。 |
 | search scope | index.approvedEmbeddingAndPublicationMatchGroupAndRevision | 实际服务端嵌入与两群索引发布分别关联原始写入和版本。 |
 | search scope | index.groupAndCapabilityScopeBeforeRanking | 实际候选在排名前记录群和能力过滤，观察同问句两个命名空间。 |
 | search scope | oracle.liveMembershipIdentityAndScope | 正负问答、历史及管理读的实时成员、身份和 group 证明。 |

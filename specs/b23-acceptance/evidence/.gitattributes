@@ -1,0 +1,4 @@
+b23-group-doc-index-wire.md -text whitespace=cr-at-eol,-blank-at-eof
+b23-group-doc-index-review-addendum.md -text whitespace=cr-at-eol,-blank-at-eof
+b23-nuxt-241-*-routes.jsonl -text whitespace=cr-at-eol
+b23-v8-package-*-proof.json -text whitespace=cr-at-eol

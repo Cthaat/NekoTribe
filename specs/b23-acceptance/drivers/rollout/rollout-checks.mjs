@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -9,14 +9,15 @@ const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const methods = new Set(['get', 'post', 'patch', 'delete']);
 const blobId = /^[a-f0-9]{40}$/;
+const artifactId = /^[a-f0-9]{64}$/;
 const safePath = /^[A-Za-z0-9_./@+\[\]-]+$/;
 export const routeKey = 'strictFourTreeDefault225AndFullCandidate233ExactlyEight';
 export const artifactKey = 'bothHistoricalUnionsAndSqlVersusPlanDigestsVerified';
 export const dbaKey = 'firstApplyThreeRepeatAppliesZeroAndHistoryIdentical';
-const nuxtProbe = fileURLToPath(new URL('./discover-nuxt.mjs', import.meta.url));
+const batchRoot = fileURLToPath(new URL('../../', import.meta.url));
 
-function child(command, args, cwd) {
-  return execFileSync(command, args, { cwd, timeout: 60_000, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1024 * 1024 });
+function child(command, args, cwd, timeout = 60_000) {
+  return execFileSync(command, args, { cwd, timeout, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1024 * 1024 });
 }
 
 function catalog(root, pin, scope) {
@@ -101,31 +102,65 @@ function passedGate(gate, count) {
   return gate?.operations === count && gate.schemaGaps === 0 && gate.contractExit === 0 && gate.parityExit === 0;
 }
 
-export function verifyRouteProof(proof, pins, request, authorityRoot, candidateRoot) {
-  if (!proof?.formal || !proof.off || !proof.on) return undefined;
+function hasGate(gate) {
+  return gate && ['operations', 'schemaGaps', 'contractExit', 'parityExit'].every(key =>
+    Number.isSafeInteger(gate[key])) && artifactId.test(gate.contractLogSha256) &&
+    artifactId.test(gate.parityLogSha256);
+}
+
+function hasDeployment(record) {
+  return record && blobId.test(record.head) && blobId.test(record.tree) &&
+    typeof record.receipt === 'string' && record.receipt.length > 0 && artifactId.test(record.artifactSha256);
+}
+
+function matchesDeployment(mode, deployment, head, tree) {
+  return deployment.head === head && deployment.tree === tree &&
+    mode.head === head && mode.tree === tree && mode.deploymentReceipt === deployment.receipt &&
+    mode.artifactSha256 === deployment.artifactSha256;
+}
+
+function discoverRoutes(stack, mode, pins, authorityRoot, checkout, head, tree) {
+  const probe = pins.tools.routeInventory.probes[stack];
+  if (!probe?.files?.[probe.path] || !Object.entries(probe.files).every(([file, digest]) =>
+    sha256(readFileSync(resolve(batchRoot, file))) === digest)) return undefined;
+  const entry = resolve(batchRoot, probe.path);
+  const inputs = {
+    nuxt: [checkout, join(authorityRoot, pins.authority.api), mode],
+    go: [checkout, authorityRoot, head, tree, mode],
+    rust: [checkout, head, tree, mode],
+  }[stack];
+  const command = probe.runtime === 'node' ? process.execPath : 'python3';
+  const actual = JSON.parse(child(command, [entry, ...inputs], checkout, 450_000));
+  return actual.head === head && actual.tree === tree && actual.mode === mode ? actual.routes : null;
+}
+
+export function verifyRouteProof(proof, pins, request, authorityRoot, candidateRoot, deployments) {
+  if (![proof?.formal, proof?.off, proof?.on].every(gate => hasGate(gate) && gate.trees) ||
+      ![deployments?.off, deployments?.on].every(hasDeployment) ||
+      [proof.off, proof.on].some(mode => mode.artifactSha256 === undefined ||
+        mode.deploymentReceipt === undefined || mode.head === undefined || mode.tree === undefined)) return undefined;
   const stack = request.target;
   const { head, tree } = pins.candidates[stack];
   const formal = Object.fromEntries(Object.entries(pins.formal).map(([name, pin]) => [name, { head: pin.head, tree: pin.tree }]));
+  const combined = { ...formal, ...Object.fromEntries(Object.entries(pins.candidates)
+    .map(([name, pin]) => [name, { head: pin.head, tree: pin.tree }])) };
   if (!passedGate(proof.formal, 225) || !isDeepStrictEqual(proof.formal.trees, formal) ||
       !passedGate(proof.off, 225) || !passedGate(proof.on, 233) ||
-      [proof.off, proof.on].some(mode => mode.head !== head || mode.tree !== tree) ||
-      typeof proof.off.deploymentReceipt !== 'string' || !proof.off.deploymentReceipt ||
-      proof.off.deploymentReceipt === proof.on.deploymentReceipt ||
-      proof.on.deploymentReceipt !== request.deploymentReceipts[stack]) return false;
+      ![proof.off, proof.on].every(mode => isDeepStrictEqual(mode.trees, combined)) ||
+      !matchesDeployment(proof.off, deployments.off, head, tree) ||
+      !matchesDeployment(proof.on, deployments.on, head, tree) ||
+      deployments.off.receipt === deployments.on.receipt ||
+      deployments.on.receipt !== request.deploymentReceipts[stack]) return false;
   const api = read(join(authorityRoot, pins.authority.api));
   const wanted = new Set(Object.entries(api.paths).flatMap(([path, item]) =>
     Object.keys(item).filter(method => methods.has(method)).map(method => `${method.toUpperCase()} ${path}`)));
   const directory = join(candidateRoot, stack);
-  function routesFor(mode) {
-    const recorded = proof[mode].routes;
-    if (recorded !== undefined || stack !== 'nuxt') return recorded;
-    const actual = JSON.parse(child(process.execPath, [
-      nuxtProbe, directory, join(authorityRoot, pins.authority.api), mode,
-    ], directory));
-    if (actual.head !== head || actual.tree !== tree || actual.mode !== mode) return null;
-    return actual.routes;
-  }
-  const off = actualRoutes(routesFor('off'), directory, head);
-  const on = actualRoutes(routesFor('on'), directory, head);
+  const routesFor = mode => proof[mode].routes === undefined ?
+    discoverRoutes(stack, mode, pins, authorityRoot, directory, head, tree) : proof[mode].routes;
+  const offRows = routesFor('off');
+  const onRows = routesFor('on');
+  if (offRows === undefined || onRows === undefined) return undefined;
+  const off = actualRoutes(offRows, directory, head);
+  const on = actualRoutes(onRows, directory, head);
   return off?.size === 0 && wanted.size === 8 && isDeepStrictEqual(on, wanted);
 }

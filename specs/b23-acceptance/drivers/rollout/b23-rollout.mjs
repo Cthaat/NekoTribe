@@ -79,7 +79,9 @@ function collect(request, site, pins) {
       }
       const report = sourceReport(root, source, binding, request);
       if (!report) continue;
-      const value = source === 'routes' && key === routeKey ? verifyRouteProof(report.proof, pins, request, authority, candidates) :
+      const value = source === 'routes' && key === routeKey ? verifyRouteProof(report.proof, pins, request, authority, candidates, {
+        off: site.rollout?.compatibleDisabled?.[request.target], on: site.deployments?.[request.target],
+      }) :
         source === 'dba' && key === dbaKey ? verifyDbaProof(report.proof, migration, pins.migration) : report.values?.[key];
       if (typeof value !== 'boolean') continue;
       evidence[source] ??= { binding, trial: request.trial, complete: true, receipt: report.receipt,

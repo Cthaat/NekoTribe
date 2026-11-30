@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual as same, promisify } from 'node:util';
 import { Observer, Blocked, need } from '../../../b22-acceptance/drivers/shared/backend-io.mjs';
 import { businessCode, cases, qualifiedWitnessValue, witnessSteps } from './knowledge-cases.mjs';
+import { headerRequest } from './header-http.mjs';
 
 const stacks = new Set(['nuxt', 'go', 'rust']);
 const token = /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$/;
@@ -74,15 +75,36 @@ class Trial {
       this.request.trial, {flag:'wx', mode:0o600});
   }
 
-  async http(step, method, path, actor, body, endpoint = this.producer, requestId = randomUUID()) {
-    need(safeLabel.test(step), 'invalid operation label');
+  async http(step, method, path, actor, body, endpoint = this.producer,
+    {requestId = randomUUID(), documents = false, preflight} = {}) {
+    need(safeLabel.test(step) && path.startsWith('/api/v2/') && !/[\r\n]/.test(path), 'invalid operation label or path');
     if (actor !== null) await this.io.owner(actor, endpoint);
-    const result = await this.io.http(method, path, actor, body, endpoint,
-      {id:requestId, step:'b23-' + this.request.trial + '-' + step});
-    const {start, end} = this.log[result.phase];
+    const trace = 'b23-' + this.request.trial + '-' + step;
+    const generates = method === 'POST' && path.endsWith('/knowledge-generate');
+    let result, startedAt, finishedAt;
+    if (documents || preflight || generates) {
+      const headers = {Accept:'application/json','X-Request-ID':requestId,
+        'X-B12-Run':this.request.run,'X-B12-Case':this.request.case,'X-B12-Target':this.request.target,
+        'X-B12-Step':trace,'X-B23-Trial':this.request.trial};
+      if (documents) headers['X-Neko-Knowledge-Capability'] = 'group-knowledge-doc-v1';
+      if (preflight) {
+        need(method === 'OPTIONS' && actor === null && !documents && body === undefined,'invalid preflight operation');
+        headers.Origin = preflight.origin;
+        headers['Access-Control-Request-Method'] = preflight.method;
+        headers['Access-Control-Request-Headers'] = preflight.headers;
+      }
+      if (actor !== null) headers.Authorization = 'Bearer ' + this.io.actor(actor).token;
+      result = await headerRequest({endpoint,method,path,payload:body,headers,id:requestId,
+        timeout:generates ? 60000 : 7000});
+      ({startedAt,finishedAt} = result);
+    } else {
+      result = await this.io.http(method,path,actor,body,endpoint,{id:requestId,step:trace});
+      const {start,end} = this.log[result.phase];
+      startedAt = new Date(start).toISOString();
+      finishedAt = new Date(end).toISOString();
+    }
     this.audit.push({step, requestId:result.id, instanceReceipt:endpoint.instanceReceipt,
-      status:result.status, code:businessCode(result), startedAt:new Date(start).toISOString(),
-      finishedAt:new Date(end).toISOString()});
+      status:result.status, code:businessCode(result), startedAt, finishedAt});
     return result;
   }
 

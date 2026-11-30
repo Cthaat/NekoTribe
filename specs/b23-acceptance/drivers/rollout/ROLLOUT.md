@@ -10,9 +10,11 @@
 
 ## 路由
 
-`routes.proof` 中记录 `formal`、`off`、`on` 三个真实来源。每个包含原 contracts/parity 门禁的 `contractExit`、`parityExit`、`operations`、`schemaGaps`；`formal.trees` 为四树 `{head,tree}` 簿。报告从实际门禁返回生成，正式及候选 off 为 225，候选 on 为 233。候选模式另随 `head`、`tree`、`deploymentReceipt` 和实际注册 `routes`；off 与 on 的制品回执分开，on 对应试次制品。每条路由有 `method`、`path`、handler 在该检出中的相对 `handler` 和 Git `blob`。
+`routes.proof` 中记录 `formal`、`off`、`on`。每个包含实际 contracts/parity 门禁的 `contractExit`、`parityExit`、`operations`、`schemaGaps`、原始检查输出摘要 `contractLogSha256` 和 `parityLogSha256`，以及四树 `trees` 的 `{head,tree}`。`formal` 使用固定四树，`off` 和 `on` 使用三端所选候选与固定 Flutter 树。正式及候选 off 的契约门禁为 225，候选 on 为 233。候选模式还记录 `head`、`tree`、`deploymentReceipt`、最终镜像或二进制的 `artifactSha256` 和实际注册 `routes`。每条路由包含 `method`、`path`、候选中的相对 `handler` 和该 Git `blob`。
 
-Nuxt 使用候选锁定依赖的加载器和 Nitro 扫描注册。`node discover-nuxt.mjs "$NUXT_CHECKOUT" "$DRAFT_OPENAPI" off|on` 输出实际发现的这些记录。Nuxt 现场回执缺少 `routes` 数组时，rollout 入口使用当前固定检出直接调用该工具。Go、Rust 由各端现场 registry 发现或基于真实启用进程的注册证据回传同一结构。模块按候选 Git tree 校验 handler blob、核重复或额外注册，并对齐 #222 的八个 method/path。仅有 OpenAPI 文件、源文件搜索或单个 404 不足以证明启用/关闭的注册情况。
+现场将候选 off 的 `{head,tree,receipt,artifactSha256}` 记入 `rollout.compatibleDisabled[stack]`，将 on 的相同字段记入 `deployments[stack]`。两个部署回执必须独立，启用回执同时等于业务试次使用的回执。二进制或镜像可因部署仍用同一制品而摘要相等。路由证明与部署来源的制品摘要冲突记 FAIL，缺真实部署、门禁或路由证据留 BLOCKED。实际运行的注册新增项应为 off 零条、on 八条，契约门禁的 225/233 另外回传。
+
+优先使用现场回执的完整 `routes`。缺数组时，rollout 从同一固定检出按 `tools.routeInventory.probes` 校验工具文件摘要，再调各栈原作者交付的探针。探针统一输出单行 `{head,tree,mode,routes}`，按候选 Git tree 校验 handler blob、核重复或额外注册，并对齐 #222 的八个 method/path。Nuxt 使用候选锁定依赖的配置加载器与 Nitro 扫描。Go 用离线 `go test -overlay` 调正常装配，观察实际分派堆栈。Rust 从固定 archive 调用生产原生注册函数，以内存路由分派及 Allow 确认方法，并回读源码绑定的 handler blob。Go/Rust 探针要求已准备的锁定依赖。编译超出单次探针的 450 秒预算时，现场先采集两模式结果，再由同试次见证回传。三者的探针输出证明 0/8 注册，完整严格门禁、实际部署和业务验收各有独立回执。
 
 ## DBA 与旧制品
 

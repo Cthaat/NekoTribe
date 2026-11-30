@@ -1,5 +1,5 @@
 {
-  "status": "draft",
+  "status": "frozen",
   "authority": {
     "pr": 222,
     "head": "ba6a9d744185644160f4591028cd5d1cf609d497",
@@ -104,7 +104,22 @@
         },
         "pr": 239
       },
-      "knowledge-qa": null
+      "knowledge-qa": {
+        "head": "924f101db1f26b5dbbcabe7ecafe8ee54eb199e8",
+        "tree": "7e5addd315671f436183626d6607e21c07d51b75",
+        "pr": 241,
+        "branch": "feat/nuxt-b23-knowledge-qa",
+        "businessPin": {
+          "head": "16d52f6011d6acda4a678d37df4949f433a6586d",
+          "tree": "77058392309e28e8c57373936a12b89cfb5dfb87",
+          "pr": 241
+        },
+        "packagePin": {
+          "head": "42f7fe1e2af1985028b610361a876f7badce81ae",
+          "tree": "b20ba383f59732d52fb16e4e3c0293a36d13d176"
+        },
+        "reviewState": "business-reviewed-final-metadata-and-package-read-back"
+      }
     },
     "go": {
       "translation": {
@@ -131,20 +146,21 @@
         "head": "1188ac4ebd3b332e2ea98505e192b1c408fe4d8b"
       },
       "knowledge-qa": {
+        "head": "8551727e69b541ce2fc745b202bcb878ba6bbe44",
+        "tree": "c742922b7cd23710a06fa7070ef5bc825033d645",
         "pr": 238,
-        "head": "89366a7d4f1eb08cd361cb1a177e36c30c102d82",
-        "tree": "630537df090c1472c66ec59894aa1124f6f65834"
+        "reviewState": "original-cross-origin-review-closed"
       },
       "knowledge-qa-combinations": {
         "b21-b22": {
-          "branch": "feat/go-b23-qa-83-combination",
-          "head": "e52e48569fffdaf772da50d11d73f2c5dfc2e165",
-          "tree": "c370a22bb9d6d78b324813ad75adc009863af537"
+          "head": "5b0204758f112aa419b2f50b3f34e956c19b045f",
+          "tree": "6e7cecab1e45b576df0b7b87164f61f0f0e56adf",
+          "branch": "feat/go-b23-qa-83-combination"
         },
         "b13-b21-b22": {
-          "branch": "feat/go-b23-qa-92-combination",
-          "head": "30a77c34ba80d95ec9b70ec61fb66e7a2de5f9de",
-          "tree": "b6555097a3a84d25d294295180281cb281e7d0a7"
+          "head": "5c34122e7af515373131082a1c6f5c7f6d6190f0",
+          "tree": "3e6fb964146549bdc6b844dfc971782a32a95340",
+          "branch": "feat/go-b23-qa-92-combination"
         }
       },
       "knowledge-combinations": {
@@ -182,20 +198,21 @@
       "knowledge-qa": {
         "pr": 240,
         "branch": "feat/rust-b23-knowledge-qa",
-        "head": "954d227c25e953a6533cc1907383f419de241134",
-        "tree": "79e7c9a55b6f3972d6659151ab0f8ebb55f306af",
-        "authorReceiptSha256": "2b2d717d1cf4e6ddb3ec303171cab14efbd05888488b4c2361aded4284549f16"
+        "head": "3617935d11c621e729502e2e5c90e52fe5594018",
+        "tree": "6faa6786fda62b8b9ac2ed02a7ced0f400c17c13",
+        "reviewState": "independent-index-review-closed",
+        "authorReceiptSha256": "33dfc77c16586392696d6e44cb1d66058f115f0361da23d45cb496b9f1052e7f"
       },
       "knowledge-qa-combinations": {
         "b21-b22": {
-          "branch": "feat/rust-b23-knowledge-83-combination",
-          "head": "1e2f182df27bcf1d4de3fe14628afbd62d719538",
-          "tree": "0ec3d1179b980e4b8428b2e62ef9fac2a81c7be8"
+          "head": "a671f9b019891bf73918e3fc5b993d83fb478907",
+          "tree": "6a19b333cf72f42621c6de0c2e442889adccda25",
+          "branch": "feat/rust-b23-knowledge-83-combination"
         },
         "b13-b21-b22": {
-          "branch": "feat/rust-b23-knowledge-92-combination",
-          "head": "82099c6faa76eeb229b88b22e83411094dab5214",
-          "tree": "c68d8796af9c7dd0f4c4ff212fa438e64a88436a"
+          "head": "4919a6c1782edbc48f9b1bce8416caa05a5b7ab5",
+          "tree": "a134df1d993c54369279ac314fd0b7da547a73d1",
+          "branch": "feat/rust-b23-knowledge-92-combination"
         }
       },
       "knowledge-enable": {
@@ -241,9 +258,70 @@
       "sha256": "16336788b2087f44f451355c88fd9e396733fa939dad59d2e46696a829b0afdf"
     },
     "routeInventory": {
-      "state": "nuxt-probe-wired-native-runtime-evidence-needed",
+      "state": "static-full-gates-passed-live-artifact-witness-pending",
       "path": "drivers/rollout/discover-nuxt.mjs",
-      "sha256": "f402cce4f2c210603e8d0da3d52ab10163808041cf0e074d0f193f5b9acef1bd"
+      "sha256": "f402cce4f2c210603e8d0da3d52ab10163808041cf0e074d0f193f5b9acef1bd",
+      "nuxtSourceReceipt": {
+        "head": "16d52f6011d6acda4a678d37df4949f433a6586d",
+        "tree": "77058392309e28e8c57373936a12b89cfb5dfb87",
+        "pr": 241,
+        "path": "evidence/b23-nuxt-241-16d52f60-routes.jsonl",
+        "sha256": "f64a7abc3337649e4692582b1f735f6108e86f1a2333a3403b8a0c6717b5b707",
+        "off": 0,
+        "on": 8,
+        "provenance": "Nuxt 4.4.2 configuration and Nitro source registration"
+      },
+      "probes": {
+        "nuxt": {
+          "runtime": "node",
+          "path": "drivers/rollout/discover-nuxt.mjs",
+          "files": {
+            "drivers/rollout/discover-nuxt.mjs": "f402cce4f2c210603e8d0da3d52ab10163808041cf0e074d0f193f5b9acef1bd"
+          }
+        },
+        "go": {
+          "runtime": "node",
+          "path": "tools/go-routes/go-routes.mjs",
+          "files": {
+            "tools/go-routes/go-routes.mjs": "aca22a574a6cda1a1c53d4a95f8914d55c7aeb2a0b4477a7815a529d2f32afd9",
+            "tools/go-routes/go-route-probe_test.go.txt": "c35b3cdc5f2013744f99b51a4e9e1e8e7ed63ace542a747e3f4f8efc271827e4",
+            "tools/go-routes/README.md": "f8433f6f69fb2494ae867cda6e5c3d265c8d888b1b7a7cc3eff1053c0c67bf8a"
+          }
+        },
+        "rust": {
+          "runtime": "python3",
+          "path": "tools/b23-rust-route-artifact.py",
+          "files": {
+            "tools/b23-rust-route-artifact.py": "a29dedd157e03cba726d888093b882eb2a080a44a72acd28eac162b9c6090efe"
+          }
+        }
+      },
+      "gateComposer": {
+        "path": "tools/compose-enabled-gate.mjs",
+        "sha256": "f321f55c90ae6e39be5ef2d2de6cca1f9ce09903b33ba4ed892ac3d2b317959c"
+      },
+      "localGateSummary": {
+        "formal": {
+          "operations": 225,
+          "schemaGaps": 0,
+          "contractExit": 0,
+          "parityExit": 0
+        },
+        "off": {
+          "operations": 225,
+          "schemaGaps": 0,
+          "contractExit": 0,
+          "parityExit": 0
+        },
+        "on": {
+          "operations": 233,
+          "schemaGaps": 0,
+          "contractExit": 0,
+          "parityExit": 0,
+          "openapiSha256": "b136d710dbcd018702aeebe8bd8fe003b6163e0cae7f92e546d0226ecf599dd8",
+          "provenance": "independently verified source registration replay, not a final-deployment receipt"
+        }
+      }
     },
     "crossStackObservation": {
       "state": "adapters-needed"
@@ -271,7 +349,19 @@
           "Git",
           "Rust/Cargo and native linker",
           "pinned Cargo.lock dependencies cached before offline run"
-        ]
+        ],
+        "candidateInputsByScope": {
+          "b21-b22": {
+            "head": "a671f9b019891bf73918e3fc5b993d83fb478907",
+            "tree": "6a19b333cf72f42621c6de0c2e442889adccda25",
+            "branch": "feat/rust-b23-knowledge-83-combination"
+          },
+          "b13-b21-b22": {
+            "head": "4919a6c1782edbc48f9b1bce8416caa05a5b7ab5",
+            "tree": "a134df1d993c54369279ac314fd0b7da547a73d1",
+            "branch": "feat/rust-b23-knowledge-92-combination"
+          }
+        }
       },
       "go": {
         "runtime": "node",
@@ -295,7 +385,73 @@
           "Node 22",
           "Git",
           "Go and dependencies pinned by candidate go.mod/go.sum"
-        ]
+        ],
+        "candidateInputsByScope": {
+          "b21-b22": {
+            "head": "5b0204758f112aa419b2f50b3f34e956c19b045f",
+            "tree": "6e7cecab1e45b576df0b7b87164f61f0f0e56adf",
+            "branch": "feat/go-b23-qa-83-combination"
+          },
+          "b13-b21-b22": {
+            "head": "5c34122e7af515373131082a1c6f5c7f6d6190f0",
+            "tree": "3e6fb964146549bdc6b844dfc971782a32a95340",
+            "branch": "feat/go-b23-qa-92-combination"
+          }
+        }
+      }
+    },
+    "sharedGroupDocumentIndex": {
+      "sourceHead": "0244f7a215ab390db91540f5bf67d62c479e9512",
+      "referenceCandidate": {
+        "head": "16d52f6011d6acda4a678d37df4949f433a6586d",
+        "tree": "77058392309e28e8c57373936a12b89cfb5dfb87",
+        "pr": 241
+      },
+      "wire": {
+        "path": "evidence/b23-group-doc-index-wire.md",
+        "sha256": "bab76fa8a8dea71089defab101ec04ffdfeeb82048db1391cb6da17b8116cd19"
+      },
+      "reviewAddendum": {
+        "path": "evidence/b23-group-doc-index-review-addendum.md",
+        "sha256": "1e61a03eba3ebe1ec9257774f0a4f95aed34b1ef2af712ac8dc2880a21be3701"
+      },
+      "deployedCandidateByScope": {
+        "b21-b22": {
+          "head": "924f101db1f26b5dbbcabe7ecafe8ee54eb199e8",
+          "tree": "7e5addd315671f436183626d6607e21c07d51b75",
+          "pr": 241,
+          "branch": "feat/nuxt-b23-knowledge-qa"
+        },
+        "b13-b21-b22": {
+          "head": "924f101db1f26b5dbbcabe7ecafe8ee54eb199e8",
+          "tree": "7e5addd315671f436183626d6607e21c07d51b75",
+          "pr": 241,
+          "branch": "feat/nuxt-b23-knowledge-qa"
+        }
+      }
+    },
+    "candidateTwoFactorCatalog": {
+      "path": "specifications/requirements/two-factor-schema-catalog.json",
+      "sha256": "e546420f28cc77cd87355525b72b8d44b34b0d02e40f0da69e2910815a145cb2",
+      "oldSchemaSourceSha256": "9335ded9fb0293c43e44976d36be79b266851e7082f64939666f95e480c7bd3a",
+      "candidateSchemaSourceSha256": "749a0215f6e2191918733248f631eb9c8be533a7910f5e0fe69dc5bdd1998e04",
+      "unchangedHistoricalChecksums": 64
+    },
+    "nuxtPackage": {
+      "source": {
+        "head": "924f101db1f26b5dbbcabe7ecafe8ee54eb199e8",
+        "tree": "7e5addd315671f436183626d6607e21c07d51b75",
+        "pr": 241,
+        "branch": "feat/nuxt-b23-knowledge-qa"
+      },
+      "manifestVersion": 8,
+      "verifier": {
+        "path": "tools/verify-b23-nuxt-package.mjs",
+        "sha256": "7fbb0f00f625d97f50c6f667bdfb8db39e4998484a20917a7b4c193d01dfcdfa"
+      },
+      "offlinePlaceholderReceipt": {
+        "path": "evidence/b23-v8-package-924f101d-proof.json",
+        "sha256": "a8485937aebc3643deff058b5b123d73b5b41acc821d3609371029d98efca630"
       }
     }
   },
@@ -304,25 +460,26 @@
       "runtime": "node",
       "entry": "b23-rollout.mjs",
       "files": {
-        "b23-rollout.mjs": "a8a3f7911403cb63bffcc646daf9ebeed496b75c7170d6d76ade8493f1f46c6b",
+        "b23-rollout.mjs": "5c427745fc8a7e6377c2d5ed33e963ebc4095ae387d62455ee8694d17df3cfac",
         "discover-nuxt.mjs": "f402cce4f2c210603e8d0da3d52ab10163808041cf0e074d0f193f5b9acef1bd",
-        "rollout-checks.mjs": "6a2cacb4fce7d96e3741aac0b60080346493c29e02923ddc44cd9df11830fd58",
-        "ROLLOUT.md": "c0356e6674af957c07d25b2900ab247acfc2efeb8cc549add173b7bcfee93e53"
+        "rollout-checks.mjs": "cb0d6099a60b63a3b9e67f3441f9b988ad0a82da1bcfe6c6fd319c7d734b57b7",
+        "ROLLOUT.md": "112b696961053015537b3d4892ab8c15ab2af77d486eb51ef4063ae1e396a872"
       }
     },
     "knowledge-docs": {
       "runtime": "node",
       "entry": "driver.mjs",
       "files": {
-        "driver.mjs": "a1ef8bc4201ac9da67e5ef8a18016c79a64571a4998decf37571503f8ed9164f",
-        "knowledge-cases.mjs": "7e8079c6dcd111bd2282029b8c7ad04412f1b41aac265e293281c29c7e59bba8",
-        "INTEGRATION.md": "ca12e2bf27954343b23e4a18912f48babd3f9369940990d892bf8244bcdb5331"
+        "driver.mjs": "bddad38967d7f3a2cd4ceb0ea859d0ae4e0152e0cde94ab00bc3a17e9ccd52f2",
+        "knowledge-cases.mjs": "67d814c1f01dc73daa761f53edac0d5cfbccde6935ebd16d3f87aa7c654c7149",
+        "header-http.mjs": "a2d6eb920cfb411f185bd46ed03d5e5f4a2a96da838d00de4569d0185f12c355",
+        "INTEGRATION.md": "082a6b8d70d6c53e93d52874c2072d23e6395cfb62354e37554a0560e4392873"
       },
       "shared": {
         "../b22-acceptance/drivers/shared/backend-io.mjs": "8996eeac82e0d204aad6ddc22853765901491dd5dad30a44e53f5d66c3901866"
       },
-      "packageSha256": "ca198488623d440a4bdfdfb662f3dfc20afa87e410f5b74655f46f42572f7905",
-      "registrationSha256": "b2a790e77f538702ba80fa39e45e89fd315840e1ed34b3f15c21939a6f0ea40a"
+      "packageSha256": "1099612c82d04fbd1bd077062deb11a8e7ee65a2c87a1fece1daf3373ca5d8c9",
+      "registrationSha256": "4d3561e9f496d798617b839a38d5dfc26841a0a16c92aa85b14205303099df07"
     },
     "translation": {
       "runtime": "node",
@@ -369,6 +526,44 @@
         "../b22-acceptance/drivers/shared/backend-io.mjs": "8996eeac82e0d204aad6ddc22853765901491dd5dad30a44e53f5d66c3901866"
       },
       "registrationSha256": "f82ee641b1f820b5d5a2feb9665d2e39abc2c435fbacd13707cd99b494586ef1"
+    }
+  },
+  "candidateSets": {
+    "b21-b22": {
+      "nuxt": {
+        "head": "924f101db1f26b5dbbcabe7ecafe8ee54eb199e8",
+        "tree": "7e5addd315671f436183626d6607e21c07d51b75",
+        "pr": 241,
+        "branch": "feat/nuxt-b23-knowledge-qa"
+      },
+      "go": {
+        "head": "5b0204758f112aa419b2f50b3f34e956c19b045f",
+        "tree": "6e7cecab1e45b576df0b7b87164f61f0f0e56adf",
+        "branch": "feat/go-b23-qa-83-combination"
+      },
+      "rust": {
+        "head": "a671f9b019891bf73918e3fc5b993d83fb478907",
+        "tree": "6a19b333cf72f42621c6de0c2e442889adccda25",
+        "branch": "feat/rust-b23-knowledge-83-combination"
+      }
+    },
+    "b13-b21-b22": {
+      "nuxt": {
+        "head": "924f101db1f26b5dbbcabe7ecafe8ee54eb199e8",
+        "tree": "7e5addd315671f436183626d6607e21c07d51b75",
+        "pr": 241,
+        "branch": "feat/nuxt-b23-knowledge-qa"
+      },
+      "go": {
+        "head": "5c34122e7af515373131082a1c6f5c7f6d6190f0",
+        "tree": "3e6fb964146549bdc6b844dfc971782a32a95340",
+        "branch": "feat/go-b23-qa-92-combination"
+      },
+      "rust": {
+        "head": "4919a6c1782edbc48f9b1bce8416caa05a5b7ab5",
+        "tree": "a134df1d993c54369279ac314fd0b7da547a73d1",
+        "branch": "feat/rust-b23-knowledge-92-combination"
+      }
     }
   }
 }
