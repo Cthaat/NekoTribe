@@ -3,6 +3,7 @@ use std::{sync::OnceLock, time::Duration};
 use serde::{Deserialize, Serialize};
 
 use super::{
+    knowledge_document::{self, Identity, CAPABILITY, CAPABILITY_HEADER},
     knowledge_source::{self, Candidate, Scope},
     knowledge_turn::{Hit, TurnError},
 };
@@ -32,6 +33,34 @@ struct SearchHit {
     version: String,
     #[serde(default, deserialize_with = "present_chunk")]
     chunk: Option<usize>,
+}
+
+#[derive(Serialize)]
+struct DocumentSearch<'a> {
+    query: &'a str,
+    limit: usize,
+    group_id: i64,
+    viewer_id: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DocumentResponse {
+    version: u8,
+    capability: String,
+    group_id: i64,
+    candidates: Vec<DocumentHit>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DocumentHit {
+    kind: String,
+    group_id: i64,
+    doc_id: i64,
+    revision: i64,
+    version: String,
+    chunk: usize,
 }
 
 fn present_chunk<'de, D: serde::Deserializer<'de>>(
@@ -150,6 +179,80 @@ pub(super) async fn discover_scoped(
     parse_response(&body, viewer, scope, group_id, limit).map(Some)
 }
 
+/// The caller must first prove the active session, group membership and model approval.
+pub(super) async fn discover_documents(
+    viewer_id: i64,
+    group_id: i64,
+    query: &str,
+    limit: usize,
+) -> Option<Vec<Hit>> {
+    let query = knowledge_source::search_term(query).ok()?;
+    if !(1..=20).contains(&limit)
+        || !super::group_docs_store::id_value(viewer_id)
+        || !super::group_docs_store::id_value(group_id)
+    {
+        return None;
+    }
+    let address = std::env::var("AI_KNOWLEDGE_INDEX_URL").ok()?;
+    let endpoint = search_endpoint(&address, Scope::Group(group_id)).ok()?;
+    let token = std::env::var("AI_INDEX_SERVICE_TOKEN").ok()?;
+    if !(32..=512).contains(&token.len()) || !token.bytes().all(|b| (b'!'..=b'~').contains(&b)) {
+        return None;
+    }
+    static DIRECT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
+    let client = DIRECT.get_or_init(|| {
+        reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
+            .timeout(Duration::from_secs(11))
+            .build()
+            .ok()
+    }).as_ref()?;
+    let mut response = client.post(endpoint)
+        .bearer_auth(token)
+        .header(CAPABILITY_HEADER, CAPABILITY)
+        .json(&DocumentSearch { query, limit, group_id, viewer_id })
+        .send().await.ok()?;
+    if response.status() != reqwest::StatusCode::OK {
+        return None;
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if chunk.len() > 8192 - body.len() {
+            return None;
+        }
+        body.extend_from_slice(&chunk);
+    }
+    parse_document_response(&body, viewer_id, group_id, limit)
+}
+
+fn parse_document_response(body: &[u8], viewer: i64, group: i64, limit: usize) -> Option<Vec<Hit>> {
+    let response: DocumentResponse = serde_json::from_slice(body).ok()?;
+    if response.version != 1 || response.capability != CAPABILITY
+        || response.group_id != group || response.candidates.len() > limit
+    {
+        return None;
+    }
+    let mut refs = Vec::with_capacity(response.candidates.len());
+    let mut chunks = Vec::with_capacity(refs.capacity());
+    for hit in response.candidates {
+        if hit.kind != knowledge_document::KIND || hit.group_id != group || hit.chunk > 102 {
+            return None;
+        }
+        refs.push(Candidate {
+            kind: hit.kind,
+            id: hit.doc_id,
+            version: hit.version,
+            document: Some(Identity { group_id: hit.group_id, revision: hit.revision }),
+        });
+        chunks.push(hit.chunk);
+    }
+    knowledge_source::validate(viewer, &refs).ok()?;
+    Some(refs.into_iter().zip(chunks).map(|(source, chunk)| Hit {
+        source, chunk: Some(chunk), indexed: true,
+    }).collect())
+}
+
 fn parse_response(
     body: &[u8],
     viewer: i64,
@@ -190,6 +293,36 @@ fn parse_response(
 #[cfg(test)]
 mod tests {
     use super::{Candidate, SearchResponse, TurnError, discover, index_endpoint, knowledge_source};
+
+    #[test]
+    fn document_index_rejects_the_whole_batch_for_a_bad_reference() {
+        use serde_json::{json, Value};
+
+        let good = json!({"kind":"group_knowledge_doc","group_id":42,"doc_id":7,"revision":2,
+            "version":"94745c12e89bda5c484cca94b22b003bd8ace3e649f0ebda0b4ea1902d7a59f3",
+            "chunk":0});
+        let response = |refs: Vec<Value>, capability: &str| {
+            let bytes = serde_json::to_vec(&json!({
+                "version":1,"capability":capability,"group_id":42,"candidates":refs,
+            })).unwrap();
+            super::parse_document_response(&bytes, 93, 42, 10)
+        };
+        let hits = response(vec![good.clone()], super::CAPABILITY).unwrap();
+        assert_eq!(hits[0].source.document.unwrap().revision, 2);
+        assert_eq!(hits[0].chunk, Some(0));
+        assert!(response(vec![good.clone()], "legacy").is_none());
+        assert!(response(vec![good.clone(), good.clone()], super::CAPABILITY).is_none());
+        for (field, value) in [
+            ("group_id", json!(43)),
+            ("kind", json!("group_post")),
+            ("chunk", json!(103)),
+            ("content", json!("untrusted indexed body")),
+        ] {
+            let mut invalid = good.clone();
+            invalid[field] = value;
+            assert!(response(vec![good.clone(), invalid], super::CAPABILITY).is_none());
+        }
+    }
 
     #[test]
     fn group_index_requires_matching_echo_and_only_group_sources() {
