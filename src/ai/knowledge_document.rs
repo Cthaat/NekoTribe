@@ -20,10 +20,12 @@ use crate::{
 
 pub(super) const KIND: &str = "group_knowledge_doc";
 pub(super) const CAPABILITY: &str = "group-knowledge-doc-v1";
+pub(super) const CAPABILITY_HEADER: &str = "x-neko-knowledge-capability";
+pub(super) const MAX_PROJECTED_CONTENT: usize = MAX_TITLE + 1 + MAX_CONTENT;
 
 pub(super) fn client_supports_documents(headers: &axum::http::HeaderMap) -> bool {
     headers
-        .get("x-neko-knowledge-capability")
+        .get(CAPABILITY_HEADER)
         .is_some_and(|value| value == CAPABILITY)
 }
 
@@ -34,7 +36,14 @@ pub(super) fn read_enabled() -> bool {
 pub(super) fn selection_enabled() -> bool {
     read_enabled()
         && std::env::var("NEKOTRIBE_B23_GROUP_DOC_QA").as_deref() == Ok("1")
-        && std::env::var("NEKOTRIBE_B23_GROUP_DOC_SEARCH").as_deref() == Ok("oracle-lexical")
+        && matches!(
+            std::env::var("NEKOTRIBE_B23_GROUP_DOC_SEARCH").as_deref(),
+            Ok("oracle-lexical" | CAPABILITY)
+        )
+}
+
+pub(super) fn index_enabled() -> bool {
+    std::env::var("NEKOTRIBE_B23_GROUP_DOC_SEARCH").as_deref() == Ok(CAPABILITY)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +90,22 @@ impl DocumentRun {
 
     pub(super) fn group_id(&self) -> i64 {
         self.group_id
+    }
+
+    pub(super) fn source_kinds(&self) -> &[&'static str] {
+        self.binding.knowledge_kinds()
+    }
+
+    pub(super) fn check_sources(&self, refs: &[Candidate]) -> Result<(), TurnError> {
+        if refs.iter().any(|reference| {
+            !self
+                .source_kinds()
+                .iter()
+                .any(|&kind| kind == reference.kind.as_str())
+        }) {
+            return Err(TurnError::Dependency);
+        }
+        Ok(())
     }
 
     pub(super) async fn check_approval(&self) -> Result<(), TurnError> {
@@ -192,7 +217,7 @@ fn read(
             post_id: 0,
             group_id: group,
             revision: Some(revision),
-            content,
+            content: format!("{title}\n{content}"),
             version,
         });
     }

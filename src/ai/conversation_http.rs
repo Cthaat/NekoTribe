@@ -150,7 +150,7 @@ fn private_document_response(mut response: Response, documents: bool) -> Respons
 
 pub(crate) fn document_capability_header(path: Option<&str>, header: &str) -> bool {
     super::knowledge_document::read_enabled()
-        && header == "x-neko-knowledge-capability"
+        && header == super::knowledge_document::CAPABILITY_HEADER
         && matches!(path, Some("/api/v2/ai/conversations/{id}/messages" | "/api/v2/ai/conversations/{id}/knowledge-generate"))
 }
 

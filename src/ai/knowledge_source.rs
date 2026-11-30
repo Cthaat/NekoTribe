@@ -212,7 +212,7 @@ pub fn discover(
     query: &str,
     limit: usize,
 ) -> Result<Vec<Source>, Error> {
-    discover_in_scope(reader, viewer, Scope::Public, query, limit)
+    discover_in_scope(reader, viewer, Scope::Public, query, limit, Scope::Public.kinds())
 }
 
 pub(super) fn search_term(query: &str) -> Result<&str, Error> {
@@ -229,12 +229,12 @@ fn discover_in_scope(
     scope: Scope,
     query: &str,
     limit: usize,
+    kinds: &[&str],
 ) -> Result<Vec<Source>, Error> {
     let term = search_term(query)?;
     if !(1..=MAX_USER).contains(&viewer) || !(1..=20).contains(&limit) {
         return Err(Error::Invalid);
     }
-    let kinds = scope.kinds();
     let mut lists = Vec::with_capacity(kinds.len());
     for &kind in kinds {
         let rows = reader
@@ -471,7 +471,12 @@ fn hydrate_in_scope(
         if !scope.allows_source(&row) {
             continue;
         }
-        if row.content.is_empty() || row.content.len() > 65536 {
+        let max_content = if row.kind == knowledge_document::KIND {
+            knowledge_document::MAX_PROJECTED_CONTENT
+        } else {
+            65536
+        };
+        if row.content.is_empty() || row.content.len() > max_content {
             continue;
         }
         let version = if row.kind == knowledge_document::KIND {
@@ -689,8 +694,25 @@ pub(crate) fn discover_scoped_sources(
         scope,
         query,
         limit,
+        scope.kinds(),
     )
 }
+
+pub(super) fn discover_approved_group_sources(
+    connection: &oracle::Connection,
+    viewer: i64,
+    group: i64,
+    query: &str,
+    limit: usize,
+    approved_kinds: &[&str],
+) -> Result<Vec<Source>, Error> {
+    let scope = Scope::Group(group);
+    let kinds: Vec<_> = scope.kinds().iter().copied()
+        .filter(|kind| approved_kinds.contains(kind))
+        .collect();
+    discover_in_scope(&OracleReader(connection, scope), viewer, scope, query, limit, &kinds)
+}
+
 fn query_parts(viewer: i64, candidate: &Candidate) -> Result<(&'static str, BindMap), Error> {
     let query = match candidate.kind.as_str() {
         "post" => POST_SQL,
