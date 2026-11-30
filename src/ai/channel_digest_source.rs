@@ -142,7 +142,7 @@ pub(super) async fn read(
         let group_id = id(scope, "GROUP_ID")?;
         let cohort = required_text(scope, "COHORT")?;
         if let ReadMode::Delivery(previous) = &mode {
-            if group_id != previous.group_id || cohort != previous.cohort {
+            if group_id != previous.group_id {
                 return Ok(Err(Failure::Hidden));
             }
         }
@@ -202,10 +202,10 @@ fn read_messages(
             PAGE
         }
         ReadMode::Delivery(previous) => {
-            if previous.cursor != cursor {
-                return Ok(Err(Failure::Changed));
-            }
             if previous.messages.is_empty() {
+                if previous.cursor != cursor || previous.cohort != cohort {
+                    return Ok(Err(Failure::Changed));
+                }
                 return Ok(Ok(Snapshot {
                     group_id,
                     cohort,
@@ -233,7 +233,7 @@ fn read_messages(
         if messages.len() != previous.messages.len() {
             return Ok(Err(Failure::Hidden));
         }
-        if messages != previous.messages {
+        if messages != previous.messages || previous.cursor != cursor || previous.cohort != cohort {
             return Ok(Err(Failure::Changed));
         }
     } else {

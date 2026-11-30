@@ -30,6 +30,7 @@ pub mod writing;
 pub(crate) mod translation;
 mod candidate_session;
 pub(crate) mod channel_digest;
+mod summary_output;
 mod channel_digest_source;
 pub(crate) mod post_summary;
 mod post_summary_source;
