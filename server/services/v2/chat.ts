@@ -1052,7 +1052,7 @@ async function v2GetChatMessageRows(
     JOIN v_user_profile_public u ON u.user_id = m.author_id
     LEFT JOIN n_chat_messages rm
       ON rm.message_id = m.reply_to_message_id
-     AND rm.channel_id = m.channel_id AND rm.is_deleted = 0 ${visibility?.predicate('rm') ?? ''}${allowedQuoteClause ? "\n     " + allowedQuoteClause : ''}
+     AND rm.channel_id = m.channel_id AND rm.is_deleted = 0 ${visibility?.quotePredicate('rm') ?? ''}${allowedQuoteClause ? "\n     " + allowedQuoteClause : ''}
     LEFT JOIN n_users ru ON ru.user_id = rm.author_id
     WHERE ${whereClause} ${visibility?.predicate('m') ?? ''}
     ORDER BY m.created_at ASC, m.message_id ASC
@@ -1692,7 +1692,7 @@ async function listChannelMessages(
         JOIN v_user_profile_public u ON u.user_id = m.author_id
         LEFT JOIN n_chat_messages rm
           ON rm.message_id = m.reply_to_message_id
-         AND rm.channel_id = m.channel_id AND rm.is_deleted = 0 ${visibility?.predicate('rm') ?? ''}
+         AND rm.channel_id = m.channel_id AND rm.is_deleted = 0 ${visibility?.quotePredicate('rm') ?? ''}
         LEFT JOIN n_users ru ON ru.user_id = rm.author_id
         WHERE m.channel_id = :channel_id
           AND m.is_deleted = 0 ${visibility?.predicate('m') ?? ''}
@@ -1935,7 +1935,7 @@ function neutralChannelMessage(message: V2ChatMessage) {
 export async function v2ProjectChannelMessageEvent(
   connection: oracledb.Connection, claims: AccessSessionClaims, channelId: number,
   messageId: number | null, deleted: boolean
-): Promise<boolean | Record<string, unknown>> {
+): Promise<false | Record<string, unknown>> {
   try {
     await connection.execute('SET TRANSACTION READ ONLY');
     const { userId } = claims;
@@ -1944,7 +1944,7 @@ export async function v2ProjectChannelMessageEvent(
       return false;
     }
     const visibility = await channelReadVisibility(connection, userId);
-    let projection: boolean | Record<string, unknown> = messageId === null;
+    let projection: false | Record<string, unknown> = messageId === null ? {} : false;
     if (messageId !== null) {
       if (deleted) {
         const row = await v2One(connection, `

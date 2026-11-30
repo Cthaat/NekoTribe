@@ -411,7 +411,7 @@ function validWire(raw: string): boolean {
   return raw.length <= MAX_WS_FRAME_BYTES && new TextEncoder().encode(raw).byteLength <= MAX_WS_FRAME_BYTES;
 }
 
-type ChatDelivery = {channel: number; typingUser?: number; channelMessage?: number; channelDeleted?: boolean} |
+type ChatDelivery = {channel: number; typingUser?: number; channelMessage?: number; channelDeleted?: boolean; channelRefresh?: true} |
   {conversation: number; message: number; deleted: boolean} |
   {typingConversation: number; typingUser: number} |
   {readConversation: number; reader: number; message: number} |
@@ -452,15 +452,19 @@ function chatDelivery(raw: string): ChatDelivery | null | undefined {
         serverId !== undefined && (typeof serverId !== 'string' || serverId.length === 0))) return null;
     return {conversation, message, deleted};
   }
+  if (frame?.type === 'room_message') return null;
   if (!frame || !['chat_message', 'chat_message_updated', 'chat_message_deleted', 'chat_reaction_updated',
-    'chat_channel_updated', 'room_message'].includes(frame.type ?? '')) return undefined;
+    'chat_channel_updated'].includes(frame.type ?? '')) return undefined;
   const channel = frame.data?.channel_id;
   if (typeof channel !== 'number' || !Number.isSafeInteger(channel) || channel <= 0 ||
       (frame.room != null && frame.room !== `chat:channel:${channel}`)) return null;
-  const channelEvent = frame.type !== 'chat_channel_updated' && frame.type !== 'room_message';
-  const message = channelEvent ? frame.data?.message_id ?? frame.data?.message?.message_id : undefined;
-  if (channelEvent && (typeof message !== 'number' || !Number.isSafeInteger(message) || message <= 0 ||
-      (frame.data?.message && frame.data.message.channel_id !== channel))) return null;
+  if (frame.type === 'chat_channel_updated') {
+    return typeof frame.timestamp === 'number' && Number.isSafeInteger(frame.timestamp) && frame.timestamp >= 0
+      ? { channel, channelRefresh: true } : null;
+  }
+  const message = frame.data?.message_id ?? frame.data?.message?.message_id;
+  if (typeof message !== 'number' || !Number.isSafeInteger(message) || message <= 0 ||
+      (frame.data?.message && frame.data.message.channel_id !== channel)) return null;
   return { channel, channelMessage: message, channelDeleted: frame.type === 'chat_message_deleted' };
 }
 
@@ -529,10 +533,14 @@ function enqueueWs(session: WSSession, raw: string, local: boolean): Promise<voi
         return;
       }
       const project = access.projectChannel;
+      if (chat.channelRefresh && !project) return;
       if (project && chat.typingUser === undefined) {
         const projection = await authorizeWithTimeout(() => project(channel, chat.channelMessage ?? null, !!chat.channelDeleted));
         if (!projection || !active() || !session.joinedRooms.has(room)) return;
-        if (projection !== true) {
+        if (chat.channelRefresh) {
+          const { timestamp } = JSON.parse(raw);
+          outgoing = JSON.stringify({ type: 'chat_channel_updated', timestamp, room, data: { channel_id: channel } });
+        } else if (projection !== true) {
           const { type, timestamp, data } = JSON.parse(raw);
           outgoing = JSON.stringify({ type, timestamp, room, data: {
             ...projection, channel_id: channel,

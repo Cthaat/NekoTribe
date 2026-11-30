@@ -39,6 +39,7 @@ export interface ChannelReadVisibility {
   grantProven: boolean;
   predicate: (alias: string) => string;
   threadPredicate: (alias: string) => string;
+  quotePredicate: (alias: string) => string;
   project: (alias: string) => string;
 }
 
@@ -82,6 +83,7 @@ export async function channelReadVisibility(connection: Connection, userId: numb
       grantProven: clock !== null,
       predicate,
       threadPredicate,
+      quotePredicate: m => clock ? threadPredicate(m) : `AND ${ordinary(m)}`,
       project: m => !clock ? `, ${m}.thread_root_id, 0 AS thread_reply_count`
         : `, ${m}.thread_root_id, CASE WHEN ${m}.thread_root_id IS NULL THEN (
         SELECT COUNT(*) FROM n_chat_messages child WHERE child.thread_root_id=${m}.message_id
