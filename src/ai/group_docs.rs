@@ -26,8 +26,13 @@ pub(crate) fn router() -> Router<NativeState> {
         return Router::new();
     }
     Router::new()
-        .route(COLLECTION, get(list))
-        .route(ITEM, get(detail))
+        .route(COLLECTION, get(list).post(super::group_docs_write::mutate))
+        .route(
+            ITEM,
+            get(detail)
+                .patch(super::group_docs_write::mutate)
+                .delete(super::group_docs_write::mutate),
+        )
 }
 
 pub(super) fn invalid() -> ApiError {
