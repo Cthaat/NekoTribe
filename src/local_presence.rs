@@ -1,6 +1,6 @@
 use crate::{
     notification_events::{
-        encode_presence_event, encode_typing, typing_kind, EventError, NotificationPublisher, PublishFuture, TypingScope,
+        encode_chat_room_event, encode_presence_event, encode_typing, typing_kind, EventError, NotificationPublisher, PublishFuture, TypingScope,
     },
     notification_source::{NotificationSource, SubscriptionFuture},
     notification_websocket::event_matches_channel,
@@ -144,9 +144,16 @@ struct RemoteEnvelope<'a> {
     #[serde(borrow)]
     data: &'a serde_json::value::RawValue,
 }
-fn same_typing_server(event: &RemoteEnvelope<'_>, server_id: &str) -> bool {
-    typing_kind(&event.kind).is_some() && serde_json::from_str::<Value>(event.data.get())
+fn same_server(event: &RemoteEnvelope<'_>, server_id: &str) -> bool {
+    serde_json::from_str::<Value>(event.data.get())
         .is_ok_and(|data| data["server_id"].as_str() == Some(server_id))
+}
+
+fn room_echo(event: &RemoteEnvelope<'_>, server_id: &str) -> bool {
+    (typing_kind(&event.kind).is_some()
+        || matches!(event.kind.as_str(),
+            "chat_message" | "chat_message_updated" | "chat_message_deleted" | "chat_reaction_updated"))
+        && same_server(event, server_id)
 }
 fn remote_allowed(body: &[u8], user_channel: &str, server_id: &str) -> bool {
     if body.len() > 262144 {
@@ -162,7 +169,7 @@ fn remote_allowed(body: &[u8], user_channel: &str, server_id: &str) -> bool {
         data["server_id"].as_str() != Some(server_id)
             && event_matches_channel("ws:presence", user_channel, body)
     } else {
-        !same_typing_server(&event, server_id) && event_matches_channel(user_channel, user_channel, body)
+        !(typing_kind(&event.kind).is_some() && same_server(&event, server_id)) && event_matches_channel(user_channel, user_channel, body)
     }
 }
 async fn remote(inner: Arc<Inner>, id: u64, user: u64, output: mpsc::Sender<Vec<u8>>) {
@@ -226,7 +233,7 @@ async fn remote_room(
         if let Some(mut events) = incoming.take() {
             while let Some(body) = events.recv().await {
                 let duplicate = serde_json::from_slice::<RemoteEnvelope<'_>>(&body)
-                    .is_ok_and(|event| same_typing_server(&event, &inner.server_id));
+                    .is_ok_and(|event| room_echo(&event, &inner.server_id));
                 if !duplicate && output.try_send(body).is_err() {
                     return;
                 }
@@ -384,10 +391,20 @@ impl NotificationPublisher for LocalPresenceEvents {
         message: &'a Value,
     ) -> PublishFuture<'a> {
         Box::pin(async move {
-            let publisher = self.inner.publisher.as_ref().ok_or(EventError)?;
-            publisher
-                .publish_chat_room_event(channel, kind, id, message)
-                .await
+            let payload = encode_chat_room_event(channel, kind, id, message, &self.inner.server_id)?;
+            {
+                let mut registry = self.inner.registry.lock().map_err(|_| EventError)?;
+                if registry.closed {
+                    return Err(EventError);
+                }
+                if let Some(room) = registry.rooms.get_mut(&channel) {
+                    room.retain(|_, sender| sender.try_send(payload.clone()).is_ok());
+                }
+            }
+            if let Some(publisher) = &self.inner.publisher {
+                publisher.publish_chat_room_event(channel, kind, id, message).await?;
+            }
+            Ok(())
         })
     }
     fn publish_direct_event(

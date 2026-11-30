@@ -1,5 +1,6 @@
 use crate::{
     auth::sessions::{NativeState, SessionStoreError, percent_decode},
+    chat_visibility::Visibility,
     db::{
         oracle::{BindMap, DbError},
         pool::OraclePool,
@@ -80,14 +81,29 @@ pub(crate) async fn lookup(
     }
     let result = pool
         .run_blocking(move |connection| {
+            connection.execute("SET TRANSACTION READ ONLY", &[])?;
             let tx = OracleTx::new(connection);
-            read_asset(
-                &tx,
-                BindMap::from([
-                    ("viewer_id".into(), DbValue::I64(viewer_id)),
-                    ("media_id".into(), DbValue::I64(media_id)),
-                ]),
-            )
+            let result = (|| {
+                let visibility = Visibility::load(connection).map_err(|_| DbError::SchemaNotReady)?;
+                read_asset(
+                    &tx,
+                    BindMap::from([
+                        ("viewer_id".into(), DbValue::I64(viewer_id)),
+                        ("media_id".into(), DbValue::I64(media_id)),
+                    ]),
+                    |sql, binds| {
+                        const CHANNEL_ATTACHMENT: &str = "cm.media_id = a.media_id AND m.is_deleted = 0";
+                        if visibility.installed() && !sql.contains(CHANNEL_ATTACHMENT) {
+                            return Err(DbError::SchemaNotReady);
+                        }
+                        let sql = sql.replacen(CHANNEL_ATTACHMENT,
+                            "cm.media_id = a.media_id AND m.is_deleted = 0/* child:m */", 1);
+                        visibility.query(connection, &sql, binds, viewer_id, None)
+                    },
+                )
+            })();
+            tx.rollback()?;
+            result
         })
         .await;
     match result {
@@ -103,16 +119,20 @@ pub(crate) async fn lookup(
             }
         }
         Ok(None) => Ok(Lookup::Missing),
-        Err(error) if missing_schema(&error) => Ok(Lookup::SchemaUnavailable),
+        Err(error) if matches!(error, DbError::SchemaNotReady) || missing_schema(&error) => Ok(Lookup::SchemaUnavailable),
         Err(_) => Err(SessionStoreError),
     }
 }
 
-fn read_asset(tx: &impl Transaction, binds: BindMap) -> Result<Option<DbRow>, DbError> {
+fn read_asset(
+    tx: &impl Transaction,
+    binds: BindMap,
+    read: impl Fn(&str, BindMap) -> Result<Vec<DbRow>, DbError>,
+) -> Result<Option<DbRow>, DbError> {
     let sql = &crate::direct_extras::contract().sql.private_media_read;
-    let rows = match tx.query(sql, binds.clone()) {
+    let rows = match read(sql, binds.clone()) {
         Err(error) if crate::direct_extras::attachment_table_absent(tx, &error)? => {
-            tx.query(query(), binds)
+            read(query(), binds)
         }
         result => result,
     }?;
@@ -301,6 +321,7 @@ mod tests {
                     ("viewer_id".into(), DbValue::I64(42)),
                     ("media_id".into(), DbValue::I64(3)),
                 ]),
+                |sql, binds| reader.query(sql, binds),
             );
             assert_eq!(reader.legacy_reads.get(), u32::from(legacy));
             if legacy {

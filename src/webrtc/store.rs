@@ -38,7 +38,7 @@ impl Record {
         }
     }
 
-    fn decode(raw: &str) -> Result<Self, StoreError> {
+    pub(super) fn decode(raw: &str) -> Result<Self, StoreError> {
         #[derive(Deserialize)]
         struct Raw {
             call_id: String,
@@ -113,6 +113,7 @@ pub enum Outcome {
     Ok(Record),
     Busy,
     Timeout(Record),
+    Expired(Record),
     Denied,
     Missing,
 }
@@ -150,6 +151,9 @@ fn redis_key(namespace: &str, id: impl std::fmt::Display) -> String {
 impl Store for RedisStore {
     fn transition(&self, request: Transition) -> StoreFuture<'_, Outcome> {
         Box::pin(async move {
+            if super::durable::enabled() {
+                return super::durable::transition(&self.0, request).await;
+            }
             let (status, raw): (String, String) =
                 tokio::time::timeout(Duration::from_millis(1500), async {
                     let mut connection = self.0.get_multiplexed_async_connection().await?;
@@ -201,6 +205,9 @@ impl Store for RedisStore {
 
     fn current<'a>(&'a self, call_id: &'a str) -> StoreFuture<'a, Option<Record>> {
         Box::pin(async move {
+            if super::durable::enabled() {
+                return super::durable::current(&self.0, call_id).await;
+            }
             let raw: Option<String> = tokio::time::timeout(Duration::from_millis(1500), async {
                 let mut connection = self.0.get_multiplexed_async_connection().await?;
                 redis::cmd("GET")

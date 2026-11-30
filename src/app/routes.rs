@@ -34,7 +34,7 @@ pub fn build_router(config: AppConfig) -> Router {
         let repository = Arc::new(OracleSessions {
             executor: pool.clone(),
         });
-        return native_router(config, repository, pool).unwrap_or_else(|_| {
+        return native_router(config, repository, pool, false).unwrap_or_else(|_| {
             Router::new().fallback(|| async { ApiError::server_error("服务器内部错误") })
         });
     }
@@ -72,7 +72,8 @@ pub async fn prepare_router(
     tokio::time::timeout(std::time::Duration::from_secs(15), repository.preflight())
         .await
         .map_err(|_| SessionStoreError)??;
-    let router = native_router(config, repository, pool.clone())?;
+    crate::webrtc::durable::preflight(&pool).await?;
+    let router = native_router(config, repository, pool.clone(), true)?;
     let sweep = tokio::spawn(crate::moderation::ban_expiry::run_sweep(pool));
     Ok((router, Some(sweep)))
 }
@@ -80,6 +81,7 @@ fn native_router(
     config: AppConfig,
     repository: Arc<dyn SessionRepository>,
     pool: OraclePool,
+    start_background: bool,
 ) -> Result<Router, SessionStoreError> {
     let options = config.native.as_ref().ok_or(SessionStoreError)?;
     let codec = options.keys.codec().map_err(|_| SessionStoreError)?;
@@ -102,11 +104,14 @@ fn native_router(
     let admission = crate::middleware::rate_limit::Admission::new(redis.clone())?;
     let translation = crate::ai::translation::Runtime::from_env(pool.clone(), redis.clone());
     let summary = crate::ai::post_summary::Runtime::from_env(pool.clone());
-    let readiness = super::readiness::native_route(pool.clone(), redis);
+    let readiness = super::readiness::native_route(pool.clone(), redis.clone());
     let realtime = Arc::new(
         crate::local_presence::LocalPresenceEvents::new(Some(source), Some(publisher))
             .map_err(|_| SessionStoreError)?,
     );
+    if start_background {
+        crate::webrtc::durable::start(redis, pool.clone(), realtime.clone());
+    }
     Ok(sessions::build_native_router_with_realtime_and_publisher(
         codec,
         repository,
@@ -128,6 +133,7 @@ fn native_router(
         ),
     )
     .layer(axum::Extension(options.local_storage.clone()))
+    .layer(axum::Extension(pool.clone()))
     .layer(axum::Extension(crate::auth::otp_send_limit::OtpSendLimit(otp_limiter.clone())))
     .layer(axum::Extension(crate::auth::otp_attempt_limit::OtpAttemptLimit(otp_limiter)))
     .layer(axum::Extension(admission))

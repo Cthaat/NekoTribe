@@ -10,6 +10,7 @@ use crate::{
         value::DbValue,
     },
     direct_history::query,
+    chat_visibility::Visibility,
     httpx::{errors::ApiError, response::V2Response},
 };
 use axum::{
@@ -36,14 +37,14 @@ c.is_private,c.created_at,c.updated_at,CASE WHEN cm.user_id IS NULL THEN 0 ELSE 
 CASE WHEN gm.role IN ('owner','admin','moderator') THEN 1 ELSE 0 END AS can_manage,
 (SELECT COUNT(*) FROM n_chat_messages m
  LEFT JOIN n_chat_channel_reads r ON r.channel_id=c.channel_id AND r.user_id=:user_id
- WHERE m.channel_id=c.channel_id AND m.is_deleted=0 AND m.message_id>NVL(r.last_read_message_id,0)) AS unread_count,
+ WHERE m.channel_id=c.channel_id AND m.is_deleted=0/* child:m */ AND m.message_id>NVL(r.last_read_message_id,0)) AS unread_count,
 lm.message_id AS last_message_id,lm.content AS last_message_content,
 COALESCE(lu.display_name,lu.username) AS last_message_author,lm.created_at AS last_message_at
 FROM n_chat_channels c
 JOIN n_groups g ON g.group_id=c.group_id AND g.is_active=1 AND g.is_deleted=0
 JOIN n_group_members gm ON gm.group_id=c.group_id AND gm.user_id=:user_id AND gm.status IN ('active','muted')
 LEFT JOIN n_chat_channel_mutes cm ON cm.channel_id=c.channel_id AND cm.user_id=:user_id
-LEFT JOIN n_chat_messages lm ON lm.message_id=c.last_message_id AND lm.channel_id=c.channel_id AND lm.is_deleted=0
+LEFT JOIN n_chat_messages lm ON lm.message_id=c.last_message_id /* latest */ AND lm.channel_id=c.channel_id AND lm.is_deleted=0/* child:lm */
 LEFT JOIN n_users lu ON lu.user_id=lm.author_id
 WHERE c.group_id=:group_id AND c.is_deleted=0 AND (c.is_private=0 OR gm.role IN ('owner','admin','moderator'))";
 const ORDER: &str = " ORDER BY c.category ASC,c.position ASC,c.created_at ASC,c.channel_id ASC";
@@ -146,7 +147,13 @@ pub(crate) fn execute(
     let result = list_in_transaction(
         user,
         group,
-        |sql, binds| query(connection, sql, binds),
+        |sql, binds| {
+            if sql.contains("/* latest */") {
+                Visibility::load(connection)?.query(connection, sql, binds, user, None)
+            } else {
+                query(connection, sql, binds)
+            }
+        },
         |sql, binds| Ok(tx.execute(sql, binds)?.rows_affected),
     );
     match result {
