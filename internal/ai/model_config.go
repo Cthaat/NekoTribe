@@ -205,6 +205,12 @@ func ParseTranslationBinding(data []byte) (Selection, string, error) {
 	return config.selections["translation"], config.bindingGeneration, nil
 }
 
+// ParsePostSummaryModel reads the dedicated binding from an approved service entry.
+func ParsePostSummaryModel(data []byte) (Selection, error) {
+	config, err := parseModelConfiguration(data, []string{"post_summary"}, false)
+	return config.selections["post_summary"], err
+}
+
 func parseModelConfiguration(data []byte, roles []string, translation bool) (configuration, error) {
 	invalid := func() (configuration, error) { return configuration{}, ErrInvalidConfiguration }
 	if len(data) > 65536 || !utf8.Valid(data) || !scalarJSONEscapes(data) {
