@@ -85,16 +85,20 @@ func rejectAtAdmission(w http.ResponseWriter, r *http.Request, config RefreshCon
 }
 
 func applyAdmission(w http.ResponseWriter, r *http.Request, config RefreshConfig, tier admissionTier, failClosedPath string) bool {
+	return applyAdmissionToPath(w, r, config, tier, failClosedPath, failClosedPath != "")
+}
+
+func applyAdmissionToPath(w http.ResponseWriter, r *http.Request, config RefreshConfig, tier admissionTier, path string, failClosed bool) bool {
 	result, err := admissionResult{}, errAdmissionUnavailable
 	if config.Admission != nil {
 		key := "neko:v2:admission:1:" + tier.name + ":" + canonicalClientIP(requestIP(r, config.TrustProxy))
 		result, err = config.Admission.admit(r.Context(), key, tier)
 	}
 	if err != nil {
-		if failClosedPath != "" {
-			respondV2HTTPErrorPath(w, r, failClosedPath, 503, 50301, "服务暂不可用，请稍后重试。")
+		if failClosed {
+			respondV2HTTPErrorPath(w, r, path, 503, 50301, "服务暂不可用，请稍后重试。")
 		}
-		return failClosedPath != ""
+		return failClosed
 	}
 	delay := strconv.FormatInt(max(1, (result.ttlMS+999)/1000), 10)
 	w.Header().Set("RateLimit-Limit", strconv.FormatInt(tier.limit, 10))
@@ -104,7 +108,6 @@ func applyAdmission(w http.ResponseWriter, r *http.Request, config RefreshConfig
 		return false
 	}
 	w.Header().Set("Retry-After", delay)
-	path := failClosedPath
 	if path == "" {
 		path = r.URL.EscapedPath()
 	}

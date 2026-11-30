@@ -29,6 +29,7 @@ type RefreshRepository interface {
 
 type RefreshConfig struct {
 	b23Schema                     *b23SchemaChoice
+	knowledgeDocsEnabled          bool
 	callHistory                   callHistoryConfig
 	chatGlobalSearch              chatGlobalSearchConfig
 	chatThread                    chatThreadConfig
