@@ -30,6 +30,8 @@ func TestGroupDocumentIndexRejectsWrongScopeAndShape(t *testing.T) {
 		"ambiguous-field": envelope(strings.Replace(reference, `"group_id":42`, `"group_id":43,"group_id":42`, 1)),
 		"surplus-body":    envelope(strings.TrimSuffix(reference, "}") + `,"content":"private"}`),
 		"bad-revision":    envelope(strings.Replace(reference, `"revision":3`, `"revision":0`, 1)),
+		"missing-chunk":   envelope(strings.Replace(reference, `,"chunk":2`, "", 1)),
+		"bad-chunk":       envelope(strings.Replace(reference, `"chunk":2`, `"chunk":103`, 1)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := decodeIndexedKnowledge([]byte(body), 10, 4, &group, true, 4); err == nil {
