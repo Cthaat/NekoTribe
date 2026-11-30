@@ -20,6 +20,7 @@ type localPresenceSubscription struct {
 // One instance is shared by the HTTP presence publisher and all local sockets.
 // Remote adapters remain owned by the application and are not closed here.
 type LocalPresenceEvents struct {
+	callHistory   *durableWebRTCStore
 	source        NotificationEventSource
 	publisher     *UserEventPublisher
 	serverID      string
@@ -28,6 +29,7 @@ type LocalPresenceEvents struct {
 	closed        bool
 	next          uint64
 	subscriptions map[uint64]*localPresenceSubscription
+	chatRooms     map[int64]map[*localPresenceSubscription]struct{}
 	running       sync.WaitGroup
 }
 
@@ -47,7 +49,7 @@ func NewLocalPresenceEvents(source NotificationEventSource, publisher *UserEvent
 		}
 		id = "go_" + value
 	}
-	return &LocalPresenceEvents{source: source, publisher: publisher, serverID: id, clock: clock, subscriptions: map[uint64]*localPresenceSubscription{}}, nil
+	return &LocalPresenceEvents{source: source, publisher: publisher, serverID: id, clock: clock, subscriptions: map[uint64]*localPresenceSubscription{}, chatRooms: make(map[int64]map[*localPresenceSubscription]struct{})}, nil
 }
 
 func (h *LocalPresenceEvents) Subscribe(parent context.Context, user int64) (<-chan []byte, func(), error) {
@@ -212,6 +214,9 @@ type directEventPublisher interface {
 }
 
 func (h *LocalPresenceEvents) webRTCCallState() webRTCStateStore {
+	if h.callHistory != nil {
+		return *h.callHistory
+	}
 	if h.publisher != nil {
 		if client, ok := h.publisher.client.(webRTCRedisClient); ok {
 			return webRTCRedisStore{client: client}
@@ -372,6 +377,11 @@ func (h *LocalPresenceEvents) Close() error {
 	h.closed = true
 	for _, sub := range h.subscriptions {
 		sub.cancel()
+	}
+	for _, room := range h.chatRooms {
+		for sub := range room {
+			sub.cancel()
+		}
 	}
 	h.mu.Unlock()
 	h.running.Wait()
