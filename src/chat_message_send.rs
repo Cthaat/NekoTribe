@@ -54,8 +54,9 @@ FROM n_chat_channels c JOIN n_group_members gm ON gm.group_id=c.group_id
 WHERE c.channel_id=:channel_id AND gm.user_id=:user_id";
 const LOCK_TARGET: &str = "SELECT message_id FROM n_chat_messages
 WHERE message_id=:message_id AND channel_id=:channel_id AND group_id=:group_id AND is_deleted=0 FOR UPDATE";
-const THREAD_TARGET: &str = "SELECT m.thread_root_id FROM n_chat_messages m
- WHERE m.message_id=:message_id AND m.channel_id=:channel_id AND m.group_id=:group_id AND m.is_deleted=0";
+const THREAD_TARGETS: &str = "SELECT m.message_id,m.thread_root_id FROM n_chat_messages m
+ WHERE m.message_id IN (:first_id,:last_id) AND m.channel_id=:channel_id
+ AND m.group_id=:group_id AND m.is_deleted=0";
 const INSERT_THREAD: &str = "INSERT INTO n_chat_messages
 (message_id,channel_id,group_id,author_id,message_type,content,reply_to_message_id,thread_root_id)
 VALUES (:message_id,:channel_id,:group_id,:user_id,'text',:content,:reply,:thread_root_id)";
@@ -132,36 +133,32 @@ pub(crate) fn execute(
         let mut targets: Vec<i64> = input.thread_root.into_iter().chain(input.reply).collect();
         targets.sort_unstable();
         targets.dedup();
-        for target in targets {
+        for &target in &targets {
             let binds = BindMap::from([
                 ("message_id".into(), DbValue::I64(target)),
                 ("channel_id".into(), DbValue::I64(channel)),
                 ("group_id".into(), DbValue::I64(group)),
             ]);
-            if query(conn, LOCK_TARGET, binds.clone())?.is_empty() {
-                return Ok(if input.thread_root.is_some() {
+            if query(conn, LOCK_TARGET, binds)?.is_empty() {
+                return Ok(if visibility.installed() {
                     Outcome::InvalidThreadTarget
                 } else {
                     Outcome::InvalidReply
                 });
             }
-            if visibility.installed() {
-                let marker = if visibility.grant_proven() {
-                    "/* exact */"
-                } else {
-                    "/* child:m */"
-                };
-                let scope = format!("{THREAD_TARGET} {marker}");
-                let rows = visibility.query(conn, &scope, binds, user, Some(channel))?;
-                let Some(row) = rows.first() else {
-                    return Ok(Outcome::InvalidThreadTarget);
-                };
-                let parent = row.get("THREAD_ROOT_ID").and_then(DbValue::as_i64);
-                if !same_topic(target, parent, input.thread_root) {
-                    return Ok(Outcome::InvalidThreadTarget);
-                }
-            }
         }
+        let requested_root = input.thread_root;
+        let references_visible = || {
+            thread_targets_visible(
+                conn,
+                &visibility,
+                user,
+                channel,
+                group,
+                &targets,
+                requested_root,
+            )
+        };
         let mut media_locks = input.media.clone();
         media_locks.sort_unstable();
         for media in media_locks {
@@ -179,6 +176,11 @@ pub(crate) fn execute(
             if !private_bind::can_attach(&tx, row, DbValue::I64(media), Target::Chat)? {
                 return Ok(Outcome::InvalidMedia);
             }
+        }
+        // Blocks can change while a media row is locked by another transaction.
+        // Evaluate the targets together after acquiring every lock and before any DML.
+        if !references_visible()? {
+            return Ok(Outcome::InvalidThreadTarget);
         }
         let ids = query(
             conn,
@@ -225,8 +227,25 @@ pub(crate) fn execute(
             )?;
         }
         write_one(&tx, SUMMARY, channel_message())?;
-        let message = visible_message(conn, &visibility, user, channel, id, manage, storage)?
-            .ok_or(DbError::SchemaNotReady)?;
+        let message = visible_message(conn, &visibility, user, channel, id, manage, storage)?;
+        if !references_visible()? {
+            return Ok(Outcome::InvalidThreadTarget);
+        }
+        let Some(message) = message else {
+            return if requested_root.is_some() {
+                Ok(Outcome::InvalidThreadTarget)
+            } else {
+                Err(DbError::SchemaNotReady)
+            };
+        };
+        // A suppressed quote in the response must not hide a persisted reference.
+        if visibility.installed()
+            && input
+                .reply
+                .is_some_and(|reply| message["reply_to"]["message_id"].as_i64() != Some(reply))
+        {
+            return Ok(Outcome::InvalidThreadTarget);
+        }
         Ok(Outcome::Created(message))
     })();
     match result {
@@ -297,6 +316,48 @@ pub(crate) fn visible_message(
         storage,
     )?;
     Ok(Some(message))
+}
+
+fn thread_targets_visible(
+    conn: &oracle::Connection,
+    visibility: &Visibility,
+    viewer: i64,
+    channel: i64,
+    group: i64,
+    targets: &[i64],
+    root: Option<i64>,
+) -> Result<bool, DbError> {
+    let Some((&first, &last)) = targets.first().zip(targets.last()) else {
+        return Ok(true);
+    };
+    if !visibility.installed() {
+        return Ok(true);
+    }
+    let marker = if visibility.grant_proven() {
+        "/* exact */"
+    } else {
+        "/* child:m */"
+    };
+    let rows = visibility.query(
+        conn,
+        &format!("{THREAD_TARGETS} {marker}"),
+        BindMap::from([
+            ("first_id".into(), DbValue::I64(first)),
+            ("last_id".into(), DbValue::I64(last)),
+            ("channel_id".into(), DbValue::I64(channel)),
+            ("group_id".into(), DbValue::I64(group)),
+        ]),
+        viewer,
+        Some(channel),
+    )?;
+    Ok(rows.len() == targets.len()
+        && rows.iter().all(|row| {
+            same_topic(
+                row_number(row, "MESSAGE_ID"),
+                row.get("THREAD_ROOT_ID").and_then(DbValue::as_i64),
+                root,
+            )
+        }))
 }
 
 fn same_topic(message: i64, parent: Option<i64>, requested_root: Option<i64>) -> bool {
