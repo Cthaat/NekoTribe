@@ -22326,7 +22326,7 @@
     {
       "source": {
         "path": "specifications/requirements/two-factor-schema-catalog.json",
-        "sha256": "8abf9dbcd8c304472275f4ac48b3b5d454c8d2d7c1bdce7b7b50b1bc3d86dd4f"
+        "sha256": "e546420f28cc77cd87355525b72b8d44b34b0d02e40f0da69e2910815a145cb2"
       },
       "copies": {
         "rust": "contracts/requirements/two-factor-schema-catalog.json",
