@@ -708,7 +708,7 @@ export function attachOracleQueryCacheWithSource(
     const isDirectMessagePath = /^\/api\/v2\/chat\/direct-conversations(?:\/|$)/.test(sourcePath);
     const isChatChannelPath = /^\/api\/v2\/chat\/(?:groups(?:\/[^/]+\/(?:channels|members))?|channels\/[^/]+(?:\/(?:read-status|mute-status|messages))?|messages\/[^/]+(?:\/(?:pin-status|reactions))?)\/*$/.test(sourcePath);
     const isGroupReadPath = /^\/api\/v2\/(?:groups(?:\/(?:by-slug\/)?[^/]+)?|users\/me\/groups|feed\/groups)\/*$/.test(sourcePath);
-    const isGroupMembershipPath = /^\/api\/v2\/(?:groups\/(?:invite-codes\/|invites\/[^/]+\/responses(?:\/|$)|[^/]+\/(?:members|ownership|invites|posts|notification-preference|audit-logs)(?:\/|$))|users\/me\/group-invites\/*$)/.test(sourcePath);
+    const isGroupMembershipPath = /^\/api\/v2\/(?:groups\/(?:invite-codes\/|invites\/[^/]+\/responses(?:\/|$)|[^/]+\/(?:members|ownership|invites|posts|notification-preference|audit-logs|knowledge-docs)(?:\/|$))|users\/me\/group-invites\/*$)/.test(sourcePath);
     const isPostLikersPath = /^\/api\/v2\/posts\/[^/]+\/likes\/*$/.test(sourcePath);
     const isPostDraftOrPollPath = /^\/api\/v2\/(?:users\/me\/drafts|posts\/[^/]+\/poll)(?:\/|$)/.test(sourcePath);
     const isPinnedPostPath = /^\/api\/v2\/users\/[^/]+\/pinned-post\/*$/.test(sourcePath);
