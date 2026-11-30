@@ -63,6 +63,12 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 		if refresh.chatThread.effectiveJoinVerified {
 			r = r.WithContext(context.WithValue(r.Context(), chatThreadContextKey{}, refresh.chatThread))
 		}
+		if refresh.bookmarkCatalog != nil {
+			r = r.WithContext(context.WithValue(r.Context(), bookmarkCatalogContext{}, refresh.bookmarkCatalog))
+		}
+		if refresh.postRevisions.enabled || refresh.postRevisions.catalog != nil {
+			r = r.WithContext(context.WithValue(r.Context(), postRevisionsContext{}, refresh.postRevisions))
+		}
 		privateMediaID, privateMedia := privateMediaContentSegment(r.URL.EscapedPath())
 		if privateMedia {
 			w.Header().Set("Cache-Control", "private, no-store")
@@ -86,6 +92,12 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			if rejectAtAdmission(w, r, refresh, path) {
 				return
 			}
+		}
+		if refresh.bookmarkCollections && bookmarkCollectionsRoute(w, r, codec, repository) {
+			return
+		}
+		if refresh.postRevisions.enabled && postRevisionsRoute(w, r, codec, repository, refresh) {
+			return
 		}
 		if privateMedia {
 			switch r.Method {
@@ -508,6 +520,10 @@ func respond(w http.ResponseWriter, status, code int, message string, data inter
 	if status >= http.StatusBadRequest {
 		if v2, ok := w.(interface{ writeV2Error(int, int, string) }); ok {
 			v2.writeV2Error(status, code, message)
+			return
+		}
+		if transport, ok := w.(bookmarkJSONWriter); ok {
+			transport.writeError(status, code, message)
 			return
 		}
 	}

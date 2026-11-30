@@ -39,6 +39,9 @@ type RefreshConfig struct {
 	CookieSecure                  bool
 	TrustProxy                    bool
 	Storage                       StorageURLPolicy
+	bookmarkCatalog               *schemaCatalog
+	bookmarkCollections           bool
+	postRevisions                 postRevisionsConfig
 	LocalStorage                  LocalStorageConfig
 	NotificationEvents            NotificationEventSource
 	ChatChannelEvents             chatChannelSource

@@ -85,6 +85,9 @@ func LoadConfig(lookup func(string) (string, bool)) (Config, error) {
 	}
 	c.Refresh.CookieSecure = shared("COOKIE_SECURE") == "true"
 	c.Refresh.Storage = storageURLConfig(lookup)
+	c.Refresh.bookmarkCatalog = loadBookmarkCatalog(get("NEKOTRIBE_BOOKMARK_CATALOG"))
+	c.Refresh.bookmarkCollections = get("NEKOTRIBE_BOOKMARK_COLLECTIONS") == "1"
+	c.Refresh.postRevisions = loadPostRevisions(lookup)
 	c.Refresh.LocalStorage = localStorageConfig(lookup)
 	c.Refresh.callHistory = loadCallHistory(lookup)
 	c.Refresh.chatGlobalSearch = loadChatGlobalSearchConfig(lookup)

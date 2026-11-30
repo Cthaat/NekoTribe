@@ -372,6 +372,8 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 	valid = valid || feature == "github-oauth" && catalog.ID == "GITHUB-OAUTH-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
 	valid = valid || feature == "chat-threads" && catalog.ID == "CHAT-THREADS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 2
 	valid = valid || feature == "call-history" && catalog.ID == "CALL-HISTORY-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 6
+	valid = valid || feature == "bookmark-collections" && catalog.ID == "BOOKMARK-COLLECTIONS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 5
+	valid = valid || feature == "post-revisions" && catalog.ID == "POST-REVISIONS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
 	revision := 1
 	if feature == "ai-conversations" {
 		revision = 4
@@ -415,7 +417,9 @@ func validateLegacySchemaLedger(ctx context.Context, q schemaQueryer, catalog sc
 		}
 		for _, record := range records {
 			id := schemaText(record["STEP_ID"])
-			if expected, ok := catalog.MigrationChecksums[id]; !ok || expected != schemaText(record["CHECKSUM"]) {
+			checksum := schemaText(record["CHECKSUM"])
+			expected, known := catalog.MigrationChecksums[id]
+			if known && expected != checksum || !known && !matchingBookmarkStep(ctx, id, checksum) {
 				return errSessionStore
 			}
 		}
