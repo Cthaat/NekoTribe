@@ -307,3 +307,39 @@ test('omits oversized sources and rejects corrupt or duplicate rows',async()=>{
     await assert.rejects(()=>discoverKnowledgeSources(actor,withRows(rows),'text',2),/500/);
   }
 });
+
+test('approved document search requires chunk while the approved legacy group response may omit it', async t => {
+  const names = ['AI_KNOWLEDGE_INDEX_URL','AI_INDEX_SERVICE_TOKEN'];
+  const initial = names.map(name => process.env[name]);
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    names.forEach((name,i) => {
+      if (initial[i] === undefined) delete process.env[name];
+      else process.env[name] = initial[i];
+    });
+  });
+  process.env.AI_KNOWLEDGE_INDEX_URL = 'http://127.0.0.1:3818';
+  process.env.AI_INDEX_SERVICE_TOKEN = 'x'.repeat(32);
+  const version = 'a'.repeat(64);
+  const reference = {kind:'group_knowledge_doc',group_id:42,doc_id:7,revision:2,version};
+  let chunk;
+  globalThis.fetch = async (url,options) => {
+    assert.equal(new URL(url).pathname, '/internal/v1/knowledge/group-search');
+    assert.deepEqual(JSON.parse(options.body),{query:'release',limit:2,group_id:42,viewer_id:93});
+    const capability = options.headers['x-neko-knowledge-capability'];
+    const candidates = capability === 'group-knowledge-doc-v1'
+      ? [{...reference,...(chunk === undefined ? {} : {chunk})}]
+      : [{kind:'group_post',id:7,version}];
+    return Response.json({version:1,capability,group_id:42,candidates});
+  };
+  const docs = () => discoverIndexedSources('release',2,undefined,42,{viewerId:93,documents:true});
+  await assert.rejects(docs,/INDEX_RESPONSE_INVALID/);
+  chunk = 103;
+  await assert.rejects(docs,/INDEX_RESPONSE_INVALID/);
+  chunk = 0;
+  assert.equal((await docs())[0].chunk,0);
+  const legacy = await discoverIndexedSources('release',2,undefined,42,{viewerId:93,documents:false});
+  assert.equal(legacy[0].kind,'group_post');
+  assert.equal(legacy[0].chunk,undefined);
+});

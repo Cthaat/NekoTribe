@@ -4,7 +4,7 @@ import { isAbsolute } from 'node:path';
 import { configuredB23Authority } from '../../server/database/b23-authority.mjs';
 import { chunkSize, chunkOverlap, credential, documentEmbeddingFingerprint, embeddingBatch, profileFingerprint, readProfile, verificationText } from './config.mjs';
 import { assertMatchingProbe, embed } from './embedding.mjs';
-import { documentCapability, documentId, documentKind, documentVersion, readableDocument } from './group-doc-contract.mjs';
+import { approvedGroupCapability, documentCapability, documentId, documentKind, documentVersion, readableDocument } from './group-doc-contract.mjs';
 import { openReadOnlySnapshot } from './oracle.mjs';
 import { indexStore } from './qdrant.mjs';
 import { withActivationLock } from './lifecycle.mjs';
@@ -14,39 +14,46 @@ const pageSize = 20;
 const readDocs = 'SELECT d.doc_id,d.revision,d.title,d.content FROM n_group_knowledge_docs d INNER JOIN n_groups g ' +
   'ON g.group_id=d.group_id AND g.is_active=1 AND g.is_deleted=0 WHERE d.group_id=:group_id';
 
-async function currentApproval(profilePath) {
-  const path = process.env.AI_B23_KNOWLEDGE_DOC_EMBEDDING_APPROVAL_FILE;
+async function currentApproval(profilePath, legacy = false) {
+  const path = legacy ? process.env.AI_B23_KNOWLEDGE_GROUP_EMBEDDING_APPROVAL_FILE
+    : process.env.AI_B23_KNOWLEDGE_DOC_EMBEDDING_APPROVAL_FILE;
   if (!path || !isAbsolute(path) || !profilePath || !isAbsolute(profilePath)) throw Error('DOCUMENT_INDEX_UNAPPROVED');
-  const profile = await readProfile(profilePath, 'group-document');
+  const profile = await readProfile(profilePath, legacy ? 'group' : 'group-document');
   const bytes = await readFile(path);
   if (bytes.length > 16384) throw Error('DOCUMENT_INDEX_UNAPPROVED');
   const approval = JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(bytes));
   if (!approval || Object.keys(approval).length !== 6) throw Error('DOCUMENT_INDEX_UNAPPROVED');
-  const {bindingId,approvalGeneration,purpose,dataCategory,groupIds,embeddingFingerprint} = approval;
+  const {bindingId,approvalGeneration,purpose,dataCategory,dataCategories,groupIds,embeddingFingerprint} = approval;
+  const categoriesMatch = legacy
+    ? Array.isArray(dataCategories) && dataCategories.length === 2 &&
+      dataCategories.includes('group-post') && dataCategories.includes('group-comment')
+    : dataCategory === 'group-knowledge-document';
   if (typeof bindingId !== 'string' || !label.test(bindingId) || typeof approvalGeneration !== 'string' ||
-      !label.test(approvalGeneration) || purpose !== 'knowledge_index_embedding' || dataCategory !== 'group-knowledge-document' ||
+      !label.test(approvalGeneration) || purpose !== 'knowledge_index_embedding' || !categoriesMatch ||
       !Array.isArray(groupIds) || !groupIds.length || groupIds.length > 128 || !groupIds.every(documentId) ||
       new Set(groupIds).size !== groupIds.length || embeddingFingerprint !== documentEmbeddingFingerprint(profile)) throw Error('DOCUMENT_INDEX_UNAPPROVED');
   const apiKey = profile.keyEnv ? credential(process.env[profile.keyEnv]) : undefined;
-  return { profile, groups:new Set(groupIds), digest:createHash('sha256').update(bytes).digest('hex'), apiKey };
+  return { profile, legacy, groups:new Set(groupIds), digest:createHash('sha256').update(bytes).digest('hex'), apiKey };
 }
 
 async function requireSameApproval(profilePath, prior, signal) {
-  const current = await currentApproval(profilePath);
+  const current = await currentApproval(profilePath,prior.legacy);
   if (current.digest !== prior.digest || current.apiKey !== prior.apiKey ||
       profileFingerprint(current.profile) !== profileFingerprint(prior.profile)) throw Error('DOCUMENT_INDEX_UNAPPROVED');
   signal?.throwIfAborted();
 }
 
-async function withSnapshot(signal, action) {
+async function withSnapshot(signal, action, requireDocumentSchema = true) {
   const {connection,options} = await openReadOnlySnapshot(signal);
   try {
-    const authority = await configuredB23Authority();
-    if (!authority) throw Error('DOCUMENT_SCHEMA_UNAVAILABLE');
-    await authority.assertSchemaReady({ async execute(sql, binds = {}) {
-      if (!/^SELECT\b/i.test(sql.trim())) throw Error('DOCUMENT_SCHEMA_UNAVAILABLE');
-      return connection.execute(sql, binds, options);
-    } });
+    if (requireDocumentSchema) {
+      const authority = await configuredB23Authority();
+      if (!authority) throw Error('DOCUMENT_SCHEMA_UNAVAILABLE');
+      await authority.assertSchemaReady({ async execute(sql, binds = {}) {
+        if (!/^SELECT\b/i.test(sql.trim())) throw Error('DOCUMENT_SCHEMA_UNAVAILABLE');
+        return connection.execute(sql, binds, options);
+      } });
+    }
     return await action(connection, options);
   } finally { await connection.close(); }
 }
@@ -80,10 +87,25 @@ async function findDocument(connection, options, reference) {
 async function approvedEmbed(path, approval, strings, signal) {
   await requireSameApproval(path,approval,signal);
   // Record the attempt before the outbound request, including when approval changes in flight.
-  console.info(JSON.stringify({event:'knowledge-document-embedding',inputs:strings.length}));
+  console.info(JSON.stringify({event:approval.legacy ? 'group-knowledge-embedding' : 'knowledge-document-embedding',inputs:strings.length}));
   const result = await embed(approval.profile,strings,{signal,apiKey:approval.apiKey});
   await requireSameApproval(path,approval,signal);
   return result;
+}
+
+export async function searchApprovedGroup({query,limit,groupId,viewerId}, signal, path) {
+  const approval = await currentApproval(path,true);
+  if (!approval.groups.has(groupId)) throw Error('GROUP_INDEX_UNAPPROVED');
+  const store = indexStore(approval.profile);
+  const {points,vector:storedProbe} = await store.readEmbeddingMarker(signal);
+  if (!await store.hasExpectedPoints(points,signal)) throw Error('INDEX_INCOMPLETE');
+  await withSnapshot(signal,(connection,options)=>requireViewer(connection,options,groupId,viewerId),false);
+  const [probe,vector] = await approvedEmbed(path,approval,[verificationText,query],signal);
+  assertMatchingProbe(approval.profile,storedProbe,probe);
+  const candidates = await store.searchGroup(vector,limit,signal,groupId);
+  await withSnapshot(signal,(connection,options)=>requireViewer(connection,options,groupId,viewerId),false);
+  await requireSameApproval(path,approval,signal);
+  return {version:1,capability:approvedGroupCapability,group_id:groupId,candidates};
 }
 
 export async function searchGroupDocuments({query,limit,groupId,viewerId}, signal) {

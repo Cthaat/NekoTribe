@@ -124,16 +124,28 @@ export async function generateKnowledgeReply(event:H3Event,query:string,configur
       }
       if (binding && groupId !== null) {
         const lexical = await discoverLexical();
-        if (!binding.categories.has('group-knowledge-document') || !canReadKnowledgeDocuments(event)) return lexical;
+        const allowDocuments = binding.categories.has('group-knowledge-document') && canReadKnowledgeDocuments(event);
+        const allowGroupPosts = binding.categories.has('group-post') || binding.categories.has('group-comment');
         try {
-          await recheckMembership();
-          await checkApproval?.();
-          const indexed = await discoverIndexedSources(term,10,signal,groupId,actor.userId);
-          if (!indexed?.length) return lexical;
-          // An index identifier is never evidence. Verify its exact group and revision before using its rank.
-          const current = new Set((await hydrate(indexed)).map(referenceKey));
+          const search = async (documents: boolean) => {
+            await recheckMembership();
+            await checkApproval?.();
+            let candidates: KnowledgeHit[] | null;
+            try {
+              candidates = await discoverIndexedSources(term,10,signal,groupId,{viewerId:actor.userId,documents});
+            } catch (error) {
+              if (signal?.aborted) throw error;
+              return [];
+            }
+            if (!candidates?.length) return [];
+            // Verify exact current scope and revision before reusing a candidate's rank.
+            const current = new Set((await hydrate(candidates)).map(referenceKey));
+            return candidates.filter(ref=>current.has(referenceKey(ref)));
+          };
+          let indexed = allowDocuments ? await search(true) : [];
+          if (!indexed.length && allowGroupPosts) indexed = await search(false);
           const found = new Map<string,KnowledgeHit>();
-          for (const row of [...indexed.filter(ref=>current.has(referenceKey(ref))), ...lexical]) {
+          for (const row of [...indexed, ...lexical]) {
             const key = `${row.kind}:${row.id}`;
             if (!found.has(key)) found.set(key, row);
           }

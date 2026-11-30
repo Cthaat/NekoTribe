@@ -1,3 +1,4 @@
+export const approvedGroupCapability: 'group-knowledge-approved-v1';
 export const documentCapability: 'group-knowledge-doc-v1';
 export const documentCapabilityHeader: 'x-neko-knowledge-capability';
 export const documentKind: 'group_knowledge_doc';

@@ -6,7 +6,7 @@ import { readJson, requestJson } from './http.mjs';
 import { assertMatchingProbe, embed } from './embedding.mjs';
 import { indexStore, indexStoreConnection } from './qdrant.mjs';
 import { readWatchStatus } from './watch-status.mjs';
-import { documentCapability, documentCapabilityHeader, documentId } from './group-doc-contract.mjs';
+import { approvedGroupCapability, documentCapability, documentCapabilityHeader, documentId } from './group-doc-contract.mjs';
 
 const endpoint = '/internal/v1/knowledge/search';
 const groupEndpoint = '/internal/v1/knowledge/group-search';
@@ -99,7 +99,8 @@ export async function startIndexServer(activePath, groupActivePath = process.env
     }
     const capability = request.headers[documentCapabilityHeader];
     const documents = group && capability === documentCapability;
-    if (capability !== undefined && !documents) return reject(400,'invalid_capability');
+    const approvedGroup = group && capability === approvedGroupCapability;
+    if (capability !== undefined && !documents && !approvedGroup) return reject(400,'invalid_capability');
     if (active >= 8) return reject(429,'busy');
     active++;
     const controller = new AbortController();
@@ -116,7 +117,7 @@ export async function startIndexServer(activePath, groupActivePath = process.env
       try {
         const contentType = request.headers['content-type']?.split(';',1)[0]?.trim().toLowerCase();
         if (contentType !== 'application/json') throw Error('INVALID_QUERY');
-        input = parseQuery(await readJson(request.iterator({destroyOnReturn:false}),2048),group,documents);
+        input = parseQuery(await readJson(request.iterator({destroyOnReturn:false}),2048),group,documents || approvedGroup);
         bodyComplete = true;
       } catch {
         return reject(400,'invalid_query');
@@ -124,6 +125,10 @@ export async function startIndexServer(activePath, groupActivePath = process.env
       if (documents) {
         const {searchGroupDocuments} = await import('./group-document-index.mjs');
         return respond(response,200,await searchGroupDocuments(input,signal));
+      }
+      if (approvedGroup) {
+        const {searchApprovedGroup} = await import('./group-document-index.mjs');
+        return respond(response,200,await searchApprovedGroup(input,signal,groupActivePath));
       }
       const snapshot = group ? await readProfile(groupActivePath,'group') : await readProfile(activePath);
       const store = indexStore(snapshot);
