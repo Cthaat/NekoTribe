@@ -3,6 +3,8 @@ import type { H3Event } from 'h3';
 import type Redis from 'ioredis';
 import { getClientIp } from '../utils/client-ip';
 import { logWarn } from '../utils/logging';
+import { v2ServiceUnavailable } from '../utils/auth-entry-errors';
+import { isTranslationDraftRequest } from '../utils/translation-draft';
 
 const policies = {
   auth: [10, 60], ai: [10, 60], transfer: [10, 60], write: [40, 10], read: [100, 10]
@@ -37,10 +39,13 @@ if tonumber(used) >= tonumber(ARGV[1]) then return {0, 0, ttl} end
 return {1, tonumber(ARGV[1]) - redis.call('INCR', KEYS[1]), ttl}
 `;
 
-async function admit(event: H3Event, tier: Tier, v2: boolean) {
-  const { aiQuotaRedis, redis } = event.context as {aiQuotaRedis?: Redis; redis?: Redis};
-  const client = aiQuotaRedis ?? redis;
-  if (!client) return;
+async function admit(event: H3Event, tier: Tier, v2: boolean, requireStorage = false) {
+  const context = event.context as {aiQuotaRedis?: Redis; redis?: Redis};
+  const client = context.aiQuotaRedis ?? (requireStorage ? undefined : context.redis);
+  if (!client) {
+    if (requireStorage) v2ServiceUnavailable();
+    return;
+  }
   const ip = getClientIp(event);
   const [limit, seconds] = policies[tier];
   const key = v2 ? `neko:v2:admission:1:${tier}:${ip}` : `rate_limit:window:1:${ip}`;
@@ -49,8 +54,11 @@ async function admit(event: H3Event, tier: Tier, v2: boolean) {
     result = await client.eval(fixedWindow, 1, key, limit, seconds * 1000);
     if (!Array.isArray(result) || result.length !== 3 || !result.every(Number.isSafeInteger) ||
         ![0, 1].includes(result[0]) || result[1] < 0 || result[2] < 0) throw Error();
+    if (requireStorage && (result[1] >= limit || result[2] > seconds * 1000 ||
+        (result[0] === 0 && result[1] !== 0))) throw Error();
   } catch {
     logWarn('rate-limit', { event: 'redis:unavailable' });
+    if (requireStorage) v2ServiceUnavailable();
     return;
   }
   const [allowed, remaining, ttl] = result as [number, number, number];
@@ -77,7 +85,8 @@ export const v2Admission = defineEventHandler(event => {
   const path = pathname.slice('/api/v2'.length);
   if (/^\/integrations\/sentiment-flow(?:\/|$)/.test(path)) return;
   setResponseHeader(event, 'Cache-Control', 'private, no-store');
-  return admit(event, tierFor(event.method, path), true);
+  const translation = isTranslationDraftRequest(event.method, pathname);
+  return admit(event, translation ? 'ai' : tierFor(event.method, path), true, translation);
 });
 
 export default defineEventHandler(event => {

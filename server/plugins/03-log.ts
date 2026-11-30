@@ -4,10 +4,13 @@ import {
   logInfo
 } from '~/server/utils/logging';
 import { observeHttp } from '~/server/utils/observability';
+import { isTranslationDraftRequest, translationDraftPath } from '~/server/utils/translation-draft';
 
 export default defineNitroPlugin(nitroApp => {
   nitroApp.hooks.hook('request', event => {
     const context = createRequestLogContext(event);
+    const translation = isTranslationDraftRequest(context.method, context.path);
+    const path = translation ? translationDraftPath : context.path;
     const startedAt = performance.now();
     const response = event.node.res;
     const writeHead = response.writeHead;
@@ -20,7 +23,7 @@ export default defineNitroPlugin(nitroApp => {
         logInfo('http:response', {
           request_id: context.requestId,
           method: context.method,
-          path: context.path,
+          path,
           statusCode: response.statusCode,
           durationMs: Math.floor(elapsed)
         });
@@ -30,10 +33,8 @@ export default defineNitroPlugin(nitroApp => {
     logInfo('http:request', {
       request_id: context.requestId,
       method: context.method,
-      path: context.path,
-      ip: context.ip,
-      userAgent: context.userAgent,
-      client: context.client
+      path,
+      ...(translation ? {} : { ip: context.ip, userAgent: context.userAgent, client: context.client })
     });
   });
 });
