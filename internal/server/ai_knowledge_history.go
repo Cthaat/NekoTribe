@@ -60,11 +60,12 @@ func knowledgeContainsReferences(all, required []knowledgeCandidate) bool {
 }
 
 type knowledgeCitation struct {
-	Kind    string `json:"kind"`
-	ID      int64  `json:"id"`
-	Version string `json:"version"`
-	PostID  int64  `json:"post_id,omitempty"`
-	GroupID int64  `json:"group_id,omitempty"`
+	Kind     string `json:"kind"`
+	ID       int64  `json:"id"`
+	Version  string `json:"version"`
+	PostID   int64  `json:"post_id,omitempty"`
+	GroupID  int64  `json:"group_id,omitempty"`
+	Revision int64  `json:"-"`
 }
 type knowledgeRestored struct {
 	knowledgeTurnResult
@@ -140,7 +141,7 @@ func restoreKnowledgeMessage(ctx context.Context, encoded string, hydrate func(c
 	citations := make([]knowledgeCitation, 0, len(message.Sources))
 	for _, ref := range message.Sources {
 		row := byKey[knowledgeKey(ref.Kind, ref.ID)]
-		citations = append(citations, knowledgeCitation{Kind: ref.Kind, ID: ref.ID, Version: ref.Version, PostID: row.PostID, GroupID: row.GroupID})
+		citations = append(citations, knowledgeCitation{Kind: ref.Kind, ID: ref.ID, Version: ref.Version, PostID: row.PostID, GroupID: row.GroupID, Revision: row.Revision})
 	}
 	message.Dependencies = dependencies
 	return knowledgeRestored{knowledgeTurnResult: message, Citations: citations}, nil
@@ -153,20 +154,39 @@ func decodeKnowledgeReferences(value any) []knowledgeCandidate {
 	}
 	refs := make([]knowledgeCandidate, 0, len(raw))
 	for _, item := range raw {
-		object, valid := item.(map[string]any)
-		if !valid || len(object) != 3 {
+		ref, valid := decodeKnowledgeReference(item)
+		if !valid {
 			return nil
 		}
-		kind, kindOK := object["kind"].(string)
-		version, versionOK := object["version"].(string)
-		id, idOK := object["id"].(float64)
-		if !kindOK || !versionOK || !idOK || id < 1 || id > float64(knowledgeMaxID) || math.Trunc(id) != id {
-			return nil
-		}
-		refs = append(refs, knowledgeCandidate{Kind: kind, ID: int64(id), Version: version})
+		refs = append(refs, ref)
 	}
 	if validateKnowledgeCandidates(1, refs) != nil {
 		return nil
 	}
 	return refs
+}
+
+func decodeKnowledgeReference(value any) (knowledgeCandidate, bool) {
+	object, ok := value.(map[string]any)
+	if !ok {
+		return knowledgeCandidate{}, false
+	}
+	kind, kindOK := object["kind"].(string)
+	version, versionOK := object["version"].(string)
+	integer := func(key string, max int64) int64 {
+		n, ok := object[key].(float64)
+		if !ok || n < 1 || n > float64(max) || math.Trunc(n) != n {
+			return 0
+		}
+		return int64(n)
+	}
+	ref := knowledgeCandidate{Kind: kind, Version: version}
+	if kind == knowledgeDocKind && len(object) == 5 {
+		ref.ID, ref.GroupID, ref.Revision = integer("doc_id", knowledgeMaxID), integer("group_id", knowledgeMaxID), integer("revision", knowledgeMaxID)
+	} else if len(object) == 3 {
+		ref.ID = integer("id", knowledgeMaxID)
+	} else {
+		return knowledgeCandidate{}, false
+	}
+	return ref, kindOK && versionOK && validateKnowledgeCandidates(1, []knowledgeCandidate{ref}) == nil
 }

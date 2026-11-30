@@ -580,6 +580,9 @@ func preflight(w http.ResponseWriter, r *http.Request, p CorsPolicy) bool {
 	if r.Method == http.MethodOptions && hasMethod && (len(method) == 0 || !contains(strings.Split(methods, ","), method[0])) {
 		valid = false
 	}
+	if r.Method == http.MethodOptions && len(method) == 1 && allowsKnowledgeDocumentPreflight(path, method[0]) {
+		headersAllowed += "," + strings.ToLower(knowledgeDocCapabilityHeader)
+	}
 	requested, hasHeaders := r.Header["Access-Control-Request-Headers"]
 	headers := []string{}
 	if r.Method == http.MethodOptions && hasHeaders {
