@@ -187,7 +187,7 @@ func aiTranslationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Toke
 		respondTranslationError(w, r, err)
 		return true
 	}
-	if applyAdmission(w, r, c, aiAdmissionTier, true) {
+	if applyAdmission(w, r, c, aiAdmissionTier, aiTranslationPath) {
 		return true
 	}
 	input, valid := readTranslationInput(r)
