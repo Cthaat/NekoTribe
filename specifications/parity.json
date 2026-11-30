@@ -1589,6 +1589,10 @@
         "sha256": "9335ded9fb0293c43e44976d36be79b266851e7082f64939666f95e480c7bd3a"
       },
       {
+        "path": "server/handlers/ai-translation/translate.post.ts",
+        "sha256": "c486c4f7664227064dc0e2dc329bc7928325aeb01ac551f49a6bd900119213e4"
+      },
+      {
         "path": "server/middleware/00-cors.ts",
         "sha256": "8db0de5ced423c205ef4d15f2877a90becfcae7bd8149459c033879f7dfa7b07"
       },
@@ -1598,11 +1602,11 @@
       },
       {
         "path": "server/middleware/auth.ts",
-        "sha256": "03a3dbe047e67d5a6e6677f092bfb14f0b3e5eb6514eb33c8639ca92f700c414"
+        "sha256": "4cb98806b2ec0b71d46a606a8f7e3538e5a820ded0122630716d14ecba803363"
       },
       {
         "path": "server/middleware/rate-limit.ts",
-        "sha256": "b2ffae6cac3797f3be02fde51d5aa43250f31c0bfc7b4bc185f512bf9817c2cd"
+        "sha256": "d3b9bad26b4b37e6d2fcf5410f02e5829daeb1ecfd6fb8b63639f71581649d5b"
       },
       {
         "path": "server/models/v2.ts",
@@ -1622,7 +1626,7 @@
       },
       {
         "path": "server/plugins/03-log.ts",
-        "sha256": "ca30d4724ddb3e61bf4e2aab7ddc3e7f71ccda3d4961c1930039c17cbd5a6baf"
+        "sha256": "f0ace6888a02cd362e042bd6ef807ec2ae35bddf6aa444c984840cbd6da05695"
       },
       {
         "path": "server/plugins/04-global-hooks.ts",
@@ -1734,7 +1738,7 @@
       },
       {
         "path": "server/services/ai/model-configuration.ts",
-        "sha256": "2982235e99adf7c569b442e414afc5b6e8992d3b0c98e72e0fb2baefee45d813"
+        "sha256": "e45a9a89242247cf27d7486818d5aab4cebc6e6d3918ccb0b5aaaddc9413b540"
       },
       {
         "path": "server/services/ai/model-source.ts",
@@ -1799,6 +1803,22 @@
       {
         "path": "server/services/ai/stream-response.ts",
         "sha256": "526a7563fffd51df20d08789d6508a67cd2b76c51d87d3bdcf5dacf4f593d7fb"
+      },
+      {
+        "path": "server/services/ai/translation-binding.ts",
+        "sha256": "b97d21b8822b7280a3876bbe63ee79fea5456865f40c0cb14e4e57b6bea0f131"
+      },
+      {
+        "path": "server/services/ai/translation-cache.ts",
+        "sha256": "4a60b9f35e477dacbd86ac70d27f35cadac5426c142fef7a2bae245b24e1a8f6"
+      },
+      {
+        "path": "server/services/ai/translation-input.ts",
+        "sha256": "48192106e5eb6ae217ae8fa95aa83cf9477d98edef6e3bcf5d04c9159659a3bb"
+      },
+      {
+        "path": "server/services/ai/translation.ts",
+        "sha256": "9a56aa51a86e20d04e4c43c32e8ed1b1618773deb2c989898711059e0c050939"
       },
       {
         "path": "server/services/ai/user-provider-crypto.ts",
@@ -2022,7 +2042,7 @@
       },
       {
         "path": "server/utils/ai-model-quota.ts",
-        "sha256": "84e9b3954a170d2962530373c849c67348e24e3d285e1e26cd08c55390b85cbf"
+        "sha256": "bc55e51126533d2f87d3149ba8b82606daca171e80bc29c1740869be0b175b63"
       },
       {
         "path": "server/utils/api-cache.ts",
@@ -2030,7 +2050,7 @@
       },
       {
         "path": "server/utils/auth-entry-errors.ts",
-        "sha256": "bdbd85dd78f48d43d2fa6118f679221a967062cf642d043bdf47d3505f00d622"
+        "sha256": "2514743caad7db74bb91e5391955b34c1ecffc8fd3b26df77b1bf052e92a8c1a"
       },
       {
         "path": "server/utils/auth-refresh-request.ts",
@@ -2042,7 +2062,7 @@
       },
       {
         "path": "server/utils/auth-session.ts",
-        "sha256": "a2926c0ca68b8968c59ab5ae91476695dd4ab861199c1e084218a0bc45205580"
+        "sha256": "31334aa9e508c4046e7d52aadd748c4a1614abd8b26ca1c2c05bce034a565516"
       },
       {
         "path": "server/utils/auth-token-response.test.ts",
@@ -2063,6 +2083,10 @@
       {
         "path": "server/utils/auth/verifyCode.ts",
         "sha256": "3375e259e095433b8dba4c36b16a71948cf19a6f9545c4e1d91fd7c454cc53e9"
+      },
+      {
+        "path": "server/utils/b23-http.ts",
+        "sha256": "385e6be6d4b8cd57c2a9dea8f5a8a9160ae804bbe08711408ed05d9c214b2021"
       },
       {
         "path": "server/utils/bounded-body.ts",
@@ -2155,6 +2179,10 @@
       {
         "path": "server/utils/statementsStore.ts",
         "sha256": "730c1450fdc0dd3bccb28e9f104f04f60505e4bc2da7ffd827462b593e80309c"
+      },
+      {
+        "path": "server/utils/translation-draft.ts",
+        "sha256": "e1335d6bedd6225d2aa6545550e12001e1493be9d98df72c04aac1b29dcd49c7"
       },
       {
         "path": "server/utils/type.d.ts",
@@ -2266,7 +2294,7 @@
       },
       {
         "path": "server/utils/observability.ts",
-        "sha256": "bad7c997847079cb9d0b87fc2573fabc10579b3c4da96c671f1d3a662a52034a"
+        "sha256": "ef49c9f6fcb64734995551784731a389f711ee7738c5f1560f466640ae9373aa"
       }
     ]
   },
@@ -21304,6 +21332,13 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-handlers-ai-translation-translate.post.ts",
+      "source": "server/handlers/ai-translation/translate.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-middleware-00-cors.ts",
       "source": "server/middleware/00-cors.ts",
       "disposition": "unreviewed",
@@ -21408,6 +21443,34 @@
         "STORAGE-LOCAL-FILES"
       ],
       "reason": "Retired public upload URL with a shared 410 response."
+    },
+    {
+      "id": "SOURCE-server-services-ai-translation-binding.ts",
+      "source": "server/services/ai/translation-binding.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-translation-cache.ts",
+      "source": "server/services/ai/translation-cache.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-translation-input.ts",
+      "source": "server/services/ai/translation-input.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-translation.ts",
+      "source": "server/services/ai/translation.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
     },
     {
       "id": "SOURCE-server-services-v2-auth.ts",
@@ -21609,6 +21672,13 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-utils-b23-http.ts",
+      "source": "server/utils/b23-http.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-utils-client-ip.ts",
       "source": "server/utils/client-ip.ts",
       "disposition": "feature",
@@ -21690,6 +21760,13 @@
     {
       "id": "SOURCE-server-utils-statementsStore.ts",
       "source": "server/utils/statementsStore.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-utils-translation-draft.ts",
+      "source": "server/utils/translation-draft.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
