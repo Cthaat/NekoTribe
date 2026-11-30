@@ -2087,6 +2087,7 @@ pub(crate) async fn cors_middleware(
         .strip_prefix("/storage/")
         .is_some_and(|key| !key.is_empty());
     let media_read = private_media || public_storage;
+    let route = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str);
     let allowed_methods = if media_read {
         "GET,HEAD,OPTIONS"
     } else {
@@ -2111,8 +2112,9 @@ pub(crate) async fn cors_middleware(
     {
         for name in headers.to_str().unwrap_or_default().split(',') {
             let name = name.trim().to_ascii_lowercase();
-            allowed &=
-                ALLOWED_HEADERS.split(',').any(|v| v == name) || (media_read && name == "range");
+            allowed &= ALLOWED_HEADERS.split(',').any(|v| v == name)
+                || (media_read && name == "range")
+                || crate::ai::conversation_http::document_capability_header(route, &name);
             if !requested.contains(&name) {
                 requested.push(name)
             }

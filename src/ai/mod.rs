@@ -11,6 +11,7 @@ pub mod knowledge_history;
 mod knowledge_index;
 pub mod knowledge_search_body;
 pub mod knowledge_source;
+mod knowledge_document;
 pub mod knowledge_service;
 pub mod knowledge_turn;
 pub(crate) mod media_description;

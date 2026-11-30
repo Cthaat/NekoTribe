@@ -1,0 +1,293 @@
+//! Protected document evidence for the existing group knowledge conversation.
+use oracle::sql_type::Clob;
+use sha2::{Digest, Sha256};
+
+use super::{
+    candidate_session::{self, Session},
+    group_docs_store::{id_value, read_clob, valid_text, MAX_CONTENT, MAX_TITLE},
+    knowledge_source::{Candidate, Error, Scope, Source},
+    knowledge_turn::TurnError,
+    model_config::SelectionSnapshot,
+    translation_binding::{Binding, BindingFile},
+};
+use crate::{
+    auth::readiness_b23::check_knowledge_docs,
+    db::{
+        oracle::{bind_refs, bind_values, BindMap},
+        value::DbValue,
+    },
+};
+
+pub(super) const KIND: &str = "group_knowledge_doc";
+pub(super) const CAPABILITY: &str = "group-knowledge-doc-v1";
+
+pub(super) fn client_supports_documents(headers: &axum::http::HeaderMap) -> bool {
+    headers
+        .get("x-neko-knowledge-capability")
+        .is_some_and(|value| value == CAPABILITY)
+}
+
+pub(super) fn read_enabled() -> bool {
+    std::env::var("NEKOTRIBE_B23_GROUP_DOC_READ").as_deref() == Ok("1")
+}
+
+pub(super) fn selection_enabled() -> bool {
+    read_enabled()
+        && std::env::var("NEKOTRIBE_B23_GROUP_DOC_QA").as_deref() == Ok("1")
+        && std::env::var("NEKOTRIBE_B23_GROUP_DOC_SEARCH").as_deref() == Ok("oracle-lexical")
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Identity {
+    pub group_id: i64,
+    pub revision: i64,
+}
+
+pub(super) fn enabled_for(scope: Scope, identity: Identity) -> bool {
+    read_enabled() && scope == Scope::Group(identity.group_id)
+}
+
+#[derive(Clone)]
+pub struct DocumentRun {
+    session: Session,
+    group_id: i64,
+    file: BindingFile,
+    binding: Binding,
+}
+
+impl DocumentRun {
+    pub(super) async fn open(session: Session, group_id: i64) -> Result<Self, TurnError> {
+        let file = BindingFile::for_group_knowledge().ok_or(TurnError::Dependency)?;
+        let binding = file
+            .current()
+            .await
+            .filter(|binding| id_value(group_id) && binding.allows_group(group_id))
+            .ok_or(TurnError::Dependency)?;
+        Ok(Self {
+            session,
+            group_id,
+            file,
+            binding,
+        })
+    }
+
+    pub(super) fn selection(&self) -> &SelectionSnapshot {
+        &self.binding.selection
+    }
+
+    pub(super) fn transport(&self) -> Result<super::transport::Transport, TurnError> {
+        self.binding.transport().map_err(|_| TurnError::Dependency)
+    }
+
+    pub(super) fn group_id(&self) -> i64 {
+        self.group_id
+    }
+
+    pub(super) async fn check_approval(&self) -> Result<(), TurnError> {
+        if !selection_enabled() || !self.file.remains_current(&self.binding).await {
+            return Err(TurnError::Dependency);
+        }
+        Ok(())
+    }
+
+    pub(super) fn check(
+        &self,
+        db: &oracle::Connection,
+        viewer: i64,
+        scope: Scope,
+    ) -> Result<(), TurnError> {
+        if scope != Scope::Group(self.group_id)
+            || i64::try_from(self.session.user_id).ok() != Some(viewer)
+        {
+            return Err(TurnError::Forbidden);
+        }
+        if !candidate_session::active(db, &self.session).map_err(|_| TurnError::Dependency)? {
+            return Err(TurnError::Session);
+        }
+        let group = self.group_id;
+        let mut rows = db
+            .query_named(
+                "SELECT 1 FROM n_groups g JOIN n_group_members m ON m.group_id=g.group_id
+             WHERE g.group_id=:group_id AND g.is_active=1 AND g.is_deleted=0
+               AND m.user_id=:viewer_id AND m.status='active'",
+                &[("group_id", &group), ("viewer_id", &viewer)],
+            )
+            .map_err(|_| TurnError::Dependency)?;
+        if rows
+            .next()
+            .transpose()
+            .map_err(|_| TurnError::Dependency)?
+            .is_none()
+        {
+            return Err(TurnError::Forbidden);
+        }
+        if !selection_enabled() || !self.file.remains_current_blocking(&self.binding) {
+            return Err(TurnError::Dependency);
+        }
+        ready(db).map_err(|_| TurnError::Dependency)
+    }
+}
+
+const SELECT: &str = "SELECT d.doc_id,d.group_id,d.revision,d.title,d.content
+  FROM n_group_knowledge_docs d
+  JOIN n_groups g ON g.group_id=d.group_id AND g.is_active=1 AND g.is_deleted=0
+  JOIN n_group_members m ON m.group_id=g.group_id AND m.user_id=:viewer_id AND m.status='active'
+  JOIN n_users u ON u.user_id=m.user_id AND u.is_active=1 AND u.status='active'
+  WHERE d.group_id=:group_id";
+
+pub(super) fn ready(db: &oracle::Connection) -> Result<(), Error> {
+    check_knowledge_docs(db).map_err(|_| Error::Store)
+}
+
+fn read(
+    db: &oracle::Connection,
+    viewer: i64,
+    group: i64,
+    predicate: &str,
+    extra: impl IntoIterator<Item = (String, DbValue)>,
+    limit: usize,
+) -> Result<Vec<Source>, Error> {
+    if !read_enabled() || !id_value(group) {
+        return Ok(vec![]);
+    }
+    let mut binds = BindMap::from([
+        ("viewer_id".into(), DbValue::I64(viewer)),
+        ("group_id".into(), DbValue::I64(group)),
+    ]);
+    binds.extend(extra);
+    let values = bind_values(binds);
+    let sql = format!("{SELECT} {predicate}");
+    let mut stmt = db
+        .statement(&sql)
+        .lob_locator()
+        .build()
+        .map_err(|_| Error::Store)?;
+    let rows = stmt
+        .query_named(&bind_refs(&values))
+        .map_err(|_| Error::Store)?;
+    let mut result = Vec::new();
+    for row in rows {
+        if result.len() == limit {
+            return Err(Error::Store);
+        }
+        let row = row.map_err(|_| Error::Store)?;
+        let id: i64 = row.get(0).map_err(|_| Error::Store)?;
+        let group_id: i64 = row.get(1).map_err(|_| Error::Store)?;
+        let revision: i64 = row.get(2).map_err(|_| Error::Store)?;
+        let title: String = row.get(3).map_err(|_| Error::Store)?;
+        let content = read_clob(row.get::<_, Clob>(4).map_err(|_| Error::Store)?)
+            .map_err(|_| Error::Store)?;
+        if !id_value(id)
+            || !id_value(revision)
+            || group_id != group
+            || !valid_text(&title, MAX_TITLE)
+            || !valid_text(&content, MAX_CONTENT)
+        {
+            return Err(Error::Store);
+        }
+        let version = version(group, id, revision, &title, &content);
+        result.push(Source {
+            kind: KIND.into(),
+            id,
+            post_id: 0,
+            group_id: group,
+            revision: Some(revision),
+            content,
+            version,
+        });
+    }
+    Ok(result)
+}
+
+pub(super) fn hydrate(
+    db: &oracle::Connection,
+    viewer: i64,
+    scope: Scope,
+    candidate: &Candidate,
+) -> Result<Option<Source>, Error> {
+    let identity = candidate.document.ok_or(Error::Invalid)?;
+    if !enabled_for(scope, identity) {
+        return Ok(None);
+    }
+    let mut rows = read(
+        db,
+        viewer,
+        identity.group_id,
+        "AND d.doc_id=:doc_id AND d.revision=:revision",
+        [
+            ("doc_id".into(), DbValue::I64(candidate.id)),
+            ("revision".into(), DbValue::I64(identity.revision)),
+        ],
+        1,
+    )?;
+    Ok(rows.pop().filter(|row| row.version == candidate.version))
+}
+
+pub(super) fn check_references(
+    db: &oracle::Connection,
+    viewer: i64,
+    group: i64,
+    candidates: &[Candidate],
+) -> Result<(), TurnError> {
+    let mut changed = false;
+    for candidate in candidates {
+        let Some(identity) = candidate.document else {
+            continue;
+        };
+        if identity.group_id != group {
+            return Err(TurnError::Hidden);
+        }
+        let mut rows = read(
+            db,
+            viewer,
+            group,
+            "AND d.doc_id=:doc_id",
+            [("doc_id".into(), DbValue::I64(candidate.id))],
+            1,
+        )
+        .map_err(|_| TurnError::Dependency)?;
+        let row = rows.pop().ok_or(TurnError::Hidden)?;
+        changed |= row.reference() != *candidate;
+    }
+    if changed {
+        return Err(TurnError::SourceChanged);
+    }
+    Ok(())
+}
+
+pub(super) fn discover(
+    db: &oracle::Connection,
+    viewer: i64,
+    group: i64,
+    phrase: &str,
+    limit: usize,
+) -> Result<Vec<Source>, Error> {
+    read(
+        db,
+        viewer,
+        group,
+        "AND (INSTR(d.title,:term)>0 OR DBMS_LOB.INSTR(d.content,:term)>0)
+         ORDER BY d.doc_id DESC FETCH FIRST :row_limit ROWS ONLY",
+        [
+            ("term".into(), DbValue::String(phrase.to_owned())),
+            ("row_limit".into(), DbValue::I64(limit as i64)),
+        ],
+        limit,
+    )
+}
+
+fn version(group: i64, id: i64, revision: i64, title: &str, content: &str) -> String {
+    let mut hash = Sha256::new();
+    for field in [
+        "neko-group-knowledge-doc-v1",
+        &group.to_string(),
+        &id.to_string(),
+        &revision.to_string(),
+        title,
+        content,
+    ] {
+        hash.update((field.len() as u32).to_be_bytes());
+        hash.update(field.as_bytes());
+    }
+    format!("{:x}", hash.finalize())
+}

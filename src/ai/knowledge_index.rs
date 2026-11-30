@@ -164,7 +164,7 @@ fn parse_response(
         || result
             .candidates
             .iter()
-            .any(|hit| !scope.allows_kind(&hit.kind) || hit.chunk.is_some_and(|chunk| chunk > 102))
+            .any(|hit| hit.kind == super::knowledge_document::KIND || !scope.allows_kind(&hit.kind) || hit.chunk.is_some_and(|chunk| chunk > 102))
     {
         return Err(TurnError::Dependency);
     }
@@ -173,6 +173,7 @@ fn parse_response(
         .into_iter()
         .map(|hit| Hit {
             source: Candidate {
+                document: None,
                 kind: hit.kind,
                 id: hit.id,
                 version: hit.version,
@@ -252,6 +253,7 @@ mod tests {
             ("group_comment", 21, Some(2))
         );
         let reference = Candidate {
+            document: None,
             kind: hit.kind.clone(),
             id: hit.id,
             version: hit.version.clone(),
