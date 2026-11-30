@@ -1578,7 +1578,7 @@
       },
       {
         "path": "server/database/readiness.ts",
-        "sha256": "98b4c18275cef0c960043f0dbd8ea2e222f7f7258ac0ad5c4b263c59076b2654"
+        "sha256": "8ad780f59521bcee45c4ca359fadc2e4bf309159602b9d55bdb9ca3575453fed"
       },
       {
         "path": "server/database/schema-definition.d.mts",
@@ -1638,11 +1638,11 @@
       },
       {
         "path": "server/middleware/auth.ts",
-        "sha256": "2b831f378e8baf1b73b3961524080b9d45e6066aae4cca1f27c9ef95d37cdd99"
+        "sha256": "83fdae158484dffa42beca6f33d4f7b392bb1257583e3fd95f42bfa57ca96534"
       },
       {
         "path": "server/middleware/rate-limit.ts",
-        "sha256": "11179a5324a56a77f5adb376ddc1ab49f44bd92d9d8c2bf578188929c094fbbb"
+        "sha256": "2cfa4540e554d97a4295fe783ccd1708b4654a59746a91c2a0d24f7e06aa5b42"
       },
       {
         "path": "server/models/v2.ts",
@@ -2130,7 +2130,7 @@
       },
       {
         "path": "server/utils/auth-entry-errors.ts",
-        "sha256": "2514743caad7db74bb91e5391955b34c1ecffc8fd3b26df77b1bf052e92a8c1a"
+        "sha256": "2e76a106589c70e4a64090a4440e510f665ce6bb4a8154d22ec2e0e7b899d2a6"
       },
       {
         "path": "server/utils/auth-refresh-request.ts",
@@ -2275,6 +2275,10 @@
       {
         "path": "server/utils/users/upload-avatar-check.ts",
         "sha256": "da2be4886e3a5b797e2297391d72c5cfba134e965bf124f34f7f3612bb26196b"
+      },
+      {
+        "path": "server/utils/v2-service-unavailable.ts",
+        "sha256": "3830747217d0314eca050c67e595cf85a8f408b03180ba72319bb3a1ca68eb20"
       },
       {
         "path": "server/utils/v2.ts",
@@ -22012,6 +22016,13 @@
     {
       "id": "SOURCE-server-utils-users-upload-avatar-check.ts",
       "source": "server/utils/users/upload-avatar-check.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-utils-v2-service-unavailable.ts",
+      "source": "server/utils/v2-service-unavailable.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
