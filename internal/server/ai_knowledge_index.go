@@ -146,7 +146,7 @@ func decodeIndexedKnowledge(body []byte, viewer int64, limit int, groupID *int64
 		fieldCount := len(fields)
 		delete(fields, "chunk")
 		if documents {
-			if len(fields) != 5 || hasTooManyJSONMembers(raw, fieldCount) ||
+			if chunk == nil || len(fields) != 5 || hasTooManyJSONMembers(raw, fieldCount) ||
 				json.Unmarshal(fields["kind"], &source.Kind) != nil || source.Kind != knowledgeDocKind ||
 				json.Unmarshal(fields["group_id"], &source.GroupID) != nil || groupID == nil || source.GroupID != *groupID ||
 				json.Unmarshal(fields["doc_id"], &source.ID) != nil ||
