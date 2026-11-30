@@ -140,6 +140,20 @@ impl ModerationSettings {
         ModerationPolicy::new(&self.allow_all, &self.accounts)
     }
 }
+fn private_document_response(mut response: Response, documents: bool) -> Response {
+    if documents {
+        response.headers_mut().insert(axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("private, no-store"));
+    }
+    response
+}
+
+pub(crate) fn document_capability_header(path: Option<&str>, header: &str) -> bool {
+    super::knowledge_document::read_enabled()
+        && header == super::knowledge_document::CAPABILITY_HEADER
+        && matches!(path, Some("/api/v2/ai/conversations/{id}/messages" | "/api/v2/ai/conversations/{id}/knowledge-generate"))
+}
+
 pub(crate) async fn generate_knowledge(
     State(state): State<NativeState>,
     Path(id): Path<String>,
@@ -147,6 +161,7 @@ pub(crate) async fn generate_knowledge(
     writing: Option<Extension<crate::ai::writing::Settings>>,
     knowledge: Option<Extension<KnowledgeRuntime>>,
     quota: Option<Extension<super::model_quota::AiModelQuota>>,
+    pool: Option<Extension<crate::db::pool::OraclePool>>,
     request: Request<Body>,
 ) -> Response {
     let (sender, signal) = tokio::sync::watch::channel(false);
@@ -156,7 +171,21 @@ pub(crate) async fn generate_knowledge(
             knowledge_conversation::Error as KnowledgeError, knowledge_turn::TurnError,
         };
         let (parts, body) = request.into_parts();
-        let actor = interaction_actor(&state, &parts.headers).await?;
+        let selected_documents = super::knowledge_document::selection_requested()
+            && super::knowledge_document::client_supports_documents(&parts.headers);
+        let document_session = selected_documents
+            .then(|| super::candidate_session::claims(&state, &crate::auth::sessions::access_token(&parts.headers)))
+            .transpose()?;
+        let actor = if let Some(ref session) = document_session {
+            let Extension(pool) = pool.ok_or_else(super::translation::unavailable)?;
+            super::candidate_session::current(&pool, session).await?;
+            if !super::knowledge_document::selection_enabled() {
+                return Err(super::translation::unavailable());
+            }
+            session.user_id
+        } else {
+            interaction_actor(&state, &parts.headers).await?
+        };
         if !conversation_store::valid_uuid(&id) {
             return Err(ApiError::not_found("会话不存在"));
         }
@@ -176,7 +205,8 @@ pub(crate) async fn generate_knowledge(
         let config = writing.map(|Extension(s)| s).unwrap_or_default();
         let configuration = config.configuration().await.ok_or_else(unavailable)?;
         let policy = settings.map(|Extension(s)| s).unwrap_or_default().policy();
-        let result = crate::ai::knowledge_conversation::generate_and_search(
+        let document_requested = document_session.is_some();
+        let result = crate::ai::knowledge_conversation::generate_for_http(
             state.repository.as_ref(),
             runtime.0.as_ref(),
             actor,
@@ -186,6 +216,7 @@ pub(crate) async fn generate_knowledge(
             Some(signal),
             &input,
             quota.as_ref().map(|Extension(value)| value),
+            document_session,
         )
         .await;
         let result = match result {
@@ -193,6 +224,13 @@ pub(crate) async fn generate_knowledge(
             Err(KnowledgeError::Knowledge(TurnError::Quota(quota_error))) => {
                 return Ok(quota_error.into_response());
             }
+            Err(KnowledgeError::Knowledge(TurnError::Session)) => return Err(super::candidate_session::denied()),
+            Err(KnowledgeError::Knowledge(TurnError::SourceChanged)) if document_requested => {
+                return Err(error(Error::Conflict));
+            }
+            Err(KnowledgeError::Knowledge(TurnError::Hidden)) => return Err(error(Error::NotFound)),
+            Err(KnowledgeError::Store(Error::Forbidden) | KnowledgeError::Knowledge(TurnError::Forbidden))
+                if document_requested => return Err(error(Error::NotFound)),
             Err(KnowledgeError::Knowledge(TurnError::Forbidden)) => {
                 return Err(error(Error::Forbidden));
             }
@@ -213,12 +251,10 @@ pub(crate) async fn generate_knowledge(
         } else {
             "insufficient_evidence"
         };
-        Ok::<_, ApiError>(
-            Json(V2Response::ok(
-                serde_json::json!({"status":status,"message":result}),
-            ))
-            .into_response(),
-        )
+        let response = Json(V2Response::ok(
+            serde_json::json!({"status":status,"message":result}),
+        )).into_response();
+        Ok::<_, ApiError>(private_document_response(response, document_requested))
     }
     .await
     .into_response()
@@ -462,6 +498,7 @@ fn error(error: Error) -> ApiError {
     match error {
         Error::Invalid => ApiError::bad_request("会话参数错误"),
         Error::NotFound => ApiError::not_found("会话不存在"),
+        Error::Session => super::candidate_session::denied(),
         Error::Forbidden => ApiError::forbidden("权限不足"),
         Error::Conflict => ApiError::conflict("会话已变更，请重试"),
         Error::SchemaUnavailable => ApiError::new(
@@ -719,12 +756,21 @@ async fn execute(
     id: Option<String>,
 ) -> Result<Response, ApiError> {
     let (parts, body) = request.into_parts();
-    let actor = interaction_actor(&state, &parts.headers).await?;
+    let document_session = (kind == "list" && super::knowledge_document::read_enabled()
+        && super::knowledge_document::client_supports_documents(&parts.headers))
+        .then(|| super::candidate_session::claims(&state, &crate::auth::sessions::access_token(&parts.headers)))
+        .transpose()?;
+    let actor = if let Some(ref session) = document_session {
+        session.user_id
+    } else {
+        interaction_actor(&state, &parts.headers).await?
+    };
     if let Some(id) = &id {
         if !conversation_store::valid_uuid(id) {
             return Err(ApiError::not_found("会话不存在"));
         }
     }
+    let document_requested = document_session.is_some();
     let operation = match kind {
         "create" => AiOperation::Create(parse_create(json_body(body).await?)?),
         "list-owned" => owned_page(parts.uri.query().unwrap_or_default())?,
@@ -747,11 +793,11 @@ async fn execute(
         }
         "list" => {
             let (after, before, limit) = page(parts.uri.query().unwrap_or_default())?;
-            AiOperation::List {
-                id: id.expect("route id"),
-                after,
-                before,
-                limit,
+            let id = id.expect("route id");
+            if let Some(session) = document_session {
+                AiOperation::DocumentHistory { id, page: Some((after, before, limit)), session }
+            } else {
+                AiOperation::List { id, after, before, limit }
             }
         }
         _ => return Err(ApiError::route_not_found()),
@@ -766,7 +812,8 @@ async fn execute(
         .await
         .map_err(|_| ApiError::server_error("服务器内部错误"))?
         .map_err(error)?;
-    Ok(Json(V2Response::ok(result)).into_response())
+    let response = Json(V2Response::ok(result)).into_response();
+    Ok(private_document_response(response, document_requested))
 }
 pub(crate) async fn create(
     State(state): State<NativeState>,

@@ -1,7 +1,8 @@
 //! Internal knowledge conversation generation; caller authenticates the user.
 use super::{
     conversation_store::{AiOperation, AssistantInput, ModerationPolicy},
-    knowledge_service::{self, KnowledgeStore, KnowledgeTransport},
+    knowledge_document::DocumentRun,
+    knowledge_service::{self, DocumentInference, KnowledgeStore, KnowledgeTransport},
     knowledge_source::{Scope, ScopeName},
     knowledge_turn::{TurnError, TurnFuture},
     model_config::{ModelRouter, SelectionSnapshot},
@@ -101,6 +102,26 @@ pub async fn generate_with_transport_and_search<
     signal: Option<watch::Receiver<bool>>,
     input: &super::knowledge_search_body::KnowledgeSearchBody,
 ) -> Result<Option<Value>, Error> {
+    generate_run(repository, knowledge, user, id, policy, selection, transport, signal, input, None).await
+}
+
+struct DocumentRequest<'a> {
+    session: super::candidate_session::Session,
+    quota: Option<&'a AiModelQuota>,
+}
+
+async fn generate_run<S: KnowledgeStore + ?Sized, T: KnowledgeTransport>(
+    repository: &dyn SessionRepository,
+    knowledge: &S,
+    user: u64,
+    id: &str,
+    policy: ModerationPolicy,
+    selection: SelectionSnapshot,
+    transport: &T,
+    signal: Option<watch::Receiver<bool>>,
+    input: &super::knowledge_search_body::KnowledgeSearchBody,
+    requested: Option<DocumentRequest<'_>>,
+) -> Result<Option<Value>, Error> {
     cancelled(&signal)?;
     if user == 0
         || user > 9_007_199_254_740_991
@@ -132,13 +153,15 @@ pub async fn generate_with_transport_and_search<
         Some(value) => Some(value.as_i64().ok_or(Error::Context)?),
     };
     let scope = name.resolve(group_id).ok_or(Error::Context)?;
-    let history = store(
-        repository,
-        user,
-        AiOperation::Recent(id.into()),
-        policy.clone(),
-    )
-    .await?;
+    let (document_run, document_quota, history_operation) = match (scope, requested) {
+        (Scope::Group(group), Some(request)) => {
+            let run = DocumentRun::open(request.session.clone(), group).await.map_err(Error::Knowledge)?;
+            (Some(run), request.quota, AiOperation::DocumentHistory { id: id.into(), page: None, session: request.session })
+        }
+        _ => (None, None, AiOperation::Recent(id.into())),
+    };
+    let selection = document_run.as_ref().map_or(selection, |run| run.selection().clone());
+    let history = store(repository, user, history_operation, policy.clone()).await?;
     let messages = history
         .as_array()
         .filter(|m| m.len() <= 50)
@@ -187,17 +210,18 @@ pub async fn generate_with_transport_and_search<
     let result = async {
         cancelled(&signal)?;
         audit.stage = "evidence";
-        let generate = knowledge_service::generate_scoped_with_history(
-            knowledge,
-            user as i64,
-            scope,
-            query,
-            input.phrase.as_deref(),
-            selection.clone(),
-            transport,
-            signal.clone(),
-            messages,
-        );
+        let generate = async {
+            if let Some(ref run) = document_run {
+                return knowledge_service::generate_documents_with_history(
+                    knowledge, user as i64, query, input.phrase.as_deref(),
+                    DocumentInference { run, quota: document_quota }, signal.clone(), messages,
+                ).await;
+            }
+            knowledge_service::generate_scoped_with_history(
+                knowledge, user as i64, scope, query, input.phrase.as_deref(), selection.clone(),
+                transport, signal.clone(), messages,
+            ).await
+        };
         let generated = if scope == Scope::Public {
             generate.await
         } else {
@@ -209,6 +233,9 @@ pub async fn generate_with_transport_and_search<
             return Ok(None);
         };
         let context = generated.context.ok_or(Error::Context)?;
+        if let Some(ref run) = document_run {
+            run.check_approval().await.map_err(Error::Knowledge)?;
+        }
         audit.stage = "persist";
         let value = store(
             repository,
@@ -226,12 +253,16 @@ pub async fn generate_with_transport_and_search<
                 sources: generated.turn.sources,
                 dependencies: generated.dependencies,
                 context_snapshot: context.snapshot,
+                document_run: document_run.clone(),
                 skill_generation,
                 cancel: signal.clone(),
             },
             policy,
         )
         .await?;
+        if let Some(ref run) = document_run {
+            run.check_approval().await.map_err(Error::Knowledge)?;
+        }
         Ok(Some(value))
     }
     .await;
@@ -276,6 +307,21 @@ pub async fn generate_and_search<S: KnowledgeStore + ?Sized>(
     input: &super::knowledge_search_body::KnowledgeSearchBody,
     quota: Option<&AiModelQuota>,
 ) -> Result<Option<Value>, Error> {
+    generate_for_http(repository, knowledge, user, id, policy, configuration, signal, input, quota, None).await
+}
+
+pub(super) async fn generate_for_http<S: KnowledgeStore + ?Sized>(
+    repository: &dyn SessionRepository,
+    knowledge: &S,
+    user: u64,
+    id: &str,
+    policy: ModerationPolicy,
+    configuration: &str,
+    signal: Option<watch::Receiver<bool>>,
+    input: &super::knowledge_search_body::KnowledgeSearchBody,
+    quota: Option<&AiModelQuota>,
+    document_session: Option<super::candidate_session::Session>,
+) -> Result<Option<Value>, Error> {
     if configuration.is_empty() || configuration.len() > 65536 {
         return Err(Error::Configuration);
     }
@@ -290,8 +336,9 @@ pub async fn generate_and_search<S: KnowledgeStore + ?Sized>(
         quota,
         actor: user,
     };
-    generate_with_transport_and_search(
+    generate_run(
         repository, knowledge, user, id, policy, selection, &transport, signal, input,
+        document_session.map(|session| DocumentRequest { session, quota }),
     )
     .await
 }

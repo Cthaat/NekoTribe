@@ -12,7 +12,7 @@ const SESSION: &str = "
       AND s.revoked_at IS NULL AND s.access_token_expires_at > CURRENT_TIMESTAMP";
 
 #[derive(Clone)]
-pub(super) struct Session {
+pub struct Session {
     pub user_id: u64,
     session_id: String,
     jti: String,

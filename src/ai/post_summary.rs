@@ -22,7 +22,7 @@ use super::{
     run_audit::AiRunAudit,
     translation::{http_error_at, unavailable},
     translation_binding::{Binding, BindingFile},
-    translation_cache::valid_output,
+    summary_output,
     transport::Transport,
 };
 use crate::{
@@ -244,7 +244,7 @@ async fn deliver(
         .map_err(|_| unavailable())?;
         if answer.finish_reason != "stop"
             || !answer.tool_calls.is_empty()
-            || !valid_output(&answer.text)
+            || !summary_output::valid(&answer.text)
         {
             return Err(unavailable().into());
         }
