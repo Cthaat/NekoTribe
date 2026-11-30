@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -43,5 +44,54 @@ func TestCORSExplicitEmptyPrefixOverridesFallback(t *testing.T) {
 	}
 	if c.Cors.Localhost {
 		t.Fatal("empty prefixed setting must override fallback")
+	}
+}
+
+func TestCORSScopeForKnowledgeDocumentCapability(t *testing.T) {
+	const allowed = "https://app.example"
+	const denied = "https://other.example"
+	const base = "/api/v2/ai/conversations/1709d744-604c-4e15-b9b9-13ac208d7d83/"
+	for _, tc := range []struct {
+		name, origin, method, path, history, retrieval string
+		permit                                         bool
+	}{
+		{"history", allowed, "GET", base + "messages", knowledgeDocCapability, "", true},
+		{"index generation", allowed, "POST", base + "knowledge-generate", knowledgeDocCapability, "same-group-index", true},
+		{"Oracle generation", allowed, "POST", base + "knowledge-generate", knowledgeDocCapability, "same-group-oracle", true},
+		{"unauthorized origin", denied, "GET", base + "messages", knowledgeDocCapability, "same-group-index", false},
+		{"unauthorized generation", denied, "POST", base + "knowledge-generate", knowledgeDocCapability, "same-group-index", false},
+		{"default disabled", allowed, "GET", base + "messages", "", "", false},
+		{"missing history support", allowed, "POST", base + "knowledge-generate", "", "same-group-index", false},
+		{"history only", allowed, "POST", base + "knowledge-generate", knowledgeDocCapability, "", false},
+		{"unknown retrieval mode", allowed, "POST", base + "knowledge-generate", knowledgeDocCapability, "unknown", false},
+		{"user message write", allowed, "POST", base + "messages", knowledgeDocCapability, "same-group-index", false},
+		{"unrelated generation", allowed, "POST", base + "generate", knowledgeDocCapability, "same-group-index", false},
+		{"unrelated route", allowed, "GET", "/api/v2/users/me", knowledgeDocCapability, "same-group-index", false},
+		{"invalid conversation", allowed, "GET", "/api/v2/ai/conversations/not-a-uuid/messages", knowledgeDocCapability, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("AI_B23_KNOWLEDGE_DOC_HISTORY_COMPATIBLE", tc.history)
+			t.Setenv("AI_B23_KNOWLEDGE_DOC_RETRIEVAL", tc.retrieval)
+			handler := NewHandler(nil, nil, CorsPolicy{Origins: []string{allowed}})
+			request := httptest.NewRequest(http.MethodOptions, tc.path, nil)
+			request.Header.Set("Origin", tc.origin)
+			request.Header.Set("Access-Control-Request-Method", tc.method)
+			request.Header.Set("Access-Control-Request-Headers", "Authorization, "+knowledgeDocCapabilityHeader)
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+			if !tc.permit {
+				if response.Code != http.StatusForbidden || response.Header().Get("Access-Control-Allow-Origin") != "" ||
+					response.Header().Get("Access-Control-Allow-Headers") != "" {
+					t.Fatalf("unexpected CORS response: %d %v", response.Code, response.Header())
+				}
+				return
+			}
+			headers := strings.Split(strings.ToLower(response.Header().Get("Access-Control-Allow-Headers")), ",")
+			if response.Code != http.StatusNoContent || response.Header().Get("Access-Control-Allow-Origin") != allowed ||
+				response.Header().Get("Access-Control-Allow-Credentials") != "true" ||
+				!contains(headers, "authorization") || !contains(headers, strings.ToLower(knowledgeDocCapabilityHeader)) {
+				t.Fatalf("missing scoped CORS permission: %d %v", response.Code, response.Header())
+			}
+		})
 	}
 }

@@ -27,11 +27,13 @@ type aiConversationStore interface {
 
 var aiDecimal = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
 
+const aiConversationPrefix = "/api/v2/ai/conversations"
+
 func aiConversationRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repository SessionRepository, config RefreshConfig) bool {
 	if aiAvailabilityRoute(w, r, codec, repository, config) {
 		return true
 	}
-	const prefix = "/api/v2/ai/conversations"
+	const prefix = aiConversationPrefix
 	path := r.URL.EscapedPath()
 	if path != prefix && !strings.HasPrefix(path, prefix+"/") {
 		return false

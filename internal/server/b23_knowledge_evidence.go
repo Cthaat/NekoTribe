@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -147,13 +148,42 @@ func currentKnowledgeDocumentRun(ctx context.Context) *knowledgeDocumentRun {
 
 func knowledgeDocumentRequestEnabled(r *http.Request) bool {
 	return slices.Equal(r.Header.Values(knowledgeDocCapabilityHeader), []string{knowledgeDocCapability}) &&
-		(os.Getenv("AI_B23_KNOWLEDGE_DOC_HISTORY_COMPATIBLE") == knowledgeDocCapability ||
+		(knowledgeDocumentHistoryConfigured() ||
 			os.Getenv("AI_B23_KNOWLEDGE_DOC_RETRIEVAL") != "")
+}
+
+func knowledgeDocumentHistoryConfigured() bool {
+	return os.Getenv("AI_B23_KNOWLEDGE_DOC_HISTORY_COMPATIBLE") == knowledgeDocCapability
+}
+
+func knowledgeDocumentRetrievalConfigured(mode string) bool {
+	return mode == "same-group-oracle" || mode == "same-group-index"
+}
+
+func allowsKnowledgeDocumentPreflight(path, method string) bool {
+	if !knowledgeDocumentHistoryConfigured() {
+		return false
+	}
+	rest, ok := strings.CutPrefix(path, aiConversationPrefix+"/")
+	if !ok {
+		return false
+	}
+	rawID, operation, ok := strings.Cut(rest, "/")
+	if !ok {
+		return false
+	}
+	id, err := url.PathUnescape(rawID)
+	if err != nil || !conversationUUID.MatchString(id) {
+		return false
+	}
+	return (method == http.MethodGet && operation == "messages") ||
+		(method == http.MethodPost && operation == "knowledge-generate" &&
+			knowledgeDocumentRetrievalConfigured(os.Getenv("AI_B23_KNOWLEDGE_DOC_RETRIEVAL")))
 }
 
 func knowledgeDocumentHistoryEnabled(ctx context.Context) bool {
 	_, ok := ctx.Value(knowledgeDocumentSessionKey{}).(knowledgeDocumentSession)
-	return ok && os.Getenv("AI_B23_KNOWLEDGE_DOC_HISTORY_COMPATIBLE") == knowledgeDocCapability
+	return ok && knowledgeDocumentHistoryConfigured()
 }
 
 func (run *knowledgeDocumentRun) allows(kind string) bool {
@@ -175,7 +205,7 @@ func prepareKnowledgeDocumentRun(ctx context.Context, group int64, selection ai.
 	if !optedIn || mode == "" {
 		return ctx, nil
 	}
-	if !knowledgeDocumentHistoryEnabled(ctx) || (mode != "same-group-oracle" && mode != "same-group-index") || !validKnowledgeID(group) {
+	if !knowledgeDocumentHistoryEnabled(ctx) || !knowledgeDocumentRetrievalConfigured(mode) || !validKnowledgeID(group) {
 		return ctx, errKnowledgeProvider
 	}
 	path := os.Getenv("AI_B23_KNOWLEDGE_DOC_GENERATION_APPROVAL_FILE")
