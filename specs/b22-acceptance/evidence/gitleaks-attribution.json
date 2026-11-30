@@ -1,0 +1,613 @@
+{
+  "run": 46257911451,
+  "job": 141330685929,
+  "base": "a14069d827c8b11bbc89db141f8d05907667b2ee",
+  "merge": "df7ce099b96d8c3ab07c8054c746ba4a8078f686",
+  "head": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409",
+  "allowlistBlob": "a0ce85a7ebdd69ccfc0013bd810c5e55b0bb74d7",
+  "gitleaksVersion": "8.30.1",
+  "exit": 1,
+  "count": 85,
+  "classes": {
+    "historic-migration-checksum": 85
+  },
+  "fingerprintSetSha256": "cae18c36d0b9b56f005215b6493066bf349eec311d5b11a160eb42c5aba7be35",
+  "pathPreflight": "no private environment filenames",
+  "findings": [
+    {
+      "path": "specifications/requirements/github-oauth-schema-catalog.json",
+      "line": 115,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/github-oauth-schema-catalog.json:generic-api-key:115"
+    },
+    {
+      "path": "specifications/requirements/two-factor-schema-catalog.json",
+      "line": 115,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/two-factor-schema-catalog.json:generic-api-key:115"
+    },
+    {
+      "path": "specifications/requirements/ai-skill-schema-catalog.json",
+      "line": 115,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-skill-schema-catalog.json:generic-api-key:115"
+    },
+    {
+      "path": "specifications/requirements/passkey-auth-schema-catalog.json",
+      "line": 112,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/passkey-auth-schema-catalog.json:generic-api-key:112"
+    },
+    {
+      "path": "specifications/requirements/passkey-auth-schema-catalog.json",
+      "line": 113,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/passkey-auth-schema-catalog.json:generic-api-key:113"
+    },
+    {
+      "path": "specifications/requirements/passkey-auth-schema-catalog.json",
+      "line": 114,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/passkey-auth-schema-catalog.json:generic-api-key:114"
+    },
+    {
+      "path": "specifications/requirements/passkey-auth-schema-catalog.json",
+      "line": 115,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/passkey-auth-schema-catalog.json:generic-api-key:115"
+    },
+    {
+      "path": "specifications/requirements/post-drafts-schema-catalog.json",
+      "line": 112,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-drafts-schema-catalog.json:generic-api-key:112"
+    },
+    {
+      "path": "specifications/requirements/post-drafts-schema-catalog.json",
+      "line": 113,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-drafts-schema-catalog.json:generic-api-key:113"
+    },
+    {
+      "path": "specifications/requirements/post-drafts-schema-catalog.json",
+      "line": 114,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-drafts-schema-catalog.json:generic-api-key:114"
+    },
+    {
+      "path": "specifications/requirements/post-drafts-schema-catalog.json",
+      "line": 115,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-drafts-schema-catalog.json:generic-api-key:115"
+    },
+    {
+      "path": "specifications/requirements/profile-pinned-post-schema-catalog.json",
+      "line": 109,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/profile-pinned-post-schema-catalog.json:generic-api-key:109"
+    },
+    {
+      "path": "specifications/requirements/profile-pinned-post-schema-catalog.json",
+      "line": 110,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/profile-pinned-post-schema-catalog.json:generic-api-key:110"
+    },
+    {
+      "path": "specifications/requirements/profile-pinned-post-schema-catalog.json",
+      "line": 111,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/profile-pinned-post-schema-catalog.json:generic-api-key:111"
+    },
+    {
+      "path": "specifications/requirements/profile-pinned-post-schema-catalog.json",
+      "line": 112,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/profile-pinned-post-schema-catalog.json:generic-api-key:112"
+    },
+    {
+      "path": "specifications/requirements/profile-pinned-post-schema-catalog.json",
+      "line": 113,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/profile-pinned-post-schema-catalog.json:generic-api-key:113"
+    },
+    {
+      "path": "specifications/requirements/profile-pinned-post-schema-catalog.json",
+      "line": 114,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/profile-pinned-post-schema-catalog.json:generic-api-key:114"
+    },
+    {
+      "path": "specifications/requirements/profile-pinned-post-schema-catalog.json",
+      "line": 115,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/profile-pinned-post-schema-catalog.json:generic-api-key:115"
+    },
+    {
+      "path": "specifications/requirements/ai-conversation-schema-catalog.json",
+      "line": 109,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-conversation-schema-catalog.json:generic-api-key:109"
+    },
+    {
+      "path": "specifications/requirements/ai-conversation-schema-catalog.json",
+      "line": 110,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-conversation-schema-catalog.json:generic-api-key:110"
+    },
+    {
+      "path": "specifications/requirements/ai-conversation-schema-catalog.json",
+      "line": 111,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-conversation-schema-catalog.json:generic-api-key:111"
+    },
+    {
+      "path": "specifications/requirements/ai-conversation-schema-catalog.json",
+      "line": 112,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-conversation-schema-catalog.json:generic-api-key:112"
+    },
+    {
+      "path": "specifications/requirements/ai-conversation-schema-catalog.json",
+      "line": 113,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-conversation-schema-catalog.json:generic-api-key:113"
+    },
+    {
+      "path": "specifications/requirements/ai-conversation-schema-catalog.json",
+      "line": 114,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-conversation-schema-catalog.json:generic-api-key:114"
+    },
+    {
+      "path": "specifications/requirements/ai-conversation-schema-catalog.json",
+      "line": 115,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-conversation-schema-catalog.json:generic-api-key:115"
+    },
+    {
+      "path": "specifications/requirements/post-polls-schema-catalog.json",
+      "line": 109,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-polls-schema-catalog.json:generic-api-key:109"
+    },
+    {
+      "path": "specifications/requirements/post-polls-schema-catalog.json",
+      "line": 110,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-polls-schema-catalog.json:generic-api-key:110"
+    },
+    {
+      "path": "specifications/requirements/post-polls-schema-catalog.json",
+      "line": 111,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-polls-schema-catalog.json:generic-api-key:111"
+    },
+    {
+      "path": "specifications/requirements/post-polls-schema-catalog.json",
+      "line": 112,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-polls-schema-catalog.json:generic-api-key:112"
+    },
+    {
+      "path": "specifications/requirements/post-polls-schema-catalog.json",
+      "line": 113,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-polls-schema-catalog.json:generic-api-key:113"
+    },
+    {
+      "path": "specifications/requirements/post-polls-schema-catalog.json",
+      "line": 114,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-polls-schema-catalog.json:generic-api-key:114"
+    },
+    {
+      "path": "specifications/requirements/post-polls-schema-catalog.json",
+      "line": 115,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-polls-schema-catalog.json:generic-api-key:115"
+    },
+    {
+      "path": "specifications/requirements/post-markdown-schema-catalog.json",
+      "line": 109,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-markdown-schema-catalog.json:generic-api-key:109"
+    },
+    {
+      "path": "specifications/requirements/post-markdown-schema-catalog.json",
+      "line": 110,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-markdown-schema-catalog.json:generic-api-key:110"
+    },
+    {
+      "path": "specifications/requirements/post-markdown-schema-catalog.json",
+      "line": 111,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-markdown-schema-catalog.json:generic-api-key:111"
+    },
+    {
+      "path": "specifications/requirements/post-markdown-schema-catalog.json",
+      "line": 112,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-markdown-schema-catalog.json:generic-api-key:112"
+    },
+    {
+      "path": "specifications/requirements/direct-message-extras-schema-catalog.json",
+      "line": 109,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/direct-message-extras-schema-catalog.json:generic-api-key:109"
+    },
+    {
+      "path": "specifications/requirements/post-markdown-schema-catalog.json",
+      "line": 113,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-markdown-schema-catalog.json:generic-api-key:113"
+    },
+    {
+      "path": "specifications/requirements/direct-message-extras-schema-catalog.json",
+      "line": 110,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/direct-message-extras-schema-catalog.json:generic-api-key:110"
+    },
+    {
+      "path": "specifications/requirements/post-markdown-schema-catalog.json",
+      "line": 114,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-markdown-schema-catalog.json:generic-api-key:114"
+    },
+    {
+      "path": "specifications/requirements/direct-message-extras-schema-catalog.json",
+      "line": 111,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/direct-message-extras-schema-catalog.json:generic-api-key:111"
+    },
+    {
+      "path": "specifications/requirements/post-markdown-schema-catalog.json",
+      "line": 115,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-markdown-schema-catalog.json:generic-api-key:115"
+    },
+    {
+      "path": "specifications/requirements/direct-message-extras-schema-catalog.json",
+      "line": 112,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/direct-message-extras-schema-catalog.json:generic-api-key:112"
+    },
+    {
+      "path": "specifications/requirements/direct-message-extras-schema-catalog.json",
+      "line": 113,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/direct-message-extras-schema-catalog.json:generic-api-key:113"
+    },
+    {
+      "path": "specifications/requirements/direct-message-extras-schema-catalog.json",
+      "line": 114,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/direct-message-extras-schema-catalog.json:generic-api-key:114"
+    },
+    {
+      "path": "specifications/requirements/direct-message-extras-schema-catalog.json",
+      "line": 115,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/direct-message-extras-schema-catalog.json:generic-api-key:115"
+    },
+    {
+      "path": "specifications/requirements/ai-user-provider-schema-catalog.json",
+      "line": 109,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-user-provider-schema-catalog.json:generic-api-key:109"
+    },
+    {
+      "path": "specifications/requirements/ai-user-provider-schema-catalog.json",
+      "line": 110,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-user-provider-schema-catalog.json:generic-api-key:110"
+    },
+    {
+      "path": "specifications/requirements/ai-user-provider-schema-catalog.json",
+      "line": 111,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-user-provider-schema-catalog.json:generic-api-key:111"
+    },
+    {
+      "path": "specifications/requirements/ai-user-provider-schema-catalog.json",
+      "line": 112,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-user-provider-schema-catalog.json:generic-api-key:112"
+    },
+    {
+      "path": "specifications/requirements/ai-user-provider-schema-catalog.json",
+      "line": 113,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-user-provider-schema-catalog.json:generic-api-key:113"
+    },
+    {
+      "path": "specifications/requirements/ai-user-provider-schema-catalog.json",
+      "line": 114,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-user-provider-schema-catalog.json:generic-api-key:114"
+    },
+    {
+      "path": "specifications/requirements/ai-user-provider-schema-catalog.json",
+      "line": 115,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-user-provider-schema-catalog.json:generic-api-key:115"
+    },
+    {
+      "path": "specifications/requirements/user-settings-schema-catalog.json",
+      "line": 109,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/user-settings-schema-catalog.json:generic-api-key:109"
+    },
+    {
+      "path": "specifications/requirements/user-settings-schema-catalog.json",
+      "line": 110,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/user-settings-schema-catalog.json:generic-api-key:110"
+    },
+    {
+      "path": "specifications/requirements/user-settings-schema-catalog.json",
+      "line": 111,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/user-settings-schema-catalog.json:generic-api-key:111"
+    },
+    {
+      "path": "specifications/requirements/user-settings-schema-catalog.json",
+      "line": 112,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/user-settings-schema-catalog.json:generic-api-key:112"
+    },
+    {
+      "path": "specifications/requirements/user-settings-schema-catalog.json",
+      "line": 113,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/user-settings-schema-catalog.json:generic-api-key:113"
+    },
+    {
+      "path": "specifications/requirements/user-settings-schema-catalog.json",
+      "line": 114,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/user-settings-schema-catalog.json:generic-api-key:114"
+    },
+    {
+      "path": "specifications/requirements/user-settings-schema-catalog.json",
+      "line": 115,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/user-settings-schema-catalog.json:generic-api-key:115"
+    },
+    {
+      "path": "specifications/requirements/media-schema-catalog.json",
+      "line": 109,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/media-schema-catalog.json:generic-api-key:109"
+    },
+    {
+      "path": "specifications/requirements/media-schema-catalog.json",
+      "line": 110,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/media-schema-catalog.json:generic-api-key:110"
+    },
+    {
+      "path": "specifications/requirements/media-schema-catalog.json",
+      "line": 111,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/media-schema-catalog.json:generic-api-key:111"
+    },
+    {
+      "path": "specifications/requirements/media-schema-catalog.json",
+      "line": 112,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/media-schema-catalog.json:generic-api-key:112"
+    },
+    {
+      "path": "specifications/requirements/media-schema-catalog.json",
+      "line": 113,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/media-schema-catalog.json:generic-api-key:113"
+    },
+    {
+      "path": "specifications/requirements/media-schema-catalog.json",
+      "line": 114,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/media-schema-catalog.json:generic-api-key:114"
+    },
+    {
+      "path": "specifications/requirements/media-schema-catalog.json",
+      "line": 115,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/media-schema-catalog.json:generic-api-key:115"
+    },
+    {
+      "path": "specifications/requirements/chat-threads-schema-catalog.json",
+      "line": 60,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/chat-threads-schema-catalog.json:generic-api-key:60"
+    },
+    {
+      "path": "specifications/requirements/chat-threads-schema-catalog.json",
+      "line": 93,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/chat-threads-schema-catalog.json:generic-api-key:93"
+    },
+    {
+      "path": "specifications/requirements/chat-threads-schema-catalog.json",
+      "line": 109,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/chat-threads-schema-catalog.json:generic-api-key:109"
+    },
+    {
+      "path": "specifications/requirements/chat-threads-schema-catalog.json",
+      "line": 110,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/chat-threads-schema-catalog.json:generic-api-key:110"
+    },
+    {
+      "path": "specifications/requirements/chat-threads-schema-catalog.json",
+      "line": 111,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/chat-threads-schema-catalog.json:generic-api-key:111"
+    },
+    {
+      "path": "specifications/requirements/chat-threads-schema-catalog.json",
+      "line": 112,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/chat-threads-schema-catalog.json:generic-api-key:112"
+    },
+    {
+      "path": "specifications/requirements/chat-threads-schema-catalog.json",
+      "line": 113,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/chat-threads-schema-catalog.json:generic-api-key:113"
+    },
+    {
+      "path": "specifications/requirements/chat-threads-schema-catalog.json",
+      "line": 114,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/chat-threads-schema-catalog.json:generic-api-key:114"
+    },
+    {
+      "path": "specifications/requirements/chat-threads-schema-catalog.json",
+      "line": 115,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/chat-threads-schema-catalog.json:generic-api-key:115"
+    },
+    {
+      "path": "specifications/requirements/call-history-schema-catalog.json",
+      "line": 60,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/call-history-schema-catalog.json:generic-api-key:60"
+    },
+    {
+      "path": "specifications/requirements/call-history-schema-catalog.json",
+      "line": 93,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/call-history-schema-catalog.json:generic-api-key:93"
+    },
+    {
+      "path": "specifications/requirements/call-history-schema-catalog.json",
+      "line": 109,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/call-history-schema-catalog.json:generic-api-key:109"
+    },
+    {
+      "path": "specifications/requirements/call-history-schema-catalog.json",
+      "line": 110,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/call-history-schema-catalog.json:generic-api-key:110"
+    },
+    {
+      "path": "specifications/requirements/call-history-schema-catalog.json",
+      "line": 111,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/call-history-schema-catalog.json:generic-api-key:111"
+    },
+    {
+      "path": "specifications/requirements/call-history-schema-catalog.json",
+      "line": 112,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/call-history-schema-catalog.json:generic-api-key:112"
+    },
+    {
+      "path": "specifications/requirements/call-history-schema-catalog.json",
+      "line": 113,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/call-history-schema-catalog.json:generic-api-key:113"
+    },
+    {
+      "path": "specifications/requirements/call-history-schema-catalog.json",
+      "line": 114,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/call-history-schema-catalog.json:generic-api-key:114"
+    },
+    {
+      "path": "specifications/requirements/call-history-schema-catalog.json",
+      "line": 115,
+      "rule": "generic-api-key",
+      "class": "historic-migration-checksum",
+      "fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/call-history-schema-catalog.json:generic-api-key:115"
+    }
+  ]
+}

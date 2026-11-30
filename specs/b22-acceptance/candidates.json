@@ -1,0 +1,457 @@
+{
+  "status": "frozen",
+  "repository": "https://github.com/Cthaat/NekoTribe",
+  "authority": {
+    "pr": 199,
+    "head": "3df83021ef446d8ed6ca786ef0fa5c239cc4d3b2",
+    "vector": "specifications/scenarios/b22-chat-discovery.json",
+    "vectorRevision": 4,
+    "caseCount": 17,
+    "draftOperations": 228,
+    "artifacts": {
+      "specifications/scenarios/b22-chat-discovery.json": {
+        "blob": "75dedb3f4275f084f2868feffe58ac2e8cf4797a",
+        "sha256": "0968806ae6a8b0f9dc166bd6ee57edb6e0d60036f0629f46d40e4729baa62c77"
+      },
+      "doc/v2.openapi.json": {
+        "blob": "6ee6489484a09a1753116663ffb0e0589e354446",
+        "sha256": "1931058f828fbcce016aed3063410955e12332522a458d9f4f6b61c6d48d8091"
+      },
+      "doc/contracts.manifest.json": {
+        "blob": "ff9e5cf1db1c97c603d44de0a2540ac4dd9a0e01",
+        "sha256": "cb25e0903bdb1becb5c8d3dc6e947078d43532c5d44d843a642ca8b1ede8c416"
+      },
+      "specifications/parity.json": {
+        "blob": "116de9c38217048106cfda67ed7bd784dddbe5c5",
+        "sha256": "5768a2d4234cc319591e62e7395c1e7b10c5c48cd440b941040d2568c3c389a0"
+      },
+      "specifications/requirements/b22-chat-discovery.md": {
+        "blob": "4f437ea640eebe96b0432d04d7b6608ce7792d2c",
+        "sha256": "919b701efa11621abc03e8846444dd1d27542abbdc53ce5aef59ad6f0623895c"
+      },
+      "specifications/requirements/b22-call-redis-wire.md": {
+        "blob": "780772fc658134cc1856a767801b66e478a52f70",
+        "sha256": "d9abc07512f961903442d6d2301cedb74d25449f26d0b5c868b7e0b9bf6a463c"
+      },
+      "scripts/b22-nitro-discovery.mjs": {
+        "blob": "2cc8e9eaa5642adf94c760c860e5585cbc7668f9",
+        "sha256": "d0b4704c6d63a5a58c1e11b4d65b3e68d876db6d88ef5cf37d937280eae1d953"
+      },
+      "scripts/b22-combined-ledger.mjs": {
+        "blob": "ceb7fa2dea5d42aa06e7ea353d108bf69907758d",
+        "sha256": "7b8180041b09ee9d2f4eb9cc44fe0d4cddaf3135e5bbb0e2dfaee64d7b71fdb7"
+      },
+      "server/database/schema-definition.mjs": {
+        "blob": "8077d7f3296746f2cf324550765bd119bac3ba59",
+        "sha256": "93c3e75ef417ae3a4f707ae6e115386e4321964743ce70e9cc65b722604d7e86"
+      },
+      "server/database/schema.mjs": {
+        "blob": "3ef87e37e97057c2e58f018e374a7c51a1cc31be",
+        "sha256": "9335ded9fb0293c43e44976d36be79b266851e7082f64939666f95e480c7bd3a"
+      },
+      "specifications/requirements/chat-threads-schema-catalog.json": {
+        "blob": "d13ebd0bf293d4fbbcf3274a09974e3673fb22af",
+        "sha256": "d9903011e1fe379bd0745c8f6b5feececdff2b90aa2895dad6df62839fe9a368"
+      },
+      "specifications/requirements/call-history-schema-catalog.json": {
+        "blob": "6893ba6eaf07525baa62d494bb86a047e753f91f",
+        "sha256": "b9a43300d428f7003a8458862e1ff643d6e764b807681eeff2bf11ce200e243d"
+      }
+    },
+    "tree": "e76f569387fb443018f2947d41f9600563001857"
+  },
+  "formal": {
+    "nuxt": {
+      "branch": "master",
+      "head": "a14069d827c8b11bbc89db141f8d05907667b2ee",
+      "tree": "471c6b50a9619243e30090160860397060c58276"
+    },
+    "go": {
+      "branch": "codex/go",
+      "head": "b76b612ba839f761ca3b4b945ffce1925fb82ed5",
+      "tree": "0b65281a6a3aa11d8c4195ab7806c56ba8390d03"
+    },
+    "rust": {
+      "branch": "Rust",
+      "head": "e7d37fc850615f9edf01f59f667e4f88318d3f6d",
+      "tree": "4fd78a9d8531f0a6ab4d71b41dea8a926799a423"
+    },
+    "flutter": {
+      "branch": "Flutter",
+      "head": "91648270955e94d9072c9240dfbe8f71693573ca",
+      "tree": "2f7ee900a1bac30dd00676203ef81b2e26a0c098"
+    }
+  },
+  "observedCi": {
+    "run": 46272438326,
+    "contractsJob": 141376121222,
+    "secretScanJob": 141376121032,
+    "nuxtSyntheticMerge": "60ad8689859a830ae148a5733c26f91e6d0d4eda",
+    "otherCheckoutRefs": "formal.go, formal.rust, formal.flutter",
+    "contractsFirstError": "Documented operation has no explicit source route: GET /api/v2/chat/messages/search",
+    "scanBase": "a14069d827c8b11bbc89db141f8d05907667b2ee",
+    "scanVersion": "8.30.1",
+    "scanExit": 1,
+    "findings": 85,
+    "sameAsR1": 85,
+    "newOnly": 0,
+    "oldOnly": 0,
+    "allowlistBlob": "a0ce85a7ebdd69ccfc0013bd810c5e55b0bb74d7",
+    "fingerprintSetSha256": "cae18c36d0b9b56f005215b6493066bf349eec311d5b11a160eb42c5aba7be35",
+    "attribution": {
+      "localPath": "evidence/gitleaks-attribution.json",
+      "sha256": "8fa1df807c06b30967d042f3c7e2f55fefdedba649a72eefc09aa8e7726c1dda",
+      "class": "historic-migration-checksum"
+    },
+    "r5RedactedReport": {
+      "localPath": "evidence/r5-gitleaks-fingerprints.json",
+      "sha256": "ce12ec860e81bf14f72b59bec29f53edeeb10171f6d2ff42234c6f046b21d001",
+      "originalRedactedSha256": "72c8f0870144175c66f117e87dde4de49ed27cbca8de29b5df01da00227071c5"
+    }
+  },
+  "candidates": {
+    "nuxt": {
+      "head": "a32be6ccd7e5908ac6df1e5f67c5fb12f803e42a",
+      "chain": [
+        {
+          "pr": 202,
+          "head": "94a30fe222cc7eade68eaad39cd52d53be9bac63"
+        },
+        {
+          "pr": 206,
+          "head": "c5cf66d5320b835a4f9da4e11848195aaf977cdc"
+        },
+        {
+          "pr": 212,
+          "head": "17af4b9700e84c6b2034b9b9f1256992d7083d03"
+        },
+        {
+          "pr": 213,
+          "head": "dc170d98544930327ae5f5a71fedb806bb43b8a8"
+        },
+        {
+          "pr": 218,
+          "head": "6575cca1a55c3591e937ba34fe96b5769a68faeb",
+          "reviewedBusinessHead": "27c98f0c186d778a2e6f94f2598be93eeba58f82"
+        },
+        {
+          "pr": 220,
+          "head": "a32be6ccd7e5908ac6df1e5f67c5fb12f803e42a",
+          "reviewedBusinessHead": "40b91d2a85cb9d9849dcc10881e2bb2a96af2120"
+        }
+      ],
+      "luaBindingPath": "server/services/v2/call-redis-wire.ts",
+      "luaLoading": "absolute protected NEKO_NUXT_CALL_REDIS_LUA_FILE; hash of actual provider file checked before Redis lifecycle use",
+      "waitFor": [
+        "strict four-tree gate and effective Nitro readback at the fixed assembly",
+        "Oracle and cross-instance execution proof"
+      ],
+      "tree": "904cd6aca7ca9df8e68d1b470079f7a6df5817ed",
+      "luaBindingSource": {
+        "blob": "ba844e2214dace9d3764a24de92e8f3e742dd6f9",
+        "sha256": "9c2ee5e409815a49460e8d7f747699ab1b75e41929edc3f2d63e0ea699d1cc2f"
+      },
+      "reviewReceipts": [
+        "msg_32bda56d0c36",
+        "msg_749a0cede908",
+        "msg_a481c5478fcb"
+      ]
+    },
+    "go": {
+      "head": "e0efa066c93b6f8c8ccf8eaaf164169eaa77186b",
+      "chain": [
+        {
+          "pr": 201,
+          "head": "d28b260874566ddd55145c3e251f7cc366b9b9c6"
+        },
+        {
+          "pr": 204,
+          "head": "5832394e9644766d7f1b8d2b37c87b47ce9bedd3"
+        },
+        {
+          "pr": 205,
+          "head": "3a5d9641f1e82b6123a4d29d2d9bd8fda474ec55"
+        },
+        {
+          "pr": 208,
+          "head": "96b8e3b6617ff0ccea2abdce4feffdf18babdcb6"
+        },
+        {
+          "pr": 210,
+          "head": "8d4d0676fb30fa48450ab3c0e0cbcc1be43e2f07"
+        },
+        {
+          "pr": 214,
+          "head": "e14962ade90d0ef786067b4d83cdbb86a7bd438f"
+        },
+        {
+          "pr": 215,
+          "head": "e686fb3ab5c06ea73a9db197ff049639e5a2facf"
+        },
+        {
+          "pr": 216,
+          "head": "6d6dd7471a17eee14e90f767762182fe77bdfc51"
+        },
+        {
+          "pr": 221,
+          "head": "e0efa066c93b6f8c8ccf8eaaf164169eaa77186b",
+          "reviewBaseline": "253699ab6a3ba5c5751ea67c925d6ea7bc074d68"
+        }
+      ],
+      "luaBindingPath": "internal/server/call_history_state.lua",
+      "luaLoading": "go:embed in internal/server/call_history_redis.go",
+      "waitFor": [
+        "Oracle statement, concurrent authorization and an out-of-range page",
+        "cross-slice B1.2 #167 unread-summary composition"
+      ],
+      "tree": "4f714b8788a3dff84a49aebb001146c4ab278fb5",
+      "luaBindingSource": {
+        "blob": "a78d67530750e5e7d74b9972bc2331209008b464",
+        "sha256": "a406daaf6645dbea235117ea9faf6f9c7782e8e25984596139ee9cfee1a5f891"
+      },
+      "reviewReceipts": [
+        "msg_ef37955e28ec",
+        "msg_749a0cede908",
+        "msg_b81a42526b8f"
+      ]
+    },
+    "rust": {
+      "head": "a1bab107bf6f1674fe7a42f23a91222a5d79cd99",
+      "chain": [
+        {
+          "pr": 200,
+          "head": "3d72a1d7507755d9a8fb855c80de748c7b33d73d"
+        },
+        {
+          "pr": 203,
+          "head": "6ff4fa82418ef4b029cdf2cb43d9f6401c63932e"
+        },
+        {
+          "pr": 207,
+          "head": "7f3c50c470c5a2d9df7298284dd2dd072b6f29bd"
+        },
+        {
+          "pr": 209,
+          "head": "adaa1d37cd935689bd9800094ca128e514f7f27f"
+        },
+        {
+          "pr": 211,
+          "head": "03cc5a55fdc3fe02e9d116444dbd0239c7f8dd98"
+        },
+        {
+          "pr": 217,
+          "head": "c5c533ee66d0626b793b8fea4ddc3a0b8ff1c39a",
+          "reviewBaseline": "1df39aaadbf33dfe19fdd1bed8b81601c4b6ae00"
+        },
+        {
+          "pr": 219,
+          "head": "a1bab107bf6f1674fe7a42f23a91222a5d79cd99",
+          "reviewBaseline": "e6c987285ec19f904932066a878ef733678df5af"
+        }
+      ],
+      "luaBindingPath": "src/webrtc/durable.lua",
+      "luaLoading": "include_str! from src/webrtc/durable.rs",
+      "waitFor": [
+        "site evidence of concurrent authorization changes at the final write and commit boundary"
+      ],
+      "tree": "d7006f04c620dc7030379ffbe1ab98e59a6bd72b",
+      "luaBindingSource": {
+        "blob": "a78d67530750e5e7d74b9972bc2331209008b464",
+        "sha256": "a406daaf6645dbea235117ea9faf6f9c7782e8e25984596139ee9cfee1a5f891"
+      },
+      "reviewReceipts": [
+        "msg_456874570717",
+        "msg_dc7927378ecc"
+      ]
+    }
+  },
+  "nuxtRouteEvidence": {
+    "driver": "scripts/b22-nitro-discovery.mjs",
+    "fixedPartial": {
+      "pr": 206,
+      "head": "9e283c5259b6c8d9ff1b42c59e70063bdcae13dc",
+      "off": 0,
+      "on": 2
+    },
+    "fixedComplete": {
+      "pr": 212,
+      "head": "52b6a05eeea519295369ae9a0a9e3e28c56e300d",
+      "off": 0,
+      "on": 3
+    },
+    "threadWriteReceipt": {
+      "pr": 220,
+      "head": "40246e607b14f59dbe50c0b85a52155dd89cc5ee",
+      "routeReceiptSha256": "21e70c7e7972d1c11b4bdf3ca53bca56b93ff6f5708b3fa15f7b73872fae6d9c",
+      "handler": "server/api/v2/chat/channels/[channel_id]/messages.post.ts",
+      "blob": "6ea29b412db49a8e2cf0839131fa4d08c402cde1",
+      "off": [
+        "POST /api/v2/chat/channels/{channel_id}/messages"
+      ],
+      "onAdditionalGetCount": 3
+    },
+    "routes": [
+      {
+        "method": "GET",
+        "path": "/api/v2/chat/messages/search",
+        "handler": "server/handlers/chat-search/search.get.ts",
+        "blob": "b6cef7a83749438f5c7cf45fb7634237af7b78e9"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/chat/channels/{channel_id}/messages/{message_id}/thread",
+        "handler": "server/handlers/chat-threads/thread.get.ts",
+        "blob": "cefd435bdb607005bac520f77c302d65adb0a7cc"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/calls/history",
+        "handler": "server/handlers/call-history/history.get.ts",
+        "blob": "1cf81c4c39dc8daf71602bcfa70a288944f0ea7e"
+      }
+    ]
+  },
+  "redis": {
+    "luaCommit": "8d4d0676fb30fa48450ab3c0e0cbcc1be43e2f07",
+    "luaPath": "internal/server/call_history_state.lua",
+    "luaBlob": "a78d67530750e5e7d74b9972bc2331209008b464",
+    "luaBytes": 5664,
+    "prefix": "nt:{webrtc}:",
+    "queue": [
+      "history:v1:deadlines",
+      "history:v1:terminal",
+      "history:v1:pending"
+    ],
+    "wire": "specifications/requirements/b22-call-redis-wire.md",
+    "luaSha256": "a406daaf6645dbea235117ea9faf6f9c7782e8e25984596139ee9cfee1a5f891"
+  },
+  "oracle": {
+    "b21Authority": "037a5dc68c1a182f7186317b6c7d6aa91ca18c32",
+    "b21Catalog": "specifications/requirements/post-revisions-schema-catalog.json",
+    "combinedPlanCount": 80,
+    "combinedPlanSha256": "a42ea01611d3ff00c3bc666242b2785999c1b273ff574a4211d5d5541c6705d3",
+    "b22SchemaBlob": "8077d7f3296746f2cf324550765bd119bac3ba59",
+    "driver": "scripts/b22-combined-ledger.mjs",
+    "b21CatalogSource": {
+      "blob": "5d76ca400b9cf5f297b78e596dc85c0ad0dca186",
+      "sha256": "70c02725476b667e0e8232cbf5966fc40c4657442ddde5486ddef2e433f3e3ad"
+    }
+  },
+  "drivers": {
+    "search": {
+      "runtime": "node",
+      "entry": "b22-search.mjs",
+      "files": {
+        "b22-search.mjs": "cc2e96b2a9ea8f40ad67996ea3d9430e34aa58a8f49bd9e6f93b0d6b2f642bcd",
+        "backend-io.mjs": "8996eeac82e0d204aad6ddc22853765901491dd5dad30a44e53f5d66c3901866",
+        "continue-page.mjs": "54e8390cab67f4409def96a8f8b87547ec8777ee6a59a7aa94328e2733d89bc7",
+        "search-cases.mjs": "c99455fb0bbf11e1cdea698ebe4b2ddac98decd260cb002f2d7571197a46a2bc",
+        "SEARCH.md": "31cb9f4504f470a708dd755d8a96be27aa124f90613ce0f60775be708290a327",
+        "witness-steps.mjs": "2837a4b0ea96921b02e42d9c7b11222391214560f77c9d8539a2f60f5394e20a"
+      },
+      "commit": "ba06286ea73b250c9a2e50b30d514b48fdac4173",
+      "tree": "085b9af6f7b050219ba94c72442b300772807018"
+    },
+    "thread": {
+      "runtime": "node",
+      "entry": "thread-driver.mjs",
+      "files": {
+        "thread-driver.mjs": "85227285e77a3a24fd61477412273017f828b6a2ea09481de2a475ae51e353b1",
+        "thread-cases.mjs": "3418b46284eb9525b2cda536b9134dfa5a8ddf2a72d09095db14b316aff08d26",
+        "thread-ws.mjs": "bf5579f6621de6701854b1dcf9c53e9487bbbd737780f81ff0c9f8ac11c5b898",
+        "THREAD-INTEGRATION.md": "f0a8d063ef6328001bac90f86145fb49119c51ef749c1a7e9bb8e4c4f2d8485a",
+        "SHA256SUMS": "5609f75bac62441786e2b9149312fd969cc0664e25156df9b7cbf4aa7109844a"
+      },
+      "archiveSha256": "3fa141ebb15ff791895afe927c11c532221bc16159c9d2f869edfa8b0c277614",
+      "dependsOn": [
+        "search",
+        "shared"
+      ]
+    },
+    "rollout": {
+      "runtime": "node",
+      "entry": "b22-rollout.mjs",
+      "files": {
+        "b22-rollout.mjs": "797653b6f267339f167407f26998c308f22d647c06f5f0526fd2d59edb404eb8",
+        "ROLLOUT.md": "9b0a74f2cae289ea77f330c498386bcca9b688ed8d878c3db1d0c1a96fe47e48"
+      }
+    },
+    "call": {
+      "runtime": "node",
+      "entry": "call-observe.mjs",
+      "files": {
+        "backend-io.mjs": "8996eeac82e0d204aad6ddc22853765901491dd5dad30a44e53f5d66c3901866",
+        "call-cases.mjs": "7e004fc424f56699745d1fc5b538c6b5ae8d0530973de29dc7ee2f792568d142",
+        "call-http.mjs": "8fa95a7ab5ce95d675610e886788f8ecb787d098eda5ab133f6d6ac9b700d43c",
+        "call-observe.mjs": "74d823a342b7112b0591ddb8204cbd266bda6727201a6bf80a0dc87069609876",
+        "call-witness.mjs": "8cc4beb02d81dcac9f7669cb0876536cdde127ab4220e21b1b7444a5faacabf3",
+        "call-ws.mjs": "8abcad6ca88c55976f08beb4a3ed2bc9bc043d6d58fb98a95f2e18a4c1dae9d5",
+        "INTEGRATION.md": "ade3a288e8f28a5fd0d1bb7e7eb2dfe21bc03ce40a1c1563eeb8f07ceeea7d06"
+      },
+      "dependsOn": [
+        "search"
+      ],
+      "manifestSha256": "1e5fbd782131a1c5c52cfff0390a426082ffea2424eb34ef0f1a004892798a0c",
+      "archiveSha256": "744c17af320e72c1f403f876e66399d60c746e0c024a1318f4a8c7698f44f65a"
+    }
+  },
+  "sharedDrivers": {
+    "files": {
+      "backend-io.mjs": "8996eeac82e0d204aad6ddc22853765901491dd5dad30a44e53f5d66c3901866"
+    }
+  },
+  "contractGate": {
+    "head": "ebb70b7448253019a74ece7ca144fc4e98de626f",
+    "parent": "3df83021ef446d8ed6ca786ef0fa5c239cc4d3b2",
+    "status": "published",
+    "tree": "9e0c73f115ba55561a9aae2a3515d4627b8de32f",
+    "artifacts": {
+      "doc/v2.openapi.json": {
+        "blob": "e4a3b0ff2d9c9014717888d1f321aa0689f69a3e",
+        "sha256": "51856a55f2faefab095141616120f95b3c979a0fb73ff8d33accdf49ed9cbd61"
+      },
+      "doc/contracts.manifest.json": {
+        "blob": "a9f9f7f7b03193d2a2f5c3e679958a4cfedb6d9d",
+        "sha256": "dc63eed82747872f3376218849d578224e2bb53dd76f43c10853084ce7241055"
+      },
+      "specifications/parity.json": {
+        "blob": "73101937b8228c0c732a1239f13e593a759d0d56",
+        "sha256": "3821c844ef8f7267f3b831bf3348e7cc0da03d0daa8894a9e4969476c67f46cd"
+      },
+      "scripts/contracts.mjs": {
+        "blob": "fc1a63e9cfd0622153d64eb1fdffe17c0e88d219",
+        "sha256": "402630187dc93643fa73d5661a02ddb54364e4063717ed74e7e65f8e262da8a7"
+      },
+      "scripts/b22-candidate-nitro.mjs": {
+        "blob": "22a930ed888e621ce7b104ce63935436e3956a6a",
+        "sha256": "b88d2436be56c897f7cefe313f78e514bbda617e13cc54a5842f213da0d591b5"
+      },
+      "server/database/schema-definition.mjs": {
+        "blob": "8077d7f3296746f2cf324550765bd119bac3ba59",
+        "sha256": "93c3e75ef417ae3a4f707ae6e115386e4321964743ce70e9cc65b722604d7e86"
+      },
+      "doc/runtime-addresses.md": {
+        "blob": "b423b7a4c7fb274e888ae4b8f7ac7560259c4f7c",
+        "sha256": "eee953ed96ddb7db9f36871362b81527dc31456fe5ef7b13ad73b27eacd2aa1f"
+      }
+    },
+    "pr": 199
+  },
+  "r5HistoricalAuthorityIssues": [
+    "createChatMessage description still offers forwarding",
+    "createChatMessage thread-target 404 is missing"
+  ],
+  "contractGateCi": {
+    "run": 46328529008,
+    "attempt": 1,
+    "contractsJob": 141552763712,
+    "contractsStatus": "failure",
+    "contractsFirstError": "Documented operation has no explicit source route: GET /api/v2/chat/messages/search",
+    "secretScanJob": 141552763467,
+    "secretScanStatus": "failure",
+    "scanExit": 1,
+    "findings": 85,
+    "comparability": "R5 path-by-path attribution is preserved. A comparable redacted list for this attempt has not been captured.",
+    "enabledCandidateGate": "awaiting independent acceptance"
+  }
+}

@@ -1,0 +1,512 @@
+[
+  {
+    "File": "specifications/requirements/github-oauth-schema-catalog.json",
+    "StartLine": 115,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/github-oauth-schema-catalog.json:generic-api-key:115"
+  },
+  {
+    "File": "specifications/requirements/two-factor-schema-catalog.json",
+    "StartLine": 115,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/two-factor-schema-catalog.json:generic-api-key:115"
+  },
+  {
+    "File": "specifications/requirements/ai-skill-schema-catalog.json",
+    "StartLine": 115,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-skill-schema-catalog.json:generic-api-key:115"
+  },
+  {
+    "File": "specifications/requirements/profile-pinned-post-schema-catalog.json",
+    "StartLine": 109,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/profile-pinned-post-schema-catalog.json:generic-api-key:109"
+  },
+  {
+    "File": "specifications/requirements/profile-pinned-post-schema-catalog.json",
+    "StartLine": 110,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/profile-pinned-post-schema-catalog.json:generic-api-key:110"
+  },
+  {
+    "File": "specifications/requirements/profile-pinned-post-schema-catalog.json",
+    "StartLine": 111,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/profile-pinned-post-schema-catalog.json:generic-api-key:111"
+  },
+  {
+    "File": "specifications/requirements/profile-pinned-post-schema-catalog.json",
+    "StartLine": 112,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/profile-pinned-post-schema-catalog.json:generic-api-key:112"
+  },
+  {
+    "File": "specifications/requirements/profile-pinned-post-schema-catalog.json",
+    "StartLine": 113,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/profile-pinned-post-schema-catalog.json:generic-api-key:113"
+  },
+  {
+    "File": "specifications/requirements/profile-pinned-post-schema-catalog.json",
+    "StartLine": 114,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/profile-pinned-post-schema-catalog.json:generic-api-key:114"
+  },
+  {
+    "File": "specifications/requirements/profile-pinned-post-schema-catalog.json",
+    "StartLine": 115,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/profile-pinned-post-schema-catalog.json:generic-api-key:115"
+  },
+  {
+    "File": "specifications/requirements/post-drafts-schema-catalog.json",
+    "StartLine": 112,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-drafts-schema-catalog.json:generic-api-key:112"
+  },
+  {
+    "File": "specifications/requirements/post-drafts-schema-catalog.json",
+    "StartLine": 113,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-drafts-schema-catalog.json:generic-api-key:113"
+  },
+  {
+    "File": "specifications/requirements/post-drafts-schema-catalog.json",
+    "StartLine": 114,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-drafts-schema-catalog.json:generic-api-key:114"
+  },
+  {
+    "File": "specifications/requirements/post-drafts-schema-catalog.json",
+    "StartLine": 115,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-drafts-schema-catalog.json:generic-api-key:115"
+  },
+  {
+    "File": "specifications/requirements/passkey-auth-schema-catalog.json",
+    "StartLine": 112,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/passkey-auth-schema-catalog.json:generic-api-key:112"
+  },
+  {
+    "File": "specifications/requirements/passkey-auth-schema-catalog.json",
+    "StartLine": 113,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/passkey-auth-schema-catalog.json:generic-api-key:113"
+  },
+  {
+    "File": "specifications/requirements/passkey-auth-schema-catalog.json",
+    "StartLine": 114,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/passkey-auth-schema-catalog.json:generic-api-key:114"
+  },
+  {
+    "File": "specifications/requirements/passkey-auth-schema-catalog.json",
+    "StartLine": 115,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/passkey-auth-schema-catalog.json:generic-api-key:115"
+  },
+  {
+    "File": "specifications/requirements/user-settings-schema-catalog.json",
+    "StartLine": 109,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/user-settings-schema-catalog.json:generic-api-key:109"
+  },
+  {
+    "File": "specifications/requirements/user-settings-schema-catalog.json",
+    "StartLine": 110,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/user-settings-schema-catalog.json:generic-api-key:110"
+  },
+  {
+    "File": "specifications/requirements/user-settings-schema-catalog.json",
+    "StartLine": 111,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/user-settings-schema-catalog.json:generic-api-key:111"
+  },
+  {
+    "File": "specifications/requirements/user-settings-schema-catalog.json",
+    "StartLine": 112,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/user-settings-schema-catalog.json:generic-api-key:112"
+  },
+  {
+    "File": "specifications/requirements/user-settings-schema-catalog.json",
+    "StartLine": 113,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/user-settings-schema-catalog.json:generic-api-key:113"
+  },
+  {
+    "File": "specifications/requirements/user-settings-schema-catalog.json",
+    "StartLine": 114,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/user-settings-schema-catalog.json:generic-api-key:114"
+  },
+  {
+    "File": "specifications/requirements/user-settings-schema-catalog.json",
+    "StartLine": 115,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/user-settings-schema-catalog.json:generic-api-key:115"
+  },
+  {
+    "File": "specifications/requirements/direct-message-extras-schema-catalog.json",
+    "StartLine": 109,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/direct-message-extras-schema-catalog.json:generic-api-key:109"
+  },
+  {
+    "File": "specifications/requirements/direct-message-extras-schema-catalog.json",
+    "StartLine": 110,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/direct-message-extras-schema-catalog.json:generic-api-key:110"
+  },
+  {
+    "File": "specifications/requirements/direct-message-extras-schema-catalog.json",
+    "StartLine": 111,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/direct-message-extras-schema-catalog.json:generic-api-key:111"
+  },
+  {
+    "File": "specifications/requirements/direct-message-extras-schema-catalog.json",
+    "StartLine": 112,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/direct-message-extras-schema-catalog.json:generic-api-key:112"
+  },
+  {
+    "File": "specifications/requirements/direct-message-extras-schema-catalog.json",
+    "StartLine": 113,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/direct-message-extras-schema-catalog.json:generic-api-key:113"
+  },
+  {
+    "File": "specifications/requirements/direct-message-extras-schema-catalog.json",
+    "StartLine": 114,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/direct-message-extras-schema-catalog.json:generic-api-key:114"
+  },
+  {
+    "File": "specifications/requirements/direct-message-extras-schema-catalog.json",
+    "StartLine": 115,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/direct-message-extras-schema-catalog.json:generic-api-key:115"
+  },
+  {
+    "File": "specifications/requirements/post-markdown-schema-catalog.json",
+    "StartLine": 109,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-markdown-schema-catalog.json:generic-api-key:109"
+  },
+  {
+    "File": "specifications/requirements/post-markdown-schema-catalog.json",
+    "StartLine": 110,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-markdown-schema-catalog.json:generic-api-key:110"
+  },
+  {
+    "File": "specifications/requirements/post-markdown-schema-catalog.json",
+    "StartLine": 111,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-markdown-schema-catalog.json:generic-api-key:111"
+  },
+  {
+    "File": "specifications/requirements/post-markdown-schema-catalog.json",
+    "StartLine": 112,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-markdown-schema-catalog.json:generic-api-key:112"
+  },
+  {
+    "File": "specifications/requirements/post-markdown-schema-catalog.json",
+    "StartLine": 113,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-markdown-schema-catalog.json:generic-api-key:113"
+  },
+  {
+    "File": "specifications/requirements/post-markdown-schema-catalog.json",
+    "StartLine": 114,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-markdown-schema-catalog.json:generic-api-key:114"
+  },
+  {
+    "File": "specifications/requirements/post-markdown-schema-catalog.json",
+    "StartLine": 115,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-markdown-schema-catalog.json:generic-api-key:115"
+  },
+  {
+    "File": "specifications/requirements/media-schema-catalog.json",
+    "StartLine": 109,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/media-schema-catalog.json:generic-api-key:109"
+  },
+  {
+    "File": "specifications/requirements/media-schema-catalog.json",
+    "StartLine": 110,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/media-schema-catalog.json:generic-api-key:110"
+  },
+  {
+    "File": "specifications/requirements/media-schema-catalog.json",
+    "StartLine": 111,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/media-schema-catalog.json:generic-api-key:111"
+  },
+  {
+    "File": "specifications/requirements/media-schema-catalog.json",
+    "StartLine": 112,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/media-schema-catalog.json:generic-api-key:112"
+  },
+  {
+    "File": "specifications/requirements/media-schema-catalog.json",
+    "StartLine": 113,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/media-schema-catalog.json:generic-api-key:113"
+  },
+  {
+    "File": "specifications/requirements/media-schema-catalog.json",
+    "StartLine": 114,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/media-schema-catalog.json:generic-api-key:114"
+  },
+  {
+    "File": "specifications/requirements/media-schema-catalog.json",
+    "StartLine": 115,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/media-schema-catalog.json:generic-api-key:115"
+  },
+  {
+    "File": "specifications/requirements/post-polls-schema-catalog.json",
+    "StartLine": 109,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-polls-schema-catalog.json:generic-api-key:109"
+  },
+  {
+    "File": "specifications/requirements/post-polls-schema-catalog.json",
+    "StartLine": 110,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-polls-schema-catalog.json:generic-api-key:110"
+  },
+  {
+    "File": "specifications/requirements/ai-user-provider-schema-catalog.json",
+    "StartLine": 109,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-user-provider-schema-catalog.json:generic-api-key:109"
+  },
+  {
+    "File": "specifications/requirements/post-polls-schema-catalog.json",
+    "StartLine": 111,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-polls-schema-catalog.json:generic-api-key:111"
+  },
+  {
+    "File": "specifications/requirements/ai-user-provider-schema-catalog.json",
+    "StartLine": 110,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-user-provider-schema-catalog.json:generic-api-key:110"
+  },
+  {
+    "File": "specifications/requirements/post-polls-schema-catalog.json",
+    "StartLine": 112,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-polls-schema-catalog.json:generic-api-key:112"
+  },
+  {
+    "File": "specifications/requirements/ai-user-provider-schema-catalog.json",
+    "StartLine": 111,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-user-provider-schema-catalog.json:generic-api-key:111"
+  },
+  {
+    "File": "specifications/requirements/post-polls-schema-catalog.json",
+    "StartLine": 113,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-polls-schema-catalog.json:generic-api-key:113"
+  },
+  {
+    "File": "specifications/requirements/ai-user-provider-schema-catalog.json",
+    "StartLine": 112,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-user-provider-schema-catalog.json:generic-api-key:112"
+  },
+  {
+    "File": "specifications/requirements/post-polls-schema-catalog.json",
+    "StartLine": 114,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-polls-schema-catalog.json:generic-api-key:114"
+  },
+  {
+    "File": "specifications/requirements/ai-user-provider-schema-catalog.json",
+    "StartLine": 113,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-user-provider-schema-catalog.json:generic-api-key:113"
+  },
+  {
+    "File": "specifications/requirements/post-polls-schema-catalog.json",
+    "StartLine": 115,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/post-polls-schema-catalog.json:generic-api-key:115"
+  },
+  {
+    "File": "specifications/requirements/ai-user-provider-schema-catalog.json",
+    "StartLine": 114,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-user-provider-schema-catalog.json:generic-api-key:114"
+  },
+  {
+    "File": "specifications/requirements/ai-user-provider-schema-catalog.json",
+    "StartLine": 115,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-user-provider-schema-catalog.json:generic-api-key:115"
+  },
+  {
+    "File": "specifications/requirements/ai-conversation-schema-catalog.json",
+    "StartLine": 109,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-conversation-schema-catalog.json:generic-api-key:109"
+  },
+  {
+    "File": "specifications/requirements/ai-conversation-schema-catalog.json",
+    "StartLine": 110,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-conversation-schema-catalog.json:generic-api-key:110"
+  },
+  {
+    "File": "specifications/requirements/ai-conversation-schema-catalog.json",
+    "StartLine": 111,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-conversation-schema-catalog.json:generic-api-key:111"
+  },
+  {
+    "File": "specifications/requirements/ai-conversation-schema-catalog.json",
+    "StartLine": 112,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-conversation-schema-catalog.json:generic-api-key:112"
+  },
+  {
+    "File": "specifications/requirements/ai-conversation-schema-catalog.json",
+    "StartLine": 113,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-conversation-schema-catalog.json:generic-api-key:113"
+  },
+  {
+    "File": "specifications/requirements/ai-conversation-schema-catalog.json",
+    "StartLine": 114,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-conversation-schema-catalog.json:generic-api-key:114"
+  },
+  {
+    "File": "specifications/requirements/ai-conversation-schema-catalog.json",
+    "StartLine": 115,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/ai-conversation-schema-catalog.json:generic-api-key:115"
+  },
+  {
+    "File": "specifications/requirements/chat-threads-schema-catalog.json",
+    "StartLine": 60,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/chat-threads-schema-catalog.json:generic-api-key:60"
+  },
+  {
+    "File": "specifications/requirements/chat-threads-schema-catalog.json",
+    "StartLine": 93,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/chat-threads-schema-catalog.json:generic-api-key:93"
+  },
+  {
+    "File": "specifications/requirements/chat-threads-schema-catalog.json",
+    "StartLine": 109,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/chat-threads-schema-catalog.json:generic-api-key:109"
+  },
+  {
+    "File": "specifications/requirements/chat-threads-schema-catalog.json",
+    "StartLine": 110,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/chat-threads-schema-catalog.json:generic-api-key:110"
+  },
+  {
+    "File": "specifications/requirements/chat-threads-schema-catalog.json",
+    "StartLine": 111,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/chat-threads-schema-catalog.json:generic-api-key:111"
+  },
+  {
+    "File": "specifications/requirements/chat-threads-schema-catalog.json",
+    "StartLine": 112,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/chat-threads-schema-catalog.json:generic-api-key:112"
+  },
+  {
+    "File": "specifications/requirements/chat-threads-schema-catalog.json",
+    "StartLine": 113,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/chat-threads-schema-catalog.json:generic-api-key:113"
+  },
+  {
+    "File": "specifications/requirements/chat-threads-schema-catalog.json",
+    "StartLine": 114,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/chat-threads-schema-catalog.json:generic-api-key:114"
+  },
+  {
+    "File": "specifications/requirements/chat-threads-schema-catalog.json",
+    "StartLine": 115,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/chat-threads-schema-catalog.json:generic-api-key:115"
+  },
+  {
+    "File": "specifications/requirements/call-history-schema-catalog.json",
+    "StartLine": 60,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/call-history-schema-catalog.json:generic-api-key:60"
+  },
+  {
+    "File": "specifications/requirements/call-history-schema-catalog.json",
+    "StartLine": 93,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/call-history-schema-catalog.json:generic-api-key:93"
+  },
+  {
+    "File": "specifications/requirements/call-history-schema-catalog.json",
+    "StartLine": 109,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/call-history-schema-catalog.json:generic-api-key:109"
+  },
+  {
+    "File": "specifications/requirements/call-history-schema-catalog.json",
+    "StartLine": 110,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/call-history-schema-catalog.json:generic-api-key:110"
+  },
+  {
+    "File": "specifications/requirements/call-history-schema-catalog.json",
+    "StartLine": 111,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/call-history-schema-catalog.json:generic-api-key:111"
+  },
+  {
+    "File": "specifications/requirements/call-history-schema-catalog.json",
+    "StartLine": 112,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/call-history-schema-catalog.json:generic-api-key:112"
+  },
+  {
+    "File": "specifications/requirements/call-history-schema-catalog.json",
+    "StartLine": 113,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/call-history-schema-catalog.json:generic-api-key:113"
+  },
+  {
+    "File": "specifications/requirements/call-history-schema-catalog.json",
+    "StartLine": 114,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/call-history-schema-catalog.json:generic-api-key:114"
+  },
+  {
+    "File": "specifications/requirements/call-history-schema-catalog.json",
+    "StartLine": 115,
+    "RuleID": "generic-api-key",
+    "Fingerprint": "dc9ba1cf2992a7cb4a92d9d72884629b3fca2409:specifications/requirements/call-history-schema-catalog.json:generic-api-key:115"
+  }
+]

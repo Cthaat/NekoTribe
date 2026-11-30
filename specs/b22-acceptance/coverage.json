@@ -1,0 +1,682 @@
+{
+  "status": "frozen",
+  "authority": "3df83021ef446d8ed6ca786ef0fa5c239cc4d3b2",
+  "vectorRevision": 4,
+  "stacks": [
+    "nuxt",
+    "go",
+    "rust"
+  ],
+  "cases": [
+    {
+      "id": "mixed-sources-stable-page",
+      "group": "search",
+      "evidence": [
+        "http",
+        "oracle-fixture"
+      ],
+      "cross": "cursor-producer->consumer",
+      "observe": "在同一 Oracle 快照样本用 limit=2 请求两页并交换原始 next_before。断言 channel:108,channel:107 / direct:108,direct:106，末页 null，无权与已删哨兵不得影响 has_next。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "keysByPage",
+          "expected": [
+            [
+              "channel:108",
+              "channel:107"
+            ],
+            [
+              "direct:108",
+              "direct:106"
+            ]
+          ]
+        },
+        {
+          "source": "http",
+          "key": "lastNextBefore",
+          "expected": null
+        },
+        {
+          "source": "http",
+          "key": "hasNextByPage",
+          "expected": [
+            true,
+            false
+          ]
+        },
+        {
+          "source": "oracle-fixture",
+          "key": "sameAuthorizedFixture",
+          "expected": true
+        }
+      ]
+    },
+    {
+      "id": "literal-filters-unicode",
+      "group": "search",
+      "evidence": [
+        "http",
+        "oracle-fixture"
+      ],
+      "observe": "发送字面百分号、下划线、反斜杠和多字节词，对照近似项；核 UTC 微秒起含终排、跨偏移同一瞬间、400/401 UTF-8 字节、非法日历和七位小数。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "literalAndRangeMatches",
+          "expected": true
+        },
+        {
+          "source": "http",
+          "key": "byteLimitAndInvalidInputs",
+          "expected": true
+        },
+        {
+          "source": "oracle-fixture",
+          "key": "literalAndTimestampControls",
+          "expected": true
+        }
+      ]
+    },
+    {
+      "id": "current-membership-window",
+      "group": "search",
+      "evidence": [
+        "http",
+        "oracle-fixture",
+        "grant-history",
+        "clock"
+      ],
+      "observe": "逐项验申请/批准与等点、禁言、退出重加、封禁恢复、私密频道 ACL 复授。以同一成员行上的晚复授暴露误用初始 joined_at，缺可证授权时新 channel/all/thread 为 50301，旧读照旧。私信归档/陌生人发送开关不撤读，拉黑和全局软删按双方验。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "grantAndDirectMatrix",
+          "expected": true
+        },
+        {
+          "source": "oracle-fixture",
+          "key": "grantStateTransitions",
+          "expected": true
+        },
+        {
+          "source": "grant-history",
+          "key": "effectiveGrantLinked",
+          "expected": true
+        },
+        {
+          "source": "clock",
+          "key": "grantBoundaryLinked",
+          "expected": true
+        }
+      ]
+    },
+    {
+      "id": "historical-clock-provenance",
+      "group": "search",
+      "evidence": [
+        "http",
+        "oracle-fixture",
+        "clock"
+      ],
+      "observe": "以三种独立来源和历史写入时期复核时区，在两种 Oracle 查询会话时区对拍 UTC FF6 与相同微秒排序；无法归属的 DST 折叠在纳入范围返回 50301，已证单来源不受影响。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "utcAndMissingSourceMatrix",
+          "expected": true
+        },
+        {
+          "source": "oracle-fixture",
+          "key": "separateHistoricalSources",
+          "expected": true
+        },
+        {
+          "source": "clock",
+          "key": "threeWriterClocksAndDestinations",
+          "expected": true
+        }
+      ]
+    },
+    {
+      "id": "search-zero-business-writes",
+      "group": "search",
+      "evidence": [
+        "http",
+        "oracle-scn",
+        "oracle-audit"
+      ],
+      "observe": "按 request-id 证明授权、两源、分页使用相同只读快照；搜索零业务 DML/DDL、零已读和计数变更；会话认证触达独立计数。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "twoSourcesAndNextPage",
+          "expected": true
+        },
+        {
+          "source": "oracle-scn",
+          "key": "singleReadSnapshot",
+          "expected": true
+        },
+        {
+          "source": "oracle-audit",
+          "key": "businessDml",
+          "expected": 0
+        },
+        {
+          "source": "oracle-audit",
+          "key": "requestDdl",
+          "expected": 0
+        },
+        {
+          "source": "oracle-audit",
+          "key": "authTouchSeparated",
+          "expected": true
+        }
+      ]
+    },
+    {
+      "id": "bad-auth-query-rate",
+      "group": "search",
+      "evidence": [
+        "http",
+        "rate-control"
+      ],
+      "observe": "用真实会话匿名、撤销、重复参数、半游标、非法 scope/ID 与合法空集对照，验证 v2 信封、40101/40001/42901、限流四响应头和 private,no-store。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "authQueryAndCacheEnvelope",
+          "expected": true
+        },
+        {
+          "source": "http",
+          "key": "rateCode",
+          "expected": 42901
+        },
+        {
+          "source": "http",
+          "key": "requiredRateHeaders",
+          "expected": true
+        },
+        {
+          "source": "rate-control",
+          "key": "readTierSaturated",
+          "expected": true
+        }
+      ]
+    },
+    {
+      "id": "thread-root-first-and-next",
+      "group": "thread",
+      "evidence": [
+        "http",
+        "oracle-fixture",
+        "oracle-scn"
+      ],
+      "cross": "cursor-producer->consumer",
+      "observe": "现时授权根、相同微秒的两子、晚于加入边界条目；传原始续页键，校验根和计数同快照、旧字段、引用过滤、页和末页形状。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "rootRepliesCountAndContinuation",
+          "expected": true
+        },
+        {
+          "source": "oracle-fixture",
+          "key": "threadFixtureBound",
+          "expected": true
+        },
+        {
+          "source": "oracle-scn",
+          "key": "rootAndCountShareSnapshot",
+          "expected": true
+        }
+      ]
+    },
+    {
+      "id": "thread-hidden-root-and-target",
+      "group": "thread",
+      "evidence": [
+        "http",
+        "oracle-fixture",
+        "oracle-audit"
+      ],
+      "pending": [
+        "thread-post"
+      ],
+      "observe": "GET 和 POST 分开记录错误频道、隐藏、软删、早于获权、子作根、非成员、双向拉黑。统一 40401，无子、引用或计数泄漏，POST 零业务写。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "readAndPostRefusals",
+          "expected": true
+        },
+        {
+          "source": "oracle-fixture",
+          "key": "hiddenTargetMatrix",
+          "expected": true
+        },
+        {
+          "source": "oracle-audit",
+          "key": "refusedBusinessDml",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "thread-create-rollback",
+      "group": "thread",
+      "evidence": [
+        "http",
+        "ws-local",
+        "ws-redis",
+        "oracle-audit",
+        "oracle-transaction"
+      ],
+      "pending": [
+        "thread-post",
+        "delivery",
+        "b12-summary-composition"
+      ],
+      "observe": "用时序屏障分别验证软删根先提交/子先提交、校验失配、禁言、事务回滚、FK 硬删。旧列表/引文/摘要/计数、显式搜索/线程、原 POST、旧私密媒体 URL 的 GET/HEAD/Range、本地 WS 与 Redis WS 分项取证；复核排队中撤权、同源不重复、正常普通引文/墓碑兼容、关写后子仍遮挡。Go #167 摘要频道数需另装配组合树对拍。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "writeLegacyReadAndPrivateAttachmentMatrix",
+          "expected": true
+        },
+        {
+          "source": "ws-local",
+          "key": "threadDeliveryMatrix",
+          "expected": true
+        },
+        {
+          "source": "ws-redis",
+          "key": "threadDeliveryMatrix",
+          "expected": true
+        },
+        {
+          "source": "oracle-audit",
+          "key": "rollbackBusinessWrites",
+          "expected": 0
+        },
+        {
+          "source": "oracle-transaction",
+          "key": "orderedRootDeleteAndCascade",
+          "expected": true
+        }
+      ]
+    },
+    {
+      "id": "forward-projection",
+      "group": "thread",
+      "evidence": [
+        "http",
+        "ws-local",
+        "ws-redis",
+        "oracle-audit"
+      ],
+      "pending": [
+        "thread-post",
+        "delivery"
+      ],
+      "observe": "仅转发来源、来源加正文及 null 三组均 40001、零写/零转发事件，与源存在性无关；普通正文、附件及合法线程回复另验成功。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "refusalCodes",
+          "expected": [
+            40001,
+            40001,
+            40001
+          ]
+        },
+        {
+          "source": "http",
+          "key": "ordinarySendAndReplyControls",
+          "expected": true
+        },
+        {
+          "source": "ws-local",
+          "key": "forwardEvents",
+          "expected": 0
+        },
+        {
+          "source": "ws-redis",
+          "key": "forwardEvents",
+          "expected": 0
+        },
+        {
+          "source": "oracle-audit",
+          "key": "forwardBusinessDml",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "thread-schema-partial",
+      "group": "thread",
+      "evidence": [
+        "http",
+        "oracle-dictionary",
+        "oracle-audit",
+        "migration"
+      ],
+      "pending": [
+        "thread-post"
+      ],
+      "observe": "隔离库分别制造缺列、错误自 FK 和缺索引。启用 read/write 50301，关闭行为保持；应用实例零请求 DDL，管理 CLI 二次执行零新增。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "enabledFailsAndLegacyUnaffected",
+          "expected": true
+        },
+        {
+          "source": "oracle-dictionary",
+          "key": "threeBadShapes",
+          "expected": true
+        },
+        {
+          "source": "oracle-audit",
+          "key": "requestDdl",
+          "expected": 0
+        },
+        {
+          "source": "migration",
+          "key": "secondAppliedSteps",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "participant-call-history",
+      "group": "call",
+      "evidence": [
+        "http",
+        "ws",
+        "oracle-fixture",
+        "oracle-audit"
+      ],
+      "observe": "用双方真实账户验来/去方向，陌生、失私信权、尚未结束、忙线与未准入不入历史。检查持久与响应白名单且无 SDP/ICE/TURN、连接或设备信息。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "participantProjectionMatrix",
+          "expected": true
+        },
+        {
+          "source": "ws",
+          "key": "busyAndDeniedAdmissions",
+          "expected": true
+        },
+        {
+          "source": "oracle-fixture",
+          "key": "terminalAndPendingIsolation",
+          "expected": true
+        },
+        {
+          "source": "oracle-audit",
+          "key": "forbiddenRows",
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "terminal-mapping-and-order",
+      "group": "call",
+      "evidence": [
+        "http",
+        "ws",
+        "redis-clock",
+        "redis-state",
+        "oracle-transaction"
+      ],
+      "cross": "cursor-producer->consumer",
+      "observe": "逐项触发五种终态及 ACCEPT 与 SDP ANSWER 时序。核未接受 null、等点 deadline 优先、晚扫不改变 ended_at、非法连接零终态，按相同时刻 UUID 分页并跨端读回。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "outcomesAndCursorOrder",
+          "expected": true
+        },
+        {
+          "source": "ws",
+          "key": "legalAndIllegalActionMatrix",
+          "expected": true
+        },
+        {
+          "source": "redis-clock",
+          "key": "deadlineAndLateSweep",
+          "expected": true
+        },
+        {
+          "source": "redis-state",
+          "key": "terminalFactsMatch",
+          "expected": true
+        },
+        {
+          "source": "oracle-transaction",
+          "key": "persistedTerminalFactsMatch",
+          "expected": true
+        }
+      ]
+    },
+    {
+      "id": "terminal-replay-unknown-commit",
+      "group": "call",
+      "evidence": [
+        "http",
+        "ws",
+        "redis-clock",
+        "redis-state",
+        "redis-durability",
+        "oracle-transaction",
+        "fault-control"
+      ],
+      "cross": "terminal-producer->consumer",
+      "observe": "跨 TTL 重启，旧占线键转属，未绑定等点零终态，可信 recover 仅释放仍属旧键。非排他 claim 并发，半边/错分数留证；改写 JSON 的 CAS ACK=0，Oracle 确证后原字节 ACK=1，ACK 丢答重试=2 且只留 done。记录事务确证、Redis 未知和信令结果各自状态。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "oneHistoryRow",
+          "expected": true
+        },
+        {
+          "source": "ws",
+          "key": "unboundAtDeadlineNoTerminal",
+          "expected": true
+        },
+        {
+          "source": "redis-clock",
+          "key": "recoveryBoundary",
+          "expected": true
+        },
+        {
+          "source": "redis-state",
+          "key": "ackCodes",
+          "expected": [
+            0,
+            1,
+            2
+          ]
+        },
+        {
+          "source": "redis-state",
+          "key": "sameSlotAndProof",
+          "expected": true
+        },
+        {
+          "source": "redis-durability",
+          "key": "restartAndOwnershipTransfer",
+          "expected": true
+        },
+        {
+          "source": "oracle-transaction",
+          "key": "commitProofBeforeAck",
+          "expected": true
+        },
+        {
+          "source": "fault-control",
+          "key": "isolatedCommitAndAckLoss",
+          "expected": true
+        }
+      ]
+    },
+    {
+      "id": "call-retention-and-revocation",
+      "group": "call",
+      "evidence": [
+        "http",
+        "oracle-clock",
+        "oracle-transaction",
+        "redis-state",
+        "management-audit"
+      ],
+      "pending": [
+        "approved-erasure-entrypoint"
+      ],
+      "observe": "以 Oracle UTC 取证 90 天两侧及等点，旧游标在撤权后无历史，硬删及新会话 ID 防复活。未批准无擦除；批准流程、会话锁、事务内抑制、未知提交和迟到重放分别关联，二次清扫零新增。获批入口缺证时仅擦除子项阻塞。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "readAndRevocationWindow",
+          "expected": true
+        },
+        {
+          "source": "oracle-clock",
+          "key": "exactNinetyDayBoundary",
+          "expected": true
+        },
+        {
+          "source": "oracle-transaction",
+          "key": "hardDeleteAndErasureReplay",
+          "expected": true
+        },
+        {
+          "source": "redis-state",
+          "key": "expiredFactsNotRecreated",
+          "expected": true
+        },
+        {
+          "source": "management-audit",
+          "key": "approvalActuallyInvokesErasure",
+          "expected": true
+        }
+      ]
+    },
+    {
+      "id": "call-readiness-zero-and-rate",
+      "group": "call",
+      "evidence": [
+        "http",
+        "ws",
+        "oracle-dictionary",
+        "oracle-audit",
+        "rate-control"
+      ],
+      "observe": "开关关闭 ICE/WS 对照，启用而缺表/索引不得伪就绪，50301。鉴权错误及标准 42901 响应，通话历史读零业务 DML/DDL。",
+      "checks": [
+        {
+          "source": "http",
+          "key": "readinessAndRateEnvelope",
+          "expected": true
+        },
+        {
+          "source": "ws",
+          "key": "legacyIceAndSignaling",
+          "expected": true
+        },
+        {
+          "source": "oracle-dictionary",
+          "key": "missingTableAndWrongIndex",
+          "expected": true
+        },
+        {
+          "source": "oracle-audit",
+          "key": "businessDml",
+          "expected": 0
+        },
+        {
+          "source": "oracle-audit",
+          "key": "requestDdl",
+          "expected": 0
+        },
+        {
+          "source": "rate-control",
+          "key": "readTierSaturated",
+          "expected": true
+        }
+      ]
+    },
+    {
+      "id": "rollout-durable-witness",
+      "group": "rollout",
+      "evidence": [
+        "git",
+        "nitro",
+        "native-route",
+        "deployment",
+        "oracle-dictionary",
+        "migration",
+        "redis-durability"
+      ],
+      "pending": [
+        "strict-candidate-discovery",
+        "thread-post",
+        "delivery"
+      ],
+      "observe": "隔离复核默认正式225、独立启用228、#185+#199 组合账本80及原历史校验和，未知 ID/异 checksum/物理漂移失败。三栈找实际方法、路径、handler 和 blob，核原 POST 双模式存在并与 e530 拒绝码一致。清退旧写端，二次迁移零新增。原 225 与 Gitleaks 检查同时保留。",
+      "checks": [
+        {
+          "source": "git",
+          "key": "formalAndAuthorityCount",
+          "expected": [
+            225,
+            228
+          ]
+        },
+        {
+          "source": "nitro",
+          "key": "realCandidateRoutes",
+          "expected": true
+        },
+        {
+          "source": "native-route",
+          "key": "sameContractRoutes",
+          "expected": true
+        },
+        {
+          "source": "deployment",
+          "key": "oldWritersRetired",
+          "expected": true
+        },
+        {
+          "source": "oracle-dictionary",
+          "key": "physicalDriftRejected",
+          "expected": true
+        },
+        {
+          "source": "migration",
+          "key": "combinedCountAndSecondApplied",
+          "expected": [
+            80,
+            0
+          ]
+        },
+        {
+          "source": "redis-durability",
+          "key": "readinessAndPersistenceVerified",
+          "expected": true
+        }
+      ]
+    }
+  ],
+  "owners": {
+    "search": "web",
+    "thread": "flutter",
+    "call": "go",
+    "rollout": "shared"
+  }
+}
