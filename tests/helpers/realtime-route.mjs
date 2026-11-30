@@ -6,6 +6,7 @@ const root=fileURLToPath(new URL('../../',import.meta.url));
 const stubs={
  '~/server/services/v2/auth':`export function v2VerifyAccessToken(token){const s=globalThis.__wsRoute;const userId=token==='valid'?42:/^user[0-9]+$/.test(token)?Number(token.slice(4)):0;return userId&&!s.expired?{userId,sessionId:'auth-'+userId,jti:'jti-'+userId,type:'access'}:null;}`,
  '~/server/services/v2/chat':`export async function v2CanAccessChatChannel(){const s=globalThis.__wsRoute;if(s.chatGate)await s.chatGate;return s.chatAccess!==false;}
+ export async function v2ProjectChannelMessageEvent(_connection,claims,channel,message,deleted){const s=globalThis.__wsRoute;if(s.projectGate)await s.projectGate;return s.active&&!s.accountDisabled&&s.chatAccess!==false&&claims.sessionId==='auth-'+claims.userId&&claims.jti==='jti-'+claims.userId&&(s.projectChannel?.(claims,channel,message,deleted)??true);}
  export async function v2CanDeliverDirectMessage(_connection,user,conversation,message,deleted){return globalThis.__wsRoute.directAccess?.(user,conversation,message,deleted)??false;}
  export async function v2DirectTypingPeer(_connection,user,conversation){return globalThis.__wsRoute.directTypingPeer?.(user,conversation)??null;}
  export async function v2CanDeliverDirectRead(_connection,user,conversation,reader,message){return globalThis.__wsRoute.directReadAccess?.(user,conversation,reader,message)??false;}`,

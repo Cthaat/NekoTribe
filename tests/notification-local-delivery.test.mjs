@@ -261,6 +261,7 @@ test('channel sends and edits roll back on an active account mute', async () => 
           checks.push(sql);
           return {rows: sql === policy.sql.lock ? [{USER_ID: 42}] : [{ALLOWED: 0}]};
         }
+        if (sql.includes("column_name='THREAD_ROOT_ID'")) return {rows: [{STATE: 0}]};
         if (sql.startsWith('SELECT channel_id FROM n_chat_messages')) return {rows: [{CHANNEL_ID: 7}]};
         if (sql.startsWith('SELECT group_id FROM n_groups')) return {rows: [{GROUP_ID: 6}]};
         if (sql.startsWith('SELECT author_id, message_type')) return {rows: [{AUTHOR_ID: 42, MESSAGE_TYPE: 'text'}]};
