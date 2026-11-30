@@ -171,13 +171,17 @@ pub(crate) async fn generate_knowledge(
             knowledge_conversation::Error as KnowledgeError, knowledge_turn::TurnError,
         };
         let (parts, body) = request.into_parts();
-        let document_session = (super::knowledge_document::selection_enabled()
-            && super::knowledge_document::client_supports_documents(&parts.headers))
+        let selected_documents = super::knowledge_document::selection_requested()
+            && super::knowledge_document::client_supports_documents(&parts.headers);
+        let document_session = selected_documents
             .then(|| super::candidate_session::claims(&state, &crate::auth::sessions::access_token(&parts.headers)))
             .transpose()?;
         let actor = if let Some(ref session) = document_session {
             let Extension(pool) = pool.ok_or_else(super::translation::unavailable)?;
             super::candidate_session::current(&pool, session).await?;
+            if !super::knowledge_document::selection_enabled() {
+                return Err(super::translation::unavailable());
+            }
             session.user_id
         } else {
             interaction_actor(&state, &parts.headers).await?
