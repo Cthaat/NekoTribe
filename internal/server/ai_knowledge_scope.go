@@ -252,6 +252,15 @@ func hydrateConversationKnowledge(ctx context.Context, db interface {
 			if !ok || readyKnowledgeDocsSchema(ctx, q) != nil {
 				return nil, errKnowledgeProvider
 			}
+			if run := currentKnowledgeDocumentRun(ctx); run != nil {
+				tx, ok := db.(*sql.Tx)
+				if !ok || access.GroupID == nil || *access.GroupID != run.group {
+					return nil, errKnowledgeProvider
+				}
+				if err := run.verify(ctx, tx); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 	if access.KnowledgeScope.restricted() {

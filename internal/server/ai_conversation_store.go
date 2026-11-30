@@ -813,7 +813,8 @@ func (s OracleSessions) listAIHistoryOperation(ctx context.Context, user int64, 
 				}
 				continue
 			}
-			if errors.Is(e, errConversationForbidden) {
+			if errors.Is(e, errConversationForbidden) || errors.Is(e, errKnowledgeProvider) ||
+				errors.Is(e, errTranslationSession) || errors.Is(e, errTranslationUnavailable) {
 				return nil, e
 			}
 			if e != nil || message.Answer == nil {
