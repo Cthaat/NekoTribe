@@ -12,7 +12,7 @@
 
 `routes.proof` 中记录 `formal`、`off`、`on` 三个真实来源。每个包含原 contracts/parity 门禁的 `contractExit`、`parityExit`、`operations`、`schemaGaps`；`formal.trees` 为四树 `{head,tree}` 簿。报告从实际门禁返回生成，正式及候选 off 为 225，候选 on 为 233。候选模式另随 `head`、`tree`、`deploymentReceipt` 和实际注册 `routes`；off 与 on 的制品回执分开，on 对应试次制品。每条路由有 `method`、`path`、handler 在该检出中的相对 `handler` 和 Git `blob`。
 
-Nuxt 使用候选锁定依赖的加载器和 Nitro 扫描注册。`node discover-nuxt.mjs "$NUXT_CHECKOUT" "$DRAFT_OPENAPI" off|on` 输出实际发现的这些记录。Go、Rust 由各端现场 registry 发现或基于真实启用进程的注册证据回传同一结构。模块按候选 Git tree 校验 handler blob、核重复或额外注册，并对齐 #222 的八个 method/path。仅有 OpenAPI 文件、源文件搜索或单个 404 不足以证明启用/关闭的注册情况。
+Nuxt 使用候选锁定依赖的加载器和 Nitro 扫描注册。`node discover-nuxt.mjs "$NUXT_CHECKOUT" "$DRAFT_OPENAPI" off|on` 输出实际发现的这些记录。Nuxt 现场回执缺少 `routes` 数组时，rollout 入口使用当前固定检出直接调用该工具。Go、Rust 由各端现场 registry 发现或基于真实启用进程的注册证据回传同一结构。模块按候选 Git tree 校验 handler blob、核重复或额外注册，并对齐 #222 的八个 method/path。仅有 OpenAPI 文件、源文件搜索或单个 404 不足以证明启用/关闭的注册情况。
 
 ## DBA 与旧制品
 

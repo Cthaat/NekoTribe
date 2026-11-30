@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
@@ -12,6 +13,7 @@ const safePath = /^[A-Za-z0-9_./@+\[\]-]+$/;
 export const routeKey = 'strictFourTreeDefault225AndFullCandidate233ExactlyEight';
 export const artifactKey = 'bothHistoricalUnionsAndSqlVersusPlanDigestsVerified';
 export const dbaKey = 'firstApplyThreeRepeatAppliesZeroAndHistoryIdentical';
+const nuxtProbe = fileURLToPath(new URL('./discover-nuxt.mjs', import.meta.url));
 
 function child(command, args, cwd) {
   return execFileSync(command, args, { cwd, timeout: 60_000, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1024 * 1024 });
@@ -114,7 +116,16 @@ export function verifyRouteProof(proof, pins, request, authorityRoot, candidateR
   const wanted = new Set(Object.entries(api.paths).flatMap(([path, item]) =>
     Object.keys(item).filter(method => methods.has(method)).map(method => `${method.toUpperCase()} ${path}`)));
   const directory = join(candidateRoot, stack);
-  const off = actualRoutes(proof.off.routes, directory, head);
-  const on = actualRoutes(proof.on.routes, directory, head);
+  function routesFor(mode) {
+    const recorded = proof[mode].routes;
+    if (recorded !== undefined || stack !== 'nuxt') return recorded;
+    const actual = JSON.parse(child(process.execPath, [
+      nuxtProbe, directory, join(authorityRoot, pins.authority.api), mode,
+    ], directory));
+    if (actual.head !== head || actual.tree !== tree || actual.mode !== mode) return null;
+    return actual.routes;
+  }
+  const off = actualRoutes(routesFor('off'), directory, head);
+  const on = actualRoutes(routesFor('on'), directory, head);
   return off?.size === 0 && wanted.size === 8 && isDeepStrictEqual(on, wanted);
 }

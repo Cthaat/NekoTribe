@@ -134,7 +134,7 @@
       },
       "channel-digest": {
         "pr": 229,
-        "head": "3648ed431ec77443c8722e6b9aac4bab2b448f3c"
+        "head": "1f13a5910da23226907db50faa8097da5f21957a"
       },
       "knowledge-readiness": {
         "pr": 233,
@@ -200,9 +200,22 @@
       "files": {
         "b23-rollout.mjs": "a8a3f7911403cb63bffcc646daf9ebeed496b75c7170d6d76ade8493f1f46c6b",
         "discover-nuxt.mjs": "f402cce4f2c210603e8d0da3d52ab10163808041cf0e074d0f193f5b9acef1bd",
-        "rollout-checks.mjs": "aab6d1292d55f6f8d66711b5d48fcbb17f54e9cb96863bde907e83d0628c468d",
-        "ROLLOUT.md": "e7432112b7b18b941764735347b280475e40042725bc8ca3889fa47d5f3955a4"
+        "rollout-checks.mjs": "6a2cacb4fce7d96e3741aac0b60080346493c29e02923ddc44cd9df11830fd58",
+        "ROLLOUT.md": "c0356e6674af957c07d25b2900ab247acfc2efeb8cc549add173b7bcfee93e53"
       }
+    },
+    "knowledge-docs": {
+      "runtime": "node",
+      "entry": "driver.mjs",
+      "files": {
+        "driver.mjs": "06b47e20277ed1d503c16c5158eba26bcea17f8a8f724baa1e68cc98fed10810",
+        "knowledge-cases.mjs": "f1a4afeb9d015a5e808203d07007fa5f8dbbde59e92bf5a808b28bd8d005a16c",
+        "INTEGRATION.md": "ab2b52bf83a36a7aee1dc72751b7f3d7700e9d069c7710ebbcd573bcb0c2c000"
+      },
+      "shared": {
+        "../b22-acceptance/drivers/shared/backend-io.mjs": "8996eeac82e0d204aad6ddc22853765901491dd5dad30a44e53f5d66c3901866"
+      },
+      "packageSha256": "705d5a08ecc85ed156c8ffb6735e200d590f74b3b7d648d4f6988d75955a0afe"
     }
   }
 }

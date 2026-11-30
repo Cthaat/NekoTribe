@@ -1,0 +1,64 @@
+# B2.3 群知识文档验收驱动
+
+本目录交给契约作者接入 `8326e3b91bcfa0adbd1c10a1b53649ed781dbea3` 的唯一 B2.3 入口。权威向量来自 `4a1ba286e80aa817dc1a04a08df86fa45dd827ee`。两个单栈场景各三行，两个有向场景各六行，共 18 行。
+
+## 接口与复用
+
+复制到 `specs/b23-acceptance/drivers/knowledge-docs`。入口 `driver.mjs`，runtime 为 `node`，用 Node 22。收发 `b23-observation/1` 的单个 JSON，输入由 `run-b23.py` 提供。驱动不接收预期值。各来源按绑定、试次、时间窗、独立回执和测量返回。依赖复用 `../b22-acceptance/drivers/shared/backend-io.mjs`，路径相对 `specs/b23-acceptance`，其 SHA-256 为 `8996eeac82e0d204aad6ddc22853765901491dd5dad30a44e53f5d66c3901866`。保留共享模块的 `Observer`，包含 HTTP 传输、同源、超时和身份确认。
+
+唯一入口的 `drivers.knowledge-docs` 固定 entry、runtime、目录全部成员及共享依赖哈希。包根的 `driver-registration.json` 可直接用作该条目的值。输出中的 `http-<trial>` 对应场内脱敏回执文件。所有原正文、模型输入、会话 ID、源地址、凭据和第三方堆栈留在现场。
+
+## 场内站点与夹具
+
+`B23_SITE_FILE` 照原接口提供隔离站点、顶层各栈 head/tree/receipt 及独立 sourceBindings。在 `knowledgeDocs` 增加以下配置。
+
+- `endpoints[alias]` 取真实隔离服务的 `{backend,head,tree,origin,receipt,instanceReceipt}`。其中 receipt 与 runner 的栈部署回执一致，instanceReceipt 由该回执独立绑定到实例、配置、能力和所用库。旧能力别名使用同一已固定兼容制品，并实际关闭新增文档索引能力。
+- `receiptDir` 供驱动写短索引和一次性 fixture lease。另设 `witnessDir` 由现场独立观察方供给只读回执。两者均为绝对路径。部署应按试次清退冲突写入。对未知提交状态重新核对后分配新 lease。
+- `fixtures[case][target]` 给 `lease,disposable:true,producer,actors`。有向场景另给 `consumer`。actors 的每个角色用已有 Observer 的 `{userId,tokenEnv}`，现场 token 使用 `B12_*` 环境变量。控制数据均用测试专属，现有生产群、会话、模型和索引排除。
+- 用真实 Oracle 权限及现行索引部署附上独立观测。正常群问答要求实际出网到获准处理合成群数据的模型、嵌入和索引，对照端必须拥有兼容读端身份。会话创建、追加、生成和读历史调用原四个既有路径。索引故障由测试方隔离，真实模型成功回执只是其中一项证据。
+
+| 场景 | 私有 fixture 字段 |
+| --- | --- |
+| knowledge-doc-owner-crud | `groupId,otherDocId,missingDocId,unusedBeforeId`。本群为私密群，owner/member/admin/outsider/successor 分属五个实际账号。successor 可转让且原 owner 仍是成员。otherDocId 在另一群，missingDocId 与分页上界在本群均不存在。 |
+| knowledge-doc-transfer-and-cas | `casGroup,deleteGroup,transferFirstGroup,patchFirstGroup,maxGroup,maxDocId`。五群互异且生产者、消费者真正共享隔离库。owner 和 successor 对应同一身份，具备五群明确角色。maxDocId 是 DBA 独立准备的受支持最大 revision 文档。 |
+| knowledge-doc-search-scope-and-label | `groupId,otherGroupId,termId,legacyGroupPostId,legacy`。owner 拥有两个群，member 与 otherMember 各在对应群，departed 已退出主群。两个文档由试次真实创建并共享问题，合成模型/索引让正确群的文档可命中，公开 platform terms 独立可引用。legacy 独立别名的旧能力仍能引用现有群帖。 |
+| knowledge-doc-index-stale-and-fallback | `groupId,otherGroupId,legacyGroupPostId,legacy`。owner、member、revokingMember、otherMember 四个不同账号。后续由原群管理入口撤销 revokingMember。实际模型夹具须返回可识别的受控答案、引用与原历史依赖。与主要试次用同库，另一群须能独立触发错误 scope 对照。 |
+
+## 独立阶段控制与见证
+
+索引两项使用 `knowledgeDocs.controller.{executable,sha256}`，由现场部署方固定受保护的绝对可执行文件。每次 stdin 一个 JSON，字段为原始 `binding`、`phase`、`issuedAt`、`lease`、业务 `input` 和已发起的 `requests`。stdout 原样回显 binding、phase、lease，并返回 `status="ready",receipt,observedAt`。证据应关联真实索引、模型准入和业务提交，observedAt 处于本次请求执行期。错误或缺失阻塞后续阶段，已记录的操作保留。最后由 `release` 尝试恢复现场控制，提供者也应在连接中止时清理遗留控制状态。
+
+控制器按下表等待事实或在隔离索引上运行已授权故障。测试驱动业务写入只用公开业务路由。控制器不会收到模型密钥、用户口令或由 runner 提供的预期答案。
+
+| 阶段 | 现场动作及必须观察的事实 |
+| --- | --- |
+| scope-index-and-model-ready | 两群的新原件实际入各自索引，同时验证获准模型、platform term 及旧能力别名，准备受控答案选择。 |
+| initial-index-and-model-ready / hold-index-at-a | 先证明真实索引 A 可查，再冻结对应版本的索引推进。 |
+| confirm-a-index-after-b-commit | 独立读回 producer 的 B 已提交，确认 consumer 索引仍实际给 A。 |
+| wrong-group-and-old-capability | 保留 A 旧版本，给另一群真实索引准备同 ID 异群候选并确认老能力只接受旧种类。 |
+| index-unavailable / confirm-revoke-before-read | 索引故障真实可观测，禁用窗口内的群内回退依然走真实服务。DBA 确认成员撤权提交先于旧历史和后续问答。 |
+| delay-index-removal / release | 退出宕机状态后实际保留已删文档的旧索引候选，供重读。随后解除隔离故障和索引屏障。 |
+
+见证文件为 `<trial>.<source>.json`，包含 `request` 原始封套、`binding,trial,complete,receipt,observer,startedAt,finishedAt,requestIds,values,valueRequests`。时间窗从 openedAt 起，finishedAt 不得晚于消费时刻。每个 key 的 `valueRequests[key]` 覆盖代码 `witnessSteps` 中的每项实际业务请求族。HTTP 用 `X-Request-ID` 和既有 `X-B12-Step=b23-<trial>-<step>` 对齐。模型和索引用隔离标记及阶段回执关联请求，部署观察方负责确证真实接收和完整窗口。部分证据按键保留。见证 source 的 `values` 只能由独立提供者根据实际日志、Oracle 或索引写入。
+
+## 逐测量覆盖
+
+| 向量 | 来源与键 | 实际观测与缺项 |
+| --- | --- | --- |
+| owner CRUD | http.ownerOnlyStableListAndUniformCrossGroup404 | 五管理路由、当前 owner 与四类权限对照、温读后真实移交、跨群和不存在错误完全一致、limit+1 稳定分页、纯文本边界及列表响应无全文字段。 |
+| owner CRUD | oracle.currentOwnerAndGroupCheckedOnEveryRead | Oracle/事务见证核列表、详情和断言相关读的实时群与成员。HTTP 权限结果不填此键。 |
+| owner CRUD | db-audit.invalidWriteHasNoBusinessDml | 真实无效 POST/PATCH/DELETE 关联零业务 DML。会话触达单列。 |
+| owner CRUD | cache.warmSideServerAndOracleCachesBypassed | 读侧实际缓存探针，涵盖暖后移交的服务和 Oracle 查询缓存。HTTP 私有头单独观测。 |
+| transfer / CAS | http.casTransferOrderingMaxRevisionAndDeleteCodes | 两栈并发同版本 PATCH，判一胜一 409。两种 PATCH/DELETE 顺序、移交前后权限及版本、上限 PATCH 拒绝和匹配 DELETE、读回及试次内身份不复用。 |
+| transfer / CAS | oracle.committedStateLockOrderVersionsAndNoIdReuse | 另核群、成员、文档锁顺序、CAS 实际提交、最大版本和序列全局不复用。 |
+| transfer / CAS | control.bothTransferAndPatchDeleteCommitOrders | 独立对拍两个方向的提交先后与同版本冲突。驱动只安排真实请求与因果顺序。 |
+| search scope | http.sameGroupQaOnlyWithDistinctCitationsAndNoMemberFullText | 同问句分群引用，核 group/doc/revision/version 及长度帧摘要。platform term 使用既有独立类型。公开、个人、已退成员和旧能力均无群文档引用。普通成员管理列表/详情拒绝，原问答和历史正常。 |
+| search scope | index.groupAndCapabilityScopeBeforeRanking | 实际候选在排名前记录群和能力过滤，观察同问句两个命名空间。 |
+| search scope | oracle.liveMembershipIdentityAndScope | 正负问答、历史及管理读的实时成员、身份和 group 证明。 |
+| search scope | model.onlyApprovedSameGroupSelectedText | 合成接收端和出网审计核实际被选文本、真实目的地、未许可 scope 零传输和旧能力。 |
+| stale / fallback | http.scopedFallbackHistoryAndSaveReceiptSeparate | A→B→A、保存回执独立、stale/wrong-group/删后引用和历史遮挡、索引宕机对照、旧能力群帖仍可引用、真实撤权后历史和问答失见。 |
+| stale / fallback | oracle.staleDeletedWrongGroupAndAbaRejected | 独立即时核 Oracle 版本、已删、错误群、会话依赖和 ABA 拒绝。 |
+| stale / fallback | index.controlledLagFaultAndLegacyPreRankFilter | 真实索引候选、故障窗口、延迟刨除、旧读者排名前隔离。 |
+| stale / fallback | control.crossStackEditRevokeAndDelayedIndexOrder | 对拍 B 提交、回退、ABA、撤权和删除/索引迟到顺序。 |
+
+缺少 Oracle、真实索引、独立模型或故障采集时，对应行维持 BLOCKED。真实观察偏离契约会保留失败测量。本轮仅做静态核查。
