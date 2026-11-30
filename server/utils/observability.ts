@@ -1,12 +1,12 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import contract from '../../specifications/requirements/observability.json';
-import { postSummaryDraftEnabled, translationDraftEnabled } from './translation-draft';
+import { channelDigestDraftEnabled, postSummaryDraftEnabled, translationDraftEnabled } from './translation-draft';
 
 const requestIdPattern = new RegExp(contract.requestIdPattern);
 const methods = new Set(contract.httpMethods);
 const buckets = contract.bucketsSeconds;
 
-export type AiOperation = 'knowledge_answer' | 'writing_draft' | 'group_draft' | 'moderation_advice' | 'image_description' | 'translation' | 'post_summary';
+export type AiOperation = 'knowledge_answer' | 'writing_draft' | 'group_draft' | 'moderation_advice' | 'image_description' | 'translation' | 'post_summary' | 'channel_digest';
 type AiResult = 'success' | 'failure' | 'cancelled';
 type CacheResult = 'hit' | 'miss' | 'degraded';
 
@@ -58,6 +58,7 @@ const redisReads: Record<CacheResult, number> = { hit: 0, miss: 0, degraded: 0 }
 const aiOperations = new Set(contract.aiOperations);
 if (translationDraftEnabled()) aiOperations.add('translation');
 if (postSummaryDraftEnabled()) aiOperations.add('post_summary');
+if (channelDigestDraftEnabled()) aiOperations.add('channel_digest');
 const aiSeries = new Map([...aiOperations].map(operation => [operation, {
   duration: newHistogram(), results: { success: 0, failure: 0, cancelled: 0 }, quotaRejections: 0
 }]));
