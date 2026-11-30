@@ -4,13 +4,13 @@ import {
   logInfo
 } from '~/server/utils/logging';
 import { observeHttp } from '~/server/utils/observability';
-import { isTranslationDraftRequest, translationDraftPath } from '~/server/utils/translation-draft';
+import { b23AiRequestTemplate } from '~/server/utils/translation-draft';
 
 export default defineNitroPlugin(nitroApp => {
   nitroApp.hooks.hook('request', event => {
     const context = createRequestLogContext(event);
-    const translation = isTranslationDraftRequest(context.method, context.path);
-    const path = translation ? translationDraftPath : context.path;
+    const template = b23AiRequestTemplate(context.method, context.path);
+    const path = template ?? context.path;
     const startedAt = performance.now();
     const response = event.node.res;
     const writeHead = response.writeHead;
@@ -34,7 +34,7 @@ export default defineNitroPlugin(nitroApp => {
       request_id: context.requestId,
       method: context.method,
       path,
-      ...(translation ? {} : { ip: context.ip, userAgent: context.userAgent, client: context.client })
+      ...(template ? {} : { ip: context.ip, userAgent: context.userAgent, client: context.client })
     });
   });
 });

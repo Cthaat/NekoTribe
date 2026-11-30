@@ -1,4 +1,4 @@
-import { setResponseHeader, setResponseStatus, type H3Event } from 'h3';
+import { getHeader, setResponseHeader, setResponseStatus, type H3Event } from 'h3';
 import type Redis from 'ioredis';
 import { AiQuotaError, aiQuotaExhaustedMessage, requireAiModelQuota } from '~/server/utils/ai-model-quota';
 import { v2ServiceUnavailable } from '~/server/utils/auth-entry-errors';
@@ -37,6 +37,8 @@ async function requireCurrentSession(event: H3Event, claims: AccessSessionClaims
 export async function translateText(event: H3Event) {
   const { userId, sessionId, jti, type } = v2Auth(event);
   if (type !== 'access' || !sessionId || !jti) v2Unauthorized();
+  const media = getHeader(event, 'Content-Type')?.split(';', 1)[0]?.trim().toLowerCase();
+  if (media !== 'application/json') v2BadRequest('翻译参数错误');
   const input = await readTranslationInput(event.node.req).catch(() => v2BadRequest('翻译参数错误'));
   const claims = { userId, sessionId, jti };
   const audit = new AiRunAudit(event, 'translation', 0);
