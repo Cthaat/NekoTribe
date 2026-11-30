@@ -13,6 +13,7 @@ pub mod passkey;
 pub mod password_reset;
 mod password_reset_transaction;
 pub mod readiness;
+pub(crate) mod readiness_b23;
 pub mod registration;
 pub mod session_list;
 pub mod session_repository;
