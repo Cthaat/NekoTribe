@@ -28,13 +28,20 @@ use std::sync::Arc;
 const MAX_ID: i64 = 9_007_199_254_740_991;
 const CATALOG_SHA256: &str = "d9903011e1fe379bd0745c8f6b5feececdff2b90aa2895dad6df62839fe9a368";
 
-struct Settings {
+pub(crate) struct Settings {
     catalog: Value,
     message_offset: i64,
     membership_offset: i64,
 }
 
-fn settings() -> Option<Settings> {
+impl Settings {
+    pub(crate) fn verified_delta(&self, db: &oracle::Connection) -> Result<i64, DbError> {
+        readiness::check_chat_threads(db, &self.catalog)?;
+        Ok(self.message_offset - self.membership_offset)
+    }
+}
+
+pub(crate) fn settings() -> Option<Settings> {
     if !effective_join_verified() {
         return None;
     }
@@ -159,7 +166,8 @@ impl Page {
     }
 }
 
-pub(crate) const CHANNEL_SCOPE: &str = r#"
+macro_rules! channel_access_sql {
+    () => { r#"
 WITH channel_access AS (
     SELECT c.channel_id,c.group_id,gm.joined_at,
       CASE WHEN gm.role IN ('owner','admin','moderator') THEN 1 ELSE 0 END AS can_manage
@@ -169,7 +177,11 @@ WITH channel_access AS (
     JOIN n_users viewer ON viewer.user_id=gm.user_id AND viewer.is_active=1 AND viewer.status='active'
     WHERE (:channel_id IS NULL OR c.channel_id=:channel_id) AND c.is_deleted=0 AND gm.status IN ('active','muted')
       AND (c.is_private=0 OR gm.role IN ('owner','admin','moderator'))
-), eligible_messages AS (
+)"# };
+}
+
+pub(crate) const CHANNEL_ACCESS: &str = channel_access_sql!();
+pub(crate) const CHANNEL_SCOPE: &str = concat!(channel_access_sql!(), r#", eligible_messages AS (
     SELECT m.message_id,m.channel_id,m.group_id,m.author_id,m.message_type,m.content,
       m.is_pinned,m.is_deleted,m.reply_to_message_id,m.thread_root_id,m.created_at,
       m.updated_at,m.edited_at,m.deleted_at,a.can_manage
@@ -192,7 +204,7 @@ WITH channel_access AS (
           AND r.channel_id=m.channel_id AND r.group_id=m.group_id
     )
 )
-"#;
+"#);
 
 const PROJECTION: &str = r#"
 SELECT m.message_id,m.channel_id,m.group_id,m.author_id AS user_id,m.message_type,m.content,
