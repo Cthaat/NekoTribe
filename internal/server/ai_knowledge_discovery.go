@@ -44,7 +44,7 @@ func discoverKnowledgeByKinds(ctx context.Context, reader knowledgeDiscoveryRead
 			if row.Content == "" || len(row.Content) > 65536 {
 				continue
 			}
-			if kind != "terms" {
+			if kind != "terms" && kind != knowledgeDocKind {
 				row.Version = knowledgeSourceVersion(kind, row.ID, row.PostID, row.Content)
 			}
 			valid = append(valid, row)

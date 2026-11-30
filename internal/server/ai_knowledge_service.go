@@ -62,7 +62,7 @@ func selectKnowledgeEvidence(sources, hits []knowledgeSource, query, phrase, sys
 	chunks := knowledgeChunkOffsets(hits)
 	for _, source := range sources {
 		var characters []rune
-		if chunk, exists := chunks[knowledgeCandidate{Kind: source.Kind, ID: source.ID, Version: source.Version}]; exists {
+		if chunk, exists := chunks[source.reference()]; exists {
 			characters = indexedKnowledgeChunk(source.Content, chunk)
 			if characters == nil {
 				return nil, errKnowledgeSourceChanged
@@ -118,6 +118,11 @@ func (transport quotaKnowledgeTransport) Infer(ctx context.Context, selection ai
 	if err := requireAIModelQuota(ctx, transport.limiter, transport.actor, 1); err != nil {
 		return ai.InferenceResult{}, err
 	}
+	if guard, ok := ctx.Value(knowledgeDocumentDispatchKey{}).(func(context.Context) error); ok {
+		if err := guard(ctx); err != nil {
+			return ai.InferenceResult{}, err
+		}
+	}
 	return transport.knowledgeTransport.Infer(ctx, selection, request)
 }
 
@@ -170,6 +175,8 @@ func generateScopedKnowledgeWithHistory(ctx context.Context, store knowledgeServ
 	system := knowledgeSystem
 	if numbered {
 		system = numberedKnowledgeSystem
+	} else if currentKnowledgeDocumentRun(ctx) != nil {
+		system = knowledgeSystemPrefix + "每项引用复制资料的 kind、version 及身份字段；常规资料引用 id，群知识文档引用 group_id、doc_id、revision。至少引用一项，不得虚构。"
 	}
 	lexicalStore, _ := store.(lexicalKnowledgeStore)
 	refreshStaleIndex := lexicalStore != nil && (scope == knowledgeGroup || os.Getenv("AI_KNOWLEDGE_INDEX_FALLBACK") == "lexical")
@@ -199,7 +206,18 @@ func generateScopedKnowledgeWithHistory(ctx context.Context, store knowledgeServ
 				}
 				encodedSources, err = json.Marshal(promptSources)
 			} else {
-				encodedSources, err = json.Marshal(sources)
+				promptSources := make([]any, 0, len(sources))
+				for _, source := range sources {
+					if source.Kind == knowledgeDocKind {
+						promptSources = append(promptSources, struct {
+							knowledgeDocReference
+							Content string `json:"content"`
+						}{source.reference().docReference(), source.Content})
+					} else {
+						promptSources = append(promptSources, source)
+					}
+				}
+				encodedSources, err = json.Marshal(promptSources)
 			}
 			if err != nil {
 				return "", errKnowledgeProvider
@@ -249,6 +267,22 @@ func generateScopedKnowledgeWithHistory(ctx context.Context, store knowledgeServ
 			if scope.restricted() {
 				inferenceContext = ai.WithStreamDeltas(ctx, nil)
 			}
+			if run := currentKnowledgeDocumentRun(ctx); run != nil {
+				refs := knowledgeCandidates(sources)
+				inferenceContext = context.WithValue(inferenceContext, knowledgeDocumentDispatchKey{}, func(ctx context.Context) error {
+					if err := revalidate(ctx); err != nil {
+						return err
+					}
+					rows, err := store.hydrateKnowledgeSources(ctx, viewer, refs)
+					if err != nil {
+						return err
+					}
+					if len(rows) != len(refs) || checkKnowledgeRows(refs, rows) != nil {
+						return errKnowledgeSourceChanged
+					}
+					return run.verify(ctx, nil)
+				})
+			}
 			answer, err := transport.Infer(inferenceContext, selection, request)
 			if cancelled := ctx.Err(); cancelled != nil {
 				return "", cancelled
@@ -257,11 +291,19 @@ func generateScopedKnowledgeWithHistory(ctx context.Context, store knowledgeServ
 			if errors.As(err, &quotaExceeded) || errors.Is(err, errAIQuotaUnavailable) {
 				return "", err
 			}
+			if errors.Is(err, errConversationForbidden) || errors.Is(err, errKnowledgeSourceChanged) || errors.Is(err, errTranslationSession) {
+				return "", err
+			}
 			if err != nil || answer.FinishReason != "stop" || len(answer.ToolCalls) != 0 {
 				return "", errKnowledgeProvider
 			}
 			if err = revalidate(ctx); err != nil {
 				return "", err
+			}
+			if run := currentKnowledgeDocumentRun(ctx); run != nil {
+				if err := run.verify(ctx, nil); err != nil {
+					return "", err
+				}
 			}
 			return answer.Text, nil
 		},

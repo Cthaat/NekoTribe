@@ -27,7 +27,7 @@ type knowledgeTurnResult struct {
 func knowledgeCandidates(rows []knowledgeSource) []knowledgeCandidate {
 	result := make([]knowledgeCandidate, 0, len(rows))
 	for _, row := range rows {
-		result = append(result, knowledgeCandidate{Kind: row.Kind, ID: row.ID, Version: row.Version})
+		result = append(result, row.reference())
 	}
 	return result
 }
@@ -36,7 +36,7 @@ func knowledgeChunkOffsets(hits []knowledgeSource) map[knowledgeCandidate]int {
 	chunks := make(map[knowledgeCandidate]int)
 	for _, hit := range hits {
 		if hit.Chunk != nil {
-			chunks[knowledgeCandidate{Kind: hit.Kind, ID: hit.ID, Version: hit.Version}] = *hit.Chunk
+			chunks[hit.reference()] = *hit.Chunk
 		}
 	}
 	return chunks
@@ -62,15 +62,15 @@ func checkKnowledgeRows(candidates []knowledgeCandidate, rows []knowledgeSource)
 	if len(rows) > len(candidates) {
 		return errKnowledgeInvalid
 	}
-	expected := make(map[string]string, len(candidates))
+	expected := make(map[string]knowledgeCandidate, len(candidates))
 	for _, candidate := range candidates {
-		expected[knowledgeKey(candidate.Kind, candidate.ID)] = candidate.Version
+		expected[knowledgeKey(candidate.Kind, candidate.ID)] = candidate
 	}
 	seen := make(map[string]bool, len(rows))
 	for _, row := range rows {
 		key := knowledgeKey(row.Kind, row.ID)
-		version, ok := expected[key]
-		if !ok || seen[key] || version != row.Version {
+		ref, ok := expected[key]
+		if !ok || seen[key] || ref != row.reference() {
 			return errKnowledgeInvalid
 		}
 		seen[key] = true
@@ -106,7 +106,7 @@ func runKnowledgeTurn(ctx context.Context, deps knowledgeTurnDeps) (knowledgeTur
 		chunks := knowledgeChunkOffsets(hits)
 		usable := make([]knowledgeSource, 0, len(sources))
 		for _, source := range sources {
-			chunk, indexed := chunks[knowledgeCandidate{Kind: source.Kind, ID: source.ID, Version: source.Version}]
+			chunk, indexed := chunks[source.reference()]
 			if !indexed || indexedKnowledgeChunk(source.Content, chunk) != nil {
 				usable = append(usable, source)
 			}

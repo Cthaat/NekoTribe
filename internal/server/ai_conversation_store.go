@@ -551,6 +551,14 @@ func (s OracleSessions) appendAIMessageOperation(ctx context.Context, user int64
 	if assistant != nil && assistant.Knowledge && record.KnowledgeScope.restricted() != (len(assistant.KnowledgeDependencies) > 0) {
 		return result, errConversationInvalid
 	}
+	if run := currentKnowledgeDocumentRun(ctx); run != nil {
+		if assistant == nil || !assistant.Knowledge || record.KnowledgeScope != knowledgeGroup || record.GroupID == nil || run.group != *record.GroupID {
+			return result, errConversationForbidden
+		}
+		if e := lockKnowledgeGroup(ctx, tx, user, record.GroupID); e != nil {
+			return result, e
+		}
+	}
 	var groupDraft *groupDraftRecord
 	var review *moderationAdviceRecord
 	if assistant != nil {
@@ -687,6 +695,11 @@ func (s OracleSessions) appendAIMessageOperation(ctx context.Context, user int64
 	}
 	if assistant != nil {
 		if e = ctx.Err(); e != nil {
+			return result, e
+		}
+	}
+	if run := currentKnowledgeDocumentRun(ctx); run != nil {
+		if e := run.verify(ctx, tx); e != nil {
 			return result, e
 		}
 	}

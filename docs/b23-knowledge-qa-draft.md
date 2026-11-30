@@ -1,0 +1,11 @@
+# Go B2.3 group knowledge answers
+
+The business base is the fixed Go owner-management candidate for #222 and #230. The existing POST /api/v2/ai/conversations/{id}/knowledge-generate and GET /api/v2/ai/conversations/{id}/messages serve answers and history. This slice adds no route.
+
+## Candidate deployment
+
+Route compatible clients to compatible history readers before setting `AI_B23_KNOWLEDGE_DOC_HISTORY_COMPATIBLE=group-knowledge-doc-v1`. Set `AI_B23_KNOWLEDGE_DOC_RETRIEVAL=same-group-oracle` only on the isolated candidate. Configure `AI_B23_KNOWLEDGE_DOC_GENERATION_APPROVAL_FILE` with an absolute protected file that operators can replace atomically. Its keys are `service_binding_id`, `approval_generation`, `purpose` (`knowledge_answer`), `data_category` (`group-knowledge-document`), `group_ids` and `selection` (the exact effective, credential-reference-only `ai.Selection` for the knowledge model). The deployment must rotate the binding or approval generation when authority changes and route older clients to compatible legacy deployments until coverage is confirmed.
+
+When the document candidate is active, Oracle searches only the conversation's group. Existing public, personal and ordinary group retrieval retain their original scope when the document candidate is off. The Oracle fallback is available without an index. The shared index capability, an approved embedding destination, and the publication proof require the future common adapter. The candidate sends no new document to the existing index and does not reuse its embedding authority.
+
+Current membership, active account, group and live document revision govern hydration. The version hashes the complete source, including title, and revision protects against A→B→A. Citations and retained dependencies use the same version. Generation rechecks the approval, session and selected references after quota admission, revalidates before persistence and verifies again at delivery. History renders a placeholder when a recorded document can no longer be proved. Legacy reference shapes remain intact. Independent Oracle concurrency, approved destination, mixed-client routing and index operation are unified-batch observations.
