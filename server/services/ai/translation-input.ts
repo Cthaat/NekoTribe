@@ -17,7 +17,7 @@ function language(value: unknown): LanguageTag | undefined {
 }
 
 export function boundedTranslationText(value: unknown, maxBytes: number): value is string {
-  return typeof value === 'string' && value.isWellFormed() && value.trim().length > 0 &&
+  return typeof value === 'string' && value.isWellFormed() && /[^\p{White_Space}]/u.test(value) &&
     Buffer.byteLength(value, 'utf8') <= maxBytes;
 }
 
