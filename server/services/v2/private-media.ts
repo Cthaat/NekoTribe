@@ -17,12 +17,18 @@ async function authorizedStorageKey(event: H3Event, viewerId: number, mediaId: n
   try {
     const connection = await v2Connection(event);
     try {
+      await connection.execute('SET TRANSACTION READ ONLY');
       row = await readPrivateMediaAccess(connection,viewerId,mediaId);
+      await connection.commit();
+    } catch (error) {
+      try { await connection.rollback(); } catch { /* Preserve the authorization failure. */ }
+      throw error;
     } finally {
       await connection.close();
     }
   } catch (error) {
     if (typeof error === 'object' && error !== null && (
+      ('statusCode' in error && error.statusCode === 503) ||
       ('errorNum' in error && (error.errorNum === 904 || error.errorNum === 942)) ||
       ('code' in error && (error.code === 'ORA-00904' || error.code === 'ORA-00942'))
     )) {

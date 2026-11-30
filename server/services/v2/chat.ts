@@ -67,6 +67,7 @@ import { v2MapMedia, v2MapPublicUser } from '~/server/models/v2';
 import { v2DeliverStoredNotification, v2StoreNotification } from './notifications';
 import { canBindMedia } from './private-media-binding';
 import { chatMessageSearch } from './chat-message-search';
+import { readActiveSession, type AccessSessionClaims } from '../../utils/auth-session';
 import { channelReadVisibility, storedThreadRootGuard, type ChannelReadVisibility } from './chat-thread-visibility';
 import { lockChannelThreadReferences, threadRootFromBody } from './chat-thread-write';
 import { v2ServiceUnavailable } from '~/server/utils/auth-entry-errors';
@@ -1606,13 +1607,28 @@ export async function v2ListChatMessages(
   connection: oracledb.Connection,
   channelId: number
 ): Promise<V2Response<V2ChatMessage[]>> {
-  const auth = v2Auth(event);
+  const { userId } = v2Auth(event);
   const search = chatMessageSearch(getQuery(event), 'channel');
+  if (!search.active) return listChannelMessages(event, connection, channelId, userId, search);
+
+  await connection.execute('SET TRANSACTION READ ONLY');
+  try {
+    return await listChannelMessages(event, connection, channelId, userId, search);
+  } catch (error) {
+    try { await connection.rollback(); } catch { /* Preserve the read failure. */ }
+    throw error;
+  }
+}
+
+async function listChannelMessages(
+  event: H3Event, connection: oracledb.Connection, channelId: number, userId: number,
+  search: ReturnType<typeof chatMessageSearch>
+): Promise<V2Response<V2ChatMessage[]>> {
   const access = search.active
-    ? await v2RequireChatChannelAccess(connection, auth.userId, channelId)
-    : await v2LockChatChannelStatus(connection, auth.userId, channelId);
+    ? await v2RequireChatChannelAccess(connection, userId, channelId)
+    : await v2LockChatChannelStatus(connection, userId, channelId);
   const page = v2Page(event);
-  const visibility = await channelReadVisibility(connection, auth.userId);
+  const visibility = await channelReadVisibility(connection, userId);
   const binds = { channel_id: channelId, ...search.binds, ...visibility?.binds };
 
   const total = await v2Count(
@@ -1683,7 +1699,7 @@ export async function v2ListChatMessages(
     `,
     {
       ...binds,
-      viewer_id: auth.userId,
+      viewer_id: userId,
       start_row: page.start,
       end_row: page.end
     }
@@ -1693,7 +1709,7 @@ export async function v2ListChatMessages(
   ]);
   const messages = await v2MapChatMessages(
     connection,
-    auth.userId,
+    userId,
     rows,
     accessMap
   );
@@ -1701,7 +1717,7 @@ export async function v2ListChatMessages(
   if (!search.active && page.page === 1 && messages.length > 0) {
     await v2MarkChannelRead(
       connection,
-      auth.userId,
+      userId,
       channelId,
       messages[messages.length - 1]?.message_id ?? null,
       true, visibility
@@ -1901,18 +1917,24 @@ function neutralChannelMessage(message: V2ChatMessage) {
 }
 
 export async function v2ProjectChannelMessageEvent(
-  connection: oracledb.Connection, userId: number, channelId: number, messageId: number | null, deleted: boolean
+  connection: oracledb.Connection, claims: AccessSessionClaims, channelId: number,
+  messageId: number | null, deleted: boolean
 ): Promise<boolean | Record<string, unknown>> {
   try {
     await connection.execute('SET TRANSACTION READ ONLY');
+    const { userId } = claims;
+    if (!await readActiveSession(connection, claims) || !await v2CanAccessChatChannel(connection, userId, channelId)) {
+      await connection.commit();
+      return false;
+    }
     const visibility = await channelReadVisibility(connection, userId);
-    let projection: boolean | Record<string, unknown> = !visibility;
-    if (visibility && messageId !== null) {
+    let projection: boolean | Record<string, unknown> = messageId === null;
+    if (messageId !== null) {
       if (deleted) {
         const row = await v2One(connection, `
           SELECT 1 FROM n_chat_messages m WHERE m.channel_id=:channel_id AND m.message_id=:message_id
-            AND m.is_deleted=1 ${visibility.predicate('m')}
-        `, { channel_id: channelId, message_id: messageId, ...visibility.binds });
+            AND m.is_deleted=1 ${visibility?.predicate('m') ?? ''}
+        `, { channel_id: channelId, message_id: messageId, ...visibility?.binds });
         if (row) projection = { message_id: messageId };
       } else {
         const rows = await v2GetChatMessageRows(connection, userId,

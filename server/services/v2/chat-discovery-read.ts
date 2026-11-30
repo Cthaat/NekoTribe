@@ -4,10 +4,10 @@ import { requireFeatureSchema } from '~/server/database/readiness';
 import type { SchemaFeature } from '~/server/database/schema.mjs';
 import { v2ServiceUnavailable } from '~/server/utils/auth-entry-errors';
 import { v2BadRequest, v2Connection, v2Rows } from '~/server/utils/v2';
+import { isChatOffset, verifiedChannelClock } from './chat-channel-visibility';
 
 export const chatUtcFormat = 'YYYY-MM-DD"T"HH24:MI:SS.FF6"Z"';
 const utcPattern = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6}Z$/;
-const offsetPattern = /^(?:[+-](?:0[0-9]|1[01]):[0-5][0-9]|-12:00|\+1[2-3]:[0-5][0-9]|\+14:00)$/;
 
 export function chatPositiveId(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
@@ -37,19 +37,14 @@ export function chatDiscoveryQuery(event: H3Event, keys: string[]): URLSearchPar
 }
 
 export function requireChatOffset(offset: string | undefined): string {
-  if (!offset || offset.length !== 6 || !offsetPattern.test(offset)) v2ServiceUnavailable();
+  if (!isChatOffset(offset)) v2ServiceUnavailable();
   return offset;
 }
 
 export function provenChannelClock() {
-  // Verify a fixed offset for each legacy writer and that joined_at denotes
-  // the effective grant of the current membership. A shared offset is valid
-  // only when the deployment has proved it for both sources.
-  if (process.env.NEKO_NUXT_CHAT_THREAD_JOIN_SOURCE !== 'verified-joined-at' ||
-      process.env.NEKO_NUXT_CHAT_THREAD_ACCESS_WINDOWS !== 'verified-current-channel-grants') v2ServiceUnavailable();
-  const channelOffset = requireChatOffset(process.env.NEKO_NUXT_CHAT_THREAD_UTC_OFFSET);
-  const memberOffset = requireChatOffset(process.env.NEKO_NUXT_CHAT_MEMBER_UTC_OFFSET);
-  return { channelOffset, memberOffset };
+  const clock = verifiedChannelClock();
+  if (!clock) v2ServiceUnavailable();
+  return clock;
 }
 
 export async function requireRecordedChatThreads(connection: Connection): Promise<void> {
