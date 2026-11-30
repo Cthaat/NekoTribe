@@ -110,8 +110,13 @@ fn integer<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u64, D::
 
 pub(crate) fn valid_model_version(value: &str) -> bool {
     value.len() <= 128
-        && value.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
-        && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'+' | b'-'))
+        && value
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'+' | b'-'))
 }
 
 fn valid_id(value: &str) -> bool {
@@ -278,7 +283,10 @@ impl Configuration {
                 || model.model.is_empty()
                 || model.model.trim_matches(configuration_whitespace) != model.model
                 || model.model.chars().count() > 256
-                || model.model_version.as_deref().is_some_and(|version| !valid_model_version(version))
+                || model
+                    .model_version
+                    .as_deref()
+                    .is_some_and(|version| !valid_model_version(version))
                 || !valid_capabilities(&model.capabilities)
                 || model.context_window_tokens > i32::MAX as u64
                 || model.max_output_tokens > i32::MAX as u64
@@ -346,9 +354,13 @@ impl ModelRouter {
         Self::select_profile(&config, role, id, required)
     }
 
-    pub(super) fn select_translation(&self, profile: &str) -> Result<SelectionSnapshot, ModelConfigError> {
+    pub(super) fn select_candidate(
+        &self,
+        purpose: &str,
+        profile: &str,
+    ) -> Result<SelectionSnapshot, ModelConfigError> {
         let config = self.configuration.read().map_err(|_| INVALID)?;
-        Self::select_profile(&config, "translation", profile, &[])
+        Self::select_profile(&config, purpose, profile, &[])
     }
 
     fn select_profile(

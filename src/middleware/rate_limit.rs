@@ -52,6 +52,7 @@ impl Tier {
                 "POST",
                 "ai/media/describe"
                 | "ai/translate"
+                | "ai/posts/{id}/summarize"
                 | "users/me/ai-provider/test"
                 | "ai/conversations/{id}/generate"
                 | "ai/conversations/{id}/knowledge-generate"
@@ -144,33 +145,43 @@ impl Admission {
 }
 
 pub(crate) async fn admit(request: Request<Body>, next: Next) -> Response {
-    let template = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str);
-    let translation = request.method() == Method::POST
-        && template == Some(crate::ai::translation::PATH);
+    let template = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map(MatchedPath::as_str);
+    let protected_candidate = match (request.method(), template) {
+        (&Method::POST, Some(crate::ai::translation::PATH)) => Some(crate::ai::translation::PATH),
+        (&Method::POST, Some(crate::ai::post_summary::PATH)) => Some(crate::ai::post_summary::PATH),
+        _ => None,
+    };
     let tier = template.and_then(|path| Tier::classify(request.method(), path));
     let Some((tier, store)) = tier.zip(request.extensions().get::<Admission>()) else {
-        if translation {
-            return crate::ai::translation::http_error(crate::ai::translation::unavailable());
+        if let Some(path) = protected_candidate {
+            return crate::ai::translation::http_error_at(
+                path,
+                crate::ai::translation::unavailable(),
+            );
         }
         return next.run(request).await;
     };
     let limit = store.budgets[tier as usize].0;
     let ip = crate::auth::login::client_ip(request.headers(), request.extensions());
     let Some((admitted, remaining, ttl)) = store.reserve(tier, &ip).await else {
-        if translation {
-            return crate::ai::translation::http_error(crate::ai::translation::unavailable());
+        if let Some(path) = protected_candidate {
+            return crate::ai::translation::http_error_at(
+                path,
+                crate::ai::translation::unavailable(),
+            );
         }
         return next.run(request).await;
     };
     let mut response = if admitted {
         next.run(request).await
     } else {
-        let path = if translation {
-            crate::ai::translation::PATH
-        } else {
-            request.uri().path()
-        };
-        rejection(request.method(), path)
+        match protected_candidate {
+            Some(path) => rejection(request.method(), path),
+            None => rejection(request.method(), request.uri().path()),
+        }
     };
     budget_headers(&mut response, admitted, limit, remaining, ttl);
     response
