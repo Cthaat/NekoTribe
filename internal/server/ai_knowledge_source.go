@@ -57,7 +57,7 @@ func isGroupKnowledgeKind(kind string) bool {
 
 func validKnowledgeLocation(kind string, id, postID, groupID int64) bool {
 	if kind == knowledgeDocKind {
-		return postID == 0 && groupID > 0 && groupID <= maxKnowledgeGroupID
+		return postID == 0 && validKnowledgeID(groupID)
 	}
 	if kind == "terms" {
 		return postID == 0 && groupID == 0
