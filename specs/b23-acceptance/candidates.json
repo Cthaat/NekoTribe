@@ -90,7 +90,16 @@
         "head": "bc30de2edfc4dd3652e17698aed6211d78b067e4"
       },
       "knowledge-readiness": null,
-      "knowledge-crud": null,
+      "knowledge-crud": {
+        "branch": "feat/nuxt-b23-knowledge-docs",
+        "head": "095acace9c982a782191c9794e770b1ea1fb5705",
+        "routeDiscovery": {
+          "off": 0,
+          "docs": 5,
+          "on": 8,
+          "producer": "author"
+        }
+      },
       "knowledge-qa": null
     },
     "go": {
@@ -216,6 +225,38 @@
         "../b22-acceptance/drivers/shared/backend-io.mjs": "8996eeac82e0d204aad6ddc22853765901491dd5dad30a44e53f5d66c3901866"
       },
       "packageSha256": "705d5a08ecc85ed156c8ffb6735e200d590f74b3b7d648d4f6988d75955a0afe"
+    },
+    "translation": {
+      "runtime": "node",
+      "entry": "observe.mjs",
+      "files": {
+        "evaluate.mjs": "8bbc4294ca8f30251189c4f1159e78659dcace19251a41ccaa7441f2a2d0a65f",
+        "nuxt-artifact.mjs": "722a67aba2e1a89035690c02c6af5e7caad02499763e6165efd89e1a137e752e",
+        "observe.mjs": "9716eb121f5690d1313f4f8d3f9d29d055cd831c0519d3818a75723e3d08feb4",
+        "plan.mjs": "2990bfd2499ea86ba66e7c5b498acb38127533e7cfc82549c4277f8802d7afe7",
+        "README.md": "a68a258ee9091474d58117bbb3c363df35834ac138560a3f847777b14b800817"
+      },
+      "shared": {
+        "../b22-acceptance/drivers/shared/backend-io.mjs": "8996eeac82e0d204aad6ddc22853765901491dd5dad30a44e53f5d66c3901866"
+      },
+      "registrationSha256": "ba02d672f6a5ac12cdff7d6f4775567063a20f84fa814bd9c2a0115eece52710"
+    },
+    "reading": {
+      "runtime": "node",
+      "entry": "b23-reading.mjs",
+      "files": {
+        "b23-reading.mjs": "ddccf9ef3f8dde5429fd496e1078510c051d9701be9a08e7829b0780655c4880",
+        "README.md": "700e89d43449baf830990106d9eca5577d088b898852bce5a72194e2ac6e38c5",
+        "recipes.mjs": "5506c387c5a97ab56c15d66e623014f45f3dd6f54a42c069e0421c9543aabaa4",
+        "site.mjs": "8c5c14b22a5440786e923bb5c3e906086c23f34b991b60ccc628ad85de12d7d1",
+        "sse.mjs": "dd6c88cdfd13c771d1fce20b973d309dc350b097164291a9ee1a3bdc8beee908"
+      },
+      "shared": {
+        "drivers/shared/backend-io.mjs": "12b57cb9f9488caf5d7ad021ac54508364403c2c1fb5344bd4bb73320ac8eec5"
+      },
+      "sourceHead": "539b8d94355db2a0c88ffff22f358679d7ef7147",
+      "sourceTree": "031fb053a0006699b586d7dbaba0493ea1ed907f",
+      "bundleSha256": "751702633a1b753b074db7fef0395a00f9e5dcf079b8ae6f2774fc40f76c7091"
     }
   }
 }
