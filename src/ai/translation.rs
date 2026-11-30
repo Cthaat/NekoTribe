@@ -17,10 +17,7 @@ use super::{
     translation_cache::{valid_output, Cache},
 };
 use crate::{
-    auth::{
-        sessions::{access_token, NativeState},
-        TokenClaims,
-    },
+    auth::sessions::{access_token, NativeState},
     db::pool::OraclePool,
     httpx::{errors::ApiError, json::ok},
 };
@@ -171,7 +168,7 @@ async fn recheck(
     state: &NativeState,
     token: &str,
     pool: &OraclePool,
-    claims: &TokenClaims,
+    claims: &candidate_session::Session,
     file: &BindingFile,
     binding: &Binding,
     audit: &mut AiRunAudit,

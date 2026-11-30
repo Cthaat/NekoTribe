@@ -1,5 +1,5 @@
 use crate::{
-    auth::{sessions::NativeState, TokenClaims, TokenKind},
+    auth::{sessions::NativeState, TokenKind},
     db::{oracle::DbError, pool::OraclePool},
     httpx::errors::ApiError,
 };
@@ -11,17 +11,26 @@ const SESSION: &str = "
     WHERE s.user_id=:actor_id AND s.session_id=:session_id AND s.access_jti=:access_jti
       AND s.revoked_at IS NULL AND s.access_token_expires_at > CURRENT_TIMESTAMP";
 
-pub(super) fn claims(state: &NativeState, token: &str) -> Result<TokenClaims, ApiError> {
-    state
-        .codec
-        .verify(token, TokenKind::Access, (state.clock)())
-        .map_err(|_| denied())
+#[derive(Clone)]
+pub(super) struct Session {
+    pub user_id: u64,
+    session_id: String,
+    jti: String,
 }
 
-pub(super) fn active(
-    connection: &oracle::Connection,
-    claims: &TokenClaims,
-) -> Result<bool, DbError> {
+pub(super) fn claims(state: &NativeState, token: &str) -> Result<Session, ApiError> {
+    let claims = state
+        .codec
+        .verify(token, TokenKind::Access, (state.clock)())
+        .map_err(|_| denied())?;
+    Ok(Session {
+        user_id: claims.user_id,
+        session_id: claims.session_id,
+        jti: claims.jti,
+    })
+}
+
+pub(super) fn active(connection: &oracle::Connection, claims: &Session) -> Result<bool, DbError> {
     let actor_id = i64::try_from(claims.user_id).map_err(|_| DbError::SchemaNotReady)?;
     let mut rows = connection.query_named(
         SESSION,
@@ -34,7 +43,7 @@ pub(super) fn active(
     Ok(rows.next().transpose()?.is_some())
 }
 
-pub(super) async fn current(pool: &OraclePool, claims: &TokenClaims) -> Result<(), ApiError> {
+pub(super) async fn current(pool: &OraclePool, claims: &Session) -> Result<(), ApiError> {
     let claims = claims.clone();
     let active = pool
         .run_blocking(move |connection| {
