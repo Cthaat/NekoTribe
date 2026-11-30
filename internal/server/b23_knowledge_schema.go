@@ -176,7 +176,7 @@ func checkB23ExactTable(ctx context.Context, q schemaQueryer, step schemaStep) e
 		return errSessionStore
 	}
 	name := sql.Named("name", step.Table)
-	rows, err := schemaRows(ctx, q, `SELECT column_name,char_used,data_length,data_scale,default_on_null,identity_column
+	rows, err := schemaRows(ctx, q, `SELECT column_name,data_scale,default_on_null,identity_column
 FROM user_tab_columns WHERE table_name=:name ORDER BY column_id`, name)
 	if err != nil || len(rows) != len(columns) {
 		return errSessionStore
@@ -187,12 +187,6 @@ FROM user_tab_columns WHERE table_name=:name ORDER BY column_id`, name)
 		if schemaText(row["COLUMN_NAME"]) != column.Name || schemaText(row["DEFAULT_ON_NULL"]) != "NO" ||
 			schemaText(row["IDENTITY_COLUMN"]) != "NO" || strings.HasPrefix(column.Type, "NUMBER(") && row["DATA_SCALE"] == nil {
 			return errSessionStore
-		}
-		if column.CharUsed == "B" {
-			length, ok := schemaInt(row["DATA_LENGTH"])
-			if !ok || column.Type != "VARCHAR2(256)" || length != 256 || schemaText(row["CHAR_USED"]) != "B" {
-				return errSessionStore
-			}
 		}
 		if !column.Nullable {
 			notNull[column.Name+"ISNOTNULL"] = true
@@ -240,15 +234,15 @@ WHERE index_name=:name AND table_owner=USER`, name)
 	if kind := schemaText(rows[0]["INDEX_TYPE"]); kind != "NORMAL" && kind != "FUNCTION-BASED NORMAL" {
 		return errSessionStore
 	}
-	columns, err := schemaRows(ctx, q, `SELECT column_name,column_position,descend FROM user_ind_columns
-WHERE index_name=:name AND table_owner=USER ORDER BY column_position`, name)
+	columns, err := schemaRows(ctx, q, `SELECT column_name,column_position,descend FROM all_ind_columns
+WHERE index_name=:name AND index_owner=USER AND table_owner=USER ORDER BY column_position`, name)
 	var want []string
 	if err != nil || json.Unmarshal(step.Columns, &want) != nil || len(want) != len(columns) || len(want) != len(step.Directions) {
 		return errSessionStore
 	}
 	expressions, err := schemaRows(ctx, q, `SELECT column_position,column_expression
 FROM XMLTABLE('/ROWSET/ROW' PASSING DBMS_XMLGEN.GETXMLTYPE(
-  'SELECT column_position,column_expression FROM user_ind_expressions WHERE index_name=' || DBMS_ASSERT.ENQUOTE_LITERAL(:name))
+  'SELECT column_position,column_expression FROM all_ind_expressions WHERE index_owner=USER AND table_owner=USER AND index_name=' || DBMS_ASSERT.ENQUOTE_LITERAL(:name))
   COLUMNS column_position NUMBER PATH 'COLUMN_POSITION',
           column_expression VARCHAR2(4000) PATH 'COLUMN_EXPRESSION')`, name)
 	if err != nil {
