@@ -18,7 +18,7 @@ func translationLinkTokens(text string) []string {
 	tokenBody:
 		for ; end < len(text); end++ {
 			c := text[end]
-			if c < '!' || c > '~' || strings.ContainsRune("\"'<>"+string(0x60), rune(c)) {
+			if c < '!' || c > '~' || strings.ContainsRune("\"'<>\x60", rune(c)) {
 				break
 			}
 			switch c {
