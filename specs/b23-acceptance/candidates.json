@@ -1,5 +1,5 @@
 {
-  "status": "frozen",
+  "status": "draft",
   "authority": {
     "pr": 222,
     "head": "ba6a9d744185644160f4591028cd5d1cf609d497",
@@ -105,8 +105,8 @@
         "pr": 239
       },
       "knowledge-qa": {
-        "head": "924f101db1f26b5dbbcabe7ecafe8ee54eb199e8",
-        "tree": "7e5addd315671f436183626d6607e21c07d51b75",
+        "head": "2f1b63c7b822fb3a120197bf69d78cd70416aff9",
+        "tree": "74b1814dcb764cd6ec0b86fc697d71a4ef7e814a",
         "pr": 241,
         "branch": "feat/nuxt-b23-knowledge-qa",
         "businessPin": {
@@ -118,7 +118,11 @@
           "head": "42f7fe1e2af1985028b610361a876f7badce81ae",
           "tree": "b20ba383f59732d52fb16e4e3c0293a36d13d176"
         },
-        "reviewState": "business-reviewed-final-metadata-and-package-read-back"
+        "reviewState": "round-two-draft-remote-inventory-read-back-independent-review-pending",
+        "roundTwoBusiness": {
+          "head": "48cf0f2a3a254baf925e1f7c5285dc52288d8faa",
+          "tree": "e68e0249b677a20f164cc6ce8e602b2dc7d585f7"
+        }
       }
     },
     "go": {
@@ -153,13 +157,13 @@
       },
       "knowledge-qa-combinations": {
         "b21-b22": {
-          "head": "5b0204758f112aa419b2f50b3f34e956c19b045f",
-          "tree": "6e7cecab1e45b576df0b7b87164f61f0f0e56adf",
+          "head": "68a4c94e88c8cd090fbc44766f22289a10034947",
+          "tree": "2397f4ef51b6ee7ebef79bab24e02fce427fb74a",
           "branch": "feat/go-b23-qa-83-combination"
         },
         "b13-b21-b22": {
-          "head": "5c34122e7af515373131082a1c6f5c7f6d6190f0",
-          "tree": "3e6fb964146549bdc6b844dfc971782a32a95340",
+          "head": "48470151c13c22c17c28101321122071c0f774eb",
+          "tree": "aec0cbfcff7dc5084ab5bbc22aab042cf50b1b99",
           "branch": "feat/go-b23-qa-92-combination"
         }
       },
@@ -258,7 +262,7 @@
       "sha256": "16336788b2087f44f451355c88fd9e396733fa939dad59d2e46696a829b0afdf"
     },
     "routeInventory": {
-      "state": "static-full-gates-passed-live-artifact-witness-pending",
+      "state": "round-one-gates-recorded-round-two-runtime-evidence-pending",
       "path": "drivers/rollout/discover-nuxt.mjs",
       "sha256": "f402cce4f2c210603e8d0da3d52ab10163808041cf0e074d0f193f5b9acef1bd",
       "nuxtSourceReceipt": {
@@ -320,7 +324,8 @@
           "parityExit": 0,
           "openapiSha256": "b136d710dbcd018702aeebe8bd8fe003b6163e0cae7f92e546d0226ecf599dd8",
           "provenance": "independently verified source registration replay, not a final-deployment receipt"
-        }
+        },
+        "handoff": "ea468209eeef297bfb35e0996663a0e17f22e78b"
       }
     },
     "crossStackObservation": {
@@ -388,13 +393,13 @@
         ],
         "candidateInputsByScope": {
           "b21-b22": {
-            "head": "5b0204758f112aa419b2f50b3f34e956c19b045f",
-            "tree": "6e7cecab1e45b576df0b7b87164f61f0f0e56adf",
+            "head": "68a4c94e88c8cd090fbc44766f22289a10034947",
+            "tree": "2397f4ef51b6ee7ebef79bab24e02fce427fb74a",
             "branch": "feat/go-b23-qa-83-combination"
           },
           "b13-b21-b22": {
-            "head": "5c34122e7af515373131082a1c6f5c7f6d6190f0",
-            "tree": "3e6fb964146549bdc6b844dfc971782a32a95340",
+            "head": "48470151c13c22c17c28101321122071c0f774eb",
+            "tree": "aec0cbfcff7dc5084ab5bbc22aab042cf50b1b99",
             "branch": "feat/go-b23-qa-92-combination"
           }
         }
@@ -415,7 +420,7 @@
         "path": "evidence/b23-group-doc-index-review-addendum.md",
         "sha256": "1e61a03eba3ebe1ec9257774f0a4f95aed34b1ef2af712ac8dc2880a21be3701"
       },
-      "deployedCandidateByScope": {
+      "roundOneDeployedCandidateByScope": {
         "b21-b22": {
           "head": "924f101db1f26b5dbbcabe7ecafe8ee54eb199e8",
           "tree": "7e5addd315671f436183626d6607e21c07d51b75",
@@ -452,7 +457,17 @@
       "offlinePlaceholderReceipt": {
         "path": "evidence/b23-v8-package-924f101d-proof.json",
         "sha256": "a8485937aebc3643deff058b5b123d73b5b41acc821d3609371029d98efca630"
+      },
+      "expectedRoundTwoSource": {
+        "head": "2f1b63c7b822fb3a120197bf69d78cd70416aff9",
+        "tree": "74b1814dcb764cd6ec0b86fc697d71a4ef7e814a",
+        "pr": 241,
+        "branch": "feat/nuxt-b23-knowledge-qa"
       }
+    },
+    "yarnWorkspaceCheck": {
+      "path": "tools/check-yarn-workspace.py",
+      "sha256": "0cffe113bcfae6f13fac63382b6d4b71a9cb116dfaeafe7d0d0cfa63711fc293"
     }
   },
   "drivers": {
@@ -531,14 +546,14 @@
   "candidateSets": {
     "b21-b22": {
       "nuxt": {
-        "head": "924f101db1f26b5dbbcabe7ecafe8ee54eb199e8",
-        "tree": "7e5addd315671f436183626d6607e21c07d51b75",
+        "head": "2f1b63c7b822fb3a120197bf69d78cd70416aff9",
+        "tree": "74b1814dcb764cd6ec0b86fc697d71a4ef7e814a",
         "pr": 241,
         "branch": "feat/nuxt-b23-knowledge-qa"
       },
       "go": {
-        "head": "5b0204758f112aa419b2f50b3f34e956c19b045f",
-        "tree": "6e7cecab1e45b576df0b7b87164f61f0f0e56adf",
+        "head": "68a4c94e88c8cd090fbc44766f22289a10034947",
+        "tree": "2397f4ef51b6ee7ebef79bab24e02fce427fb74a",
         "branch": "feat/go-b23-qa-83-combination"
       },
       "rust": {
@@ -549,14 +564,14 @@
     },
     "b13-b21-b22": {
       "nuxt": {
-        "head": "924f101db1f26b5dbbcabe7ecafe8ee54eb199e8",
-        "tree": "7e5addd315671f436183626d6607e21c07d51b75",
+        "head": "2f1b63c7b822fb3a120197bf69d78cd70416aff9",
+        "tree": "74b1814dcb764cd6ec0b86fc697d71a4ef7e814a",
         "pr": 241,
         "branch": "feat/nuxt-b23-knowledge-qa"
       },
       "go": {
-        "head": "5c34122e7af515373131082a1c6f5c7f6d6190f0",
-        "tree": "3e6fb964146549bdc6b844dfc971782a32a95340",
+        "head": "48470151c13c22c17c28101321122071c0f774eb",
+        "tree": "aec0cbfcff7dc5084ab5bbc22aab042cf50b1b99",
         "branch": "feat/go-b23-qa-92-combination"
       },
       "rust": {
@@ -564,6 +579,18 @@
         "tree": "a134df1d993c54369279ac314fd0b7da547a73d1",
         "branch": "feat/rust-b23-knowledge-92-combination"
       }
+    }
+  },
+  "roundTwoDraft": {
+    "firstRoundHandoff": "ea468209eeef297bfb35e0996663a0e17f22e78b",
+    "firstRoundNuxtArtifactManifestSha256": "91a09a7f72f1f44c8e6d69ed679e14f1d916a1829adaa252ba91f781f45cb0fd",
+    "goCandidatePatchSha256": "fb6efe4d8225e63adbcd2c4218734c2301d0f0ee6ed3c02c33fa00c9b30c7fc2",
+    "nuxtInventoryBundleSha256": "da4b6d25f368b5671c7891545738176ceac2ce0ea372a978b8a803a7e978d3da",
+    "nuxtSourceTriageSha256": "9833ab62b9448393265047d49b63963f92325caa4da5d8ff287dd4c10d0f26ed",
+    "goBookmarkReview": {
+      "head": "3aa8489ebdbd54428997afca2c613fa3d8698d4c",
+      "tree": "1f3ac9ed4ccaeaa88dd723d748f28ff8ca9a7210",
+      "state": "independent-static-closed"
     }
   }
 }

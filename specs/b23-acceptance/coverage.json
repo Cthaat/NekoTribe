@@ -1,5 +1,5 @@
 {
-  "status": "frozen",
+  "status": "draft",
   "authority": "ba6a9d744185644160f4591028cd5d1cf609d497",
   "vectorRevision": 5,
   "owners": {"reading":"web","translation":"nuxt","shared-ai":"go","knowledge-docs":"flutter","rollout":"shared"},
