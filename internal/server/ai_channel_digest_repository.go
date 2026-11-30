@@ -95,6 +95,9 @@ func (s OracleSessions) readChannelDigestEvidence(ctx context.Context, claims au
 		}
 	}
 	if prior != nil {
+		if evidence.group != prior.group {
+			return evidence, errSummaryMissing
+		}
 		err = verifyChannelDigestMessages(ctx, tx, binds, evidence, *prior)
 	} else {
 		evidence.messages, err = selectChannelDigestMessages(ctx, tx, binds, evidence.beforeAt, query)
@@ -149,7 +152,7 @@ func verifyChannelDigestMessages(ctx context.Context, tx *sql.Tx, binds []any, c
 			return errSummaryChanged
 		}
 	}
-	if current.group != prior.group || current.private != prior.private ||
+	if current.private != prior.private ||
 		current.joinedAt != prior.joinedAt || current.beforeAt != prior.beforeAt {
 		return errSummaryChanged
 	}

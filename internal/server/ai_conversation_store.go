@@ -551,6 +551,14 @@ func (s OracleSessions) appendAIMessageOperation(ctx context.Context, user int64
 	if assistant != nil && assistant.Knowledge && record.KnowledgeScope.restricted() != (len(assistant.KnowledgeDependencies) > 0) {
 		return result, errConversationInvalid
 	}
+	if run := currentKnowledgeDocumentRun(ctx); run != nil {
+		if assistant == nil || !assistant.Knowledge || record.KnowledgeScope != knowledgeGroup || record.GroupID == nil || run.group != *record.GroupID {
+			return result, errConversationForbidden
+		}
+		if e := lockKnowledgeGroup(ctx, tx, user, record.GroupID); e != nil {
+			return result, e
+		}
+	}
 	var groupDraft *groupDraftRecord
 	var review *moderationAdviceRecord
 	if assistant != nil {
@@ -690,6 +698,11 @@ func (s OracleSessions) appendAIMessageOperation(ctx context.Context, user int64
 			return result, e
 		}
 	}
+	if run := currentKnowledgeDocumentRun(ctx); run != nil {
+		if e := run.verify(ctx, tx); e != nil {
+			return result, e
+		}
+	}
 	commitStarted = true
 	if tx.Commit() != nil {
 		return result, errSessionStore
@@ -800,7 +813,8 @@ func (s OracleSessions) listAIHistoryOperation(ctx context.Context, user int64, 
 				}
 				continue
 			}
-			if errors.Is(e, errConversationForbidden) {
+			if errors.Is(e, errConversationForbidden) || errors.Is(e, errKnowledgeProvider) ||
+				errors.Is(e, errTranslationSession) || errors.Is(e, errTranslationUnavailable) {
 				return nil, e
 			}
 			if e != nil || message.Answer == nil {

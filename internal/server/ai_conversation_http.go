@@ -296,7 +296,17 @@ func aiConversationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Tok
 			return true
 		}
 		var message *conversationMessage
-		message, err = generateKnowledgeConversation(r.Context(), knowledge, actor, id, policy, config, input)
+		ctx := r.Context()
+		if knowledgeDocumentHistoryEnabled() {
+			claims, claimErr := codec.Verify(accessToken(r), auth.Access)
+			sessionStore, ok := repository.(translationSessionStore)
+			if claimErr != nil || claims.UserID != actor || !ok {
+				respondTranslationError(w, r, errTranslationSession)
+				return true
+			}
+			ctx = context.WithValue(ctx, knowledgeDocumentSessionKey{}, knowledgeDocumentSession{sessionStore, claims})
+		}
+		message, err = generateKnowledgeConversation(ctx, knowledge, actor, id, policy, config, input)
 		if err == nil {
 			status := "generated"
 			if message == nil {
@@ -313,6 +323,8 @@ func aiConversationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Tok
 			respond(w, 429, 42901, "AI 请求额度已用完，请稍后重试", nil)
 		case errors.Is(err, errAIQuotaUnavailable):
 			respond(w, 503, 50301, "服务暂不可用，请稍后重试。", nil)
+		case errors.Is(err, errTranslationSession), errors.Is(err, errTranslationUnavailable):
+			respondTranslationError(w, r, err)
 		case operation == "moderation-feedback" && errors.Is(err, errConversationInvalid):
 			respond(w, 400, 40001, "审核反馈参数错误", nil)
 		case operation == "moderation-generate" && errors.Is(err, errConversationInvalid):

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/Cthaat/NekoTribe/backend-go/internal/ai"
@@ -19,7 +20,7 @@ type knowledgeConversationStore interface {
 }
 
 // Store calls finish before inference; no database transaction spans the model request.
-func generateKnowledgeConversationWithTransport(ctx context.Context, store knowledgeConversationStore, user int64, id string, policy moderationPolicy, selection ai.Selection, transport knowledgeTransport, input knowledgeSearchBody) (saved *conversationMessage, runErr error) {
+func generateKnowledgeConversationWithTransport(ctx context.Context, store knowledgeConversationStore, user int64, id string, policy moderationPolicy, selection ai.Selection, transport knowledgeTransport, input knowledgeSearchBody, configs ...RefreshConfig) (saved *conversationMessage, runErr error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -29,6 +30,12 @@ func generateKnowledgeConversationWithTransport(ctx context.Context, store knowl
 	conversation, err := store.readAIConversation(ctx, user, id, policy)
 	if err != nil {
 		return nil, err
+	}
+	if len(configs) > 0 && conversation.KnowledgeScope == knowledgeGroup && conversation.GroupID != nil {
+		ctx, err = prepareKnowledgeDocumentRun(ctx, *conversation.GroupID, selection, configs[0].aiCredential)
+		if err != nil {
+			return nil, err
+		}
 	}
 	messages, err := store.listAIRecentConversationMessages(ctx, user, id, policy)
 	if err != nil {
@@ -55,6 +62,9 @@ func generateKnowledgeConversationWithTransport(ctx context.Context, store knowl
 	for _, message := range messages {
 		if message.SequenceNo <= previous || message.SequenceNo > 9999999999 || (message.Role != "user" && message.Role != "assistant") || message.Content == "" || !utf8.ValidString(message.Content) {
 			return nil, errKnowledgeConversationContext
+		}
+		if currentKnowledgeDocumentRun(ctx) == nil && slices.ContainsFunc(message.KnowledgeDependencies, func(ref knowledgeCandidate) bool { return ref.Kind == knowledgeDocKind }) {
+			return nil, errKnowledgeProvider
 		}
 		previous = message.SequenceNo
 	}
@@ -95,6 +105,21 @@ func generateKnowledgeConversationWithTransport(ctx context.Context, store knowl
 	if err != nil {
 		return nil, err
 	}
+	if run := currentKnowledgeDocumentRun(ctx); run != nil {
+		if err := run.verify(ctx, nil); err != nil {
+			return nil, err
+		}
+		rows, err := evidenceStore.hydrateKnowledgeSources(ctx, user, result.Dependencies)
+		if err != nil {
+			return nil, err
+		}
+		if len(rows) != len(result.Dependencies) || checkKnowledgeRows(result.Dependencies, rows) != nil {
+			return nil, errKnowledgeSourceChanged
+		}
+		if err := run.verify(ctx, nil); err != nil {
+			return nil, err
+		}
+	}
 	return &message, nil
 }
 
@@ -115,5 +140,5 @@ func generateKnowledgeConversation(ctx context.Context, store knowledgeConversat
 	defer transport.CloseIdleConnections()
 	return generateKnowledgeConversationWithTransport(ctx, store, user, id, policy, selection, quotaKnowledgeTransport{
 		knowledgeTransport: transport, limiter: config.AIModelQuotaLimiter, actor: user,
-	}, input)
+	}, input, config)
 }
