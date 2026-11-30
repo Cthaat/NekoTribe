@@ -73,16 +73,36 @@ pub async fn prepare_router(
         .await
         .map_err(|_| SessionStoreError)??;
     crate::webrtc::durable::preflight(&pool).await?;
+    let cleanup = config
+        .native
+        .as_ref()
+        .filter(|_| crate::media::preview::enabled())
+        .map(|native| (native.local_storage.clone(), native.storage_urls.clone()));
     let router = native_router(config, repository, pool.clone(), true)?;
     let sweep = tokio::spawn(async move {
-        if crate::posts::post_revisions::enabled() {
-            tokio::join!(
-                crate::moderation::ban_expiry::run_sweep(pool.clone()),
-                crate::posts::post_revision_lifecycle::sweep(pool)
-            );
-        } else {
-            crate::moderation::ban_expiry::run_sweep(pool).await;
-        }
+        let revisions = async {
+            if crate::posts::post_revisions::enabled() {
+                crate::posts::post_revision_lifecycle::sweep(pool.clone()).await;
+            }
+        };
+        let media = async {
+            if let Some((storage, policy)) = cleanup {
+                let s3 = storage.s3.clone();
+                tokio::join!(
+                    crate::media::delete_outbox::sweep(pool.clone(), storage, policy),
+                    async {
+                        if let Some(s3) = s3 {
+                            crate::media::reconcile::sweep(pool.clone(), s3).await;
+                        }
+                    }
+                );
+            }
+        };
+        tokio::join!(
+            crate::moderation::ban_expiry::run_sweep(pool.clone()),
+            revisions,
+            media,
+        );
     });
     Ok((router, Some(sweep)))
 }
@@ -115,6 +135,10 @@ fn native_router(
     let summary = crate::ai::post_summary::Runtime::from_env(pool.clone());
     let digest = crate::ai::channel_digest::Runtime::from_env(pool.clone());
     let readiness = super::readiness::native_route(pool.clone(), redis.clone());
+    let mut storage = options.local_storage.clone();
+    if let Some(s3) = &mut storage.s3 {
+        s3.bind(pool.clone());
+    }
     let realtime = Arc::new(
         crate::local_presence::LocalPresenceEvents::new(Some(source), Some(publisher))
             .map_err(|_| SessionStoreError)?,
@@ -138,13 +162,12 @@ fn native_router(
         options.cors.clone(), sessions::cors_middleware,
     )))
     .merge(
-        crate::storage::local_http::router(options.local_storage.clone()).layer(
+        crate::storage::local_http::router(storage.clone()).layer(
             axum_middleware::from_fn_with_state(options.cors.clone(), sessions::cors_middleware),
         ),
     )
     .layer(axum::Extension(pool.clone()))
-    .layer(axum::Extension(options.local_storage.clone()))
-    .layer(axum::Extension(pool.clone()))
+    .layer(axum::Extension(storage))
     .layer(axum::Extension(crate::auth::otp_send_limit::OtpSendLimit(otp_limiter.clone())))
     .layer(axum::Extension(crate::auth::otp_attempt_limit::OtpAttemptLimit(otp_limiter)))
     .layer(axum::Extension(admission))
