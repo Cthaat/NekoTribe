@@ -95,8 +95,8 @@ func (s OracleSessions) knowledgeStoreForConversation(access conversationInput) 
 }
 
 func (s restrictedKnowledgeStore) discoverKnowledgeSources(ctx context.Context, viewer int64, query string, limit int) ([]knowledgeSource, error) {
-	if currentKnowledgeDocumentRun(ctx) != nil {
-		return s.discoverLexicalKnowledgeSources(ctx, viewer, query, limit)
+	if run := currentKnowledgeDocumentRun(ctx); run != nil {
+		return s.discoverApprovedGroupKnowledge(ctx, viewer, query, limit, run)
 	}
 	if address := os.Getenv("AI_KNOWLEDGE_INDEX_URL"); s.access.KnowledgeScope == knowledgeGroup && address != "" {
 		if err := requireKnowledgeGroupMember(ctx, s.db, viewer, s.access.GroupID); err != nil {
@@ -110,6 +110,80 @@ func (s restrictedKnowledgeStore) discoverKnowledgeSources(ctx context.Context, 
 	return s.discoverLexicalKnowledgeSources(ctx, viewer, query, limit)
 }
 
+func (s restrictedKnowledgeStore) discoverApprovedGroupKnowledge(ctx context.Context, viewer int64, query string, limit int, run *knowledgeDocumentRun) ([]knowledgeSource, error) {
+	lexical, err := s.discoverLexicalKnowledgeSources(ctx, viewer, query, limit)
+	if err != nil || !run.indexed || !run.allows(knowledgeDocKind) {
+		return lexical, err
+	}
+	address := os.Getenv("AI_KNOWLEDGE_INDEX_URL")
+	if address == "" {
+		return lexical, nil
+	}
+	if err := s.verifyGroupIndexLookup(ctx, viewer, run); err != nil {
+		return nil, err
+	}
+	indexed, err := requestIndexedKnowledge(ctx, viewer, address, query, min(10, limit), s.access.GroupID, true)
+	if err != nil || len(indexed) == 0 {
+		if err := s.verifyGroupIndexLookup(ctx, viewer, run); err != nil {
+			return nil, err
+		}
+		return lexical, nil
+	}
+	refs := knowledgeCandidates(indexed)
+	current, err := s.hydrateKnowledgeSources(ctx, viewer, refs)
+	if err != nil {
+		return nil, err
+	}
+	if checkKnowledgeRows(refs, current) != nil {
+		return nil, errKnowledgeSourceChanged
+	}
+	hydrated := make(map[knowledgeCandidate]knowledgeSource, len(current))
+	for _, row := range current {
+		hydrated[row.reference()] = row
+	}
+	result := make([]knowledgeSource, 0, limit)
+	seen := make(map[string]bool, limit)
+	for _, hit := range indexed {
+		row, ok := hydrated[hit.reference()]
+		if ok && (hit.Chunk == nil || indexedKnowledgeChunk(row.Content, *hit.Chunk) != nil) {
+			result = append(result, hit)
+			seen[knowledgeKey(hit.Kind, hit.ID)] = true
+		}
+	}
+	for _, row := range lexical {
+		if len(result) == limit {
+			break
+		}
+		if !seen[knowledgeKey(row.Kind, row.ID)] {
+			result = append(result, row)
+		}
+	}
+	return result, nil
+}
+
+// The service owns its pre-rank predicate and embedding approval. The app
+// proves that this viewer may search this exact group before sending a query.
+func (s restrictedKnowledgeStore) verifyGroupIndexLookup(ctx context.Context, viewer int64, run *knowledgeDocumentRun) error {
+	if s.access.KnowledgeScope != knowledgeGroup || s.access.GroupID == nil || *s.access.GroupID != run.group {
+		return errConversationForbidden
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return errKnowledgeProvider
+	}
+	defer tx.Rollback()
+	if err := requireKnowledgeGroupMember(ctx, tx, viewer, s.access.GroupID); err != nil {
+		return err
+	}
+	if err := run.verify(ctx, tx); err != nil {
+		return err
+	}
+	if tx.Commit() != nil {
+		return errKnowledgeProvider
+	}
+	return nil
+}
+
 func (s restrictedKnowledgeStore) discoverLexicalKnowledgeSources(ctx context.Context, viewer int64, query string, limit int) ([]knowledgeSource, error) {
 	reader := scopedKnowledgeReader{conn: s.db, access: s.access}
 	if s.access.KnowledgeScope == knowledgeGroup {
@@ -117,7 +191,10 @@ func (s restrictedKnowledgeStore) discoverLexicalKnowledgeSources(ctx context.Co
 			return nil, err
 		}
 		kinds := []string{"group_post", "group_comment"}
-		if run := currentKnowledgeDocumentRun(ctx); run != nil && run.group == *s.access.GroupID {
+		if run := currentKnowledgeDocumentRun(ctx); run != nil {
+			if run.group != *s.access.GroupID {
+				return nil, errConversationForbidden
+			}
 			tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 			if err != nil {
 				return nil, errKnowledgeProvider
@@ -126,14 +203,15 @@ func (s restrictedKnowledgeStore) discoverLexicalKnowledgeSources(ctx context.Co
 			if err := requireKnowledgeGroupMember(ctx, tx, viewer, s.access.GroupID); err != nil {
 				return nil, err
 			}
-			if readyKnowledgeDocsSchema(ctx, tx) != nil {
+			if run.allows(knowledgeDocKind) && readyKnowledgeDocsSchema(ctx, tx) != nil {
 				return nil, errKnowledgeProvider
 			}
 			if err := run.verify(ctx, tx); err != nil {
 				return nil, err
 			}
 			reader.conn = tx
-			kinds = append(kinds, knowledgeDocKind)
+			kinds = slices.DeleteFunc(append(kinds, knowledgeDocKind), func(kind string) bool { return !run.allows(kind) })
+			return discoverKnowledgeByKinds(ctx, reader, viewer, query, limit, kinds)
 		}
 		return discoverKnowledgeByKinds(ctx, reader, viewer, query, limit, kinds)
 	}
@@ -141,7 +219,8 @@ func (s restrictedKnowledgeStore) discoverLexicalKnowledgeSources(ctx context.Co
 }
 
 func (s restrictedKnowledgeStore) hydrateKnowledgeSources(ctx context.Context, viewer int64, candidates []knowledgeCandidate) ([]knowledgeSource, error) {
-	if s.access.KnowledgeScope == knowledgeGroup && slices.ContainsFunc(candidates, func(c knowledgeCandidate) bool { return c.Kind == knowledgeDocKind }) {
+	if s.access.KnowledgeScope == knowledgeGroup && (currentKnowledgeDocumentRun(ctx) != nil ||
+		slices.ContainsFunc(candidates, func(c knowledgeCandidate) bool { return c.Kind == knowledgeDocKind })) {
 		tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 		if err != nil {
 			return nil, errKnowledgeProvider
@@ -180,7 +259,7 @@ func (r scopedKnowledgeReader) sourceQuery(kind string, search bool) string {
 
 func (r scopedKnowledgeReader) get(ctx context.Context, viewer int64, candidate knowledgeCandidate) (knowledgeSource, bool, error) {
 	if candidate.Kind == knowledgeDocKind {
-		if r.access.KnowledgeScope != knowledgeGroup || r.access.GroupID == nil || candidate.GroupID != *r.access.GroupID || !knowledgeDocumentHistoryEnabled() {
+		if r.access.KnowledgeScope != knowledgeGroup || r.access.GroupID == nil || candidate.GroupID != *r.access.GroupID || !knowledgeDocumentHistoryEnabled(ctx) {
 			return knowledgeSource{}, false, nil
 		}
 		rows, err := readKnowledgeDocuments(ctx, r.conn, viewer, candidate.GroupID, " AND d.doc_id=:doc_id AND d.revision=:revision",
@@ -244,22 +323,25 @@ func hydrateConversationKnowledge(ctx context.Context, db interface {
 		if err := requireKnowledgeGroupMember(ctx, db, viewer, access.GroupID); err != nil {
 			return nil, err
 		}
+		if run := currentKnowledgeDocumentRun(ctx); run != nil {
+			tx, ok := db.(*sql.Tx)
+			if !ok || access.GroupID == nil || *access.GroupID != run.group {
+				return nil, errKnowledgeProvider
+			}
+			if err := run.verify(ctx, tx); err != nil {
+				return nil, err
+			}
+			if slices.ContainsFunc(refs, func(c knowledgeCandidate) bool { return !run.allows(c.Kind) }) {
+				return nil, errKnowledgeSourceChanged
+			}
+		}
 		if slices.ContainsFunc(refs, func(c knowledgeCandidate) bool { return c.Kind == knowledgeDocKind }) {
-			if !knowledgeDocumentHistoryEnabled() {
+			if !knowledgeDocumentHistoryEnabled(ctx) {
 				return nil, errKnowledgeSourceChanged
 			}
 			q, ok := db.(schemaQueryer)
 			if !ok || readyKnowledgeDocsSchema(ctx, q) != nil {
 				return nil, errKnowledgeProvider
-			}
-			if run := currentKnowledgeDocumentRun(ctx); run != nil {
-				tx, ok := db.(*sql.Tx)
-				if !ok || access.GroupID == nil || *access.GroupID != run.group {
-					return nil, errKnowledgeProvider
-				}
-				if err := run.verify(ctx, tx); err != nil {
-					return nil, err
-				}
 			}
 		}
 	}

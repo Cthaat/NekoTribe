@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -21,6 +22,8 @@ import (
 
 const knowledgeDocKind = "group_knowledge_doc"
 const knowledgeDocCapability = "group-knowledge-doc-v1"
+const knowledgeDocCapabilityHeader = "X-Neko-Knowledge-Capability"
+const knowledgeDocCategory = "group-knowledge-document"
 
 type knowledgeDocReference struct {
 	Kind     string `json:"kind"`
@@ -115,6 +118,7 @@ type knowledgeDocumentApproval struct {
 	Generation string       `json:"approval_generation"`
 	Purpose    string       `json:"purpose"`
 	Category   string       `json:"data_category"`
+	Categories []string     `json:"data_categories"`
 	Groups     []int64      `json:"group_ids"`
 	Model      ai.Selection `json:"selection"`
 }
@@ -125,6 +129,7 @@ type knowledgeDocumentRun struct {
 	credential  func(string) (string, error)
 	selectedKey string
 	group       int64
+	indexed     bool
 }
 
 type knowledgeDocumentRunKey struct{}
@@ -140,21 +145,46 @@ func currentKnowledgeDocumentRun(ctx context.Context) *knowledgeDocumentRun {
 	return run
 }
 
-func knowledgeDocumentHistoryEnabled() bool {
-	return os.Getenv("AI_B23_KNOWLEDGE_DOC_HISTORY_COMPATIBLE") == knowledgeDocCapability
+func knowledgeDocumentRequestEnabled(r *http.Request) bool {
+	return slices.Equal(r.Header.Values(knowledgeDocCapabilityHeader), []string{knowledgeDocCapability}) &&
+		(os.Getenv("AI_B23_KNOWLEDGE_DOC_HISTORY_COMPATIBLE") == knowledgeDocCapability ||
+			os.Getenv("AI_B23_KNOWLEDGE_DOC_RETRIEVAL") != "")
+}
+
+func knowledgeDocumentHistoryEnabled(ctx context.Context) bool {
+	_, ok := ctx.Value(knowledgeDocumentSessionKey{}).(knowledgeDocumentSession)
+	return ok && os.Getenv("AI_B23_KNOWLEDGE_DOC_HISTORY_COMPATIBLE") == knowledgeDocCapability
+}
+
+func (run *knowledgeDocumentRun) allows(kind string) bool {
+	switch kind {
+	case knowledgeDocKind:
+		return slices.Contains(run.approved.Categories, knowledgeDocCategory)
+	case "group_post":
+		return slices.Contains(run.approved.Categories, "group-post")
+	case "group_comment":
+		return slices.Contains(run.approved.Categories, "group-comment")
+	default:
+		return false
+	}
 }
 
 func prepareKnowledgeDocumentRun(ctx context.Context, group int64, selection ai.Selection, credential func(string) (string, error)) (context.Context, error) {
-	if !knowledgeDocumentHistoryEnabled() || os.Getenv("AI_B23_KNOWLEDGE_DOC_RETRIEVAL") != "same-group-oracle" {
+	mode := os.Getenv("AI_B23_KNOWLEDGE_DOC_RETRIEVAL")
+	_, optedIn := ctx.Value(knowledgeDocumentSessionKey{}).(knowledgeDocumentSession)
+	if !optedIn || mode == "" {
 		return ctx, nil
+	}
+	if !knowledgeDocumentHistoryEnabled(ctx) || (mode != "same-group-oracle" && mode != "same-group-index") || !validKnowledgeID(group) {
+		return ctx, errKnowledgeProvider
 	}
 	path := os.Getenv("AI_B23_KNOWLEDGE_DOC_GENERATION_APPROVAL_FILE")
 	current := func() (knowledgeDocumentApproval, error) { return readKnowledgeDocumentApproval(path) }
 	approved, err := current()
 	if err != nil || !reflect.DeepEqual(approved.Model, selection) || !slices.Contains(approved.Groups, group) {
-		return ctx, nil
+		return ctx, errKnowledgeProvider
 	}
-	run := &knowledgeDocumentRun{approved: approved, current: current, credential: credential, group: group}
+	run := &knowledgeDocumentRun{approved: approved, current: current, credential: credential, group: group, indexed: mode == "same-group-index"}
 	if selection.APIKeyEnv != nil {
 		if credential == nil {
 			return ctx, errKnowledgeProvider
@@ -182,12 +212,24 @@ func readKnowledgeDocumentApproval(path string) (knowledgeDocumentApproval, erro
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&approved) != nil || !translationDeploymentID.MatchString(approved.Binding) ||
 		!translationDeploymentID.MatchString(approved.Generation) || approved.Purpose != "knowledge_answer" ||
-		approved.Category != "group-knowledge-document" || len(approved.Groups) == 0 || len(approved.Groups) > 256 {
+		len(approved.Groups) == 0 || len(approved.Groups) > 256 {
 		return approved, errKnowledgeProvider
+	}
+	if approved.Category == knowledgeDocCategory && approved.Categories == nil {
+		approved.Categories = []string{knowledgeDocCategory}
+	} else if approved.Category != "" || len(approved.Categories) == 0 || len(approved.Categories) > 3 {
+		return approved, errKnowledgeProvider
+	}
+	slices.Sort(approved.Categories)
+	for i, category := range approved.Categories {
+		if (category != knowledgeDocCategory && category != "group-post" && category != "group-comment") ||
+			i > 0 && category == approved.Categories[i-1] {
+			return approved, errKnowledgeProvider
+		}
 	}
 	slices.Sort(approved.Groups)
 	for i, id := range approved.Groups {
-		if id <= 0 || id > maxKnowledgeGroupID || i > 0 && id == approved.Groups[i-1] {
+		if !validKnowledgeID(id) || i > 0 && id == approved.Groups[i-1] {
 			return approved, errKnowledgeProvider
 		}
 	}
