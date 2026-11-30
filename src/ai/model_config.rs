@@ -343,6 +343,20 @@ impl ModelRouter {
             .bindings
             .model_id(role)
             .ok_or(ModelConfigError("UNKNOWN_ROLE"))?;
+        Self::select_profile(&config, role, id, required)
+    }
+
+    pub(super) fn select_translation(&self, profile: &str) -> Result<SelectionSnapshot, ModelConfigError> {
+        let config = self.configuration.read().map_err(|_| INVALID)?;
+        Self::select_profile(&config, "translation", profile, &[])
+    }
+
+    fn select_profile(
+        config: &Configuration,
+        role: &str,
+        id: &str,
+        required: &[&str],
+    ) -> Result<SelectionSnapshot, ModelConfigError> {
         let mut seen = HashSet::new();
         if !required
             .iter()
