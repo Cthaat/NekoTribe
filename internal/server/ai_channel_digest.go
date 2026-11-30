@@ -137,13 +137,13 @@ func runChannelDigest(ctx context.Context, store channelDigestStore, c RefreshCo
 	}
 
 	audit.stage = "evidence"
-	evidence, err := store.readChannelDigestEvidence(ctx, claims, id, query, c.chatThread, approved, nil)
+	evidence, err := store.readChannelDigestEvidence(ctx, claims, id, query, c.chatThread, approved, checkApproval, nil)
 	if err != nil {
 		return result, err
 	}
 	verifyDelivery := func() error {
 		audit.stage = "evidence"
-		if _, err := store.readChannelDigestEvidence(ctx, claims, id, query, c.chatThread, approved, &evidence); err != nil {
+		if _, err := store.readChannelDigestEvidence(ctx, claims, id, query, c.chatThread, approved, checkApproval, &evidence); err != nil {
 			return err
 		}
 		if err := checkApproval(); err != nil {

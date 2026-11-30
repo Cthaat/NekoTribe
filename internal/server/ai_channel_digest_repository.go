@@ -18,7 +18,8 @@ TO_CHAR(gm.joined_at,'` + chatThreadOracleTimestamp + `') ` + chatChannelReadSco
 
 const channelDigestTimeSQL = `TO_CHAR(m.thread_utc,'` + chatThreadOracleTimestamp + `')`
 const channelDigestProjectionSQL = `SELECT m.message_id,m.thread_root_id,` + channelDigestTimeSQL +
-	` AS created_utc,m.content FROM visible m`
+	` AS created_utc,TO_CHAR(m.updated_at,'` + chatThreadOracleTimestamp +
+	`'),TO_CHAR(m.edited_at,'` + chatThreadOracleTimestamp + `'),m.content FROM visible m`
 const channelDigestOrderSQL = ` ORDER BY created_utc DESC,message_id DESC`
 
 type channelDigestRequest struct {
@@ -30,6 +31,8 @@ type channelDigestDependency struct {
 	summaryDependency
 	root      sql.NullInt64
 	createdAt string
+	updatedAt string
+	editedAt  sql.NullString
 }
 
 type channelDigestEvidence struct {
@@ -42,10 +45,10 @@ type channelDigestEvidence struct {
 
 type channelDigestStore interface {
 	translationSessionStore
-	readChannelDigestEvidence(context.Context, auth.Claims, int64, channelDigestRequest, chatThreadConfig, summaryApproval, *channelDigestEvidence) (channelDigestEvidence, error)
+	readChannelDigestEvidence(context.Context, auth.Claims, int64, channelDigestRequest, chatThreadConfig, summaryApproval, func() error, *channelDigestEvidence) (channelDigestEvidence, error)
 }
 
-func (s OracleSessions) readChannelDigestEvidence(ctx context.Context, claims auth.Claims, channel int64, query channelDigestRequest, cfg chatThreadConfig, approval summaryApproval, prior *channelDigestEvidence) (channelDigestEvidence, error) {
+func (s OracleSessions) readChannelDigestEvidence(ctx context.Context, claims auth.Claims, channel int64, query channelDigestRequest, cfg chatThreadConfig, approval summaryApproval, checkApproval func() error, prior *channelDigestEvidence) (channelDigestEvidence, error) {
 	var evidence channelDigestEvidence
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -70,6 +73,11 @@ func (s OracleSessions) readChannelDigestEvidence(ctx context.Context, claims au
 	if err != nil || !validChatReadCursorTime(evidence.joinedAt) || readyChatThread(ctx, tx, cfg) != nil ||
 		approval.Purpose != channelDigestOperation || !slices.Contains(approval.GroupIDs, evidence.group) {
 		return evidence, errTranslationUnavailable
+	}
+	// The connection and authorization reads can wait independently of the
+	// HTTP handler. Obtain fresh approval before reading a message body.
+	if err := checkApproval(); err != nil {
+		return evidence, err
 	}
 
 	binds := []any{channelBind, sql.Named("group_id", evidence.group), sql.Named("viewer_id", claims.UserID),
@@ -159,12 +167,13 @@ func readChannelDigestMessages(ctx context.Context, tx *sql.Tx, statement string
 	for rows.Next() {
 		var row channelDigestDependency
 		var content sql.NullString
-		if err := rows.Scan(&row.source.ID, &row.root, &row.createdAt, &content); err != nil {
+		if err := rows.Scan(&row.source.ID, &row.root, &row.createdAt, &row.updatedAt, &row.editedAt, &content); err != nil {
 			return nil, err
 		}
 		text := content.String // n_chat_messages.content is VARCHAR2(4000), read one complete row at a time.
 		budget -= len(text)
 		if len(result) >= 50 || row.source.ID < 1 || row.source.ID > summaryMaxID || !validChatReadCursorTime(row.createdAt) ||
+			!validChatReadCursorTime(row.updatedAt) || row.editedAt.Valid && !validChatReadCursorTime(row.editedAt.String) ||
 			len(text) > 65536 || budget < 0 || !utf8.ValidString(text) {
 			return nil, errTranslationUnavailable
 		}
