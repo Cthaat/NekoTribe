@@ -64,6 +64,10 @@ impl Visibility {
         self.installed
     }
 
+    pub(crate) fn grant_proven(&self) -> bool {
+        self.delta.is_some()
+    }
+
     fn readable(&self, alias: &str) -> String {
         if self.delta.is_none() {
             return "1=0".into();
@@ -189,7 +193,7 @@ pub(crate) fn candidate_enabled() -> bool {
     .any(|key| std::env::var(key).as_deref() == Ok("1"))
 }
 
-pub(crate) fn grant_delta() -> Option<i64> {
+fn grant_delta() -> Option<i64> {
     if !effective_join_verified() {
         return None;
     }
