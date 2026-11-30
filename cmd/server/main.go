@@ -167,6 +167,10 @@ func run() (err error) {
 		defer close(revisionsSweeperDone)
 		repo.RunPostRevisionSweep(ctx, config.Refresh)
 	}()
+	multipartSweepDone := make(chan struct{})
+	mediaDeleteSweepDone := make(chan struct{})
+	go func() { defer close(mediaDeleteSweepDone); repo.RunMediaDeleteSweep(ctx, config.Refresh) }()
+	go func() { defer close(multipartSweepDone); repo.RunMultipartSweep(ctx, config.Refresh) }()
 	go func() {
 		defer close(sweeperDone)
 		repo.RunBanExpiry(ctx)
@@ -181,6 +185,8 @@ func run() (err error) {
 		<-draftSweeperDone
 		<-callHistoryDone
 		<-revisionsSweeperDone
+		<-multipartSweepDone
+		<-mediaDeleteSweepDone
 	}()
 	handler := server.NewHandlerWithConfig(codec, repo, config.Cors, config.Refresh)
 	handler = server.WithReadiness(handler, config.Cors, db.PingContext, redisEvents.Ping)

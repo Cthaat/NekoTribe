@@ -361,6 +361,10 @@ func schemaOwnerMatches(ctx context.Context, q schemaQueryer) bool {
 }
 
 func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaCatalog, feature string) error {
+	outboxOnly := feature == "media-delete-outbox"
+	if outboxOnly {
+		feature = "media-multipart"
+	}
 	valid := feature == "two-factor" && catalog.ID == "AUTH-2FA-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 9 || feature == "media" && catalog.ID == "MEDIA-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1 || feature == "user-settings" && catalog.ID == "USER-SETTINGS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 5 || feature == "ai-conversations" && catalog.ID == "AI-CONVERSATION-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 6 || feature == "ai-skills" && catalog.ID == "AI-SKILL-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1
 	valid = valid || feature == "ai-user-provider" && catalog.ID == "AI-USER-PROVIDER-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1
 	valid = valid || feature == "direct-message-extras" && catalog.ID == "DIRECT-MESSAGE-EXTRAS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
@@ -374,7 +378,11 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 	valid = valid || feature == "call-history" && catalog.ID == "CALL-HISTORY-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 6
 	valid = valid || feature == "bookmark-collections" && catalog.ID == "BOOKMARK-COLLECTIONS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 5
 	valid = valid || feature == "post-revisions" && catalog.ID == "POST-REVISIONS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
+	valid = valid || feature == "media-multipart" && catalog.ID == "MEDIA-MULTIPART-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 6
 	revision := 1
+	if feature == "media-multipart" {
+		revision = 2
+	}
 	if feature == "ai-conversations" {
 		revision = 4
 	}
@@ -395,6 +403,9 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 		return errSessionStore
 	}
 	for _, step := range catalog.Feature.Steps {
+		if outboxOnly && step.Table != "N_MEDIA_DELETE_OUTBOX" && step.Table != "N_MEDIA_ASSETS" {
+			continue
+		}
 		if checkLegacySchemaStep(ctx, q, step) != nil {
 			return errSessionStore
 		}
@@ -419,6 +430,11 @@ func validateLegacySchemaLedger(ctx context.Context, q schemaQueryer, catalog sc
 			id := schemaText(record["STEP_ID"])
 			checksum := schemaText(record["CHECKSUM"])
 			expected, known := catalog.MigrationChecksums[id]
+			if !known {
+				if cfg, ok := ctx.Value(mediaDraftContext{}).(LocalStorageConfig); ok && cfg.mediaCatalog != nil {
+					expected, known = cfg.mediaCatalog.MigrationChecksums[id]
+				}
+			}
 			if known && expected != checksum || !known && !matchingBookmarkStep(ctx, id, checksum) {
 				return errSessionStore
 			}

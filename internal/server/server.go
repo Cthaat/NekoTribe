@@ -69,6 +69,9 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 		if refresh.postRevisions.enabled || refresh.postRevisions.catalog != nil {
 			r = r.WithContext(context.WithValue(r.Context(), postRevisionsContext{}, refresh.postRevisions))
 		}
+		if refresh.LocalStorage.mediaDraft {
+			r = r.WithContext(context.WithValue(r.Context(), mediaDraftContext{}, refresh.LocalStorage))
+		}
 		privateMediaID, privateMedia := privateMediaContentSegment(r.URL.EscapedPath())
 		if privateMedia {
 			w.Header().Set("Cache-Control", "private, no-store")
@@ -113,7 +116,7 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			w.Header().Set("Cache-Control", "private, no-store")
 		}
 		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.HasPrefix(r.URL.Path, "/storage/") {
-			serveLocalStorage(w, r, refresh.LocalStorage)
+			serveLocalStorageWithRepo(w, r, refresh.LocalStorage, repository)
 			return
 		}
 		if retiredStorageRoute(w, r) {
@@ -185,6 +188,14 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 		}
 		if r.URL.EscapedPath() == "/api/v2/auth/registration" && r.Method == http.MethodPost {
 			register(w, r, repository, refresh)
+			return
+		}
+		if refresh.LocalStorage.mediaDraft && r.Method == http.MethodPost && r.URL.EscapedPath() == "/api/v2/media/uploads/init" {
+			initMultipart(w, r, codec, repository, refresh)
+			return
+		}
+		if id, ok := completeUploadID(r.URL.EscapedPath()); ok && refresh.LocalStorage.mediaDraft && r.Method == http.MethodPost {
+			completeMultipart(w, r, codec, repository, refresh, id)
 			return
 		}
 		if privateUpload := r.URL.EscapedPath() == "/api/v2/media/private"; privateUpload ||
