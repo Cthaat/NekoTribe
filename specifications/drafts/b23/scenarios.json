@@ -1,0 +1,286 @@
+{
+  "revision": 2,
+  "status": "draft",
+  "stacks": [
+    "nuxt",
+    "go",
+    "rust"
+  ],
+  "cases": [
+    {
+      "id": "post-summary-root-and-comments",
+      "surface": "post-summary",
+      "scope": "each",
+      "fixture": "Visible post, visible and blocked/deleted comments, identical timestamps and distinct IDs.",
+      "expect": [
+        "Root visible before the provider call",
+        "Apply comment ACL before bounded ordered sampling",
+        "Only sampled live IDs appear in server references",
+        "Zero view-counter increments",
+        "Tied comments sort by created_at DESC then comment_id DESC",
+        "Exact complete-code-point UTF-8 prefixes",
+        "Root plus 20 independently verified sources",
+        "Markdown and rich DTO fields absent"
+      ]
+    },
+    {
+      "id": "post-summary-unavailable-root",
+      "surface": "post-summary",
+      "scope": "each",
+      "fixture": "Absent, soft-deleted, blocked and private invisible post IDs.",
+      "expect": [
+        "Identical 40401 wire shape",
+        "Zero provider calls and inference quota reservations",
+        "Authority/query failure produces 50301 rather than the proved 40401"
+      ]
+    },
+    {
+      "id": "post-summary-json-sse",
+      "surface": "post-summary",
+      "scope": "each",
+      "fixture": "Same immutable synthetic source and fixed loopback builder, then remove access before final SSE delivery.",
+      "expect": [
+        "JSON and SSE done carry the same result shape",
+        "No content in progress frames",
+        "Revocation before final proof produces failed at most once with no content",
+        "Cancellation stops later dependent work",
+        "q=0.0 selects JSON",
+        "Before headers the rejection is HTTP; after heartbeat only one sanitized failed",
+        "Fence cancellation at all dispatch phases"
+      ]
+    },
+    {
+      "id": "post-summary-changed-dependency",
+      "surface": "post-summary",
+      "scope": "each",
+      "fixture": "Edit or delete a sampled comment while inference is waiting.",
+      "expect": [
+        "No stale answer or leaked source metadata",
+        "The consumed quota remains counted",
+        "No generated conversation history write",
+        "Currently visible but edited dependency returns 40901",
+        "Proved lost access returns 40401",
+        "Invalid evidence facility returns 50301"
+      ]
+    },
+    {
+      "id": "channel-digest-current-grant",
+      "surface": "channel-digest",
+      "scope": "each",
+      "fixture": "Pending approval, first grant, revoke/regrant, private-channel role loss, block and hidden root.",
+      "expect": [
+        "Only messages inside the currently proved scope reach inference",
+        "Private-channel and hidden-root bytes stay out of output and references",
+        "Legacy channel GET behavior is unchanged"
+      ]
+    },
+    {
+      "id": "channel-digest-window-and-limit",
+      "surface": "channel-digest",
+      "scope": "each",
+      "fixture": "Same-timestamp rows, visible and cross-channel boundary IDs, and over-limit input.",
+      "expect": [
+        "Stable exclusive boundary and bounded provider window",
+        "Indistinguishable 40401 for foreign and missing boundary",
+        "No mark-read or outbox write",
+        "Resolve before_message_id to visible (FF6 UTC, ID) and use one exclusive snapshot",
+        "Digest sends only body, no quoted text, authors or attachments"
+      ]
+    },
+    {
+      "id": "channel-digest-unproved-or-revoked",
+      "surface": "channel-digest",
+      "scope": "each",
+      "fixture": "Unproved grant time or source clock, and a separate membership revocation during inference.",
+      "expect": [
+        "Unproved time returns 50301 before inference",
+        "No output after observed revocation",
+        "Old channel list remains available according to its existing contract"
+      ]
+    },
+    {
+      "id": "translate-language-and-bytes",
+      "surface": "translation",
+      "scope": "each",
+      "fixture": "Allowed target, auto-detection, multibyte exact/beyond limit, unknown tags and invalid Unicode.",
+      "expect": [
+        "Consistent validation before cache/provider",
+        "Only explicit request text enters translation",
+        "Allowed output and normalized target have stable wire shape"
+      ]
+    },
+    {
+      "id": "translate-actor-model-and-ttl",
+      "surface": "translation",
+      "scope": "ordered",
+      "fixture": "Two actors and providers, repeated exact input, different target and provider revisions, cache TTL elapsed.",
+      "expect": [
+        "Same authorized actor/model identity can deduplicate across stacks",
+        "Other actors, languages or revisions never reuse the result",
+        "Expired or cancelled entries cannot hit",
+        "Cache hit performs no inference reservation and still observes outer rate limit",
+        "Prove two golden HMACs, omitted language marker and retained original whitespace",
+        "Delete/recreate provider at same account revision still misses",
+        "SET NX EX 120 means later hits do not extend TTL"
+      ]
+    },
+    {
+      "id": "translate-cache-unavailable",
+      "surface": "translation",
+      "scope": "each",
+      "fixture": "Cache failure while shared quota is healthy, and a separate quota Redis failure.",
+      "expect": [
+        "Healthy quota permits the ordinary miss path",
+        "Unproved reservation returns 50301 and zero provider calls",
+        "No text in logs or exposed cache keys",
+        "New outer admission storage outage returns 50301 even for a previously cacheable value"
+      ]
+    },
+    {
+      "id": "ai-provider-authority",
+      "surface": "shared",
+      "scope": "each",
+      "fixture": "Unapproved external provider for restricted source, approved isolated provider, and untrusted instruction-like content.",
+      "expect": [
+        "No restricted data reaches an unapproved provider or indexer",
+        "No implicit model fallback",
+        "No authority, additional data access or tool use follows source instructions",
+        "Item 27 e563: member-provided key alone cannot authorize egress; verify zero network calls to that provider and unauthorized group embedder",
+        "Authorized data-scope match permits approved provider only"
+      ]
+    },
+    {
+      "id": "ai-quota-atomic-parity",
+      "surface": "shared",
+      "scope": "ordered",
+      "fixture": "Same isolated Redis DB, service and actor capacities, parallel old and new AI requests.",
+      "expect": [
+        "One reservation per real new inference",
+        "Old drafting costs remain unchanged",
+        "Concurrent limit obeys shared counters",
+        "42901 has all four headers and rejected attempts do not use provider",
+        "Outer and inner rejections independently prove RateLimit headers from the outer admission, Retry-After from the rejecting Redis bucket",
+        "Lost reservation reply gets no automatic retry or provider call"
+      ]
+    },
+    {
+      "id": "ai-audit-cancel-error",
+      "surface": "shared",
+      "scope": "each",
+      "fixture": "Model error, content withdrawal, client cancellation, configuration mismatch and one successful generation.",
+      "expect": [
+        "One eligible ai.run summary per run",
+        "Stable reviewed operation and stage",
+        "No raw provider body, prompts, credentials, account or group IDs",
+        "Existing audit consumers retain prior fields",
+        "Metric allowlist accepts three new operation names",
+        "Old log shape plus zero skill and tool fields",
+        "General HTTP logs contain a route template only"
+      ]
+    },
+    {
+      "id": "knowledge-doc-owner-crud",
+      "surface": "knowledge-docs",
+      "scope": "each",
+      "fixture": "Current owner, ordinary member, administrator who is not owner, outsider and another group document.",
+      "expect": [
+        "Owner-only management follows current authority",
+        "Cross-group document IDs are indistinguishable from missing",
+        "Bounded pure-text validation before DML",
+        "Stable paginated owner list",
+        "Member is denied the management GET even after warming cache under former owner",
+        "No HTTP response cache or Oracle query cache"
+      ]
+    },
+    {
+      "id": "knowledge-doc-transfer-and-cas",
+      "surface": "knowledge-docs",
+      "scope": "ordered",
+      "fixture": "Two writes with the same version and an independently committed ownership transfer.",
+      "expect": [
+        "Only one successful write per version",
+        "Stale version gets 40901",
+        "Prior owner cannot commit after effective transfer",
+        "New owner sees an intact current version",
+        "Prove both ownership lock orders and both PATCH/PATCH and PATCH/DELETE",
+        "Authorization before revision",
+        "No duplicate ID or sequence reuse"
+      ]
+    },
+    {
+      "id": "knowledge-doc-search-scope-and-label",
+      "surface": "knowledge-docs",
+      "scope": "each",
+      "fixture": "Two groups with same query, platform terms, one private group document and a departed member.",
+      "expect": [
+        "Current same-group member can receive selected document reference",
+        "Zero candidates or references for public/personal/other-group/old unsupported readers",
+        "Source label cannot impersonate published platform terms",
+        "Departed member receives no document",
+        "Item 27 e563: active member may retrieve and cite via current same-group Q&A only",
+        "No direct full-text browsing, cross-group sharing or publication"
+      ]
+    },
+    {
+      "id": "knowledge-doc-index-stale-and-fallback",
+      "surface": "knowledge-docs",
+      "scope": "ordered",
+      "fixture": "Stale candidate after edit/removal with index lag, index down, and a retained scoped answer.",
+      "expect": [
+        "Live Oracle rejects stale/deleted candidates",
+        "Fallback remains within exact group and authorization",
+        "Existing answer dependencies hide inaccessible history",
+        "CRUD commit receipt stays distinct from index readiness",
+        "Old capability filters new kind before ranking",
+        "A-to-B-to-A keeps old dependency versions invalid and rejects wrong-group candidate with the same doc ID"
+      ]
+    },
+    {
+      "id": "knowledge-doc-rolling-compatibility",
+      "surface": "rollout",
+      "scope": "each",
+      "fixture": "Unmigrated, partial, drifted and fully migrated catalogs; old index/client capability and old official routes.",
+      "expect": [
+        "Default official 225 operations remain available",
+        "Only enabled candidate registers eight draft operations",
+        "Incomplete physical/catalog states do not write",
+        "Old clients do not receive new candidate types",
+        "No request-side DDL",
+        "Old unupgraded image actually rejects a new applied ID",
+        "Compatible image with feature off retains 225 routes",
+        "233 only when enabled and assembled"
+      ]
+    },
+    {
+      "id": "knowledge-doc-migration-readiness",
+      "surface": "rollout",
+      "scope": "joint",
+      "fixture": "Oracle 19c and 23 Free, original ledger plus enabled combinations, group and document deletion.",
+      "expect": [
+        "Historic checksums remain identical",
+        "Unknown ledger and wrong physical schema fail closed",
+        "Second explicit administrator migration applies zero steps",
+        "Old group deletion and membership contracts stay safe",
+        "Soft dissolution suppresses CRUD, live hydration and history immediately",
+        "Hard group deletion cascades",
+        "Sequence readiness does not advance the sequence",
+        "Equal old and new compatible readers do not weaken checksum checks"
+      ]
+    },
+    {
+      "id": "ai-loopback-without-public-network",
+      "surface": "rollout",
+      "scope": "each",
+      "fixture": "Existing synthetic loopback transport with success, overload, malformed/oversized output and cancellation.",
+      "expect": [
+        "The same bounded fixture exercises each native backend",
+        "No external network egress",
+        "Missing real Oracle, Redis, provider or index evidence remains BLOCKED"
+      ]
+    }
+  ],
+  "owner_decision": {
+    "item": 27,
+    "event": "e563"
+  }
+}
