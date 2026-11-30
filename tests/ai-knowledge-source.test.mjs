@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const stubs={
+  '~/server/utils/auth-entry-errors': `export const v2ServiceUnavailable=()=>{throw Error('503')};`,
   './knowledge-doc-approval': `export const canReadKnowledgeDocuments=()=>false;export const requireCurrentKnowledgeActor=async()=>{throw Error('unexpected B2.3 lookup')};export const approvedGroupKnowledgeBinding=async()=>{throw Error('unexpected B2.3 approval')};`,
   oracledb:`export default {OUT_FORMAT_OBJECT:4002,STRING:{num:2001}};`,
   '~/server/database/readiness':`export const requireFeatureSchema=async()=>{};export const requireGroupKnowledgeDocsSchema=async()=>{throw Error('unexpected B2.3 schema check')};`,

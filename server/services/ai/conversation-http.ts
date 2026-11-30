@@ -1,5 +1,5 @@
 import { wireKnowledgeCitation } from './knowledge-citations';
-import { groupDocsDraftEnabled } from '~/server/utils/translation-draft';
+import { groupDocsDraftEnabled } from '../../utils/translation-draft';
 import { isKnowledgeScope } from './knowledge-scope';
 import { getQuery } from 'h3';
 import type { H3Event } from 'h3';

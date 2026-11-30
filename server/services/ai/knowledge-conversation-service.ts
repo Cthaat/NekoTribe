@@ -1,4 +1,4 @@
-import { groupDocsDraftEnabled } from '~/server/utils/translation-draft';
+import { groupDocsDraftEnabled } from '../../utils/translation-draft';
 import type {H3Event} from 'h3';
 import type oracledb from 'oracledb';
 import {v2Auth,v2Connection,v2ServerError} from '~/server/utils/v2';

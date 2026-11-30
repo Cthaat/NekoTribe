@@ -1,6 +1,6 @@
 import { wireKnowledgeReference } from './knowledge-citations';
 import { requireCurrentKnowledgeActor } from './knowledge-doc-approval';
-import { groupDocsDraftEnabled } from '~/server/utils/translation-draft';
+import { groupDocsDraftEnabled } from '../../utils/translation-draft';
 import { randomUUID } from 'node:crypto';
 import { validAiModelVersion } from './model-configuration';
 import type { H3Event } from 'h3';

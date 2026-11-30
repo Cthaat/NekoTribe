@@ -9,7 +9,7 @@ import { discoverIndexedSources } from './knowledge-index';
 import { indexedChunk, KnowledgeTurnError, runKnowledgeTurn, type KnowledgeHit } from './knowledge-turn';
 import { parseKnowledgeAnswer, referenceKey, wireKnowledgeReference } from './knowledge-citations';
 import { approvedGroupKnowledgeBinding, canReadKnowledgeDocuments, requireCurrentKnowledgeActor } from './knowledge-doc-approval';
-import { groupDocsDraftEnabled } from '~/server/utils/translation-draft';
+import { groupDocsDraftEnabled } from '../../utils/translation-draft';
 import { v2ServiceUnavailable } from '~/server/utils/auth-entry-errors';
 import type { AiModelRouter } from './model-configuration.ts';
 import { configuredModelRouter } from './model-source.ts';
