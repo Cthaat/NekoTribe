@@ -122,8 +122,8 @@ enum RunError {
 impl RunError {
     fn response(self) -> Response {
         match self {
-            Self::Http(error) => http_error(error),
-            Self::Quota(QuotaError::Unavailable) => http_error(unavailable()),
+            Self::Http(error) => http_error_at(PATH, error),
+            Self::Quota(QuotaError::Unavailable) => http_error_at(PATH, unavailable()),
             Self::Quota(error) => error.into_response(),
         }
     }
@@ -135,14 +135,14 @@ impl From<ApiError> for RunError {
     }
 }
 
-pub(crate) fn http_error(error: ApiError) -> Response {
+pub(crate) fn http_error_at(path: &'static str, error: ApiError) -> Response {
     let status = error.status();
     let body = error.body();
     (
         status,
         Json(json!({
             "error": true,
-            "url": PATH,
+            "url": path,
             "statusCode": status.as_u16(),
             "statusMessage": status.canonical_reason().unwrap_or("Error"),
             "message": &body.message,

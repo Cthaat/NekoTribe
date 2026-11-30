@@ -25,10 +25,36 @@ struct Approval {
 }
 
 #[derive(Clone)]
-pub(super) struct BindingFile(PathBuf);
+pub(super) struct BindingFile(PathBuf, Purpose);
 
+#[derive(Clone, Copy)]
+enum Purpose {
+    Translation,
+    PostSummary,
+}
+
+impl Purpose {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Translation => "translation",
+            Self::PostSummary => "post_summary",
+        }
+    }
+
+    fn authorizes(self, class: &str) -> Option<bool> {
+        match (self, class) {
+            (Self::Translation, "caller-submitted-text")
+            | (Self::PostSummary, "public-post-and-comments") => Some(false),
+            (Self::PostSummary, "ordinary-post-and-comments") => Some(true),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone)]
 pub(super) struct Binding {
     pub selection: SelectionSnapshot,
+    pub allow_restricted: bool,
     pub generation: Option<String>,
     digest: [u8; 32],
     token: Option<Arc<str>>,
@@ -48,67 +74,96 @@ pub(super) fn valid_namespace(value: &str) -> bool {
 
 impl BindingFile {
     pub fn from_env() -> Option<Self> {
-        let path = PathBuf::from(std::env::var_os("NEKOTRIBE_B23_TRANSLATE_APPROVAL_FILE")?);
-        path.is_absolute().then_some(Self(path))
+        Self::open(
+            "NEKOTRIBE_B23_TRANSLATE_APPROVAL_FILE",
+            Purpose::Translation,
+        )
+    }
+
+    pub fn for_post_summary() -> Option<Self> {
+        Self::open(
+            "NEKOTRIBE_B23_POST_SUMMARY_APPROVAL_FILE",
+            Purpose::PostSummary,
+        )
+    }
+
+    fn open(variable: &str, purpose: Purpose) -> Option<Self> {
+        let path = PathBuf::from(std::env::var_os(variable)?);
+        path.is_absolute().then_some(Self(path, purpose))
     }
 
     pub async fn current(&self) -> Option<Binding> {
-        let path = self.0.clone();
-        tokio::task::spawn_blocking(move || {
-            let raw = read_utf8(&path).ok()?;
-            let approval: Approval = serde_json::from_str(&raw).ok()?;
-            if approval.schema_version != 1
-                || !approval.approved
-                || approval.purpose != "translation"
-                || approval.data_class != "caller-submitted-text"
-                || !(1..=999_999_999_999_999).contains(&approval.approval_generation)
-            {
-                return None;
-            }
-            let selection = ModelRouter::from_json(approval.model_configuration.get())
-                .ok()?
-                .select_translation(&approval.model_profile)
-                .ok()?;
-            let url = reqwest::Url::parse(&selection.base_url).ok()?;
-            let loopback = url.host_str().is_some_and(|host| {
-                host.trim_matches(['[', ']'])
-                    .parse::<IpAddr>()
-                    .is_ok_and(|address| address.is_loopback())
-            });
-            if url.scheme() != "https"
-                && !(url.scheme() == "http" && loopback && selection.api_key_env.is_none())
-            {
-                return None;
-            }
-            let token = match &selection.api_key_env {
-                Some(name) => {
-                    let value = std::env::var(name).ok()?;
-                    if value.is_empty() || !value.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
-                        return None;
-                    }
-                    Some(value.into())
+        let file = self.clone();
+        tokio::task::spawn_blocking(move || file.current_blocking())
+            .await
+            .ok()?
+    }
+
+    fn current_blocking(&self) -> Option<Binding> {
+        let raw = read_utf8(&self.0).ok()?;
+        let approval: Approval = serde_json::from_str(&raw).ok()?;
+        if approval.schema_version != 1
+            || !approval.approved
+            || approval.purpose != self.1.name()
+            || !(1..=999_999_999_999_999).contains(&approval.approval_generation)
+        {
+            return None;
+        }
+        let allow_restricted = self.1.authorizes(&approval.data_class)?;
+        let generation = approval.binding_generation.filter(|v| valid_namespace(v));
+        if matches!(self.1, Purpose::PostSummary) && generation.is_none() {
+            return None;
+        }
+        let selection = ModelRouter::from_json(approval.model_configuration.get())
+            .ok()?
+            .select_candidate(self.1.name(), &approval.model_profile)
+            .ok()?;
+        let url = reqwest::Url::parse(&selection.base_url).ok()?;
+        let loopback = url.host_str().is_some_and(|host| {
+            host.trim_matches(['[', ']'])
+                .parse::<IpAddr>()
+                .is_ok_and(|address| address.is_loopback())
+        });
+        if url.scheme() != "https"
+            && !(url.scheme() == "http" && loopback && selection.api_key_env.is_none())
+        {
+            return None;
+        }
+        let token = match &selection.api_key_env {
+            Some(name) => {
+                let value = std::env::var(name).ok()?;
+                if value.is_empty() || !value.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
+                    return None;
                 }
-                None => None,
-            };
-            Some(Binding {
-                selection,
-                generation: approval.binding_generation.filter(|v| valid_namespace(v)),
-                digest: Sha256::digest(raw.as_bytes()).into(),
-                token,
-            })
+                Some(value.into())
+            }
+            None => None,
+        };
+        Some(Binding {
+            selection,
+            allow_restricted,
+            generation,
+            digest: Sha256::digest(raw.as_bytes()).into(),
+            token,
         })
-        .await
-        .ok()?
+    }
+
+    pub fn remains_current_blocking(&self, selected: &Binding) -> bool {
+        self.current_blocking()
+            .is_some_and(|current| selected.same_approval(&current))
     }
 
     pub async fn remains_current(&self, selected: &Binding) -> bool {
-        self.current().await.is_some_and(|current| {
-            selected.digest == current.digest && selected.token == current.token
-        })
+        self.current()
+            .await
+            .is_some_and(|current| selected.same_approval(&current))
     }
 }
 
 impl Binding {
+    fn same_approval(&self, other: &Self) -> bool {
+        self.digest == other.digest && self.token == other.token
+    }
     pub fn transport(&self) -> Result<Transport, TransportError> {
         let resolver: Option<CredentialResolver> = self.token.as_ref().map(|token| {
             let token = Arc::clone(token);

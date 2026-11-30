@@ -1157,6 +1157,7 @@ pub fn build_native_router_with_realtime_and_publisher(
     let calls = crate::webrtc::Runtime::new(notification_publisher.as_deref());
     Router::new()
         .merge(crate::ai::translation::router())
+        .merge(crate::ai::post_summary::router())
         .merge(crate::auth::github_oauth::router())
         .merge(crate::auth::passkey::router())
         .merge(crate::posts::poll_http::router())
