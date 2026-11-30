@@ -160,7 +160,9 @@ func (s OracleSessions) ListChatChannels(ctx context.Context, user, group int64)
 			}
 		}
 	}
-	rows, err := tx.QueryContext(ctx, chatThreadLegacyChannelSQL(listChatChannelsSQL, threaded), userBind, groupBind)
+	view := threadViewer(ctx, user)
+	query := chatThreadLegacyChannelSQL(listChatChannelsSQL, threaded, view)
+	rows, err := tx.QueryContext(ctx, query, view.binds(query, userBind, groupBind)...)
 	if err != nil {
 		return nil, errSessionStore
 	}

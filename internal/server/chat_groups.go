@@ -65,13 +65,14 @@ func (s OracleSessions) ListChatGroups(ctx context.Context, viewer int64, page S
 	if err != nil {
 		return nil, 0, err
 	}
+	view := threadViewer(ctx, viewer)
 	query := chatGroupListSQL
 	if threaded {
-		query = strings.Replace(query, "m.is_deleted=0", "m.is_deleted=0"+chatThreadRootGuard("m"), 1)
+		query = strings.Replace(query, "m.is_deleted=0", "m.is_deleted=0"+view.guard("m"), 1)
 	}
 	user := sql.Named("user_id", viewer)
 	var total int64
-	rows, err := tx.QueryContext(ctx, query, user, sql.Named("start_row", page.Start), sql.Named("end_row", page.End))
+	rows, err := tx.QueryContext(ctx, query, view.binds(query, user, sql.Named("start_row", page.Start), sql.Named("end_row", page.End))...)
 	if err != nil {
 		return nil, 0, errSessionStore
 	}

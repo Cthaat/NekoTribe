@@ -95,11 +95,12 @@ func (s OracleSessions) MutateChatMessage(ctx context.Context, user, id int64, c
 	if err != nil {
 		return out, err
 	}
+	view := threadViewer(ctx, user)
 	targetSQL := chatMutationTargetSQL
 	if threaded {
-		targetSQL = chatThreadLegacyLockSQL(targetSQL)
+		targetSQL = chatThreadLegacyLockSQL(targetSQL, view)
 	}
-	err = tx.QueryRowContext(ctx, targetSQL, messageBind, channelBind).Scan(&author, &messageType)
+	err = tx.QueryRowContext(ctx, targetSQL, view.binds(targetSQL, messageBind, channelBind)...).Scan(&author, &messageType)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, errChatMessageMissing
 	}
@@ -182,9 +183,10 @@ func writeOneChatRow(ctx context.Context, tx *sql.Tx, query string, args ...any)
 }
 
 func readChatMessage(ctx context.Context, tx *sql.Tx, viewer, channel, id int64, manage, threaded bool, storage StorageURLPolicy) (chatMessage, error) {
-	query := chatThreadLegacyMessageSQL(chatMessageByIDSQL, threaded)
-	message, err := scanLegacyChatMessage(tx.QueryRowContext(ctx, query, sql.Named("viewer_id", viewer),
-		sql.Named("channel_id", channel), sql.Named("message_id", id)), viewer, manage, false, threaded)
+	view := threadViewer(ctx, viewer)
+	query := chatThreadLegacyMessageSQL(chatMessageByIDSQL, threaded, view)
+	message, err := scanLegacyChatMessage(tx.QueryRowContext(ctx, query, view.binds(query, sql.Named("viewer_id", viewer),
+		sql.Named("channel_id", channel), sql.Named("message_id", id))...), viewer, manage, threaded, nil)
 	if err != nil {
 		return chatMessage{}, errSessionStore
 	}
@@ -285,7 +287,10 @@ func chatMutationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Token
 			}
 			event.message = &out.message
 		}
-		publisher, ok := config.NotificationPublisher.(chatRoomPublisher)
+		publisher, ok := config.ChatChannelEvents.(chatRoomPublisher)
+		if !ok {
+			publisher, ok = config.NotificationPublisher.(chatRoomPublisher)
+		}
 		if !ok || publisher.PublishChatRoomEvent(context.WithoutCancel(r.Context()), event) != nil {
 			log.Print("chat message delivery unavailable")
 		}
