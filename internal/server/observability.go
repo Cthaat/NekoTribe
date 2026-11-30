@@ -85,6 +85,9 @@ func (h observedHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if _, matched := postSummarySegment(path); h.telemetry.postSummary && r.Method == http.MethodPost && matched {
 		logPath = postSummaryTemplate
 	}
+	if _, matched := channelDigestSegment(path); h.telemetry.channelDigest && r.Method == http.MethodPost && matched {
+		logPath = channelDigestTemplate
+	}
 	method := r.Method
 	if !slices.Contains(observabilityPolicy.HTTPMethods, method) {
 		method = "OTHER"
@@ -247,6 +250,7 @@ func (n *logPathNode) find(segments []string) string {
 type telemetry struct {
 	translation    bool
 	postSummary    bool
+	channelDigest  bool
 	logger         *slog.Logger
 	oracle         *sql.DB
 	scrapeToken    [sha256.Size]byte
