@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 
 fn source() -> Source {
     Source {
+        revision: None,
         kind: "post".into(),
         id: 1,
         post_id: 1,

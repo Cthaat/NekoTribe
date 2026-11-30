@@ -209,7 +209,7 @@ pub(super) fn read_detail(db: &::oracle::Connection, group: i64, id: i64) -> Res
     })
 }
 
-fn read_clob(mut clob: Clob) -> Result<String> {
+pub(super) fn read_clob(mut clob: Clob) -> Result<String> {
     let expected = clob.size().map_err(DbError::from)?;
     if expected > MAX_CONTENT as u64 {
         return Err(Failure::Unavailable);

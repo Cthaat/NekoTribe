@@ -34,6 +34,7 @@ enum Purpose {
     Translation,
     PostSummary,
     ChannelDigest,
+    GroupKnowledge,
 }
 
 impl Purpose {
@@ -42,6 +43,7 @@ impl Purpose {
             Self::Translation => "translation",
             Self::PostSummary => "post_summary",
             Self::ChannelDigest => "channel_digest",
+            Self::GroupKnowledge => "group_knowledge_generation",
         }
     }
 
@@ -49,7 +51,8 @@ impl Purpose {
         match (self, class) {
             (Self::Translation, "caller-submitted-text")
             | (Self::PostSummary, "public-post-and-comments")
-            | (Self::ChannelDigest, "channel-message-text") => Some(false),
+            | (Self::ChannelDigest, "channel-message-text")
+            | (Self::GroupKnowledge, "group-knowledge-doc-text") => Some(false),
             (Self::PostSummary, "ordinary-post-and-comments") => Some(true),
             _ => None,
         }
@@ -103,6 +106,10 @@ impl BindingFile {
         )
     }
 
+    pub fn for_group_knowledge() -> Option<Self> {
+        Self::open("NEKOTRIBE_B23_GROUP_DOC_GENERATION_APPROVAL_FILE", Purpose::GroupKnowledge)
+    }
+
     fn open(variable: &str, purpose: Purpose) -> Option<Self> {
         let path = PathBuf::from(std::env::var_os(variable)?);
         path.is_absolute().then_some(Self(path, purpose))
@@ -130,7 +137,7 @@ impl BindingFile {
         if !matches!(self.1, Purpose::Translation) && generation.is_none() {
             return None;
         }
-        if matches!(self.1, Purpose::ChannelDigest) {
+        if matches!(self.1, Purpose::ChannelDigest | Purpose::GroupKnowledge) {
             if approval.group_ids.is_empty()
                 || approval
                     .group_ids
@@ -142,9 +149,10 @@ impl BindingFile {
         } else if !approval.group_ids.is_empty() {
             return None;
         }
+        let role = if matches!(self.1, Purpose::GroupKnowledge) { "knowledge" } else { self.1.name() };
         let selection = ModelRouter::from_json(approval.model_configuration.get())
             .ok()?
-            .select_candidate(self.1.name(), &approval.model_profile)
+            .select_candidate(role, &approval.model_profile)
             .ok()?;
         let url = reqwest::Url::parse(&selection.base_url).ok()?;
         let loopback = url.host_str().is_some_and(|host| {
