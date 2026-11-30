@@ -12,15 +12,17 @@
     {
       "id": "b23-group-knowledge-doc-sequence-v1",
       "ddl": "CREATE SEQUENCE seq_group_knowledge_docs START WITH 1 INCREMENT BY 1 MAXVALUE 999999999999999 NOCYCLE CACHE 20",
-      "prove": ["Current owner owns the exact physical sequence", "Noncycling increment 1", "Sequence position cannot collide with already allocated IDs"],
+      "dictionary": {"view": "USER_SEQUENCES", "increment_by": 1, "cycle_flag": "N", "max_value": 999999999999999},
+      "prove": ["Current owner owns the exact physical sequence", "Noncycling increment 1 and exact MAX_VALUE", "Sequence position cannot collide with already allocated IDs"],
       "repair": "Do not infer the next value from a cached dictionary bound. On existing populated storage require trusted sequence provenance or administrator-controlled reconciliation before adoption. Never call NEXTVAL during request readiness."
     },
     {
       "id": "b23-group-knowledge-doc-list-v1",
-      "ddl": "CREATE INDEX ix_group_knowledge_doc_list ON n_group_knowledge_docs (group_id, doc_id DESC)",
+      "ddl": "CREATE INDEX ix_group_knowledge_doc_list ON n_group_knowledge_docs (group_id ASC, doc_id DESC)",
+      "dictionary": {"view": "USER_IND_COLUMNS", "order_by": "COLUMN_POSITION", "columns": [{"column_name": "GROUP_ID", "descend": "ASC"}, {"column_name": "DOC_ID", "descend": "DESC"}]},
       "prove": ["Usable current-owner index", "Exact owner, table and ordered column definitions"]
     }
   ],
   "rollout": ["Install compatible catalog readers on every shared DB consumer and drain the old binaries", "Run explicit migration under the shared administrator lock and fail closed for partial/drifted installations", "Prove accepted prior checksum values are byte-identical in the planned composition", "Run explicit migration a second time and record zero new steps", "Enable only the compatible candidate"],
-  "compatibility": ["Set both physical timestamps explicitly from the same Oracle UTC sample on create, update only updated_at on patch", "Application validates well-formed input and exact content UTF-8 byte bounds before DML", "Soft group dissolution is filtered immediately by CRUD, live hydration and older answer dependency paths", "Hard group delete cascades table rows", "Application readiness never writes, runs DDL or skips an unknown applied ID"]
+  "compatibility": ["Legacy catalog entries retain their original ASC and sequence semantics; only entries declaring directions or a sequence maximum require the new dictionary values", "Set both physical timestamps explicitly from the same Oracle UTC sample on create, update only updated_at on patch", "Application validates well-formed input and exact content UTF-8 byte bounds before DML", "Soft group dissolution is filtered immediately by CRUD, live hydration and older answer dependency paths", "Hard group delete cascades table rows", "Application readiness never writes, runs DDL, calls NEXTVAL or skips an unknown applied ID"]
 }

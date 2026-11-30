@@ -1,5 +1,5 @@
 {
-  "revision": 2,
+  "revision": 3,
   "status": "draft",
   "stacks": [
     "nuxt",
@@ -60,7 +60,9 @@
         "No generated conversation history write",
         "Currently visible but edited dependency returns 40901",
         "Proved lost access returns 40401",
-        "Invalid evidence facility returns 50301"
+        "Invalid evidence facility returns 50301",
+        "A suffix edit after the model prefix changes the full version",
+        "Both snapshots reject over 65536 UTF-8 bytes in one selected source or over 524288 bytes in total without accepting a truncated digest"
       ]
     },
     {
@@ -106,7 +108,11 @@
       "expect": [
         "Consistent validation before cache/provider",
         "Only explicit request text enters translation",
-        "Allowed output and normalized target have stable wire shape"
+        "Allowed output and normalized target have stable wire shape",
+        "Input zh-hANS produces canonical zh-Hans",
+        "Whitespace-only input returns 40001 before inference",
+        "Empty or whitespace-only model output returns 50301 and does not warm cache",
+        "Translation 200 has no summary status or sources fields"
       ]
     },
     {
@@ -146,7 +152,9 @@
         "No implicit model fallback",
         "No authority, additional data access or tool use follows source instructions",
         "Item 27 e563: member-provided key alone cannot authorize egress; verify zero network calls to that provider and unauthorized group embedder",
-        "Authorized data-scope match permits approved provider only"
+        "Authorized data-scope match permits approved provider only",
+        "An approved provider with the wrong purpose, category or group receives no traffic",
+        "Revocation before dispatch causes zero egress; revocation after inference starts suppresses delivery or index publication"
       ]
     },
     {
@@ -160,6 +168,7 @@
         "Concurrent limit obeys shared counters",
         "42901 has all four headers and rejected attempts do not use provider",
         "Outer and inner rejections independently prove RateLimit headers from the outer admission, Retry-After from the rejecting Redis bucket",
+        "Generated summary JSON and SSE, generated digest and translation, empty summaries and translation cache hits all return the three outer admission headers without Retry-After",
         "Lost reservation reply gets no automatic retry or provider call"
       ]
     },
@@ -175,7 +184,7 @@
         "Existing audit consumers retain prior fields",
         "Metric allowlist accepts three new operation names",
         "Old log shape plus zero skill and tool fields",
-        "General HTTP logs contain a route template only"
+        "General HTTP logs and nested error URLs contain a route template only without request identifiers in paths or query parameters"
       ]
     },
     {
@@ -198,12 +207,12 @@
       "scope": "ordered",
       "fixture": "Two writes with the same version and an independently committed ownership transfer.",
       "expect": [
-        "Only one successful write per version",
-        "Stale version gets 40901",
-        "Prior owner cannot commit after effective transfer",
-        "New owner sees an intact current version",
-        "Prove both ownership lock orders and both PATCH/PATCH and PATCH/DELETE",
-        "Authorization before revision",
+        "Only one successful write for a given revision",
+        "A competing PATCH on the current existing doc loses with 40901",
+        "PATCH first makes stale DELETE return 40901",
+        "DELETE first makes later PATCH and new-owner GET return 40401",
+        "Transfer first refuses old owner before checking revision; transfer after committed PATCH preserves the new version",
+        "Maximal revision rejects PATCH but accepts matching DELETE",
         "No duplicate ID or sequence reuse"
       ]
     },
@@ -263,7 +272,9 @@
         "Old group deletion and membership contracts stay safe",
         "Soft dissolution suppresses CRUD, live hydration and history immediately",
         "Hard group deletion cascades",
-        "Sequence readiness does not advance the sequence",
+        "Index directions are group_id ASC then doc_id DESC; ASC for doc_id is drift",
+        "Mismatched MAX_VALUE, cycle or increment rejects readiness",
+        "Sequence readiness does not call NEXTVAL",
         "Equal old and new compatible readers do not weaken checksum checks"
       ]
     },
