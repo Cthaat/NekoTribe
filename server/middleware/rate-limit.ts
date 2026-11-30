@@ -4,7 +4,7 @@ import type Redis from 'ioredis';
 import { getClientIp } from '../utils/client-ip';
 import { logWarn } from '../utils/logging';
 import { v2ServiceUnavailable } from '../utils/auth-entry-errors';
-import { b23AiRequestTemplate } from '../utils/translation-draft';
+import { b23RequestTemplate } from '../utils/translation-draft';
 import { sendB23Error } from '../utils/b23-http';
 
 const policies = {
@@ -86,8 +86,9 @@ export const v2Admission = defineEventHandler(event => {
   const path = pathname.slice('/api/v2'.length);
   if (/^\/integrations\/sentiment-flow(?:\/|$)/.test(path)) return;
   setResponseHeader(event, 'Cache-Control', 'private, no-store');
-  const b23 = b23AiRequestTemplate(event.method, pathname);
-  const admission = admit(event, b23 ? 'ai' : tierFor(event.method, path), true, b23 !== null);
+  const b23 = b23RequestTemplate(event.method, pathname);
+  const inference = b23?.startsWith('/api/v2/ai/') === true;
+  const admission = admit(event, inference ? 'ai' : tierFor(event.method, path), true, inference);
   return b23 ? admission.catch(error => sendB23Error(event, b23, error)) : admission;
 });
 
