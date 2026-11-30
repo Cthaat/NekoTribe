@@ -182,7 +182,7 @@ func decodeKnowledgeReference(value any) (knowledgeCandidate, bool) {
 	}
 	ref := knowledgeCandidate{Kind: kind, Version: version}
 	if kind == knowledgeDocKind && len(object) == 5 {
-		ref.ID, ref.GroupID, ref.Revision = integer("doc_id", knowledgeMaxID), integer("group_id", maxKnowledgeGroupID), integer("revision", knowledgeMaxID)
+		ref.ID, ref.GroupID, ref.Revision = integer("doc_id", knowledgeMaxID), integer("group_id", knowledgeMaxID), integer("revision", knowledgeMaxID)
 	} else if len(object) == 3 {
 		ref.ID = integer("id", knowledgeMaxID)
 	} else {

@@ -105,6 +105,19 @@ func aiConversationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Tok
 	}
 	var result interface{}
 	var err error
+	if (operation == "list" || operation == "knowledge-generate") && knowledgeDocumentRequestEnabled(r) {
+		claims, claimErr := codec.Verify(accessToken(r), auth.Access)
+		sessionStore, ok := repository.(translationSessionStore)
+		if claimErr != nil || claims.UserID != actor {
+			respondTranslationError(w, r, errTranslationSession)
+			return true
+		}
+		if !ok {
+			respondTranslationError(w, r, errTranslationUnavailable)
+			return true
+		}
+		r = r.WithContext(context.WithValue(r.Context(), knowledgeDocumentSessionKey{}, knowledgeDocumentSession{sessionStore, claims}))
+	}
 	switch operation {
 	case "list-owned":
 		query := parseSessionQuery(r.URL.RawQuery)
@@ -296,17 +309,7 @@ func aiConversationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Tok
 			return true
 		}
 		var message *conversationMessage
-		ctx := r.Context()
-		if knowledgeDocumentHistoryEnabled() {
-			claims, claimErr := codec.Verify(accessToken(r), auth.Access)
-			sessionStore, ok := repository.(translationSessionStore)
-			if claimErr != nil || claims.UserID != actor || !ok {
-				respondTranslationError(w, r, errTranslationSession)
-				return true
-			}
-			ctx = context.WithValue(ctx, knowledgeDocumentSessionKey{}, knowledgeDocumentSession{sessionStore, claims})
-		}
-		message, err = generateKnowledgeConversation(ctx, knowledge, actor, id, policy, config, input)
+		message, err = generateKnowledgeConversation(r.Context(), knowledge, actor, id, policy, config, input)
 		if err == nil {
 			status := "generated"
 			if message == nil {

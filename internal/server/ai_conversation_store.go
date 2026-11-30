@@ -732,7 +732,13 @@ func (s OracleSessions) listAIHistoryOperation(ctx context.Context, user int64, 
 	if verify(ctx, conn) != nil {
 		return nil, errConversationSchema
 	}
-	tx, e := conn.BeginTx(ctx, nil)
+	session, _ := ctx.Value(knowledgeDocumentSessionKey{}).(knowledgeDocumentSession)
+	compatible := knowledgeDocumentHistoryEnabled(ctx)
+	var options *sql.TxOptions
+	if compatible {
+		options = &sql.TxOptions{ReadOnly: true}
+	}
+	tx, e := conn.BeginTx(ctx, options)
 	if e != nil {
 		return nil, errSessionStore
 	}
@@ -746,6 +752,12 @@ func (s OracleSessions) listAIHistoryOperation(ctx context.Context, user int64, 
 	record, e := readConversationRow(ctx, tx, user, id, policy, false)
 	if e != nil {
 		return nil, e
+	}
+	documentHistory := compatible && record.KnowledgeScope == knowledgeGroup
+	if documentHistory {
+		if e = requireKnowledgeDocSession(ctx, tx, session.claims); e != nil {
+			return nil, e
+		}
 	}
 	order := "ASC"
 	predicate, cursor := ">:after_sequence", sql.Named("after_sequence", after)
@@ -903,5 +915,46 @@ func (s OracleSessions) listAIHistoryOperation(ctx context.Context, user int64, 
 	if tx.Commit() != nil {
 		return nil, errSessionStore
 	}
+	if documentHistory {
+		if e = confirmGroupKnowledgeHistory(ctx, conn, user, id, policy, session, record.GroupID, items); e != nil {
+			return nil, e
+		}
+	}
 	return items, nil
+}
+
+// Verify the delivery point in one fresh snapshot after the original page has been hydrated.
+func confirmGroupKnowledgeHistory(ctx context.Context, conn *sql.Conn, user int64, id string, policy moderationPolicy, session knowledgeDocumentSession, group *int64, items []conversationHistoryMessage) error {
+	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return errKnowledgeProvider
+	}
+	defer tx.Rollback()
+	current, err := readConversationRow(ctx, tx, user, id, policy, false)
+	if err != nil {
+		return err
+	}
+	if current.KnowledgeScope != knowledgeGroup || current.GroupID == nil || group == nil || *current.GroupID != *group {
+		return errConversationForbidden
+	}
+	if err := requireKnowledgeDocSession(ctx, tx, session.claims); err != nil {
+		return err
+	}
+	for _, item := range items {
+		refs := item.KnowledgeDependencies
+		if !slices.ContainsFunc(refs, func(ref knowledgeCandidate) bool { return ref.Kind == knowledgeDocKind }) {
+			continue
+		}
+		rows, err := hydrateConversationKnowledge(ctx, tx, user, current.access(), refs, false)
+		if err != nil {
+			return err
+		}
+		if len(rows) != len(refs) || checkKnowledgeRows(refs, rows) != nil {
+			return errKnowledgeSourceChanged
+		}
+	}
+	if tx.Commit() != nil {
+		return errKnowledgeProvider
+	}
+	return nil
 }
