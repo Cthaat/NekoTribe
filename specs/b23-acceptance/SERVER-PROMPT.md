@@ -1,12 +1,12 @@
-# B2.3 第二轮独立服务器执行词草案
+# B2.3 第二轮独立服务器执行词
 
-仓库为 `Cthaat/NekoTribe`。等候选及独立审查齐备，由 Home 给出冻结分支和整棒完整 SHA 后才交独立服务器。本轮范围为 B2.3，保留现有门禁、默认关闭和部署审批。结束后将回执交 Home。
+仓库为 `Cthaat/NekoTribe`。使用 Home 提供的 `test-handoff/b23-r2` 固定提交，只在独立服务器执行 B2.3 第二轮。保留现有门禁、默认关闭和部署审批，结束后将回执交 Home。
 
 ## 首轮证据边界
 
 首轮交接 `ea468209eeef297bfb35e0996663a0e17f22e78b` 的仓内任务汇总为 19 通过、3 失败、5 阻塞。业务入口因正式 scope 和站点缺失在启动前退出 2，无 run ID 和 JSONL，计划内 70 条均未运行。真实 Nuxt V8 制品清单 SHA-256 为 `91a09a7f72f1f44c8e6d69ed679e14f1d916a1829adaa252ba91f781f45cb0fd`。两个 scope 的 Nuxt/Go 注册 off 0 / on 8、四树 225/225/233 和已记录的公开导出有独立回执。Rust/Cargo 缺失导致对应任务未完成，不能从其他栈推定 Rust 通过。
 
-Nuxt 原报告 2796 项，2768 通过、14 失败、14 跳过。以下是已定位的源定义和首错线索。以原始 TAP 补全实际失败子测及父子关系，剩余失败保持待归因。
+Nuxt 原报告 2796 项，2768 通过、14 失败、14 跳过。Home 未取得首轮同次 TAP/stderr。下表只记录原作者已报告的线索，14 项原始失败总数照录，未具名子测保留待归因。首轮完整日志如能取得可供追溯。本轮冻结使用独立审查及候选核验结果，按第 2 节重新完整采集第二轮失败。
 
 | 源定义 | R1 首错线索 |
 | --- | --- |
@@ -22,7 +22,7 @@ Go 两组合收藏夹均返回 40001，原作者定位到 #191 共同的收藏�
 从 GitHub 取 Home 提供的冻结分支，以指定 SHA 检出，阅读同目录 `candidates.json`、`coverage.json`、`handoff.md` 和五组驱动说明。
 
 ```bash
-git -C "$REPO" fetch origin "refs/heads/$B23_HANDOFF_BRANCH"
+git -C "$REPO" fetch origin refs/heads/test-handoff/b23-r2
 test "$(git -C "$REPO" rev-parse FETCH_HEAD)" = "$B23_HANDOFF_SHA"
 git -C "$REPO" worktree add --detach "$HANDOFF" "$B23_HANDOFF_SHA"
 test "$(git -C "$HANDOFF" rev-parse HEAD)" = "$B23_HANDOFF_SHA"
@@ -34,9 +34,11 @@ test "$(git -C "$HANDOFF" rev-parse HEAD)" = "$B23_HANDOFF_SHA"
 | #230 迁移 | `992eeb84794f0c9667ceb7d5fe6c1c7b33d25725` |
 | 正式 Nuxt / Go | `a14069d827c8b11bbc89db141f8d05907667b2ee` / `b76b612ba839f761ca3b4b945ffce1925fb82ed5` |
 | 正式 Rust / Flutter | `e7d37fc850615f9edf01f59f667e4f88318d3f6d` / `91648270955e94d9072c9240dfbe8f71693573ca` |
-| Nuxt #241 修复线 | 远端清单后继 `2f1b63c7b822fb3a120197bf69d78cd70416aff9`，源码修复 `48cf0f2a3a254baf925e1f7c5285dc52288d8faa`，独立回审后锁定 |
+| Nuxt #241 修复线 | 已独立回审的清单后继 `2f1b63c7b822fb3a120197bf69d78cd70416aff9`，源码修复 `48cf0f2a3a254baf925e1f7c5285dc52288d8faa` |
 | 83 项 Go / Rust | `68a4c94e88c8cd090fbc44766f22289a10034947` / `a671f9b019891bf73918e3fc5b993d83fb478907` |
 | 92 项 Go / Rust | `48470151c13c22c17c28101321122071c0f774eb` / `4919a6c1782edbc48f9b1bce8416caa05a5b7ab5` |
+
+Nuxt 独立回审核对了两段父链、旧客户端请求选项和群能力头、503/50301 错误封套、实际群锁 SQL 夹具与五个清单摘要。仓内和现场运行结果以服务器本轮回执为准。
 
 固定树、分支和工件摘要以冻结的 `candidates.json` 为准。将 #222、#230 分别检出至 `AUTHORITY`、`MIGRATION`。分别为正式基线、83 项候选及 92 项候选建独立目录，每个目录下都有直接同级的 `nuxt/`、`go/`、`rust/`、`flutter/`，候选 Flutter 使用冻结正式头。所有真实测试以该布局运行，`CANDIDATES` 指向本次正式 scope 的目录。将 `EVIDENCE` 指向所有检出之外的私有日志目录，按 scope 分隔，避免同名输出覆盖。另建门禁专用副本用于 assembler 和 sync，避免候选测试读取被覆盖的门禁文件。
 
@@ -63,7 +65,8 @@ SETUP_RC=0
 (
   cd "$YARN_ROOT/nuxt" || exit $?
   printf 'cwd=%s\n' "$(pwd -P)"
-  node --version && corepack enable && yarn --version && sha256sum yarn.lock && yarn install --frozen-lockfile
+  node --version && corepack enable && yarn --version && test "$(yarn --version)" = 1.22.22 &&
+    sha256sum yarn.lock && yarn install --frozen-lockfile
 ) > "$EVIDENCE/$PROFILE-yarn-setup.log" 2>&1 || SETUP_RC=$?
 printf '%s\n' "$SETUP_RC" > "$EVIDENCE/$PROFILE-yarn-setup.rc"
 if [ "$SETUP_RC" -ne 0 ]; then exit "$SETUP_RC"; fi

@@ -1,5 +1,5 @@
 {
-  "status": "draft",
+  "status": "frozen",
   "authority": {
     "pr": 222,
     "head": "ba6a9d744185644160f4591028cd5d1cf609d497",
@@ -118,7 +118,7 @@
           "head": "42f7fe1e2af1985028b610361a876f7badce81ae",
           "tree": "b20ba383f59732d52fb16e4e3c0293a36d13d176"
         },
-        "reviewState": "round-two-draft-remote-inventory-read-back-independent-review-pending",
+        "reviewState": "round-two-independent-static-closed",
         "roundTwoBusiness": {
           "head": "48cf0f2a3a254baf925e1f7c5285dc52288d8faa",
           "tree": "e68e0249b677a20f164cc6ce8e602b2dc7d585f7"
@@ -581,7 +581,7 @@
       }
     }
   },
-  "roundTwoDraft": {
+  "roundTwo": {
     "firstRoundHandoff": "ea468209eeef297bfb35e0996663a0e17f22e78b",
     "firstRoundNuxtArtifactManifestSha256": "91a09a7f72f1f44c8e6d69ed679e14f1d916a1829adaa252ba91f781f45cb0fd",
     "goCandidatePatchSha256": "fb6efe4d8225e63adbcd2c4218734c2301d0f0ee6ed3c02c33fa00c9b30c7fc2",
@@ -590,6 +590,12 @@
     "goBookmarkReview": {
       "head": "3aa8489ebdbd54428997afca2c613fa3d8698d4c",
       "tree": "1f3ac9ed4ccaeaa88dd723d748f28ff8ca9a7210",
+      "state": "independent-static-closed"
+    },
+    "nuxtReview": {
+      "head": "2f1b63c7b822fb3a120197bf69d78cd70416aff9",
+      "tree": "74b1814dcb764cd6ec0b86fc697d71a4ef7e814a",
+      "businessParent": "48cf0f2a3a254baf925e1f7c5285dc52288d8faa",
       "state": "independent-static-closed"
     }
   }
