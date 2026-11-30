@@ -56,6 +56,9 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 		refresh.linkPreview = newLinkPreviewService(refresh.NotificationPublisher)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if refresh.b23Schema != nil {
+			r = r.WithContext(refresh.WithSchemaCatalog(r.Context()))
+		}
 		if refresh.chatThread.effectiveJoinVerified {
 			r = r.WithContext(context.WithValue(r.Context(), chatThreadContextKey{}, refresh.chatThread))
 		}
