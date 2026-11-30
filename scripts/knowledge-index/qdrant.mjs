@@ -1,6 +1,7 @@
 import { baseUrl, credential, groupSourceKinds, profileFingerprint, validCandidate, validGroupId, versionPattern } from './config.mjs';
 import { assertMatchingProbe, validVector } from './embedding.mjs';
 import { requestJson } from './http.mjs';
+import { documentCapability, documentId, documentKind } from './group-doc-contract.mjs';
 
 const markerId = '00000000-0000-4000-8000-000000000000';
 
@@ -16,6 +17,7 @@ export function indexStore(profile) {
   const root = `${url}/collections/${profile.collection}`;
   const fingerprint = profileFingerprint(profile);
   const group = profile.scope === 'group';
+  const documents = profile.scope === 'group-document';
 
   async function call(path, options) {
     const signal = options?.signal;
@@ -48,6 +50,36 @@ export function indexStore(profile) {
   async function upsert(points, signal) {
     const result = await call('/points?wait=true',{method:'PUT',body:{points},timeout:30000,signal});
     if (result?.status !== 'completed') throw Error('INDEX_WRITE_INCOMPLETE');
+  }
+
+  async function searchDocuments(vector, limit, signal, groupId) {
+    if (!documents || !documentId(groupId)) throw Error('INDEX_SCOPE_MISMATCH');
+    const pointLimit = Math.min(256,limit*12);
+    const filter = {must_not:[{has_id:[markerId]}],must:[
+      {key:'scope',match:{value:'group-document'}},
+      {key:'capability',match:{value:documentCapability}},
+      {key:'kind',match:{value:documentKind}},
+      {key:'group_id',match:{value:groupId}}
+    ]};
+    const result = await call('/points/query',{
+      method:'POST',signal,timeout:5000,limit:131072,
+      body:{query:vector,limit:pointLimit,filter,with_vector:false,
+        with_payload:['scope','capability','kind','group_id','doc_id','revision','version','chunk']},
+    });
+    if (!Array.isArray(result?.points) || result.points.length > pointLimit) throw Error('INDEX_RESPONSE_INVALID');
+    const seen = new Set(), candidates = [];
+    for (const point of result.points) {
+      const row = point?.payload;
+      if (row?.scope !== 'group-document' || row.capability !== documentCapability || row.kind !== documentKind ||
+          row.group_id !== groupId || !documentId(row.doc_id) || !documentId(row.revision) ||
+          typeof row.version !== 'string' || !versionPattern.test(row.version) ||
+          !Number.isInteger(row.chunk) || row.chunk < 0 || row.chunk > 102) throw Error('INDEX_CANDIDATE_INVALID');
+      if (candidates.length >= limit || seen.has(row.doc_id)) continue;
+      seen.add(row.doc_id);
+      const {kind,group_id,doc_id,revision,version,chunk} = row;
+      candidates.push({kind,group_id,doc_id,revision,version,chunk});
+    }
+    return candidates;
   }
 
   async function query(vector, limit, signal, {includeGroups = true, groupId} = {}) {
@@ -123,9 +155,9 @@ export function indexStore(profile) {
       signal?.throwIfAborted();
       if (await call('',{method:'PUT',body:{vectors:{size:profile.dimensions,distance:'Cosine'}},signal}) !== true) throw Error('INDEX_CREATE_FAILED');
     },
-    upsert, checkMarker, readEmbeddingMarker, checkEmbedding,
+    upsert, checkMarker, readEmbeddingMarker, checkEmbedding, searchDocuments,
     async search(vector, limit, signal, options) {
-      if (group) throw Error('INDEX_SCOPE_MISMATCH');
+      if (group || documents) throw Error('INDEX_SCOPE_MISMATCH');
       return query(vector,limit,signal,options);
     },
     async searchGroup(vector, limit, signal, groupId) {
@@ -156,7 +188,7 @@ export function indexStore(profile) {
       return result;
     },
     async seal(points, probe, snapshot, signal) {
-      if (await count(signal) !== points || (await query(probe,1,signal)).length !== (points > 0 ? 1 : 0)) throw Error('INDEX_VERIFICATION_FAILED');
+      if (await count(signal) !== points || (!documents && (await query(probe,1,signal)).length !== (points > 0 ? 1 : 0))) throw Error('INDEX_VERIFICATION_FAILED');
       signal?.throwIfAborted();
       await upsert([{id:markerId,vector:probe,payload:{fingerprint,points,snapshot}}],signal);
     },

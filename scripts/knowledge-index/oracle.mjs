@@ -125,7 +125,7 @@ export async function checkPublicSources(connection, options, signal) {
   return {ready:results.every(result => result.ok),results};
 }
 
-async function openReadOnlySnapshot(signal) {
+export async function openReadOnlySnapshot(signal) {
   signal?.throwIfAborted();
   const get = name => process.env[`AI_INDEX_${name}`];
   const user = get('ORACLE_USER'), password = get('ORACLE_PASSWORD'), connectString = get('ORACLE_CONNECT');
