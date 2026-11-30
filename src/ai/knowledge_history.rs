@@ -73,8 +73,7 @@ pub(crate) fn encode_with_dependencies(
     }
     let value = if let Some(dependencies) = dependencies {
         validate_dependencies(dependencies, sources)?;
-        let version = if dependencies.iter().any(|reference| reference.document.is_some()) { 3 } else { 2 };
-        json!({"version":version,"answer":answer,"sources":sources,"dependencies":dependencies})
+        json!({"version":2,"answer":answer,"sources":sources,"dependencies":dependencies})
     } else {
         if sources.iter().any(|reference| reference.document.is_some()) {
             return Err(HistoryError::Invalid);
@@ -102,7 +101,13 @@ pub(crate) fn validate_dependencies(
 }
 
 pub(super) fn is_document_history(encoded: &str) -> bool {
-    serde_json::from_str::<Value>(encoded).is_ok_and(|body| body["version"].as_f64() == Some(3.0))
+    serde_json::from_str::<Value>(encoded).is_ok_and(|body| {
+        ["sources", "dependencies"].iter().any(|field| {
+            body[*field].as_array().is_some_and(|refs| {
+                refs.iter().any(|reference| reference["kind"] == knowledge_document::KIND)
+            })
+        })
+    })
 }
 
 pub fn restore(
@@ -117,7 +122,7 @@ pub fn restore(
     let version = body.get("version").and_then(Value::as_f64);
     let dependencies = match version {
         Some(1.0) if body.len() == 3 => None,
-        Some(2.0 | 3.0) if body.len() == 4 => Some(decode_references(body.get("dependencies"))?),
+        Some(2.0) if body.len() == 4 => Some(decode_references(body.get("dependencies"))?),
         _ => return Err(HistoryError::Invalid),
     };
     let answer = body
@@ -136,7 +141,7 @@ pub fn restore(
     }
     let refs = dependencies.as_deref().unwrap_or(&answer.sources);
     let uses_documents = refs.iter().any(|reference| reference.document.is_some());
-    if uses_documents != (version == Some(3.0)) {
+    if uses_documents && version != Some(2.0) {
         return Err(HistoryError::Invalid);
     }
     if uses_documents && !knowledge_document::read_enabled() {
