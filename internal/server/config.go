@@ -45,6 +45,7 @@ func LoadConfig(lookup func(string) (string, bool)) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	c.Refresh.knowledgeDocsEnabled = get("NEKO_B23_KNOWLEDGE_DOCS") == "1"
 	if c.Port, err = configInt(port, 30006, 1, 65535); err != nil {
 		return Config{}, err
 	}

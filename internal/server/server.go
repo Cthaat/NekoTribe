@@ -38,6 +38,7 @@ func NewHandlerWithConfig(codec *auth.TokenManager, repository SessionRepository
 		t.metrics.ai[postSummaryOperation] = &aiRunMetrics{}
 	}
 	t.channelDigest = refresh.channelDigestEnabled
+	t.knowledgeDocs = refresh.knowledgeDocsEnabled
 	if !refresh.channelDigestEnabled {
 		delete(t.metrics.ai, channelDigestOperation)
 	}
@@ -77,7 +78,7 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			return
 		}
 		if aiTranslationRoute(w, r, codec, repository, refresh) || postSummaryRoute(w, r, codec, repository, refresh) ||
-			channelDigestRoute(w, r, codec, repository, refresh) {
+			channelDigestRoute(w, r, codec, repository, refresh) || knowledgeDocsRoute(w, r, codec, repository, refresh) {
 			return
 		}
 		if path, ok := strings.CutPrefix(r.URL.EscapedPath(), "/api/v2/"); ok {
