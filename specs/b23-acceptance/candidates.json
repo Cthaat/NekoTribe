@@ -13,7 +13,9 @@
       "specifications/drafts/b23/translation-template-v1.json": "115c76b881bcc74bd7ecc2e4f3921b206a41ac498032ed8045e9fa4a5b864713",
       "specifications/drafts/b23/translation-link-rule.mjs": "ac5bb3eda44015a3f3b01b74e8d8b4a0dd84dd90976056d92939aba358530bf6",
       "specifications/drafts/b23/translation-link-vectors.json": "bd89f541401b27f66f6cb22191db6bcb7aa75760630e8d0ca032665fe32f375c",
-      "specifications/drafts/b23/assemble-candidate.mjs": "77a3d56958c1dfdf431683809925d696de84d0d21c71b4c20f79480a0caf0632"
+      "specifications/drafts/b23/assemble-candidate.mjs": "77a3d56958c1dfdf431683809925d696de84d0d21c71b4c20f79480a0caf0632",
+      "tests/helpers/loopback-listener.mjs": "1f89659406607484d7f74a63021e839764c0a835d33974618808d84e2a12e92f",
+      "specifications/scenarios/ai-inference-transport.json": "1c2b490b6e680227e9ecbc94ad16cb4649de09805bb0523de2128176efb0df75"
     },
     "vector": "specifications/drafts/b23/scenarios.json",
     "api": "specifications/drafts/b23/openapi.json"
@@ -98,7 +100,8 @@
           "docs": 5,
           "on": 8,
           "producer": "author"
-        }
+        },
+        "pr": 239
       },
       "knowledge-qa": null
     },
@@ -113,7 +116,7 @@
       },
       "channel-digest": {
         "pr": 231,
-        "head": "3ec72cc275a50afb1c3555cab61d0b3c7b2159ae",
+        "head": "68fffe8aacc88f3b4234ad6209ab5e9a3a2d21f6",
         "assemblyInput": "fd46f829bf4af3442dfe5fc93322ad8af9fcf863"
       },
       "knowledge-readiness": {
@@ -126,7 +129,23 @@
         "branch": "feat/go-b23-knowledge-docs",
         "head": "1188ac4ebd3b332e2ea98505e192b1c408fe4d8b"
       },
-      "knowledge-qa": null,
+      "knowledge-qa": {
+        "pr": 238,
+        "head": "89366a7d4f1eb08cd361cb1a177e36c30c102d82",
+        "tree": "630537df090c1472c66ec59894aa1124f6f65834"
+      },
+      "knowledge-qa-combinations": {
+        "b21-b22": {
+          "branch": "feat/go-b23-qa-83-combination",
+          "head": "e52e48569fffdaf772da50d11d73f2c5dfc2e165",
+          "tree": "c370a22bb9d6d78b324813ad75adc009863af537"
+        },
+        "b13-b21-b22": {
+          "branch": "feat/go-b23-qa-92-combination",
+          "head": "30a77c34ba80d95ec9b70ec61fb66e7a2de5f9de",
+          "tree": "b6555097a3a84d25d294295180281cb281e7d0a7"
+        }
+      },
       "knowledge-combinations": {
         "b21-b22": "36cd7b069f3f7755541a95c9e6152ef6e375e534",
         "b13-b21-b22": "3634e95eebec7d8478da5ce59185ac267149e95b"
@@ -200,6 +219,56 @@
     },
     "crossStackObservation": {
       "state": "adapters-needed"
+    },
+    "translationExporters": {
+      "nuxt": {
+        "runtime": "node",
+        "path": "drivers/translation/nuxt-artifact.mjs",
+        "requires": [
+          "Node 22",
+          "candidate esbuild"
+        ],
+        "sha256": "722a67aba2e1a89035690c02c6af5e7caad02499763e6165efd89e1a137e752e"
+      },
+      "rust": {
+        "runtime": "python3",
+        "path": "tools/b23-rust-translation-artifact.py",
+        "sha256": "d5b346aa6a2df3874fdb3de4dbc0ed98922df4bacf4aec9500215fe090f5841a",
+        "verifiedInput": {
+          "head": "ebcb72c9a7a3fe1f1728d31de42b362c58ecf6ac",
+          "tree": "3ce068b6609391feb3c3fb50a4769b5b3d6bbb12"
+        },
+        "requires": [
+          "Python 3.10+",
+          "Git",
+          "Rust/Cargo and native linker",
+          "pinned Cargo.lock dependencies cached before offline run"
+        ]
+      },
+      "go": {
+        "runtime": "node",
+        "path": "tools/go-translation/go-artifact.mjs",
+        "sha256": "3510e0aefcdfd2c055bb80d820a8d4445975655b331d5fb576aa578847db555d",
+        "files": {
+          "go-artifact.mjs": "3510e0aefcdfd2c055bb80d820a8d4445975655b331d5fb576aa578847db555d",
+          "go-translation-probe_test.go.txt": "afae940057a32e8afb43da604235ba6fc1ecdd7067d5125b21db2c5e2c11916c"
+        },
+        "verifiedInputs": [
+          {
+            "head": "c4b4231cc522e5bbc11b71562695fe636de6e993",
+            "tree": "1e398c520f8b9233e67dd95ebb7bf838677114a0"
+          },
+          {
+            "head": "89366a7d4f1eb08cd361cb1a177e36c30c102d82",
+            "tree": "630537df090c1472c66ec59894aa1124f6f65834"
+          }
+        ],
+        "requires": [
+          "Node 22",
+          "Git",
+          "Go and dependencies pinned by candidate go.mod/go.sum"
+        ]
+      }
     }
   },
   "drivers": {
@@ -257,6 +326,20 @@
       "sourceHead": "539b8d94355db2a0c88ffff22f358679d7ef7147",
       "sourceTree": "031fb053a0006699b586d7dbaba0493ea1ed907f",
       "bundleSha256": "751702633a1b753b074db7fef0395a00f9e5dcf079b8ae6f2774fc40f76c7091"
+    },
+    "shared-ai": {
+      "runtime": "node",
+      "entry": "driver.mjs",
+      "files": {
+        "driver.mjs": "e1c3b26a5e3c7b6763758ab27360bf2b872db0740937e4ef15e013a9ce072865",
+        "loopback-receiver.mjs": "85afc52eeee40a5cd52cbd0f994837e712d9a33f5e8f0ec87445499616ebff33",
+        "measurements.mjs": "93356cd668a2e722ac64c8dd0039cc21aac31db99a36929fc90e2f643be72d1e",
+        "README.md": "a7829fe38279f5f17d77f187733550c05e94612131f0f8fabd76f5792762ccf1"
+      },
+      "shared": {
+        "../b22-acceptance/drivers/shared/backend-io.mjs": "8996eeac82e0d204aad6ddc22853765901491dd5dad30a44e53f5d66c3901866"
+      },
+      "registrationSha256": "f82ee641b1f820b5d5a2feb9665d2e39abc2c435fbacd13707cd99b494586ef1"
     }
   }
 }

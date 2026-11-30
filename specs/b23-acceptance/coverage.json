@@ -144,16 +144,21 @@
       "id": "knowledge-doc-transfer-and-cas", "group": "knowledge-docs", "scope": "ordered",
       "checks": [
         {"source":"http","key":"casTransferOrderingMaxRevisionAndDeleteCodes","covers":[1,2,3,4,5,6],"expected":true},
+        {"source":"http","key":"groupLockWaitUsesSessionBeforeGroupState","covers":[5],"expected":true},
         {"source":"oracle","key":"committedStateLockOrderVersionsAndNoIdReuse","covers":[1,3,4,5,6,7],"expected":true},
-        {"source":"control","key":"bothTransferAndPatchDeleteCommitOrders","covers":[1,3,4,5],"expected":true}
+        {"source":"control","key":"bothTransferAndPatchDeleteCommitOrders","covers":[1,3,4,5],"expected":true},
+        {"source":"control","key":"groupLockWaitRevocationAndDissolutionOrdered","covers":[5],"expected":true},
+        {"source":"db-audit","key":"groupLockRejectedWritesAreZero","covers":[5],"expected":true}
       ]
     },
     {
       "id": "knowledge-doc-search-scope-and-label", "group": "knowledge-docs", "scope": "each",
       "checks": [
         {"source":"http","key":"sameGroupQaOnlyWithDistinctCitationsAndNoMemberFullText","covers":[1,2,3,4,5,6],"expected":true},
+        {"source":"index","key":"approvedEmbeddingAndPublicationMatchGroupAndRevision","covers":[1,2,3,5],"expected":true},
         {"source":"index","key":"groupAndCapabilityScopeBeforeRanking","covers":[2,3,5],"expected":true},
         {"source":"oracle","key":"liveMembershipIdentityAndScope","covers":[1,2,4,5],"expected":true},
+        {"source":"oracle","key":"indexedCandidatesHydrateAgainstCurrentOracle","covers":[1,2,4,5],"expected":true},
         {"source":"model","key":"onlyApprovedSameGroupSelectedText","covers":[1,2,4,5],"expected":true}
       ]
     },
@@ -162,6 +167,7 @@
       "checks": [
         {"source":"http","key":"scopedFallbackHistoryAndSaveReceiptSeparate","covers":[1,2,3,4,6],"expected":true},
         {"source":"oracle","key":"staleDeletedWrongGroupAndAbaRejected","covers":[1,2,3,6],"expected":true},
+        {"source":"oracle","key":"noIndexFallbackUsesCurrentExactGroup","covers":[2,3],"expected":true},
         {"source":"index","key":"controlledLagFaultAndLegacyPreRankFilter","covers":[1,2,4,5],"expected":true},
         {"source":"control","key":"crossStackEditRevokeAndDelayedIndexOrder","covers":[1,3,6],"expected":true}
       ]

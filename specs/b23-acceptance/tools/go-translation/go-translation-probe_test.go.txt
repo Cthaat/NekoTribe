@@ -1,0 +1,99 @@
+package server
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+
+	"github.com/Cthaat/NekoTribe/backend-go/internal/ai"
+)
+
+func TestB23PublicTranslationArtifact(t *testing.T) {
+	fixtures, output := os.Getenv("B23_GO_FIXTURES"), os.Getenv("B23_GO_PUBLIC_OUTPUT")
+	if fixtures == "" || output == "" {
+		t.Fatal("public fixture directory and output are required")
+	}
+	decode := func(name string, target any) {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(fixtures, name))
+		if err != nil || json.Unmarshal(data, target) != nil {
+			t.Fatal("cannot read pinned public vector", name)
+		}
+	}
+	var cacheVectors struct {
+		FixtureKey string `json:"fixture_key_hex"`
+		Vectors    []struct {
+			ID     string   `json:"id"`
+			Values []string `json:"values"`
+		} `json:"vectors"`
+	}
+	var linkVectors struct {
+		Cases []struct {
+			ID     string `json:"id"`
+			Input  string `json:"input"`
+			Output string `json:"output"`
+		} `json:"cases"`
+	}
+	decode("translation-cache-v1.json", &cacheVectors)
+	decode("translation-link-vectors.json", &linkVectors)
+	if len(cacheVectors.Vectors) != 2 || len(linkVectors.Cases) != 14 {
+		t.Fatal("unexpected public vector counts")
+	}
+	type cacheObservation struct {
+		ID       string `json:"id"`
+		FrameHex string `json:"frameHex"`
+		Key      string `json:"key"`
+	}
+	type linkObservation struct {
+		ID     string `json:"id"`
+		Accept bool   `json:"accept"`
+	}
+	result := struct {
+		Stack               string             `json:"stack"`
+		Head                string             `json:"head"`
+		Tree                string             `json:"tree"`
+		Golden              []cacheObservation `json:"golden"`
+		Links               []linkObservation  `json:"links"`
+		AcceptsGeneration03 bool               `json:"acceptsGeneration03"`
+	}{Stack: "go", Head: os.Getenv("B23_GO_CANDIDATE_HEAD"), Tree: os.Getenv("B23_GO_CANDIDATE_TREE")}
+	for i, vector := range cacheVectors.Vectors {
+		v := vector.Values
+		if len(v) != 10 {
+			t.Fatal("unexpected public frame arity")
+		}
+		actor, aerr := strconv.ParseInt(v[3], 10, 64)
+		revision, rerr := strconv.ParseInt(v[8], 10, 64)
+		if aerr != nil || rerr != nil {
+			t.Fatal("invalid public fixture integer")
+		}
+		input := translationInput{text: v[4], source: v[5], target: v[6]}
+		binding := translationBinding{generation: v[9], model: ai.Selection{ConfigurationRevision: revision}}
+		configured := func(generation string) translationCacheConfig {
+			env := map[string]string{
+				"NEKO_B23_TRANSLATION_CACHE_KEY_HEX":        cacheVectors.FixtureKey,
+				"NEKO_B23_TRANSLATION_CACHE_KEY_GENERATION": generation,
+				"NEKO_B23_TRANSLATION_CACHE_DEPLOYMENT":     v[2],
+			}
+			return configuredTranslationCache(func(name string) string { return env[name] })
+		}
+		cache := configured(v[1])
+		key := cache.key(actor, input, binding)
+		if key == "" {
+			t.Fatal("canonical public fixture cannot configure the candidate cache")
+		}
+		result.Golden = append(result.Golden, cacheObservation{vector.ID, hex.EncodeToString(cache.frame(actor, input, binding)), key})
+		if i == 0 {
+			result.AcceptsGeneration03 = configured("03").key(actor, input, binding) != ""
+		}
+	}
+	for _, vector := range linkVectors.Cases {
+		result.Links = append(result.Links, linkObservation{vector.ID, permitsTranslationLinks(vector.Input, vector.Output)})
+	}
+	data, err := json.Marshal(result)
+	if err != nil || os.WriteFile(output, data, 0600) != nil {
+		t.Fatal("cannot write public artifact observation")
+	}
+}

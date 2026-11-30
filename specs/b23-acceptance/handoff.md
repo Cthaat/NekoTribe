@@ -9,17 +9,24 @@
 | POST `/api/v2/ai/posts/{id}/summarize` | Nuxt #228、Go #226、Rust #227 | 最终 SHA、独立评审、JSON/SSE 和 source/audit 对拍 |
 | POST `/api/v2/ai/chat/channels/{id}/digest` | Nuxt #232、Go #231、Rust #229 | 最终 SHA 与 B2.2 的获权窗口、FF6、同线程授权/时基的接线证明 |
 | POST `/api/v2/ai/translate` | Nuxt #224、Go #225、Rust #223 | 精确候选回读、R3 字节边界和同 Redis 跨端证据 |
-| GET、POST `/api/v2/groups/{id}/knowledge-docs` | #230 DDL/目录、Rust #233 与 Go #236 readiness，Rust #234/#235 与 Go #237 管理实现 | Nuxt 分片、三端所有者权限评审 |
-| GET、PATCH、DELETE `/api/v2/groups/{id}/knowledge-docs/{doc_id}` | Rust #235 和 Go #237 管理实现 | Nuxt 分片、三端 CAS、移交、直接全文访问边界和缓存 bypass |
+| GET、POST `/api/v2/groups/{id}/knowledge-docs` | #230 DDL/目录、Rust #233 与 Go #236 readiness，Nuxt `095acace`、Rust #234/#235 与 Go #237 管理实现 | Nuxt 群锁后会话复查意见、三端所有者权限评审 |
+| GET、PATCH、DELETE `/api/v2/groups/{id}/knowledge-docs/{doc_id}` | Nuxt `095acace`、Rust #235 和 Go #237 管理实现 | 三端 CAS、移交、直接全文访问边界和缓存 bypass |
 
 同群问答、引用和历史复用既有入口及各端权威的旧交付路径。候选测试必须验证该入口的群文档能力接线、现权限定及旧协议兼容，同群问答本身不增加第九条路由。只有 3 个生成、5 个管理操作的最终三端制品及评审收齐，才登记完整候选。已存在的翻译单开/三生成阶段可作为现场对照，不能代表最终 233。
 
+Go #238 的已启用文档问答仍有批准失配后走旧模型或索引的复核项，历史按多条 SQL 水合的同快照及旧客户端能力隔离也待核。沿既有 provider authority 和知识文档试次验实际零外发、当期文档现权与旧能力隔离。
+
+共用索引服务由 Nuxt 原会话维护，Go 接客户端，Rust 复用同一协议。群文档场景分别登记服务端获准嵌入与发布、客户端按当前群能力在索引检索后经 Oracle 水合，以及索引不可用时仅在当前群的 Oracle 回退。前两项需要分别从索引端与 Oracle 取得独立证明，第三项与查询可用性及应用实际响应同试次关联。
+
 频道摘要对照归入原 `channel-digest-unproved-or-revoked`。末次新快照证明根、边界及全部原来源仍可读，唯一变化为授权代次时返回 40901、丢弃本次结果，由客户端按现时范围重发。已证任一来源或边界不可见返回 40401，无法证实现权或时基返回 50301，身份失效沿原认证契约。覆盖表新增旧权限对照、末次快照与实际重发证据。
+
+群锁等待后的会话优先级在 `knowledge-doc-transfer-and-cas` 每个原有方向单独对照。持锁方提交群解散，等待期间失效或轮换会话时为 40101，会话持续有效时为 40401，两组均核文档业务零写。管理 GET 延用 `knowledge-doc-owner-crud` 的 HTTP、缓存和 Oracle 证据，实际启用缓存并在暖读移交后核 Oracle 当前权限及管理接口绕过缓存。
 
 ## 工具和缺项
 
-- **已可复用。** B2.2 的隔离 HTTP transport 与试次封套，#222 的模板、缓存帧、链接检查和合成模型 transport 夹具，#230 的生成目录、`--plan`、显式 Oracle 管理员迁移、只读 `--check`。合成 transport 的监听及响应种子可用，真实原生后端的 B2.3 单场景组装仍需驱动。
-- **待补驱动。** `reading` 补双快照及中断时序、原始 SSE 记录。 `translation` 补生产帧/链接、异栈填充/命中及 TTL/缓存坏字节。 `shared-ai` 补可认证的合成提供方、网络接收侧、quota 故障与日志指标。 `knowledge-docs` 补五 CRUD、同群问答/历史及真索引候选。 `rollout` 补严格四树默认 225 和三端开启 233 的路由发现、老镜像和迁移命令协调。归属及字段见 [观察接口](adapter-interface.md)。
+- **已可复用。** B2.2 的隔离 HTTP transport 与试次封套，#222 的模板、缓存帧、链接检查和合成模型 transport 夹具，#230 的生成目录、`--plan`、显式 Oracle 管理员迁移、只读 `--check`。合成接收器和响应种子已固定，现场仍须配合实际隔离后端和独立出网证明。
+- **已接分派。** Web reading 21 个试次，Nuxt translation 12 个，Go shared-ai 15 个，Flutter knowledge-docs 18 个，rollout 4 个。Web 带试次头和原字节采集的 transport 在 B2.3 单独固定，其他三个原作者模块继续使用固定的 B2.2 transport。归属及字段见 [观察接口](adapter-interface.md)。
+- **三端翻译向量。** 制品探针的 `collect.publicVectors` 使用 `candidates.json` 中的 `tools.translationExporters`。三个生产导出器均声明 `<候选树> <权威树> <head> <tree>`，stdout 返回同结构单行 JSON。Nuxt 使用锁定的 esbuild，Go 使用候选 Go 依赖，Rust 在执行离线 cargo 前需预取候选 Cargo.lock 依赖并具备原生链接器。现场采集器核行的制品身份后并入独立回执。
 - **现场设施。** 隔离 Oracle 19c/23 Free、实际获权与两次快照、独立业务审计、可阻塞指定阶段的控制器、同一隔离 Redis 的准入/模型配额/缓存及独立故障、仅获准合成接收端的网络隔离、真实索引范围与失败对照。单个本机模型成功响应不足以覆盖授权、Redis、Oracle 或索引的场景。
 
 ## 旧读者与迁移
