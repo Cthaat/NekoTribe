@@ -7,10 +7,14 @@ import {
   getCookie,
   getHeader,
   getRequestURL,
-  setResponseHeader
+  setResponseHeader,
+  type H3Event
 } from 'h3';
 import { useRuntimeConfig } from '#imports';
-import { touchActiveSession } from '../utils/auth-session';
+import { readActiveSession, touchActiveSession } from '../utils/auth-session';
+import { b23AiRequestTemplate } from '~/server/utils/translation-draft';
+import { sendB23Error } from '~/server/utils/b23-http';
+import { v2ServiceUnavailable } from '~/server/utils/auth-entry-errors';
 import { verifyV2SessionToken } from '../utils/auth-session-token';
 
 const runtimeConfig = useRuntimeConfig();
@@ -204,7 +208,7 @@ function authError(
   });
 }
 
-export default defineEventHandler(async event => {
+async function authenticate(event: H3Event, b23: boolean) {
   const pathname = getRequestURL(event).pathname;
   // Browser and proxy caches must not retain API payloads across backend switches.
   if (pathname === '/api/v2' || pathname.startsWith('/api/v2/')) {
@@ -242,17 +246,40 @@ export default defineEventHandler(async event => {
     const context =
       event.context as unknown as AuthEventContext;
     connection = await context.getOracleConnection();
-    await policy.updateSession(connection, payload, token);
-    verifiedPayload = payload;
+    if (b23) {
+      const { userId, sessionId, jti } = payload;
+      if (sessionId && jti && await readActiveSession(connection, { userId, sessionId, jti })) {
+        verifiedPayload = payload;
+      }
+    } else {
+      await policy.updateSession(connection, payload, token);
+      verifiedPayload = payload;
+    }
   } catch (error) {
+    if (b23 && error instanceof Error && 'statusCode' in error && error.statusCode === 401) throw error;
+    if (b23) v2ServiceUnavailable();
     throw authError(policy, 'Token无效或已过期');
   } finally {
     if (connection) {
       try { await connection.close(); }
-      catch { throw authError(policy, 'Token无效或已过期'); }
+      catch {
+        if (b23) v2ServiceUnavailable();
+        throw authError(policy, 'Token无效或已过期');
+      }
     }
   }
+  if (b23 && !verifiedPayload) throw authError(policy, 'Token无效或已过期');
   if (verifiedPayload) {
     (event.context as unknown as AuthEventContext).auth = verifiedPayload;
+  }
+}
+
+export default defineEventHandler(async event => {
+  const template = b23AiRequestTemplate(event.method, getRequestURL(event).pathname);
+  try {
+    await authenticate(event, template !== null);
+  } catch (error) {
+    if (template) return sendB23Error(event, template, error);
+    throw error;
   }
 });

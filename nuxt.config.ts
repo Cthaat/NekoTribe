@@ -2,6 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import publicTermsCatalog from './specifications/requirements/ai-public-terms-catalog.json';
+import { translationDraftEnabled, translationDraftPath } from './server/utils/translation-draft';
 import { parseTermsCatalog } from './server/services/ai/public-terms-source';
 
 type ViteHmrProtocol = 'ws' | 'wss';
@@ -167,6 +168,11 @@ export default defineNuxtConfig({
   },
 
   nitro: {
+    ...(translationDraftEnabled() && { handlers: [{
+      route: translationDraftPath,
+      method: 'post' as const,
+      handler: fileURLToPath(new URL('./server/handlers/ai-translation/translate.post.ts', import.meta.url))
+    }] }),
     debug: false,
     typescript: {
       tsConfig: { compilerOptions: { allowImportingTsExtensions: true } }
