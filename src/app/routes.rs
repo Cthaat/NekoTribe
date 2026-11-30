@@ -74,7 +74,16 @@ pub async fn prepare_router(
         .map_err(|_| SessionStoreError)??;
     crate::webrtc::durable::preflight(&pool).await?;
     let router = native_router(config, repository, pool.clone(), true)?;
-    let sweep = tokio::spawn(crate::moderation::ban_expiry::run_sweep(pool));
+    let sweep = tokio::spawn(async move {
+        if crate::posts::post_revisions::enabled() {
+            tokio::join!(
+                crate::moderation::ban_expiry::run_sweep(pool.clone()),
+                crate::posts::post_revision_lifecycle::sweep(pool)
+            );
+        } else {
+            crate::moderation::ban_expiry::run_sweep(pool).await;
+        }
+    });
     Ok((router, Some(sweep)))
 }
 fn native_router(
@@ -133,6 +142,7 @@ fn native_router(
             axum_middleware::from_fn_with_state(options.cors.clone(), sessions::cors_middleware),
         ),
     )
+    .layer(axum::Extension(pool.clone()))
     .layer(axum::Extension(options.local_storage.clone()))
     .layer(axum::Extension(pool.clone()))
     .layer(axum::Extension(crate::auth::otp_send_limit::OtpSendLimit(otp_limiter.clone())))
