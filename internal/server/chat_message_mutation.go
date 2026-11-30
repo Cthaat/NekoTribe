@@ -186,7 +186,7 @@ func readChatMessage(ctx context.Context, tx *sql.Tx, viewer, channel, id int64,
 	view := threadViewer(ctx, viewer)
 	query := chatThreadLegacyMessageSQL(chatMessageByIDSQL, threaded, view)
 	message, err := scanLegacyChatMessage(tx.QueryRowContext(ctx, query, view.binds(query, sql.Named("viewer_id", viewer),
-		sql.Named("channel_id", channel), sql.Named("message_id", id))...), viewer, manage, false, threaded)
+		sql.Named("channel_id", channel), sql.Named("message_id", id))...), viewer, manage, threaded, nil)
 	if err != nil {
 		return chatMessage{}, errSessionStore
 	}

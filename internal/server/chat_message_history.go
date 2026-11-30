@@ -52,10 +52,7 @@ type chatMessageHistoryStore interface {
 }
 
 const chatMessageScopeSQL = `WHERE m.channel_id=:channel_id AND m.is_deleted=0`
-const chatMessageCountSQL = `SELECT COUNT(*) FROM n_chat_messages m
-JOIN v_user_profile_public u ON u.user_id=m.author_id
-` + chatMessageScopeSQL
-const chatMessagePageSQL = `SELECT * FROM (
+const chatMessagePageSQL = `WITH message_page AS (
   SELECT m.message_id,m.channel_id,m.group_id,m.author_id AS user_id,m.message_type,m.content,
 m.is_pinned,m.is_deleted,m.created_at,m.updated_at,m.edited_at,m.deleted_at,
 u.username,u.avatar_url,u.display_name,u.bio,u.location,u.website,u.is_verified,
@@ -68,6 +65,12 @@ rm.message_id AS reply_id,rm.content AS reply_content,COALESCE(ru.display_name,r
   LEFT JOIN n_chat_messages rm ON rm.message_id=m.reply_to_message_id AND rm.channel_id=m.channel_id AND rm.is_deleted=0
   LEFT JOIN n_users ru ON ru.user_id=rm.author_id
   ` + chatMessageScopeSQL
+const chatMessagePageWindowSQL = `
+), totals AS (SELECT COUNT(*) AS total FROM message_page)
+SELECT p.*,t.total FROM totals t
+LEFT JOIN message_page p ON p.rn BETWEEN :start_row AND :end_row
+ORDER BY p.created_at ASC,p.message_id ASC`
+
 const chatMessageByIDSQL = `SELECT m.message_id,m.channel_id,m.group_id,m.author_id AS user_id,m.message_type,m.content,
 m.is_pinned,m.is_deleted,m.created_at,m.updated_at,m.edited_at,m.deleted_at,
 u.username,u.avatar_url,u.display_name,u.bio,u.location,u.website,u.is_verified,
@@ -94,17 +97,34 @@ FROM n_chat_message_reactions WHERE message_id IN (%s)
 GROUP BY message_id,emoji ORDER BY message_id,reaction_count DESC,emoji ASC`
 
 func scanChatMessage(row notificationScanner, viewer int64, manage bool, extra ...any) (chatMessage, error) {
+	return scanChatMessageProjection(row, viewer, manage, nil, extra...)
+}
+
+func scanChatMessageProjection(row notificationScanner, viewer int64, manage bool, total *int64, extra ...any) (chatMessage, error) {
 	message := chatMessage{Media: []PostMedia{}, Reactions: []chatReaction{}, CanPin: manage}
+	var id, channel, group, authorID sql.NullInt64
+	var kind sql.NullString
+	if total != nil {
+		extra = append(extra, total)
+	}
 	var content, username, avatar, display, bio, location, website, relation, replyContent, replyAuthor sql.NullString
 	var pinned, deleted, verified, followers, following, posts, likes, replyID sql.NullInt64
 	var created, updated, edited, removed sql.NullTime
 	author := &message.Author
-	err := row.Scan(append([]any{&message.ID, &message.ChannelID, &message.GroupID, &author.UserID, &message.Kind, &content,
+	err := row.Scan(append([]any{&id, &channel, &group, &authorID, &kind, &content,
 		&pinned, &deleted, &created, &updated, &edited, &removed, &username, &avatar, &display, &bio, &location, &website,
 		&verified, &followers, &following, &posts, &likes, &relation, &replyID, &replyContent, &replyAuthor}, extra...)...)
 	if err != nil {
 		return chatMessage{}, err
 	}
+	if total != nil && !id.Valid {
+		return chatMessage{}, nil // The total remains available past the last row.
+	}
+	if !id.Valid || !channel.Valid || !group.Valid || !authorID.Valid || id.Int64 <= 0 {
+		return chatMessage{}, errSessionStore
+	}
+	message.ID, message.ChannelID, message.GroupID, author.UserID = id.Int64, channel.Int64, group.Int64, authorID.Int64
+	message.Kind = kind.String
 	if message.Kind != "text" && message.Kind != "system" {
 		return chatMessage{}, errSessionStore
 	}
@@ -130,25 +150,23 @@ func scanChatMessage(row notificationScanner, viewer int64, manage bool, extra .
 	return message, nil
 }
 
-func scanLegacyChatMessage(row notificationScanner, viewer int64, manage, paginated, threaded bool) (chatMessage, error) {
-	var rank int64
-	var root sql.NullInt64
-	var count int64
+func scanLegacyChatMessage(row notificationScanner, viewer int64, manage, threaded bool, total *int64) (chatMessage, error) {
+	var rank, root, count sql.NullInt64
 	var fields []any
-	if paginated {
+	if total != nil {
 		fields = append(fields, &rank)
 	}
 	if threaded {
 		fields = append(fields, &root, &count)
 	}
-	message, err := scanChatMessage(row, viewer, manage, fields...)
-	if err != nil || !threaded {
+	message, err := scanChatMessageProjection(row, viewer, manage, total, fields...)
+	if err != nil || !threaded || message.ID == 0 {
 		return message, err
 	}
 	if root.Valid {
 		message.ThreadRootID = &root.Int64
 	}
-	message.ThreadReplyCount = &count
+	message.ThreadReplyCount = &count.Int64
 	return message, nil
 }
 
@@ -170,7 +188,8 @@ func (s OracleSessions) ListChatMessages(ctx context.Context, viewer, channel in
 	}
 	channelBind := sql.Named("channel_id", channel)
 	userBind := sql.Named("user_id", viewer)
-	var manage, total int64
+	var manage int64
+	total := int64(-1)
 	if err := tx.QueryRowContext(ctx, chatMessageAccessSQL, userBind, channelBind).Scan(&manage); err != nil {
 		return nil, 0, chatChannelAccessError(err)
 	}
@@ -179,27 +198,22 @@ func (s OracleSessions) ListChatMessages(ctx context.Context, viewer, channel in
 		return nil, 0, err
 	}
 	view := threadViewer(ctx, viewer)
-	countSQL := chatMessageCountSQL
-	if threaded {
-		countSQL += view.guard("m")
-	}
 	predicates, filterBinds := search.predicates("m", "channel_sender")
-	binds := append([]any{channelBind}, filterBinds...)
-	if err := tx.QueryRowContext(ctx, countSQL+predicates, view.binds(countSQL, binds...)...).Scan(&total); err != nil {
-		return nil, 0, errSessionStore
-	}
-	args := append([]any{sql.Named("viewer_id", viewer)}, binds...)
+	args := append([]any{sql.Named("viewer_id", viewer), channelBind}, filterBinds...)
 	args = append(args, sql.Named("start_row", page.Start), sql.Named("end_row", page.End))
-	query := chatThreadLegacyMessageSQL(chatMessagePageSQL, threaded, view) + predicates + chatMessageSearchWindowSQL
+	query := chatThreadLegacyMessageSQL(chatMessagePageSQL, threaded, view) + predicates + chatMessagePageWindowSQL
 	items, err := collectChatRows(ctx, tx, query, view.binds(query, args...), func(rows *sql.Rows) (chatMessage, error) {
-		message, err := scanLegacyChatMessage(rows, viewer, manage == 1, true, threaded)
-		if err == nil {
+		message, err := scanLegacyChatMessage(rows, viewer, manage == 1, threaded, &total)
+		if err == nil && message.ID != 0 {
 			message.Author.AvatarURL, err = normalizeAvatarURL(storage, message.Author.AvatarURL)
 		}
 		return message, err
 	})
-	if err != nil {
+	if err != nil || total < 0 {
 		return nil, 0, errSessionStore
+	}
+	if len(items) == 1 && items[0].ID == 0 {
+		items = items[:0]
 	}
 	if len(items) != 0 {
 		if err := loadChatMessageDetails(ctx, tx, viewer, items, storage); err != nil {

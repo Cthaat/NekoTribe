@@ -78,7 +78,7 @@ func chatThreadLegacyMessageSQL(query string, threaded bool, view chatThreadView
  CASE WHEN m.thread_root_id IS NULL THEN (SELECT COUNT(*) FROM n_chat_messages cr
  JOIN v_user_profile_public ca ON ca.user_id=cr.author_id
  WHERE cr.thread_root_id=m.message_id AND cr.channel_id=m.channel_id AND cr.group_id=m.group_id
- AND cr.is_deleted=0 AND `+view.eligible("cr")+`) ELSE 0 END
+ AND cr.is_deleted=0 AND `+view.eligible("cr")+`) ELSE 0 END AS thread_reply_count
   FROM n_chat_messages m`, 1)
 	return query + view.guard("m")
 }
