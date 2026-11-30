@@ -1,0 +1,68 @@
+{
+  "frame_fields": [
+    "domain",
+    "key_generation",
+    "deployment",
+    "account_id",
+    "original_text",
+    "source_language_or_auto",
+    "target_language",
+    "template_version",
+    "configuration_revision",
+    "model_binding_generation"
+  ],
+  "language_tags": [
+    "ar",
+    "de",
+    "en",
+    "es",
+    "fr",
+    "it",
+    "ja",
+    "ko",
+    "pt",
+    "ru",
+    "zh-Hans",
+    "zh-Hant"
+  ],
+  "key_prefix": "neko:ai:translate:v1:",
+  "ttl_seconds": 120,
+  "encoding": "each string as uint32be byte length followed by UTF-8",
+  "fixture_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "vectors": [
+    {
+      "id": "omitted-source",
+      "values": [
+        "neko-ai-translation-v1",
+        "3",
+        "fixture-lab",
+        "42",
+        "  café🐈\n",
+        "auto",
+        "zh-Hans",
+        "1",
+        "1",
+        "model-82"
+      ],
+      "frame_hex": "000000166e656b6f2d61692d7472616e736c6174696f6e2d763100000001330000000b666978747572652d6c61620000000234320000000c2020636166c3a9f09f90880a000000046175746f000000077a682d48616e7300000001310000000131000000086d6f64656c2d3832",
+      "hmac_sha256": "fb4c069dd0b7c2f6e2b68bbca35ac2ae8ad260411412d980eab51da97986b6c8"
+    },
+    {
+      "id": "rebuilt-provider",
+      "values": [
+        "neko-ai-translation-v1",
+        "3",
+        "fixture-lab",
+        "42",
+        "  café🐈\n",
+        "en",
+        "zh-Hans",
+        "1",
+        "1",
+        "model-83"
+      ],
+      "frame_hex": "000000166e656b6f2d61692d7472616e736c6174696f6e2d763100000001330000000b666978747572652d6c61620000000234320000000c2020636166c3a9f09f90880a00000002656e000000077a682d48616e7300000001310000000131000000086d6f64656c2d3833",
+      "hmac_sha256": "b6d99d65270115d69810088a554287ab326235df7f3ddbe4f987711d480433c6"
+    }
+  ]
+}

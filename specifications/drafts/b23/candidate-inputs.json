@@ -1,0 +1,50 @@
+{
+  "observability": {
+    "git_blob": "09ffd75e6da45b946af2619ad8d704bb9ee03276",
+    "sha256": "136510e2d54d050eaa176b7d5e1d5dd789f36e25e18615d6ce5389ff52bb6d4f",
+    "candidate_operations": {
+      "translation": ["translation"],
+      "full": ["post_summary", "channel_digest", "translation"]
+    },
+    "nuxt": "specifications/requirements/observability.json",
+    "go": "contracts/requirements/observability.json",
+    "rust": "contracts/requirements/observability.json"
+  },
+  "catalogs": {
+    "b13": {
+      "commit": "4968b38d58bf231b8fe93e31eb4c2f7385b97d87",
+      "path": "specifications/requirements/media-multipart-schema-catalog.json",
+      "git_blob": "3c589fde967f9811a673752f9046d6201d104e72",
+      "sha256": "1b90dbb99f7e57b4a9c0baad20841750ad73927ea212ea2a1a54c8840868005a",
+      "count": 73
+    },
+    "b21": {
+      "commit": "037a5dc68c1a182f7186317b6c7d6aa91ca18c32",
+      "path": "specifications/requirements/post-revisions-schema-catalog.json",
+      "git_blob": "5d76ca400b9cf5f297b78e596dc85c0ad0dca186",
+      "sha256": "70c02725476b667e0e8232cbf5966fc40c4657442ddde5486ddef2e433f3e3ad",
+      "count": 72
+    },
+    "b22": {
+      "commit": "ebb70b7448253019a74ece7ca144fc4e98de626f",
+      "path": "specifications/requirements/call-history-schema-catalog.json",
+      "git_blob": "6893ba6eaf07525baa62d494bb86a047e753f91f",
+      "sha256": "b9a43300d428f7003a8458862e1ff643d6e764b807681eeff2bf11ce200e243d",
+      "count": 72
+    }
+  },
+  "combinations": {
+    "b21-b22": {
+      "sources": ["b21", "b22"],
+      "count": 80,
+      "shared": 64,
+      "sha256": "a42ea01611d3ff00c3bc666242b2785999c1b273ff574a4211d5d5541c6705d3"
+    },
+    "b13-b21-b22": {
+      "sources": ["b13", "b21", "b22"],
+      "count": 89,
+      "shared": 64,
+      "sha256": "68e47acece7ce7e051169d4878b7c4076b7825d04d8f0d9568d3c7fcf4420690"
+    }
+  }
+}
