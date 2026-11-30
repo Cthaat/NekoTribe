@@ -1810,7 +1810,7 @@
       },
       {
         "path": "server/services/ai/translation-cache.ts",
-        "sha256": "6d9cff0c67b8debc1f68a3e4946086980175629b6e6e5f59c6aaf08cd7571805"
+        "sha256": "3357505af9df0b1b5b24219100dc7daf8f66694ce0e7330417b905712c81dfbb"
       },
       {
         "path": "server/services/ai/translation-input.ts",
