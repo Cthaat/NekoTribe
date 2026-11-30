@@ -50,7 +50,7 @@ export async function assertChannelThreadReferences(
 ): Promise<void> {
   const ids = threadReferenceIds(rootId, replyId);
   if (!ids.length) return;
-  const predicate = rootId === null ? visibility.predicate('m') : visibility.threadPredicate('m');
+  const predicate = rootId === null ? visibility.quotePredicate('m') : visibility.threadPredicate('m');
   // Check the root and quote in a single Oracle statement snapshot.
   const rows = await v2Rows(connection, `
     SELECT m.message_id, m.thread_root_id FROM n_chat_messages m
