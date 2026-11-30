@@ -71,7 +71,7 @@ type translationCacheValue struct {
 	Text    string `json:"text"`
 }
 
-func (l *RedisAIModelQuota) readTranslationCache(ctx context.Context, key string) string {
+func (l *RedisAIModelQuota) readTranslationCache(ctx context.Context, key, original string) string {
 	ctx, cancel := context.WithTimeout(ctx, translationCacheTimeout)
 	defer cancel()
 	// GETRANGE reads at most one byte beyond the largest valid envelope.
@@ -86,7 +86,7 @@ func (l *RedisAIModelQuota) readTranslationCache(ctx context.Context, key string
 		return ""
 	}
 	text, ok := object["text"].(string)
-	if !ok || !validTranslationOutput(text) {
+	if !ok || !validTranslationOutput(text) || !permitsTranslationLinks(original, text) {
 		return ""
 	}
 	return text

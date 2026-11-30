@@ -30,7 +30,8 @@ func NewHandlerWithConfig(codec *auth.TokenManager, repository SessionRepository
 	t := newTelemetry(refresh.metricsToken)
 	if refresh.aiTranslation != nil {
 		t.translation = true
-		t.metrics.ai[aiTranslationOperation] = &aiRunMetrics{}
+	} else {
+		delete(t.metrics.ai, aiTranslationOperation)
 	}
 	if refresh.postSummaryEnabled {
 		t.postSummary = true

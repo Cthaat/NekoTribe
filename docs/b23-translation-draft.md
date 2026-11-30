@@ -1,6 +1,6 @@
 # B2.3 Go 翻译草稿
 
-本片基于 Go `b76b612ba839f761ca3b4b945ffce1925fb82ed5`，对照 #222 `bba47af7f89cc5ffdc7c150605deea073acd6988`。原生服务在 `internal/server/server.go` 接入 `POST /api/v2/ai/translate`。未启用时沿用既有 225 操作。单独启用本片只增加该操作，完整 233 候选由后续组合装配。
+本片基于 Go `b76b612ba839f761ca3b4b945ffce1925fb82ed5`，对照 #222 R3 `4a1ba286e80aa817dc1a04a08df86fa45dd827ee`。原生服务在 `internal/server/server.go` 接入 `POST /api/v2/ai/translate`。未启用时沿用既有 225 操作。单独启用本片只增加该操作，完整 233 候选由后续组合装配。
 
 ## 隔离候选配置
 
@@ -14,5 +14,6 @@
 
 - `internal/server/ai_translation.go` 验证当前账号和 JTI、外层准入、原文和语言。模型输送仅有固定翻译指令及本次文本。配额等待后、交付前重新核定会话和批准绑定。输送关闭工具及流式输出，只有完整且有界的纯文本通过。
 - `internal/server/ai_translation_cache.go` 以原始 UTF-8 构造定长前缀帧，缓存命中仍经过真实准入和交付复核，跳过推理配额。新值只在可交付结果且请求仍活跃时尝试 `SET NX EX 120`。读取不续期，缓存故障可按普通 miss 路径检查配额。两份固定向量在 `ai_translation_cache_test.go` 接实际键构造。
-- `internal/server/admission.go` 保留外层三头与真实拒绝秒数。准入不可用走 50301。模型配额拒绝沿用平铺 42901 和自身 Retry-After。候选启用时以 `translation` 作最小审计和本机指标标签，正式共享观测允许表由契约作者统一同步。
+- 系统消息与 `translation-template-v1.json` 的精确模板一致，只替换两个语言槽。上游和缓存纯文本都使用 `ai_translation_links.go` 对照原文链接 token 的字节和次数。上游新增或改写链接返回 50301，坏缓存走普通未命中。整棒确认三端模板与输出前应省略共享缓存配置。采用新部署域或密钥代次隔离任何曾由 R2 提示填充的缓存。
+- `internal/server/admission.go` 保留外层三头与真实拒绝秒数。准入不可用走 50301。模型配额拒绝沿用平铺 42901 和自身 Retry-After。隔离候选构建前，用 #222 装配器的 `observability ... translation` 输出覆盖候选的 `contracts/requirements/observability.json`，使最小 `translation` 审计指标归同一共享允许表。正式文件保留基线。
 - 整棒需用独立 Oracle 会话、隔离的共享 Redis、批准的合成模型接收器和三端同一缓存代次验收。分别观察输入精确字节、撤销 JTI 或轮换审批、缓存 miss/hit/TTL 等点、跨账号与模型隔离、外层及 Lua 失败、上游取消和坏输出、两级拒绝头与脱敏审计。Redis 已收到缓存写命令但回执丢失时，需用 Redis 的实际写入与 TTL 作证。
