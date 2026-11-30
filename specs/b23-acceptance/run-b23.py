@@ -180,7 +180,8 @@ def trial(item, case, command, args, pins, site, vector_sha):
     bindings = {source: value for source, value in bindings.items() if token(value)}
     if not bindings or len(set(bindings.values())) != len(bindings):
         return {**blocked, "reason": "Independent observer bindings unavailable"}
-    opened = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc)
+    opened = now.replace(microsecond=now.microsecond // 1000 * 1000)
     request = {**item, "protocol": "b23-observation/1", "openedAt": opened.isoformat(),
                "vectorSha256": vector_sha, "siteBinding": site["binding"],
                "deploymentReceipts": {stack: proof["receipt"] for stack, proof in proofs.items()},

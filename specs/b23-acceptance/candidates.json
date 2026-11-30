@@ -2,12 +2,12 @@
   "status": "draft",
   "authority": {
     "pr": 222,
-    "head": "4a1ba286e80aa817dc1a04a08df86fa45dd827ee",
-    "tree": "a1eca9dd933f4844766f965e2238d21f566e64cf",
+    "head": "ba6a9d744185644160f4591028cd5d1cf609d497",
+    "tree": "7d1dc8634d0e5cd4adb431f8ae42fc52736de2b1",
     "artifacts": {
-      "specifications/drafts/b23/contract.md": "3fa09ad7920aa88c4f0e72561be73e053a291eba35c1c815ced529cc3ccace2d",
-      "specifications/drafts/b23/scenarios.json": "58e84ab3bb03e2f30067fe401a53f10ad8c15cd12c201fba1cb735dafbfba90c",
-      "specifications/drafts/b23/openapi.json": "613e94cdacf2eeff97f31c889142c66488dd2adfc7ad23217ad35ec71d3046b0",
+      "specifications/drafts/b23/contract.md": "a208f88726f5186ea31fe1dcf45ac32d91abc750aa745d328c9cd7d53b5a2eeb",
+      "specifications/drafts/b23/scenarios.json": "aa4de62f7b87aed0f6a0217ed6388f04d7aaf1b18a0e742b9ecc9b74d0dc6e23",
+      "specifications/drafts/b23/openapi.json": "c3e449c12aa91ac487bc52a5f08248c5f6c435bfccb1ed76df727ed6a7c35386",
       "specifications/drafts/b23/candidate-inputs.json": "eb500a86b58da2983248ffa91bea24de24078df2e1f27903ef63b629510d938d",
       "specifications/drafts/b23/translation-cache-v1.json": "e0467823d4899c0facfdc77e3759a59aed1d70b0669b66402a9aad3685304a42",
       "specifications/drafts/b23/translation-template-v1.json": "115c76b881bcc74bd7ecc2e4f3921b206a41ac498032ed8045e9fa4a5b864713",
@@ -74,9 +74,9 @@
     "nuxt": {
       "translation": {
         "pr": 224,
-        "head": "9be649b73f21289e7a2920b72bcb5ead68513d92",
-        "observedRun": 46337325090,
-        "observedGate": "formal 225 passed; cache source inventory mismatch; application check skipped",
+        "head": "e4503ecf3b470551e0dd31dcaf915ab198958951",
+        "observedRun": 46338349282,
+        "observedGate": "automatic contracts/parity, application, Gitleaks and automation passed",
         "inventoryHandoff": "e4503ecf3b470551e0dd31dcaf915ab198958951",
         "lastGreenHead": "8b2b907a9770a24ae40c708a67352266e1f2fa6c",
         "lastGreenRun": 46336531377
@@ -107,9 +107,21 @@
         "head": "3ec72cc275a50afb1c3555cab61d0b3c7b2159ae",
         "assemblyInput": "fd46f829bf4af3442dfe5fc93322ad8af9fcf863"
       },
-      "knowledge-readiness": null,
-      "knowledge-crud": null,
-      "knowledge-qa": null
+      "knowledge-readiness": {
+        "pr": 236,
+        "branch": "feat/go-b23-knowledge-schema",
+        "head": "3d193ec119fdef4fe6cafe35da4ccb85d2cdb0c1"
+      },
+      "knowledge-crud": {
+        "pr": 237,
+        "branch": "feat/go-b23-knowledge-docs",
+        "head": "1188ac4ebd3b332e2ea98505e192b1c408fe4d8b"
+      },
+      "knowledge-qa": null,
+      "knowledge-combinations": {
+        "b21-b22": "36cd7b069f3f7755541a95c9e6152ef6e375e534",
+        "b13-b21-b22": "3634e95eebec7d8478da5ce59185ac267149e95b"
+      }
     },
     "rust": {
       "translation": {
@@ -126,15 +138,17 @@
       },
       "knowledge-readiness": {
         "pr": 233,
-        "head": "a6ed188a4306fb1a85cf787ae8d2f6d829247575"
+        "head": "64ade655971f0cd24f131e89ed5054e8478bfe5a"
       },
       "knowledge-owner-read": {
         "branch": "feat/rust-b23-knowledge-read",
-        "head": "310bfc65de81a298557bc00a2d1a0ebfb14b3dd7"
+        "head": "9079f731e126b89fd3373b2571c699a1738b336c",
+        "pr": 234
       },
       "knowledge-crud": {
         "branch": "feat/rust-b23-knowledge-write",
-        "head": "b0da104848bd48c5c9049cb23edb4614eb90ac31"
+        "head": "4d23d93e1f2d0f20544039942ee55af5e412eba6",
+        "pr": 235
       },
       "knowledge-qa": null
     }
@@ -171,11 +185,24 @@
       "sha256": "16336788b2087f44f451355c88fd9e396733fa939dad59d2e46696a829b0afdf"
     },
     "routeInventory": {
-      "state": "adapter-needed"
+      "state": "nuxt-probe-wired-native-runtime-evidence-needed",
+      "path": "drivers/rollout/discover-nuxt.mjs",
+      "sha256": "f402cce4f2c210603e8d0da3d52ab10163808041cf0e074d0f193f5b9acef1bd"
     },
     "crossStackObservation": {
       "state": "adapters-needed"
     }
   },
-  "drivers": {}
+  "drivers": {
+    "rollout": {
+      "runtime": "node",
+      "entry": "b23-rollout.mjs",
+      "files": {
+        "b23-rollout.mjs": "a8a3f7911403cb63bffcc646daf9ebeed496b75c7170d6d76ade8493f1f46c6b",
+        "discover-nuxt.mjs": "f402cce4f2c210603e8d0da3d52ab10163808041cf0e074d0f193f5b9acef1bd",
+        "rollout-checks.mjs": "aab6d1292d55f6f8d66711b5d48fcbb17f54e9cb96863bde907e83d0628c468d",
+        "ROLLOUT.md": "e7432112b7b18b941764735347b280475e40042725bc8ca3889fa47d5f3955a4"
+      }
+    }
+  }
 }

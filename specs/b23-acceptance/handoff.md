@@ -1,6 +1,6 @@
 # B2.3 验收草稿
 
-本草稿以 #222 R3 的 20 个向量和 8 个新增操作为验收输入。场景展开为 45 个单栈、24 个有向跨栈和 1 个联合试次。`coverage.json` 逐场景登记所需来源并映射到权威原断言，`candidates.json` 锁定权威和迁移文件字节、记录已回读的源码切片及工具。当前源码切片用于审阅，各端最终候选的 head/tree 仍待固定。
+本草稿以 #222 场景 revision 5 的 20 个向量和 8 个新增操作为验收输入。场景展开为 45 个单栈、24 个有向跨栈和 1 个联合试次。`coverage.json` 逐场景登记所需来源并映射到权威原断言，`candidates.json` 锁定权威和迁移文件字节、记录已回读的源码切片及工具。当前源码切片用于审阅，各端最终候选的 head/tree 仍待固定。
 
 ## 候选实际范围
 
@@ -9,12 +9,12 @@
 | POST `/api/v2/ai/posts/{id}/summarize` | Nuxt #228、Go #226、Rust #227 | 最终 SHA、独立评审、JSON/SSE 和 source/audit 对拍 |
 | POST `/api/v2/ai/chat/channels/{id}/digest` | Nuxt #232、Go #231、Rust #229 | 最终 SHA 与 B2.2 的获权窗口、FF6、同线程授权/时基的接线证明 |
 | POST `/api/v2/ai/translate` | Nuxt #224、Go #225、Rust #223 | 精确候选回读、R3 字节边界和同 Redis 跨端证据 |
-| GET、POST `/api/v2/groups/{id}/knowledge-docs` | #230 的 DDL/目录、Rust #233 只读 readiness、Rust owner GET `310bfc65` 与 POST `b0da1048` 已见实际注册源码 | Nuxt/Go 读写、三端所有者权限评审 |
-| GET、PATCH、DELETE `/api/v2/groups/{id}/knowledge-docs/{doc_id}` | Rust 固定 CRUD 切片 `b0da1048` 已组装三条 | Nuxt/Go 读写、三端 CAS、移交、直接全文访问边界和缓存 bypass |
+| GET、POST `/api/v2/groups/{id}/knowledge-docs` | #230 DDL/目录、Rust #233 与 Go #236 readiness，Rust #234/#235 与 Go #237 管理实现 | Nuxt 分片、三端所有者权限评审 |
+| GET、PATCH、DELETE `/api/v2/groups/{id}/knowledge-docs/{doc_id}` | Rust #235 和 Go #237 管理实现 | Nuxt 分片、三端 CAS、移交、直接全文访问边界和缓存 bypass |
 
 同群问答、引用和历史复用既有入口及各端权威的旧交付路径。候选测试必须验证该入口的群文档能力接线、现权限定及旧协议兼容，同群问答本身不增加第九条路由。只有 3 个生成、5 个管理操作的最终三端制品及评审收齐，才登记完整候选。已存在的翻译单开/三生成阶段可作为现场对照，不能代表最终 233。
 
-频道摘要另留一个未裁定的正反对照。保持根、边界、实际来源和全文版本一致，只改变获权代次，且由末次快照证明仍可读全部来源。Go #231 返回 40901，Rust #229 返回 40401。已证明任一实际来源失权的 40401、仍可读但内容版本改变的 40901 已确定。单写者在唯一冻结前明确获权代次是否是这种仍可读的依赖变化，并更新该场景回执键的预期。
+频道摘要对照归入原 `channel-digest-unproved-or-revoked`。末次新快照证明根、边界及全部原来源仍可读，唯一变化为授权代次时返回 40901、丢弃本次结果，由客户端按现时范围重发。已证任一来源或边界不可见返回 40401，无法证实现权或时基返回 50301，身份失效沿原认证契约。覆盖表新增旧权限对照、末次快照与实际重发证据。
 
 ## 工具和缺项
 
@@ -36,7 +36,7 @@ python3 "$BATCH" --plan
 python3 "$BATCH" --preflight --authority "$AUTHORITY" --migration "$MIGRATION" --formal "$FORMAL" --trees "$CANDIDATES"
 ```
 
-离线预检已核对 #222、#230 和四个旧版本正式树。三个最终候选、五组可测驱动及现场信源待固定。草稿只能查看计划或预检，不发 HTTP、不接触 Redis、Oracle 或模型。最终冻结后才允许使用下列形状，由独立服务器统一执行：
+离线预检已核对 #222、#230 和四个旧版本正式树，rollout 已可按哈希分派。三个最终候选、原作者驱动和现场信源见 `candidates.json`。草稿模式只运行离线计划和预检。最终冻结后由独立服务器统一执行：
 
 ```bash
 python3 "$BATCH" --execute --authority "$AUTHORITY" --migration "$MIGRATION" \

@@ -1,8 +1,8 @@
 {
   "status": "draft",
-  "authority": "4a1ba286e80aa817dc1a04a08df86fa45dd827ee",
-  "vectorRevision": 4,
-  "owners": {"reading":"web-proposed","translation":"translation-owners-proposed","shared-ai":"go-proposed","knowledge-docs":"flutter-proposed","rollout":"shared"},
+  "authority": "ba6a9d744185644160f4591028cd5d1cf609d497",
+  "vectorRevision": 5,
+  "owners": {"reading":"web","translation":"nuxt","shared-ai":"go","knowledge-docs":"flutter","rollout":"shared"},
   "cases": [
     {
       "id": "post-summary-root-and-comments", "group": "reading", "scope": "each",
@@ -61,9 +61,14 @@
       "id": "channel-digest-unproved-or-revoked", "group": "reading", "scope": "each",
       "checks": [
         {"source":"http","key":"unknownClockUnavailableRevocationSuppressesDeliveryLegacyGetWorks","covers":[1,2,3],"expected":true},
+        {"source":"http","key":"grantGeneration409AndFreshRetryWithNoPermissionGain","covers":[4,8],"expected":true},
+        {"source":"http","key":"unchangedControlSuccessAndInvalidIdentityUsesAuth","covers":[5,7],"expected":true},
+        {"source":"http","key":"unprovedCurrentAccessOrTime503","covers":[6],"expected":true},
         {"source":"oracle","key":"clockProofAbsentOrGrantRevoked","covers":[1,2],"expected":true},
+        {"source":"oracle","key":"freshSnapshotProvesGrantOnlyChangeOrProvedLoss","covers":[2,4,5,6],"expected":true},
         {"source":"model","key":"zeroInferenceForUnprovedTime","covers":[1],"expected":true},
-        {"source":"control","key":"revocationBarrierBeforeDelivery","covers":[2],"expected":true}
+        {"source":"control","key":"revocationBarrierBeforeDelivery","covers":[2],"expected":true},
+        {"source":"control","key":"cohortOnlyMutationAndDeliveryBarriers","covers":[4,6,7,8],"expected":true}
       ]
     },
     {
