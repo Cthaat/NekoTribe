@@ -395,8 +395,10 @@ export default defineWebSocketHandler({
       },
       leave: channel => { extended.realtime?.leaveChat(channel); },
       projectChannel: async (channel, message, deleted) => {
+        const { userId, sessionId, jti } = initialAuth;
+        if (!sessionId || !jti) return false;
         const connection = await getOracleConnection();
-        try { return await v2ProjectChannelMessageEvent(connection, initialAuth.userId, channel, message, deleted); }
+        try { return await v2ProjectChannelMessageEvent(connection, { userId, sessionId, jti }, channel, message, deleted); }
         finally { await connection.close(); }
       },
       authorizeDirect: async (conversation, message, deleted) => {

@@ -76,6 +76,7 @@ test('modern private download denials and partial schema failures never open leg
   let state = 'denied';
   const connection = {
     one(query, bind) {
+      if (query.includes("column_name='THREAD_ROOT_ID'")) return { STATE: 0 };
       calls.push(query);
       if (query === sql.private_media_read) {
         assert.deepEqual(bind, { viewer_id: 8, media_id: 20 });
@@ -101,4 +102,30 @@ test('modern private download denials and partial schema failures never open leg
   assert.equal((await api.readPrivateMediaAccess(connection, 8, 20)).STORAGE_KEY, 'private/chat/legacy.png');
   await api.hydrateDirectMessageExtras(connection, 8, [{ message_id: 10 }], true);
   await assert.rejects(api.hydrateDirectMessageExtras(connection, 8, [{ message_id: 10 }]), { statusCode: 503 });
+});
+
+test('both private-media ACLs guard channel threads before falling back to unrelated grants', async () => {
+  for (const hasDirectExtras of [true, false]) {
+    const checked = [];
+    const connection = {
+      one(statement, binds) {
+        if (statement.includes("column_name='THREAD_ROOT_ID'")) return { STATE: 1 };
+        if (statement.includes('USER AS USER_NAME')) return { USER_NAME: 'APP', SCHEMA_NAME: 'APP' };
+        if (statement === sql.attachment_table_present) return null;
+        const reference = checked.length ? legacy.query : sql.private_media_read;
+        const marker = 'WHERE cm.media_id = a.media_id AND m.is_deleted = 0 AND c.is_deleted = 0';
+        const [before, after] = reference.split(marker);
+        assert(statement.startsWith(before + marker + ' AND '));
+        assert(statement.endsWith(after));
+        assert.match(statement.slice(before.length + marker.length, -after.length), /thread_root_id IS NULL AND NOT EXISTS/);
+        assert.equal(binds.viewer_id, 8);
+        assert.equal(binds.media_id, 20);
+        checked.push(reference);
+        if (!hasDirectExtras && checked.length === 1) throw missing();
+        return null;
+      }
+    };
+    assert.equal(await api.readPrivateMediaAccess(connection, 8, 20), null);
+    assert.deepEqual(checked, hasDirectExtras ? [sql.private_media_read] : [sql.private_media_read, legacy.query]);
+  }
 });

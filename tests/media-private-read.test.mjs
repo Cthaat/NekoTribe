@@ -135,7 +135,11 @@ test('private download authorizes before opening storage and filters provider he
   let directMedia = 'ready';
   globalThis.privateMediaFixture = {
     connection: {
+      async execute(sql) { assert.equal(sql, 'SET TRANSACTION READ ONLY'); },
+      async commit() {},
+      async rollback() {},
       async one(sql, args) {
+        if (sql.includes("column_name='THREAD_ROOT_ID'")) return { STATE: 0 };
         if (sql === directSql.private_media_read) {
           assert.deepEqual(args, { viewer_id: 42, media_id: 7 });
           events.push('authorize');

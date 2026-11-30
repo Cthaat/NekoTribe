@@ -1,8 +1,7 @@
 import type { Connection } from 'oracledb';
 import { v2ServiceUnavailable } from '~/server/utils/auth-entry-errors';
 import { v2One } from '~/server/utils/v2';
-import { channelManagementRoles } from './chat-channel-visibility';
-import { provenChannelClock, requireRecordedChatThreads } from './chat-discovery-read';
+import { channelManagementRoles, verifiedChannelClock } from './chat-channel-visibility';
 
 const schemaProbe = `SELECT CASE
   WHEN SYS_CONTEXT('USERENV','CURRENT_SCHEMA') <> USER OR NOT EXISTS (
@@ -29,14 +28,17 @@ export function storedThreadRootGuard(alias: string): string {
 function readableAt(alias: string): string {
   return `SYS_EXTRACT_UTC(FROM_TZ(${alias}.created_at,:thread_channel_offset))
     >= SYS_EXTRACT_UTC(FROM_TZ(tgm.joined_at,:thread_member_offset))
+    AND EXISTS (SELECT 1 FROM v_user_profile_public ta WHERE ta.user_id=${alias}.author_id)
     AND NOT EXISTS (SELECT 1 FROM n_user_blocks tb
       WHERE (tb.user_id=:thread_viewer AND tb.target_user_id=${alias}.author_id)
          OR (tb.user_id=${alias}.author_id AND tb.target_user_id=:thread_viewer))`;
 }
 
 export interface ChannelReadVisibility {
-  binds: { thread_viewer: number; thread_channel_offset: string; thread_member_offset: string };
+  binds: Record<string, number | string>;
+  grantProven: boolean;
   predicate: (alias: string) => string;
+  threadPredicate: (alias: string) => string;
   project: (alias: string) => string;
 }
 
@@ -50,13 +52,17 @@ export async function channelReadVisibility(connection: Connection, userId: numb
       if (row?.TOTAL === 0) return null;
     }
     if (state !== 1) v2ServiceUnavailable();
-    await requireRecordedChatThreads(connection);
-    const { channelOffset, memberOffset } = provenChannelClock();
-    const predicate = (m: string) => `AND EXISTS (
+    const clock = verifiedChannelClock();
+    const ordinary = (m: string) => `${m}.thread_root_id IS NULL AND NOT EXISTS (
+      SELECT 1 FROM n_chat_messages child WHERE child.thread_root_id=${m}.message_id
+        AND child.channel_id=${m}.channel_id AND child.group_id=${m}.group_id
+    )`;
+    const threadAccess = (m: string) => `EXISTS (
       SELECT 1 FROM n_chat_channels tc
       JOIN n_groups tg ON tg.group_id=tc.group_id AND tg.is_active=1 AND tg.is_deleted=0
       JOIN n_group_members tgm ON tgm.group_id=tc.group_id AND tgm.user_id=:thread_viewer
         AND tgm.status IN ('active','muted')
+      JOIN n_users tv ON tv.user_id=tgm.user_id AND tv.is_active=1 AND tv.status='active'
       WHERE tc.channel_id=${m}.channel_id AND tc.group_id=${m}.group_id AND tc.is_deleted=0
       AND (tc.is_private=0 OR tgm.role IN (${channelManagementRoles}))
       AND ${readableAt(m)}
@@ -65,13 +71,22 @@ export async function channelReadVisibility(connection: Connection, userId: numb
           AND tr.channel_id=${m}.channel_id AND tr.group_id=${m}.group_id
           AND tr.is_deleted=0 AND tr.thread_root_id IS NULL AND ${readableAt('tr')}
       )))`;
+    const predicate = (m: string) => clock
+      ? `AND ((${ordinary(m)}) OR ${threadAccess(m)})`
+      : `AND ${ordinary(m)}`;
+    const threadPredicate = (m: string) => clock ? `AND ${threadAccess(m)}` : 'AND 1=0';
     return {
-      binds: { thread_viewer: userId, thread_channel_offset: channelOffset, thread_member_offset: memberOffset },
+      binds: clock ? {
+        thread_viewer: userId, thread_channel_offset: clock.channelOffset, thread_member_offset: clock.memberOffset
+      } : {},
+      grantProven: clock !== null,
       predicate,
-      project: m => `, ${m}.thread_root_id, CASE WHEN ${m}.thread_root_id IS NULL THEN (
+      threadPredicate,
+      project: m => !clock ? `, ${m}.thread_root_id, 0 AS thread_reply_count`
+        : `, ${m}.thread_root_id, CASE WHEN ${m}.thread_root_id IS NULL THEN (
         SELECT COUNT(*) FROM n_chat_messages child WHERE child.thread_root_id=${m}.message_id
           AND child.channel_id=${m}.channel_id AND child.group_id=${m}.group_id
-          AND child.is_deleted=0 ${predicate('child')}
+          AND child.is_deleted=0 ${threadPredicate('child')}
       ) ELSE 0 END AS thread_reply_count`
     };
   } catch {

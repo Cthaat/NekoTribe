@@ -167,7 +167,7 @@ test('chat permissions, local delivery, channel limits and leaving remain effect
   peer.messages.length=0;
   await join(7);await waitFor(()=>globalThis.__wsRoute.subscriptions.has('ws:chat:channel:7'));
   await waitFor(()=>peer.messages.some(value=>value.data?.code==='chat_channel_ready'&&value.data.channel_id===7));
-  const event={type:'chat_message',room:'chat:channel:7',data:{channel_id:7,server_id:subject.WS_SERVER_ID},timestamp:1};
+  const event={type:'chat_message',room:'chat:channel:7',data:{channel_id:7,message_id:23,server_id:subject.WS_SERVER_ID},timestamp:1};
   await subject.sendWsToRoom('chat:channel:7',event);globalThis.__wsRoute.subscriptions.get('ws:chat:channel:7')(event);await new Promise(resolve=>setImmediate(resolve));
   assert.equal(peer.messages.filter(value=>value.type==='chat_message').length,1);
   const readyCount=()=>peer.messages.filter(value=>value.data?.code==='chat_channel_ready'&&value.data.channel_id===7).length;

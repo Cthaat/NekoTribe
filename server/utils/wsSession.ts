@@ -459,7 +459,7 @@ function chatDelivery(raw: string): ChatDelivery | null | undefined {
       (frame.room != null && frame.room !== `chat:channel:${channel}`)) return null;
   const channelEvent = frame.type !== 'chat_channel_updated' && frame.type !== 'room_message';
   const message = channelEvent ? frame.data?.message_id ?? frame.data?.message?.message_id : undefined;
-  if (message !== undefined && (!Number.isSafeInteger(message) || message <= 0 ||
+  if (channelEvent && (typeof message !== 'number' || !Number.isSafeInteger(message) || message <= 0 ||
       (frame.data?.message && frame.data.message.channel_id !== channel))) return null;
   return { channel, channelMessage: message, channelDeleted: frame.type === 'chat_message_deleted' };
 }

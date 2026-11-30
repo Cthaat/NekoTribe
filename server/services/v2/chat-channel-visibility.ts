@@ -1,3 +1,18 @@
+const offsetPattern = /^(?:[+-](?:0[0-9]|1[01]):[0-5][0-9]|-12:00|\+1[2-3]:[0-5][0-9]|\+14:00)$/;
+
+export function isChatOffset(offset: string | undefined): offset is string {
+  return offset?.length === 6 && offsetPattern.test(offset);
+}
+
+export function verifiedChannelClock() {
+  // These flags require deployment evidence for both clocks and the current grant.
+  if (process.env.NEKO_NUXT_CHAT_THREAD_JOIN_SOURCE !== 'verified-joined-at' ||
+      process.env.NEKO_NUXT_CHAT_THREAD_ACCESS_WINDOWS !== 'verified-current-channel-grants') return null;
+  const channelOffset = process.env.NEKO_NUXT_CHAT_THREAD_UTC_OFFSET;
+  const memberOffset = process.env.NEKO_NUXT_CHAT_MEMBER_UTC_OFFSET;
+  return isChatOffset(channelOffset) && isChatOffset(memberOffset) ? { channelOffset, memberOffset } : null;
+}
+
 export const channelManagementRoles = "'owner', 'admin', 'moderator'";
 
 export const channelMemberFrom = `
