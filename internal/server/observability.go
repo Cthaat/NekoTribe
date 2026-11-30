@@ -78,6 +78,10 @@ func (h observedHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set(observabilityPolicy.RequestIDHeader, id)
 	ctx := context.WithValue(r.Context(), requestTelemetryKey{}, requestTelemetry{id, h.telemetry})
 	path := r.URL.EscapedPath()
+	logPath := safeLogPath(path)
+	if h.telemetry.translation && r.Method == http.MethodPost && path == aiTranslationPath {
+		logPath = aiTranslationPath
+	}
 	method := r.Method
 	if !slices.Contains(observabilityPolicy.HTTPMethods, method) {
 		method = "OTHER"
@@ -90,7 +94,7 @@ func (h observedHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.telemetry.logger.LogAttrs(ctx, slog.LevelInfo, "http.request.completed",
 			slog.String("event", "http.request.completed"), slog.String("request_id", id),
 			slog.String("method", method), slog.Int("status", status),
-			slog.Int64("elapsed_ms", elapsed.Milliseconds()), slog.String("path", safeLogPath(path)))
+			slog.Int64("elapsed_ms", elapsed.Milliseconds()), slog.String("path", logPath))
 	}}
 
 	if path == observabilityPolicy.MetricsPath {
@@ -238,6 +242,7 @@ func (n *logPathNode) find(segments []string) string {
 }
 
 type telemetry struct {
+	translation    bool
 	logger         *slog.Logger
 	oracle         *sql.DB
 	scrapeToken    [sha256.Size]byte

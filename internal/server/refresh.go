@@ -44,6 +44,7 @@ type RefreshConfig struct {
 	ModerationAdminAccounts       string
 	AIModelConfig                 string
 	aiModelFile                   *aiModelFile
+	aiTranslation                 *aiTranslationConfig
 	sentiment                     *sentimentClient
 	userProvider                  userProviderSettings
 	webRTCIce                     webRTCIceConfig

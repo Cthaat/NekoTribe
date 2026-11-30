@@ -84,6 +84,7 @@ func LoadConfig(lookup func(string) (string, bool)) (Config, error) {
 	c.Refresh.ModerationAllowAll = get("MODERATION_ALLOW_ALL")
 	c.Refresh.ModerationAdminAccounts = get("MODERATION_ADMIN_ACCOUNTS")
 	c.Refresh.AIModelConfig = get("AI_MODEL_CONFIG_JSON")
+	c.Refresh.aiTranslation = configuredAITranslation(get)
 	c.Refresh.sentiment = configuredSentiment(get)
 	c.Refresh.userProvider = configuredUserProvider(get)
 	c.Refresh.webRTCIce = configuredWebRTCIce(get)
