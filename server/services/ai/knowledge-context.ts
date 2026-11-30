@@ -1,5 +1,5 @@
 import type { IndexedSource } from './knowledge-source';
-import { isKnowledgeKind, validCitationLocation, type RestoredCitation } from './knowledge-citations';
+import { isKnowledgeKind, sourceReference, validCitationLocation, type RestoredCitation } from './knowledge-citations';
 
 export type HistoryMessage = {sequence_no:number;role:string;content:string;citations?:RestoredCitation[]};
 type ModelHistory = {role:'user'|'assistant';content:string};
@@ -41,7 +41,7 @@ export function selectKnowledgeContext(messages:HistoryMessage[],maxBytes:number
     for(const source of message.citations ?? []) {
       const key=`${source.kind}:${source.id}`,existing=refs.get(key);
       if(existing && existing.version!==source.version) throw new KnowledgeContextError('INVALID_CONTEXT');
-      refs.set(key,{kind:source.kind,id:source.id,version:source.version});
+      refs.set(key,sourceReference(source));
     }
     if(refs.size>maxSources) break;
     history.unshift(next[0]!);

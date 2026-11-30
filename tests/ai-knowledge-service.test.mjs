@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const source={kind:'post',id:1,post_id:1,content:'公开资料',version:'a'.repeat(64)};
 const stubs={
+  './knowledge-doc-approval': `export const canReadKnowledgeDocuments=()=>false;export const requireCurrentKnowledgeActor=async()=>{throw Error('unexpected B2.3 lookup')};export const approvedGroupKnowledgeBinding=async()=>{throw Error('unexpected B2.3 approval')};`,
  '~/server/utils/ai-model-quota':`export const requireAiModelQuota=async(e,actor,cost)=>{if(actor!==42||cost!==1)throw Error('quota')};`,
  '~/server/utils/v2':`export const v2Auth=e=>{if(!e.user)throw Error('401');return {userId:42}};export const v2Connection=async e=>e.open();export const v2ServerError=()=>{throw Error('500')};export const v2Forbidden=()=>{throw Error('403')};export const v2Conflict=()=>{throw Error('409')}; export const v2One=async(c,sql,binds)=>(await c.execute(sql,binds)).rows?.[0];`,
  './knowledge-source':`export async function discoverKnowledgeSources(e,c,q,l){e.events.push('discover');e.search=q;return e.sources};export async function hydrateKnowledgeSources(e,c,input){e.events.push('hydrate');e.onHydrate?.();return [...e.sources,...(e.historical??[])].filter(r=>input.some(x=>x.kind===r.kind && x.id===r.id && x.version===r.version))};`,

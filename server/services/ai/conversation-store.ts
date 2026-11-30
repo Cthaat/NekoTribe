@@ -1,3 +1,6 @@
+import { wireKnowledgeReference } from './knowledge-citations';
+import { requireCurrentKnowledgeActor } from './knowledge-doc-approval';
+import { groupDocsDraftEnabled } from '~/server/utils/translation-draft';
 import { randomUUID } from 'node:crypto';
 import { validAiModelVersion } from './model-configuration';
 import type { H3Event } from 'h3';
@@ -268,7 +271,7 @@ async function readMessages(
     if(conversation.purpose==='knowledge' && message.role==='tool') v2ServerError();
     if(conversation.purpose==='knowledge' && message.role==='assistant') {
       try {
-        const restored=await restoreKnowledgeMessage(message.content,refs=>hydrateKnowledgeSources(event,connection,refs,{scope:knowledgeFilter(conversation)}));
+        const restored=await restoreKnowledgeMessage(message.content,refs=>hydrateKnowledgeSources(event,connection,refs.map(wireKnowledgeReference),{scope:knowledgeFilter(conversation)}));
         message.content=restored.answer;
         message.citations=(includeDependencies ? restored.dependencyCitations : undefined) ?? restored.citations;
       } catch (error) {
@@ -402,7 +405,7 @@ export async function appendModerationAdvice(
 /** Trusted knowledge generation path; references are checked inside the write transaction. */
 export async function appendKnowledgeAssistantMessage(
   event:H3Event,connection:oracledb.Connection,id:string,
-  input:{answer:string;sources:IndexedSource[];dependencies?:IndexedSource[];contextSources?:IndexedSource[];contextSnapshot?:HistoryMessage[];expectedSequence:number;modelId:string;modelVersion?:string;configRevision:number;skillGeneration:number;signal?:AbortSignal}
+  input:{answer:string;sources:IndexedSource[];dependencies?:IndexedSource[];contextSources?:IndexedSource[];contextSnapshot?:HistoryMessage[];expectedSequence:number;modelId:string;modelVersion?:string;configRevision:number;skillGeneration:number;signal?:AbortSignal;checkApproval?:()=>Promise<void>}
 ):Promise<{message_id:string;conversation_id:string;sequence_no:number;role:'assistant'}> {
   validateAssistantInput(input);
   if(!Number.isSafeInteger(input.skillGeneration) || input.skillGeneration<1 || input.skillGeneration>999_999_999_999_999) v2BadRequest('技能配置错误');
@@ -424,7 +427,7 @@ export async function appendKnowledgeAssistantMessage(
          JSON.stringify(selected.sources)!==JSON.stringify(input.contextSources ?? [])) throw new Error('invalid context snapshot');
     }
   } catch {v2BadRequest('知识回复参数错误');}
-  return appendMessage(event,connection,id,{role:'assistant',content,expectedSequence:input.expectedSequence,modelId:input.modelId,modelVersion:input.modelVersion,configRevision:input.configRevision,knowledge:true,skillGeneration:input.skillGeneration,contextGuard,contextSnapshot,signal:input.signal});
+  return appendMessage(event,connection,id,{role:'assistant',content,expectedSequence:input.expectedSequence,modelId:input.modelId,modelVersion:input.modelVersion,configRevision:input.configRevision,knowledge:true,skillGeneration:input.skillGeneration,contextGuard,contextSnapshot,signal:input.signal,checkApproval:input.checkApproval});
 }
 async function checkContextSnapshot(event:H3Event,connection:oracledb.Connection,id:string,snapshot:HistoryMessage[]) {
   const messages=await readMessages(event,connection,id,snapshot[0]!.sequence_no-1,snapshot.length,false,0,true);
@@ -433,7 +436,7 @@ async function checkContextSnapshot(event:H3Event,connection:oracledb.Connection
   if(JSON.stringify(actual)!==JSON.stringify(snapshot)) v2Conflict('会话已变更，请重试');
 }
 async function safeRestoreKnowledge(event:H3Event,connection:oracledb.Connection,content:string,scope:KnowledgeFilter,lockTerms=false) {
-  try {return await restoreKnowledgeMessage(content,refs=>hydrateKnowledgeSources(event,connection,refs,{lockTerms,scope}));}
+  try {return await restoreKnowledgeMessage(content,refs=>hydrateKnowledgeSources(event,connection,refs.map(wireKnowledgeReference),{lockTerms,scope}));}
   catch (error) {
     if (scope.kind !== 'public' && error instanceof KnowledgeHistoryError) v2Conflict('会话已变更，请重试');
     v2ServerError();
@@ -441,7 +444,7 @@ async function safeRestoreKnowledge(event:H3Event,connection:oracledb.Connection
 }
 
 type AppendInput = { role: 'user'; content: unknown } |
-  { role: 'assistant'; content: string; expectedSequence: number; modelId: string; modelVersion?: string; configRevision: number; knowledge?:boolean; skillGeneration?:number; contextGuard?:string; contextSnapshot?:HistoryMessage[]; draft?:GroupDraftRecord; review?:ModerationAdviceRecord; signal?:AbortSignal };
+  { role: 'assistant'; content: string; expectedSequence: number; modelId: string; modelVersion?: string; configRevision: number; knowledge?:boolean; skillGeneration?:number; contextGuard?:string; contextSnapshot?:HistoryMessage[]; draft?:GroupDraftRecord; review?:ModerationAdviceRecord; signal?:AbortSignal; checkApproval?:()=>Promise<void> };
 async function appendMessage<T extends AppendInput>(
   event: H3Event, connection: oracledb.Connection, id: string, input: T
 ): Promise<{ message_id: string; conversation_id: string; sequence_no: number; role: T['role'] }> {
@@ -490,6 +493,12 @@ async function appendMessage<T extends AppendInput>(
     if (!Number.isSafeInteger(sequenceNo) || sequenceNo <= 0 || sequenceNo > 9999999999) v2ServerError();
     if (input.role === 'assistant' && sequenceNo !== input.expectedSequence + 1) v2Conflict('会话已变更，请重试');
     if(input.role==='assistant' && input.contextSnapshot) await checkContextSnapshot(event,connection,id,input.contextSnapshot);
+    if (input.role === 'assistant' && input.checkApproval) {
+      if (scope.knowledge_scope !== 'group' || scope.group_id === null || !groupDocsDraftEnabled()) v2Conflict('会话已变更，请重试');
+      await requireCurrentKnowledgeActor(event, connection, scope.group_id);
+      await input.checkApproval();
+      input.signal?.throwIfAborted();
+    }
     const messageId = randomUUID();
     const inserted = await v2Execute(connection, `INSERT INTO n_ai_messages
       (message_id,conversation_id,sequence_no,role,content,model_id,model_version,config_revision)
@@ -509,6 +518,10 @@ async function appendMessage<T extends AppendInput>(
     if(input.role==='assistant' && input.contextSnapshot) await checkContextSnapshot(event,connection,id,input.contextSnapshot);
     if (groupDraft && scope.group_id !== null) await requireCurrentGroupDraft(event, connection, scope.group_id, groupDraft);
     if (review) await requireCurrentModerationAdvice(event, connection, review);
+    if (input.role === 'assistant' && input.checkApproval && scope.group_id !== null) {
+      await requireCurrentKnowledgeActor(event, connection, scope.group_id);
+      await input.checkApproval();
+    }
     if (input.role === 'assistant') input.signal?.throwIfAborted();
     commitStarted = true;
     await connection.commit();

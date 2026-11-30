@@ -7,7 +7,10 @@ import { requireAiModelQuota } from '~/server/utils/ai-model-quota';
 import { discoverKnowledgeSources, hydrateKnowledgeSources } from './knowledge-source';
 import { discoverIndexedSources } from './knowledge-index';
 import { indexedChunk, KnowledgeTurnError, runKnowledgeTurn, type KnowledgeHit } from './knowledge-turn';
-import { parseKnowledgeAnswer } from './knowledge-citations';
+import { parseKnowledgeAnswer, referenceKey, wireKnowledgeReference } from './knowledge-citations';
+import { approvedGroupKnowledgeBinding, canReadKnowledgeDocuments, requireCurrentKnowledgeActor } from './knowledge-doc-approval';
+import { groupDocsDraftEnabled } from '~/server/utils/translation-draft';
+import { v2ServiceUnavailable } from '~/server/utils/auth-entry-errors';
 import type { AiModelRouter } from './model-configuration.ts';
 import { configuredModelRouter } from './model-source.ts';
 import { AiInferenceTransport } from './inference-transport.ts';
@@ -45,10 +48,13 @@ function selectEvidence(sources: KnowledgeSource[], hits: KnowledgeHit[], query:
   if (!evidence.length) throw new KnowledgeServiceError('CONTEXT_TOO_LARGE');
   return evidence;
 }
-async function withConnection<T>(event:H3Event,action:(connection:oracledb.Connection)=>Promise<T>):Promise<T> {
+async function withConnection<T>(event:H3Event,action:(connection:oracledb.Connection)=>Promise<T>,readOnly=false):Promise<T> {
   let connection:oracledb.Connection;
   try {connection=await v2Connection(event);} catch {v2ServerError();}
-  try {return await action(connection);} finally {try {await connection.close();} catch {v2ServerError();}}
+  try {
+    if (readOnly) await connection.execute('SET TRANSACTION READ ONLY');
+    return await action(connection);
+  } finally {try {await connection.close();} catch {v2ServerError();}}
 }
 
 /** Internal development path, not a public endpoint or persisted conversation. */
@@ -59,28 +65,42 @@ export async function generateKnowledgeReply(event:H3Event,query:string,configur
     throw new KnowledgeServiceError('INVALID_CONTEXT');
   }
   if(audit) audit.stage='configuration';
-  let router:AiModelRouter;
-  try {router=await configuredModelRouter(configuration);}
-  catch {throw new KnowledgeServiceError('PROVIDER_FAILED');}
+  const binding = groupId !== null && groupDocsDraftEnabled()
+    ? await approvedGroupKnowledgeBinding(groupId) : undefined;
+  const checkApproval = binding && groupId !== null ? async () => {
+    const current = await approvedGroupKnowledgeBinding(groupId);
+    if (current.approvalDigest !== binding.approvalDigest || current.digest !== binding.digest ||
+        current.credential !== binding.credential || current.selection.profileId !== binding.selection.profileId) v2ServiceUnavailable();
+  } : undefined;
+  if (binding) scope = {...scope,categories:binding.categories};
   let selection:ReturnType<AiModelRouter['select']>;
-  try {selection=router.select('knowledge');if(selection.configurationRevision>999999999999999) throw new Error();} catch {throw new KnowledgeServiceError('PROVIDER_FAILED');}
+  try {
+    selection = binding?.selection ?? (await configuredModelRouter(configuration)).select('knowledge');
+    if(selection.configurationRevision>999999999999999) throw new Error();
+  } catch {throw new KnowledgeServiceError('PROVIDER_FAILED');}
   if(audit) {
     audit.configRevision=selection.configurationRevision;
     audit.stage='evidence';
   }
-  const transport=new AiInferenceTransport(reference=>process.env[reference]);
+  const transport=new AiInferenceTransport(reference=>binding ? binding.credential : process.env[reference]);
   const numbered=selection.capabilities.includes('structured-output');
   const system=systemPrefix+(numbered
     ? '每项引用为资料中已有的 ref 整数编号。至少引用一项，优先只引用直接支持答案的最相关资料，编号不得重复。'
-    : '每项引用只包含资料中原样的 kind、id、version，至少引用一项，不得虚构。');
+    : binding
+      ? '每项引用原样复制资料的 reference 对象，至少引用一项，不得虚构。'
+      : '每项引用只包含资料中原样的 kind、id、version，至少引用一项，不得虚构。');
   const budget=Math.min(16384,selection.contextWindowTokens-selection.maxOutputTokens-512);
   let contextSources:IndexedSource[]=[];
   let refreshStaleIndex=false;
   const phrase=searchPhrase ?? query;
-  const discoverLexical=()=>withConnection(event,connection=>discoverKnowledgeSources(event,connection,phrase,20,scope));
+  const discoverLexical=()=>withConnection(event,connection=>discoverKnowledgeSources(event,connection,phrase,20,scope),Boolean(binding));
+  const hydrate=(refs:IndexedSource[])=>withConnection(event,
+    connection=>hydrateKnowledgeSources(event,connection,refs.map(wireKnowledgeReference),{scope}),Boolean(binding));
   const recheckMembership = async () => {
     if (scope.kind === 'group' && groupId !== null) {
-      await withConnection(event, connection => requireKnowledgeMembership(connection, actor.userId, groupId));
+      await withConnection(event, connection => binding
+        ? requireCurrentKnowledgeActor(event, connection, groupId)
+        : requireKnowledgeMembership(connection, actor.userId, groupId), Boolean(binding));
     }
   };
   let contextSnapshot:HistoryMessage[]|undefined;
@@ -90,7 +110,7 @@ export async function generateKnowledgeReply(event:H3Event,query:string,configur
     if(!contextSources.length) return;
     try {
       const guard=encodeKnowledgeMessage({answer:'context',sources:contextSources});
-      await withConnection(event,connection=>restoreKnowledgeMessage(guard,refs=>hydrateKnowledgeSources(event,connection,refs,{scope})));
+      await restoreKnowledgeMessage(guard, hydrate);
     } catch {if(signal?.aborted) throw new KnowledgeTurnError('CANCELLED');throw new KnowledgeTurnError('SOURCE_CHANGED');}
     if(signal?.aborted) throw new KnowledgeTurnError('CANCELLED');
   };
@@ -101,6 +121,29 @@ export async function generateKnowledgeReply(event:H3Event,query:string,configur
       if (scope.kind === 'personal') return discoverLexical();
       if (process.env.AI_KNOWLEDGE_INDEX_URL && (!phrase.isWellFormed() || !term || Buffer.byteLength(term)>256 || /[\u0000-\u001f\u007f]/.test(term))) {
         throw new KnowledgeServiceError('INVALID_CONTEXT');
+      }
+      if (binding && groupId !== null) {
+        const lexical = await discoverLexical();
+        if (!binding.categories.has('group-knowledge-document') || !canReadKnowledgeDocuments(event)) return lexical;
+        try {
+          await recheckMembership();
+          await checkApproval?.();
+          const indexed = await discoverIndexedSources(term,10,signal,groupId,actor.userId);
+          if (!indexed?.length) return lexical;
+          // An index identifier is never evidence. Verify its exact group and revision before using its rank.
+          const current = new Set((await hydrate(indexed)).map(referenceKey));
+          const found = new Map<string,KnowledgeHit>();
+          for (const row of [...indexed.filter(ref=>current.has(referenceKey(ref))), ...lexical]) {
+            const key = `${row.kind}:${row.id}`;
+            if (!found.has(key)) found.set(key, row);
+          }
+          return [...found.values()].slice(0,20);
+        } catch (error) {
+          if(signal?.aborted) throw new KnowledgeTurnError('CANCELLED');
+          // Independent embedding/index availability must not require sending group data to another provider.
+          await checkApproval?.();
+          return lexical;
+        }
       }
       let candidates: KnowledgeHit[] | null;
       try { candidates=await discoverIndexedSources(term,20,signal,groupId ?? undefined); }
@@ -114,10 +157,11 @@ export async function generateKnowledgeReply(event:H3Event,query:string,configur
       return candidates ?? discoverLexical();
     },
     refreshStale:async()=>refreshStaleIndex ? discoverLexical() : null,
-    hydrate:candidates=>withConnection(event,connection=>hydrateKnowledgeSources(event,connection,candidates,{scope})),
+    hydrate,
     selectEvidence:(sources,hits)=>selectEvidence(sources,hits,query,(searchPhrase ?? query).trim(),budget,system),
     infer:async(sources,cancel)=>{
-      const promptSources=numbered ? sources.map(({kind,content},index)=>({ref:index+1,kind,content})) : sources;
+      const promptSources=numbered ? sources.map(({kind,content},index)=>({ref:index+1,kind,content}))
+        : binding ? sources.map(source=>({reference:wireKnowledgeReference(source),content:source.content})) : sources;
       let history:ReturnType<typeof selectKnowledgeContext>['history']|undefined;
       if(historyMessages) {
         try {
@@ -142,6 +186,13 @@ export async function generateKnowledgeReply(event:H3Event,query:string,configur
       if(cancel?.aborted) throw new KnowledgeTurnError('CANCELLED');
       let result:Awaited<ReturnType<AiInferenceTransport['infer']>>;
       const {properties}=knowledgeAnswerSchema;
+      if (binding) {
+        const current = new Set((await hydrate(sources)).map(referenceKey));
+        if (sources.some(source=>!current.has(referenceKey(source)))) throw new KnowledgeTurnError('SOURCE_CHANGED');
+        await revalidateContext();
+        await checkApproval?.();
+        cancel?.throwIfAborted();
+      }
       try {
         result=await transport.infer(selection,{
           messages:[{role:'system',content:system},{role:'user',content:data}],
@@ -155,6 +206,7 @@ export async function generateKnowledgeReply(event:H3Event,query:string,configur
       return result.text;
     }
   },signal);
+  await checkApproval?.();
   const result=turn.answer===null ? turn : parseKnowledgeAnswer(turn.answer,turn.sources,numbered);
   let dependencies: IndexedSource[] | undefined;
   if(result.answer!==null) {
@@ -168,6 +220,6 @@ export async function generateKnowledgeReply(event:H3Event,query:string,configur
     if (scope.kind === 'public') result.sources=[...refs.values()];
     else dependencies=[...refs.values()];
   }
-  return {...result,dependencies,contextSources,contextSnapshot,modelId:selection.profileId,configRevision:selection.configurationRevision,
+  return {...result,dependencies,contextSources,contextSnapshot,checkApproval,modelId:selection.profileId,configRevision:selection.configurationRevision,
     ...(selection.modelVersion !== undefined ? {modelVersion:selection.modelVersion} : {})};
 }

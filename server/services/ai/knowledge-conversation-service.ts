@@ -1,3 +1,4 @@
+import { groupDocsDraftEnabled } from '~/server/utils/translation-draft';
 import type {H3Event} from 'h3';
 import type oracledb from 'oracledb';
 import {v2Auth,v2Connection,v2ServerError} from '~/server/utils/v2';
@@ -19,6 +20,7 @@ const checkCancelled=(signal?:AbortSignal)=>{if(signal?.aborted) throw new Knowl
 export async function generateKnowledgeConversation(event:H3Event,id:string,configuration?:string,signal?:AbortSignal,searchPhrase?:string,skillId:'knowledge-answer'|null=null,expectedSequence?:number) {
   const actor=v2Auth(event);checkCancelled(signal);
   const context=await withConnection(event,async connection=>{
+    if (groupDocsDraftEnabled()) await connection.execute('SET TRANSACTION READ ONLY');
     const conversation=await readConversation(event,connection,id);
     const messages=await listRecentConversationMessages(event,connection,id);
     if(conversation.purpose!=='knowledge') throw new KnowledgeConversationError('INVALID_CONTEXT');
@@ -48,7 +50,7 @@ export async function generateKnowledgeConversation(event:H3Event,id:string,conf
     const saved=await withConnection(event,connection=>appendKnowledgeAssistantMessage(event,connection,id,{
       answer,sources:result.sources,...(result.dependencies ? {dependencies:result.dependencies} : {}),...(result.contextSources?.length ? {contextSources:result.contextSources}:{}),...(result.contextSnapshot ? {contextSnapshot:result.contextSnapshot}:{}),expectedSequence:last.sequence_no,modelId:result.modelId,configRevision:result.configRevision,skillGeneration:context.skillGeneration,
       ...(result.modelVersion !== undefined ? {modelVersion:result.modelVersion} : {}),
-      signal
+      signal,...(result.checkApproval ? {checkApproval:result.checkApproval} : {})
     }));
     audit.finish('generated');
     return saved;

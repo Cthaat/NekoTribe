@@ -10,7 +10,8 @@ import * as indexOracle from '../scripts/knowledge-index/oracle.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const stubs = {
-  '~/server/database/readiness': `export const requireFeatureSchema=async()=>{};`,
+  './knowledge-doc-approval': `export const canReadKnowledgeDocuments=()=>false;export const requireCurrentKnowledgeActor=async()=>{throw Error('unexpected B2.3 lookup')};export const approvedGroupKnowledgeBinding=async()=>{throw Error('unexpected B2.3 approval')};`,
+  '~/server/database/readiness': `export const requireFeatureSchema=async()=>{};export const requireGroupKnowledgeDocsSchema=async()=>{throw Error('unexpected B2.3 schema check')};`,
   oracledb: `export default {OUT_FORMAT_OBJECT:4002,STRING:{num:2001}};`,
   '~/server/utils/v2': `export const v2Auth=e=>{if(!e.userId)throw Error('401');return {userId:e.userId}};export const v2BadRequest=()=>{throw Error('400')};export const v2ServerError=()=>{throw Error('500')};export const v2Forbidden=()=>{throw Error('403')};export const v2Conflict=()=>{throw Error('409')}; export const v2One=async(c,sql,binds)=>(await c.execute(sql,binds)).rows?.[0];`
 };
