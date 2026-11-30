@@ -28,6 +28,10 @@ func NewHandler(codec *auth.TokenManager, repository SessionRepository, cors Cor
 
 func NewHandlerWithConfig(codec *auth.TokenManager, repository SessionRepository, cors CorsPolicy, refresh RefreshConfig) http.Handler {
 	t := newTelemetry(refresh.metricsToken)
+	if refresh.aiTranslation != nil {
+		t.translation = true
+		t.metrics.ai[aiTranslationOperation] = &aiRunMetrics{}
+	}
 	switch repo := repository.(type) {
 	case OracleSessions:
 		t.oracle = repo.DB
@@ -55,6 +59,9 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			return
 		}
 		if handleRetiredSentiment(w, r) {
+			return
+		}
+		if aiTranslationRoute(w, r, codec, repository, refresh) {
 			return
 		}
 		if path, ok := strings.CutPrefix(r.URL.EscapedPath(), "/api/v2/"); ok {
