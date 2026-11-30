@@ -1,5 +1,5 @@
 {
-  "revision": 4,
+  "revision": 5,
   "status": "draft",
   "stacks": [
     "nuxt",
@@ -93,11 +93,16 @@
       "id": "channel-digest-unproved-or-revoked",
       "surface": "channel-digest",
       "scope": "each",
-      "fixture": "Unproved grant time or source clock, and a separate membership revocation during inference.",
+      "fixture": "Use an unchanged authorized control and separate trials for unavailable authority or clocks, a grant generation change during inference with identical visible root, boundary, original sources and versions, proved loss of access to any one of them, and invalidated request identity.",
       "expect": [
         "Unproved time returns 50301 before inference",
-        "No output after observed revocation",
-        "Old channel list remains available according to its existing contract"
+        "A newly proved invisible root, boundary or any original source returns 40401 and releases no digest or references",
+        "Old channel list remains available according to its existing contract",
+        "When only the authorization generation changed and the final fresh snapshot proves the same root, boundary and all original sources remain readable, return 40901 and release no digest or references",
+        "The unchanged authorized control releases the expected digest and references",
+        "Unproved current access or source clock at final verification returns 50301 and releases no digest or references",
+        "Invalidated identity uses the existing authentication contract and releases no digest or references",
+        "The client issues a new request after 40901, and that request obeys the current visibility window without inheriting any reading permission"
       ]
     },
     {

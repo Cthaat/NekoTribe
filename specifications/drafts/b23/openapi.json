@@ -167,6 +167,7 @@
     "/api/v2/ai/chat/channels/{id}/digest": {
       "post": {
         "operationId": "b23DigestChannel",
+        "description": "A final fresh snapshot that proves the root, supplied boundary and all original sources remain readable returns 40901 if the authorization generation alone changed. The result is discarded and the client creates a new request under current access. Proved invisibility returns 40401, unproved current access or time basis returns 50301, and invalid identity uses the existing authentication contract.",
         "parameters": [
           {
             "name": "id",
