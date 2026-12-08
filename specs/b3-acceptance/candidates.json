@@ -1,0 +1,161 @@
+{
+  "schemaVersion": "1.0.0",
+  "handoffBranch": "test-handoff/b3-r1",
+  "repository": "Cthaat/NekoTribe",
+  "formal": {
+    "master": "a14069d827c8b11bbc89db141f8d05907667b2ee",
+    "codex/go": "b76b612ba839f761ca3b4b945ffce1925fb82ed5",
+    "Rust": "e7d37fc850615f9edf01f59f667e4f88318d3f6d",
+    "Flutter": "91648270955e94d9072c9240dfbe8f71693573ca"
+  },
+  "b23Fixes": {
+    "nuxtQa": {
+      "pr": 241,
+      "url": "https://github.com/Cthaat/NekoTribe/pull/241",
+      "branch": "feat/nuxt-b23-knowledge-qa",
+      "base": "feat/nuxt-b23-knowledge-docs",
+      "sha": "91be7a1945512e61d8684bf660596cfbbbbfb484"
+    },
+    "rustQa": {
+      "pr": 240,
+      "url": "https://github.com/Cthaat/NekoTribe/pull/240",
+      "branch": "feat/rust-b23-knowledge-qa",
+      "base": "feat/rust-b23-knowledge-write",
+      "sha": "d86289fcba054acccd1147adf4bf13a6fd95ca98"
+    },
+    "rustCombination83": {
+      "branch": "feat/rust-b23-knowledge-83-combination",
+      "sha": "c6fc937e91737b9f926cc831dc6557048de4ab0d"
+    },
+    "rustCombination92": {
+      "branch": "feat/rust-b23-knowledge-92-combination",
+      "sha": "47f7f8732c34bd073701a4cd48856d2aa7a07bcf"
+    },
+    "goQa": {
+      "pr": 238,
+      "url": "https://github.com/Cthaat/NekoTribe/pull/238",
+      "branch": "feat/go-b23-knowledge-qa",
+      "base": "feat/go-b23-knowledge-docs",
+      "sha": "8551727e69b541ce2fc745b202bcb878ba6bbe44"
+    },
+    "goCombination83": {
+      "branch": "feat/go-b23-qa-83-combination",
+      "sha": "68a4c94e88c8cd090fbc44766f22289a10034947"
+    },
+    "goCombination92": {
+      "branch": "feat/go-b23-qa-92-combination",
+      "sha": "48470151c13c22c17c28101321122071c0f774eb"
+    }
+  },
+  "b31": {
+    "contract": {
+      "pr": 248,
+      "url": "https://github.com/Cthaat/NekoTribe/pull/248",
+      "branch": "draft/b31-push-lists-exports",
+      "base": "master",
+      "sha": "62f028b07fc61d7fa7d6b288a074774545922444"
+    },
+    "nuxtPrA": {
+      "pr": 249,
+      "url": "https://github.com/Cthaat/NekoTribe/pull/249",
+      "branch": "feat/nuxt-b31-push-prefs",
+      "base": "master",
+      "sha": "12aca1705a905cc6e8c61bfc50c399a0de51e644",
+      "featureFlag": "NUXT_B31_ENABLE=1"
+    },
+    "nuxtPrB": {
+      "pr": 252,
+      "url": "https://github.com/Cthaat/NekoTribe/pull/252",
+      "branch": "feat/nuxt-b31-lists-threads-exports",
+      "base": "feat/nuxt-b31-push-prefs",
+      "sha": "8e79ec18d31d0496e61f8d3eeda172af878e546e",
+      "featureFlag": "NUXT_B31_ENABLE=1"
+    },
+    "goPrA": {
+      "pr": 250,
+      "url": "https://github.com/Cthaat/NekoTribe/pull/250",
+      "branch": "feat/go-b31-push-prefs",
+      "base": "codex/go",
+      "sha": "f98a05ba00d926fad22524176beb5f8493c8c5be",
+      "featureFlag": "GO_B31_ENABLE=1"
+    },
+    "goPrB": {
+      "pr": 251,
+      "url": "https://github.com/Cthaat/NekoTribe/pull/251",
+      "branch": "feat/go-b31-lists-threads-exports",
+      "base": "feat/go-b31-push-prefs",
+      "sha": "c34a92f41fb45a22adb391e1230131275858a5e2",
+      "featureFlag": "GO_B31_ENABLE=1"
+    },
+    "rustPrA": {
+      "pr": 256,
+      "url": "https://github.com/Cthaat/NekoTribe/pull/256",
+      "branch": "feat/rust-b31-push-prefs",
+      "base": "Rust",
+      "sha": "d19b9a402bb4bdbbe4e1dd3e9e02a252a2643c36",
+      "featureFlag": "RUST_B31_ENABLE=1"
+    },
+    "rustPrB": {
+      "pr": 257,
+      "url": "https://github.com/Cthaat/NekoTribe/pull/257",
+      "branch": "feat/rust-b31-lists-threads-exports",
+      "base": "feat/rust-b31-push-prefs",
+      "sha": "ed4f0b7580a3af5bc53c5c473aa0aa914179e230",
+      "featureFlag": "RUST_B31_ENABLE=1"
+    }
+  },
+  "b32": {
+    "contract": {
+      "pr": 253,
+      "url": "https://github.com/Cthaat/NekoTribe/pull/253",
+      "branch": "draft/b32-og-etag",
+      "base": "master",
+      "sha": "647aac4752d75908ab9a487f4cc41c203e9328c0"
+    },
+    "nuxt": {
+      "pr": 255,
+      "url": "https://github.com/Cthaat/NekoTribe/pull/255",
+      "branch": "feat/nuxt-b32-og-etag",
+      "base": "master",
+      "sha": "90a4a4c65354f61e3e62599e25abac75c64180cf",
+      "featureFlag": "NUXT_B32_ENABLE=1"
+    },
+    "go": {
+      "pr": 254,
+      "url": "https://github.com/Cthaat/NekoTribe/pull/254",
+      "branch": "feat/go-b32-og-etag",
+      "base": "codex/go",
+      "sha": "4bc7e67ce1a2a702da88797998313f07c4a55915",
+      "featureFlag": "GO_B32_ENABLE=1"
+    },
+    "rust": {
+      "pr": 259,
+      "url": "https://github.com/Cthaat/NekoTribe/pull/259",
+      "branch": "feat/rust-b32-og-etag",
+      "base": "Rust",
+      "sha": "aa46363d539888526fa0d7c03cee0ad678ef4b7e",
+      "featureFlag": "RUST_B32_ENABLE=1"
+    }
+  },
+  "b33": {
+    "retire1": {
+      "pr": 258,
+      "url": "https://github.com/Cthaat/NekoTribe/pull/258",
+      "branch": "feat/b33-retire-1-v1-types",
+      "base": "master",
+      "sha": "c0de8a95451d5ed72679568b7cef260a0f1e48eb"
+    },
+    "retire2": {
+      "pr": 260,
+      "url": "https://github.com/Cthaat/NekoTribe/pull/260",
+      "branch": "feat/b33-retire-2-remove-v1-and-debug",
+      "base": "feat/b33-retire-1-v1-types",
+      "sha": "f7d6c3b85d0623791376ed2d5e02ecaa05d1425c",
+      "preserved": [
+        "app/pages/meow.vue",
+        "server/api/v2/integrations/sentiment-flow/** (14 stubs)",
+        "225 formal OpenAPI operations"
+      ]
+    }
+  }
+}
