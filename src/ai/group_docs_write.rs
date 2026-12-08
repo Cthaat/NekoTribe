@@ -19,7 +19,7 @@ use crate::{
         sessions::{access_token, NativeState},
     },
     db::{
-        oracle::{BindMap, DbError},
+        oracle::BindMap,
         pool::OraclePool,
         tx::{OracleTx, Transaction},
         value::DbValue,
