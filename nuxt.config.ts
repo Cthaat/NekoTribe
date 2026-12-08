@@ -2,7 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import publicTermsCatalog from './specifications/requirements/ai-public-terms-catalog.json';
-import { b31PushPrefsNitroHandlers } from './server/utils/b31-draft';
+import { b31NitroHandlers } from './server/utils/b31-draft';
 import { parseTermsCatalog } from './server/services/ai/public-terms-source';
 
 type ViteHmrProtocol = 'ws' | 'wss';
@@ -168,8 +168,8 @@ export default defineNuxtConfig({
   },
 
   nitro: {
-    ...(b31PushPrefsNitroHandlers(import.meta.url).length
-      ? { handlers: b31PushPrefsNitroHandlers(import.meta.url) }
+    ...(b31NitroHandlers(import.meta.url).length
+      ? { handlers: b31NitroHandlers(import.meta.url) }
       : {}),
     debug: false,
     typescript: {
