@@ -23330,7 +23330,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-skill-schema-catalog.json",
-        "sha256": "1bfe63b00bcf65e72ca89f1da6f44c1c7aeafa23b6f124c454a5c638e71f8684"
+        "sha256": "808d5db3e5015270d48da1efd321cbb4d4045b4caec18f9b00f5cd76fc3ac572"
       },
       "copies": {
         "rust": "contracts/requirements/ai-skill-schema-catalog.json",
