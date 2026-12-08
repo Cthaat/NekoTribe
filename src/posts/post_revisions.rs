@@ -146,7 +146,7 @@ fn snapshot(
     db.execute("SET TRANSACTION READ ONLY", &[])
         .map_err(DbError::from)?;
     let tx = OracleTx::new(db);
-    let result = (|| {
+    let result: StoreResult<Value> = (|| {
         let access_binds = BindMap::from([
             ("post_id".into(), DbValue::I64(post as i64)),
             ("viewer_id".into(), DbValue::I64(actor as i64)),
