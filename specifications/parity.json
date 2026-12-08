@@ -505,10 +505,6 @@
         "sha256": "536238b14087a03fbd6d426da80c17254e88e4645b3615c290dba737714c068b"
       },
       {
-        "path": "server/api/v1/analytics/type.d.ts",
-        "sha256": "95653d8cb375992a3448b4647eee93acdc4bf313a0f7098ceacbe98d04734876"
-      },
-      {
         "path": "server/api/v1/analytics/users/[userId]/stats.get.ts",
         "sha256": "8ebd6e10e5a7a9da3d81b624454247dcff2f3e1bcfeda212c1e46964d923889e"
       },
@@ -541,10 +537,6 @@
         "sha256": "ada9da2e889ba52257ab68b5bb9acbd07a0990b445958dd3780ba59fb9ff150f"
       },
       {
-        "path": "server/api/v1/auth/type.d.ts",
-        "sha256": "ea0b3919bdc7cf2bcf2762427a61cb2f73c3c40de574f98252b51369ba8f069e"
-      },
-      {
         "path": "server/api/v1/follow/[userId]/followers.get.ts",
         "sha256": "3096589a7ac0a22e3c880bf89c7c8275a4458799bf1ca42c5e958aa56e5e21fa"
       },
@@ -565,10 +557,6 @@
         "sha256": "286987f98f9ab4445c58724aee98c93b2262ee4b88ccb9e8660224415b600d04"
       },
       {
-        "path": "server/api/v1/follow/type.d.ts",
-        "sha256": "b3b98ddfe46619fef8844fc9e7d9a0840be8fe07eda0668f13d819ee88b7519c"
-      },
-      {
         "path": "server/api/v1/hashtags/[tag]/tweets.get.ts",
         "sha256": "8daf66ea3c9c0ac03ae90e6087378cb74655e03af270bf2cc79c0c3af2dedc1c"
       },
@@ -585,10 +573,6 @@
         "sha256": "c6c959c3ea4a759848f46953fd4dc768164f459670ce23da9b4b81fa13b3bdc3"
       },
       {
-        "path": "server/api/v1/hashtags/type.d.ts",
-        "sha256": "ad9e19eb42c1cbbe0914560487c8fbfba484a5a0f905555a2bea5618872c8e93"
-      },
-      {
         "path": "server/api/v1/interactions/bookmark.post.ts",
         "sha256": "952687820ec1266e0dd39a4a0e4598fe736794d02525283cf75917fa83f9ddd8"
       },
@@ -603,10 +587,6 @@
       {
         "path": "server/api/v1/interactions/like.post.ts",
         "sha256": "b94d6b485c5c089af5018ed95726ed3e7a0a156b07822f96c3313c59a836ce33"
-      },
-      {
-        "path": "server/api/v1/interactions/type.d.ts",
-        "sha256": "4da7bc0d047b15cb3fd82dd4d4d70f964ba1e7c569c013c51042a5dd606e5668"
       },
       {
         "path": "server/api/v1/notifications/[notificationId].delete.ts",
@@ -635,10 +615,6 @@
       {
         "path": "server/api/v1/notifications/send.post.ts",
         "sha256": "142fbe0a7dc6c8d5ec33e6e0fee9f3bbb15bd2942959dfeb6a2206cd2d453369"
-      },
-      {
-        "path": "server/api/v1/notifications/type.d.ts",
-        "sha256": "b19ea7419af3419fc543801e43120f56109f93fa645040ee884b472107e51bb3"
       },
       {
         "path": "server/api/v1/system/config.get.ts",
@@ -689,10 +665,6 @@
         "sha256": "4d6a5a95fcf04dc072abcf4be7248fad2876e87d80aaa482ae03ee4aaf8d6481"
       },
       {
-        "path": "server/api/v1/tweets/type.d.ts",
-        "sha256": "87cdd5660260f86b9e299cb7c301da2c467d5369cc682630678c0afee62c94ac"
-      },
-      {
         "path": "server/api/v1/users/[userId].get.ts",
         "sha256": "e9316013ef758caaa79b3e663ff9332fb5fa15fd4c4f254a16f35ab4b26e3b8d"
       },
@@ -727,10 +699,6 @@
       {
         "path": "server/api/v1/users/suggestions.get.ts",
         "sha256": "83a3198c569cf78aa86d1afae8dc4c30686030a042bd37a58ba30da85316e255"
-      },
-      {
-        "path": "server/api/v1/users/type.d.ts",
-        "sha256": "4e2dbaf958baf2d90c250ebb0abb969fbb63df401a17020c334efa15df54addc"
       },
       {
         "path": "server/api/v2/[...path].ts",
@@ -20852,13 +20820,6 @@
       "reason": ""
     },
     {
-      "id": "SOURCE-server-api-v1-analytics-type.d.ts",
-      "source": "server/api/v1/analytics/type.d.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
       "id": "SOURCE-server-api-v1-analytics-users-[userId]-stats.get.ts",
       "source": "server/api/v1/analytics/users/[userId]/stats.get.ts",
       "disposition": "unreviewed",
@@ -20915,13 +20876,6 @@
       "reason": ""
     },
     {
-      "id": "SOURCE-server-api-v1-auth-type.d.ts",
-      "source": "server/api/v1/auth/type.d.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
       "id": "SOURCE-server-api-v1-follow-[userId]-followers.get.ts",
       "source": "server/api/v1/follow/[userId]/followers.get.ts",
       "disposition": "unreviewed",
@@ -20957,13 +20911,6 @@
       "reason": ""
     },
     {
-      "id": "SOURCE-server-api-v1-follow-type.d.ts",
-      "source": "server/api/v1/follow/type.d.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
       "id": "SOURCE-server-api-v1-hashtags-[tag]-tweets.get.ts",
       "source": "server/api/v1/hashtags/[tag]/tweets.get.ts",
       "disposition": "unreviewed",
@@ -20992,13 +20939,6 @@
       "reason": ""
     },
     {
-      "id": "SOURCE-server-api-v1-hashtags-type.d.ts",
-      "source": "server/api/v1/hashtags/type.d.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
       "id": "SOURCE-server-api-v1-interactions-bookmark.post.ts",
       "source": "server/api/v1/interactions/bookmark.post.ts",
       "disposition": "unreviewed",
@@ -21022,13 +20962,6 @@
     {
       "id": "SOURCE-server-api-v1-interactions-like.post.ts",
       "source": "server/api/v1/interactions/like.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-interactions-type.d.ts",
-      "source": "server/api/v1/interactions/type.d.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
@@ -21078,13 +21011,6 @@
     {
       "id": "SOURCE-server-api-v1-notifications-send.post.ts",
       "source": "server/api/v1/notifications/send.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-notifications-type.d.ts",
-      "source": "server/api/v1/notifications/type.d.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
@@ -21174,13 +21100,6 @@
       "reason": ""
     },
     {
-      "id": "SOURCE-server-api-v1-tweets-type.d.ts",
-      "source": "server/api/v1/tweets/type.d.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
       "id": "SOURCE-server-api-v1-users-[userId].get.ts",
       "source": "server/api/v1/users/[userId].get.ts",
       "disposition": "unreviewed",
@@ -21241,13 +21160,6 @@
     {
       "id": "SOURCE-server-api-v1-users-suggestions.get.ts",
       "source": "server/api/v1/users/suggestions.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-users-type.d.ts",
-      "source": "server/api/v1/users/type.d.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
