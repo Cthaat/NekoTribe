@@ -1,0 +1,61 @@
+{
+  "id": "B3-2-SCENARIOS",
+  "revision": 1,
+  "cases": [
+    {
+      "id": "public-post-unauth-200",
+      "method": "GET",
+      "query": { "type": "post", "id": "101" },
+      "headers": {},
+      "expectedStatus": 200,
+      "expectedCacheControl": "public, max-age=60, stale-while-revalidate=300",
+      "expectedVaryContains": ["Authorization", "Cookie", "Accept-Encoding"]
+    },
+    {
+      "id": "same-backend-strong-etag-304",
+      "method": "GET",
+      "query": { "type": "post", "id": "101" },
+      "headers": { "If-None-Match": "SAME_BACKEND_ETAG" },
+      "expectedStatus": 304,
+      "expectedCacheControl": "public, max-age=60, stale-while-revalidate=300"
+    },
+    {
+      "id": "cross-backend-etag-mismatch-200",
+      "method": "GET",
+      "query": { "type": "post", "id": "101" },
+      "headers": { "If-None-Match": "OTHER_BACKEND_ETAG" },
+      "expectedStatus": 200
+    },
+    {
+      "id": "weak-etag-rejected-for-strong-comparison",
+      "method": "GET",
+      "query": { "type": "post", "id": "101" },
+      "headers": { "If-None-Match": "WEAK_SAME_BACKEND_ETAG" },
+      "expectedStatus": 200
+    },
+    {
+      "id": "auth-header-forces-private-no-store-and-no-304",
+      "method": "GET",
+      "query": { "type": "post", "id": "101" },
+      "headers": { "Authorization": "Bearer any-token", "If-None-Match": "SAME_BACKEND_ETAG" },
+      "expectedStatus": 200,
+      "expectedCacheControl": "private, no-store"
+    },
+    {
+      "id": "cookie-header-forces-private-no-store",
+      "method": "GET",
+      "query": { "type": "post", "id": "101" },
+      "headers": { "Cookie": "access_token=session" },
+      "expectedStatus": 200,
+      "expectedCacheControl": "private, no-store"
+    },
+    {
+      "id": "private-post-returns-40401-no-leak",
+      "method": "GET",
+      "query": { "type": "post", "id": "private-999" },
+      "headers": {},
+      "expectedStatus": 404,
+      "expectedCode": 40401
+    }
+  ]
+}

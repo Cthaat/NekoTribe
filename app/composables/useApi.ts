@@ -570,11 +570,6 @@ function normalizeApiPath(path: string): string {
 function isAuthEntryPath(path: string): boolean {
   const normalizedPath = normalizeApiPath(path);
   return (
-    normalizedPath === '/api/v1/auth/login' ||
-    normalizedPath === '/api/v1/auth/register' ||
-    normalizedPath === '/api/v1/auth/get-verification' ||
-    normalizedPath === '/api/v1/auth/check-verification' ||
-    normalizedPath === '/api/v1/auth/reset-password' ||
     normalizedPath === '/api/v2/auth/otp' ||
     normalizedPath === '/api/v2/auth/otp/verification' ||
     normalizedPath === '/api/v2/auth/registration' ||
