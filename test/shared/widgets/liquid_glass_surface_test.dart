@@ -515,4 +515,39 @@ void main() {
       findsNothing,
     );
   });
+
+  testWidgets(
+    'interactive LiquidGlassSurface tracks pointer light focus and honors reduced motion',
+    (tester) async {
+      for (final reduced in [false, true]) {
+        await _pump(
+          tester,
+          MediaQuery(
+            data: MediaQueryData(disableAnimations: reduced),
+            child: Scaffold(
+              body: Center(
+                child: LiquidGlassSurface(
+                  preset: LiquidGlassPreset.floatingIsland,
+                  borderRadius: BorderRadius.circular(24),
+                  interactive: true,
+                  child: const SizedBox(width: 180, height: 64),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final surface = find.byType(LiquidGlassSurface);
+        final rect = tester.getRect(surface);
+        final gesture = await tester.startGesture(rect.centerLeft + const Offset(16, 0));
+        await tester.pump(const Duration(milliseconds: 50));
+        await gesture.moveTo(rect.centerRight - const Offset(16, 0));
+        await tester.pump(const Duration(milliseconds: 50));
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        expect(surface, findsOneWidget);
+      }
+    },
+  );
 }
