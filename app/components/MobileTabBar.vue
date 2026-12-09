@@ -3,6 +3,9 @@ import { computed, watch } from 'vue';
 import { Bell, Home, MessageCircle, User, Users } from 'lucide-vue-next';
 import { useScrollDirection } from '@/composables/useScrollDirection';
 import { usePreferenceStore } from '@/stores/user';
+import { SURFACE_OPTICS } from '@/lib/liquid-glass/constants';
+import LiquidGlassLayer from '@/components/glass/LiquidGlassLayer.vue';
+import LiquidGlassLens from '@/components/glass/LiquidGlassLens.vue';
 
 const { t } = useAppLocale();
 const localePath = useLocalePath();
@@ -22,6 +25,7 @@ watch(
 
 const userId = computed(() => preferences.preferences.user.id);
 const signedIn = computed(() => preferences.isLoggedIn);
+const dockCfg = SURFACE_OPTICS.dock;
 
 const items = computed(() => [
   {
@@ -64,45 +68,62 @@ const items = computed(() => [
 const activeIndex = computed(() =>
   items.value.findIndex(item => item.match(route.path))
 );
+
+const activeKey = computed(() =>
+  activeIndex.value >= 0 ? items.value[activeIndex.value]!.key : null
+);
 </script>
 
 <template>
   <nav
+    data-glass-host=""
     class="fixed inset-x-4 bottom-3 z-40 mx-auto flex h-[64px] max-w-[400px] items-center rounded-full p-1.5 liquid-glass-dock transition-[transform,opacity] duration-220 ease-[var(--ease-spring)] md:hidden"
     :class="isHidden && !prefersReducedMotion ? 'translate-y-[calc(100%+24px)] opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'"
     :aria-hidden="isHidden && !prefersReducedMotion ? 'true' : undefined"
     :aria-label="t('nav.main.home')"
   >
+    <LiquidGlassLayer
+      :material="dockCfg.material"
+      :tint="dockCfg.tint"
+      :blur="dockCfg.blur"
+      :optics="dockCfg.optics"
+      :live="true"
+      :swell="false"
+      :pull="false"
+    />
     <div
-      class="relative grid h-full w-full items-center"
+      role="tablist"
+      data-glass-host=""
+      :aria-label="t('nav.main.home')"
+      class="relative isolate grid h-full w-full items-center"
       :style="{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }"
     >
-      <span
-        v-if="activeIndex >= 0"
-        aria-hidden="true"
-        class="liquid-glass-active-pill pointer-events-none absolute inset-y-0 left-0 rounded-full transition-transform duration-260 ease-[var(--ease-spring)]"
-        :style="{
-          width: `${100 / items.length}%`,
-          transform: `translateX(${activeIndex * 100}%)`
-        }"
-      />
+      <LiquidGlassLens :value="activeKey" />
       <NuxtLink
         v-for="(item, index) in items"
         :key="item.key"
+        role="tab"
         :to="item.to"
-        class="pressable relative z-10 flex h-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-1 transition-colors"
+        :aria-selected="index === activeIndex"
+        class="pressable relative z-10 flex h-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-1 transition-colors [[data-glass-moving]_&]:transition-none"
         :class="
           index === activeIndex
-            ? 'text-primary font-semibold'
+            ? 'text-primary font-semibold [[data-glass-traveling]_&]:text-muted-foreground'
             : 'text-muted-foreground hover:text-foreground'
         "
       >
+        <span
+          v-if="index === activeIndex"
+          aria-hidden="true"
+          data-glass-highlight=""
+          class="liquid-glass-active-pill pointer-events-none absolute inset-0 rounded-full transition-opacity duration-150 [[data-glass-moving]_&]:opacity-0"
+        />
         <component
           :is="item.icon"
-          class="size-[19px]"
+          class="relative z-20 size-[19px]"
           :stroke-width="index === activeIndex ? 2.15 : 1.75"
         />
-        <span class="max-w-full truncate text-[10px] leading-tight">
+        <span class="relative z-20 max-w-full truncate text-[10px] leading-tight">
           {{ item.label }}
         </span>
       </NuxtLink>
