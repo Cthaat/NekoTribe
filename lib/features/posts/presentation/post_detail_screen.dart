@@ -21,6 +21,7 @@ import '../../../shared/widgets/safe_back_button.dart';
 import '../../../shared/widgets/status_views.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../../ai/presentation/ai_writing_screen.dart';
+import '../../ai/presentation/b23_ai_reading_sheets.dart';
 import '../domain/post_draft_metadata.dart';
 import '../domain/post_models.dart';
 import 'post_card.dart';
@@ -706,6 +707,87 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                                                     onPressed: _summaryPending
                                                         ? null
                                                         : _openDiscussionSummary,
+                                                  ),
+                                                if (ref.watch(
+                                                      b23AiReadingEnabledProvider,
+                                                    ) &&
+                                                    _post!.content
+                                                        .trim()
+                                                        .isNotEmpty)
+                                                  ActionChip(
+                                                    key: const Key(
+                                                      'b23-post-translate',
+                                                    ),
+                                                    backgroundColor:
+                                                        scheme.surfaceContainer,
+                                                    side: BorderSide.none,
+                                                    shape: RoundedRectangleBorder(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            AppRadius.inner,
+                                                          ),
+                                                    ),
+                                                    avatar: Icon(
+                                                      Icons.translate_rounded,
+                                                      size: 16,
+                                                      color: scheme.primary,
+                                                    ),
+                                                    label: Text(
+                                                      l10n.t(
+                                                        'b23.translate.button',
+                                                      ),
+                                                      style: theme
+                                                          .textTheme
+                                                          .labelMedium
+                                                          ?.copyWith(
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                          ),
+                                                    ),
+                                                    onPressed: () =>
+                                                        showB23TranslateSheet(
+                                                          context: context,
+                                                          text: _post!.content,
+                                                        ),
+                                                  ),
+                                                if (ref.watch(
+                                                  b23AiReadingEnabledProvider,
+                                                ))
+                                                  ActionChip(
+                                                    key: const Key(
+                                                      'b23-post-summary',
+                                                    ),
+                                                    backgroundColor:
+                                                        scheme.surfaceContainer,
+                                                    side: BorderSide.none,
+                                                    shape: RoundedRectangleBorder(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            AppRadius.inner,
+                                                          ),
+                                                    ),
+                                                    avatar: Icon(
+                                                      Icons.summarize_outlined,
+                                                      size: 16,
+                                                      color: scheme.primary,
+                                                    ),
+                                                    label: Text(
+                                                      l10n.t(
+                                                        'b23.post_summary.button',
+                                                      ),
+                                                      style: theme
+                                                          .textTheme
+                                                          .labelMedium
+                                                          ?.copyWith(
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                          ),
+                                                    ),
+                                                    onPressed: () =>
+                                                        showB23PostSummarySheet(
+                                                          context: context,
+                                                          postId: _post!.postId,
+                                                        ),
                                                   ),
                                               ],
                                             ),

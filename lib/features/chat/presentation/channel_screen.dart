@@ -21,6 +21,7 @@ import '../../../shared/widgets/glass/liquid_glass_surface.dart';
 import '../../../shared/widgets/glass/liquid_glass_tokens.dart';
 import '../../../shared/widgets/safe_back_button.dart';
 import '../../../shared/widgets/status_views.dart';
+import '../../ai/presentation/b23_ai_reading_sheets.dart';
 import '../../calls/data/call_signaling.dart';
 import '../../calls/presentation/call_widgets.dart';
 import '../../links/presentation/content_link_preview.dart';
@@ -1163,6 +1164,19 @@ class _ChannelScreenState extends ConsumerState<ChannelScreen> {
             onPressed: _searchOpen ? null : _loadMembers,
             icon: const Icon(Icons.group_outlined),
           ),
+          if (ref.watch(b23AiReadingEnabledProvider))
+            IconButton(
+              key: const Key('b23-channel-digest'),
+              tooltip: l10n.t('b23.channel_digest.button'),
+              onPressed: () => unawaited(
+                showB23ChannelDigestSheet(
+                  context: context,
+                  channelId: widget.channelId,
+                  channelName: _appBarTitle,
+                ),
+              ),
+              icon: const Icon(Icons.auto_awesome_outlined),
+            ),
           IconButton(
             key: const Key('chat-channel-search-toggle'),
             tooltip: l10n.t(
