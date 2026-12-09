@@ -95,10 +95,12 @@ fn native_router(
         crate::auth::otp_send_limit::RedisOtpSendLimiter::new(&config.redis)
             .map_err(|_| SessionStoreError)?,
     );
-    let ai_quota = crate::ai::model_quota::AiModelQuota::from_redis(
-        &config.redis, &|key| std::env::var(key).ok(),
-    ).map_err(|_| SessionStoreError)?;
-    let redis = redis::Client::open(config.redis.connection_url()).map_err(|_| SessionStoreError)?;
+    let ai_quota = crate::ai::model_quota::AiModelQuota::from_redis(&config.redis, &|key| {
+        std::env::var(key).ok()
+    })
+    .map_err(|_| SessionStoreError)?;
+    let redis =
+        redis::Client::open(config.redis.connection_url()).map_err(|_| SessionStoreError)?;
     let admission = crate::middleware::rate_limit::Admission::new(redis.clone())?;
     let readiness = super::readiness::native_route(pool.clone(), redis);
     let realtime = Arc::new(
@@ -116,9 +118,11 @@ fn native_router(
         Some(realtime.clone()),
         Some(realtime),
     )
+    .merge(crate::b32::router(options.cors.clone()))
     .merge(crate::observability::router(options.metrics_access.clone()))
     .merge(readiness.layer(axum_middleware::from_fn_with_state(
-        options.cors.clone(), sessions::cors_middleware,
+        options.cors.clone(),
+        sessions::cors_middleware,
     )))
     .merge(
         crate::storage::local_http::router(options.local_storage.clone()).layer(
@@ -126,8 +130,12 @@ fn native_router(
         ),
     )
     .layer(axum::Extension(options.local_storage.clone()))
-    .layer(axum::Extension(crate::auth::otp_send_limit::OtpSendLimit(otp_limiter.clone())))
-    .layer(axum::Extension(crate::auth::otp_attempt_limit::OtpAttemptLimit(otp_limiter)))
+    .layer(axum::Extension(crate::auth::otp_send_limit::OtpSendLimit(
+        otp_limiter.clone(),
+    )))
+    .layer(axum::Extension(
+        crate::auth::otp_attempt_limit::OtpAttemptLimit(otp_limiter),
+    ))
     .layer(axum::Extension(admission))
     .layer(axum::Extension(ai_quota))
     .layer(axum::Extension(options.ai_moderation.clone()))
