@@ -213,7 +213,8 @@ export default defineNuxtConfig({
     public: {
       wsUrl: '',
       apiBase: '',
-      storageBase: ''
+      storageBase: '',
+      b23AiReadingEnabled: false
     }
   }
 });

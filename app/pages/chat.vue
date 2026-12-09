@@ -34,6 +34,8 @@ import ChatSearchFilters from '@/components/ChatSearchFilters.vue';
 import { useCommandChatSearch } from '@/composables/useCommandChatSearch';
 import { authQueueFor } from '@/services/auth-request-queue';
 import GroupManageModal from '@/components/GroupManageModal.vue';
+import AiChannelDigestDialog from '@/components/b23/AiChannelDigestDialog.vue';
+import { isB23AiReadingEnabled } from '@/utils/b23-ai-reading';
 import {
   Avatar,
   AvatarFallback,
@@ -1388,6 +1390,18 @@ async function loadMoreGroups(): Promise<void> {
     if (current()) loadingMoreGroups.value = false;
   }
 }
+
+const b23AiReadingEnabled = computed(() =>
+  isB23AiReadingEnabled(useRuntimeConfig().public)
+);
+const b23ChannelDigestOpen = ref(false);
+
+watch(
+  () => activeChannel.value?.id,
+  () => {
+    b23ChannelDigestOpen.value = false;
+  }
+);
 
 async function handleSelectChannel(
   channel: Channel
@@ -2886,6 +2900,13 @@ onBeforeUnmount(() => {
       @deleted="handleGroupDeleted"
     />
 
+    <AiChannelDigestDialog
+      v-if="b23AiReadingEnabled"
+      v-model:open="b23ChannelDigestOpen"
+      :channel-id="activeChannel?.id ?? null"
+      :channel-name="activeChannel?.name"
+    />
+
     <div
       data-chat-content-panel="true"
       class="h-full min-h-0 flex-1 min-w-0 overflow-hidden bg-card md:rounded-[20px]"
@@ -3119,11 +3140,13 @@ onBeforeUnmount(() => {
           :loading-older-direct-messages="loadingOlderDirectMessages"
           :channels="chatChannels"
           :show-mobile-navigation-toggle="true"
+          :b23-ai-reading-enabled="b23AiReadingEnabled"
           :composer-revision="channelComposerRevision"
           :send-message="handleSendMessage"
           @load-more="handleLoadMore"
           @retry-history="retryChannelHistory"
           @react="handleReact"
+          @open-channel-digest="b23ChannelDigestOpen = true"
           @edit="handleEditMessage"
           @delete="handleDeleteMessage"
           @pin="handlePinMessage"
