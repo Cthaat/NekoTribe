@@ -11,6 +11,7 @@ import '../../features/auth/data/auth_api.dart';
 import '../../features/ai/data/ai_user_provider_api.dart';
 import '../../features/ai/data/ai_writing_api.dart';
 import '../../features/ai/data/ai_group_draft_api.dart';
+import '../../features/ai/data/b23_ai_reading_api.dart';
 import '../../features/auth/data/auth_repository.dart';
 import '../../features/auth/data/passkey_client.dart';
 import '../../features/chat/data/b22_chat_discovery_api.dart';
@@ -252,6 +253,14 @@ final b22ChatDiscoveryApiProvider = Provider<B22ChatDiscoveryApi>(
 
 final aiWritingApiProvider = Provider<AiWritingApi>(
   (ref) => AiWritingApi(ref.watch(apiClientProvider)),
+);
+
+final b23AiReadingEnabledProvider = Provider<bool>(
+  (ref) => kB23AiReadingEnabledDefault,
+);
+
+final b23AiReadingApiProvider = Provider<B23AiReadingApi>(
+  (ref) => B23AiReadingApi(ref.watch(apiClientProvider)),
 );
 
 final aiUserProviderApiProvider = Provider<AiUserProviderApi>(
