@@ -3007,7 +3007,7 @@ onBeforeUnmount(() => {
         :channel-id="activeChannel?.id ?? null"
         :root-message-id="b22ThreadRootMessageId"
         :can-send="canSendActiveChannel"
-        @update:open="if (!$event) b22ThreadRootMessageId = null"
+        @update:open="(open) => { if (!open) b22ThreadRootMessageId = null }"
         @replied="handleThreadReplied"
       />
     </template>
