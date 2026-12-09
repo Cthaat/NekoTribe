@@ -18,7 +18,10 @@ import '../../../shared/widgets/status_views.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../../realtime/data/realtime_service.dart'
     show realtimeUserIdFromAccessToken;
+import '../data/b22_chat_discovery_api.dart';
 import '../domain/chat_models.dart';
+import 'b22_call_history_sheet.dart';
+import 'b22_chat_global_search_sheet.dart';
 import 'channel_screen.dart';
 import 'chat_realtime_binding.dart';
 import 'conversation_screen.dart';
@@ -373,6 +376,51 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     }
   }
 
+  void _openB22Search() {
+    final l10n = AppLocalizations.of(context);
+    unawaited(
+      showB22GlobalSearchSheet(
+        context: context,
+        onSelectHit: (hit) {
+          if (hit.kind == B22ChatSearchKind.direct &&
+              hit.conversationId != null) {
+            final match = _conversations
+                .where((c) => c.conversationId == hit.conversationId)
+                .firstOrNull;
+            if (match != null) {
+              unawaited(_openConversation(match));
+              return;
+            }
+          }
+          ScaffoldMessenger.of(context).showSnackBar(
+            liquidGlassSnackBar(context, l10n.t('b22.search.jump_notice')),
+          );
+        },
+      ),
+    );
+  }
+
+  void _openB22CallHistory() {
+    final l10n = AppLocalizations.of(context);
+    unawaited(
+      showB22CallHistorySheet(
+        context: context,
+        onSelectConversation: (conversationId) {
+          final match = _conversations
+              .where((c) => c.conversationId == conversationId)
+              .firstOrNull;
+          if (match != null) {
+            unawaited(_openConversation(match));
+            return;
+          }
+          ScaffoldMessenger.of(context).showSnackBar(
+            liquidGlassSnackBar(context, l10n.t('b22.search.jump_notice')),
+          );
+        },
+      ),
+    );
+  }
+
   void _openChannel(V2ChatChannel channel) {
     final wide = MediaQuery.sizeOf(context).width >= 900;
     if (wide) {
@@ -582,6 +630,22 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
                         scrolledUnderElevation: 0,
                         title: Text(l10n.t('tab.messages')),
                         automaticallyImplyLeading: false,
+                        actions: [
+                          if (ref.watch(b22ChatDiscoveryEnabledProvider)) ...[
+                            IconButton(
+                              key: const Key('b22-home-global-search'),
+                              tooltip: l10n.t('b22.search.open_action'),
+                              onPressed: _openB22Search,
+                              icon: const Icon(Icons.manage_search_rounded),
+                            ),
+                            IconButton(
+                              key: const Key('b22-home-call-history'),
+                              tooltip: l10n.t('b22.call_history.open_action'),
+                              onPressed: _openB22CallHistory,
+                              icon: const Icon(Icons.history_rounded),
+                            ),
+                          ],
+                        ],
                       ),
                       Expanded(child: listColumn),
                     ],
@@ -609,6 +673,22 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
         elevation: 0,
         scrolledUnderElevation: 0,
         title: Text(l10n.t('tab.messages')),
+        actions: [
+          if (ref.watch(b22ChatDiscoveryEnabledProvider)) ...[
+            IconButton(
+              key: const Key('b22-home-global-search'),
+              tooltip: l10n.t('b22.search.open_action'),
+              onPressed: _openB22Search,
+              icon: const Icon(Icons.manage_search_rounded),
+            ),
+            IconButton(
+              key: const Key('b22-home-call-history'),
+              tooltip: l10n.t('b22.call_history.open_action'),
+              onPressed: _openB22CallHistory,
+              icon: const Icon(Icons.history_rounded),
+            ),
+          ],
+        ],
       ),
       body: Align(
         alignment: Alignment.topCenter,

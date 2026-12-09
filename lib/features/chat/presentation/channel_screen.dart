@@ -21,6 +21,7 @@ import '../../../shared/widgets/glass/liquid_glass_surface.dart';
 import '../../../shared/widgets/glass/liquid_glass_tokens.dart';
 import '../../../shared/widgets/safe_back_button.dart';
 import '../../../shared/widgets/status_views.dart';
+import '../../ai/presentation/b23_ai_reading_sheets.dart';
 import '../../calls/data/call_signaling.dart';
 import '../../calls/presentation/call_widgets.dart';
 import '../../links/presentation/content_link_preview.dart';
@@ -30,6 +31,9 @@ import '../../realtime/data/realtime_service.dart'
     show realtimeUserIdFromAccessToken;
 import '../data/chat_attachment_upload.dart';
 import '../domain/chat_models.dart';
+import 'b22_call_history_sheet.dart';
+import 'b22_chat_global_search_sheet.dart';
+import 'b22_chat_thread_sheet.dart';
 import 'chat_realtime_binding.dart';
 import 'chat_message_extras.dart';
 import 'chat_message_search.dart';
@@ -1163,6 +1167,37 @@ class _ChannelScreenState extends ConsumerState<ChannelScreen> {
             onPressed: _searchOpen ? null : _loadMembers,
             icon: const Icon(Icons.group_outlined),
           ),
+          if (ref.watch(b22ChatDiscoveryEnabledProvider)) ...[
+            IconButton(
+              key: const Key('b22-channel-global-search'),
+              tooltip: l10n.t('b22.search.open_action'),
+              onPressed: () => unawaited(
+                showB22GlobalSearchSheet(context: context),
+              ),
+              icon: const Icon(Icons.manage_search_rounded),
+            ),
+            IconButton(
+              key: const Key('b22-channel-call-history'),
+              tooltip: l10n.t('b22.call_history.open_action'),
+              onPressed: () => unawaited(
+                showB22CallHistorySheet(context: context),
+              ),
+              icon: const Icon(Icons.history_rounded),
+            ),
+          ],
+          if (ref.watch(b23AiReadingEnabledProvider))
+            IconButton(
+              key: const Key('b23-channel-digest'),
+              tooltip: l10n.t('b23.channel_digest.button'),
+              onPressed: () => unawaited(
+                showB23ChannelDigestSheet(
+                  context: context,
+                  channelId: widget.channelId,
+                  channelName: _appBarTitle,
+                ),
+              ),
+              icon: const Icon(Icons.auto_awesome_outlined),
+            ),
           IconButton(
             key: const Key('chat-channel-search-toggle'),
             tooltip: l10n.t(
@@ -1297,6 +1332,28 @@ class _ChannelScreenState extends ConsumerState<ChannelScreen> {
                                     readOnly: _searchOpen,
                                     timeLabel: _time(message.createdAt),
                                     onReply: () => _startReply(message),
+                                    onOpenThread:
+                                        ref.watch(
+                                              b22ChatDiscoveryEnabledProvider,
+                                            ) &&
+                                            !_searchOpen
+                                        ? () => unawaited(
+                                            showB22ChannelThreadSheet(
+                                              context: context,
+                                              channelId: widget.channelId,
+                                              rootMessageId: message.messageId,
+                                              canSend: !_searchOpen,
+                                              onReplySent: (created) {
+                                                if (!mounted || _searchOpen) {
+                                                  return;
+                                                }
+                                                setState(
+                                                  () => _upsertMessage(created),
+                                                );
+                                              },
+                                            ),
+                                          )
+                                        : null,
                                     onReact: () => _react(message),
                                     onReactionSelected: (emoji) =>
                                         _react(message, emoji),
@@ -1982,6 +2039,7 @@ class _ChannelMessageTile extends StatelessWidget {
     this.onPin,
     this.onEdit,
     this.onDelete,
+    this.onOpenThread,
     this.readOnly = false,
   });
 
@@ -2000,6 +2058,7 @@ class _ChannelMessageTile extends StatelessWidget {
   final VoidCallback? onPin;
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
+  final VoidCallback? onOpenThread;
   final bool readOnly;
 
   @override
@@ -2048,6 +2107,9 @@ class _ChannelMessageTile extends StatelessWidget {
                 case _ChannelMessageAction.reply:
                   onReply();
                   break;
+                case _ChannelMessageAction.thread:
+                  onOpenThread?.call();
+                  break;
                 case _ChannelMessageAction.react:
                   onReact();
                   break;
@@ -2072,6 +2134,16 @@ class _ChannelMessageTile extends StatelessWidget {
                   title: Text(l10n.t('chat.reply')),
                 ),
               ),
+              if (onOpenThread != null)
+                PopupMenuItem(
+                  key: Key('chat-channel-thread-${message.messageId}'),
+                  value: _ChannelMessageAction.thread,
+                  child: ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.forum_outlined),
+                    title: Text(l10n.t('b22.thread.open_action')),
+                  ),
+                ),
               const PopupMenuItem(
                 value: _ChannelMessageAction.react,
                 child: ListTile(
@@ -2123,6 +2195,7 @@ class _ChannelMessageTile extends StatelessWidget {
 
     return ChatMessageMotion(key: motionKey, enter: enter, actions: readOnly || message.isDeleted ? [] : [
       (icon: Icons.reply_rounded, label: l10n.t('chat.reply'), run: onReply),
+      (icon: Icons.forum_outlined, label: l10n.t('b22.thread.open_action'), run: onOpenThread),
       (icon: Icons.thumb_up_outlined, label: '👍', run: onReact),
       (icon: Icons.push_pin, label: l10n.t(message.isPinned ? 'chat.unpin' : 'chat.pin'), run: onPin),
       (icon: Icons.edit_outlined, label: l10n.t('common.edit'), run: onEdit),
@@ -2288,7 +2361,7 @@ class _ChannelMessageTile extends StatelessWidget {
   }
 }
 
-enum _ChannelMessageAction { reply, react, pin, edit, delete }
+enum _ChannelMessageAction { reply, thread, react, pin, edit, delete }
 
 class _MessageAttachment extends StatelessWidget {
   const _MessageAttachment({

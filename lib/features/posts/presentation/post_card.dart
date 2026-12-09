@@ -19,6 +19,7 @@ import '../../../shared/widgets/status_views.dart';
 import '../../../shared/widgets/ui/pill_tag.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../../links/presentation/content_link_preview.dart';
+import '../../media/domain/b13_media_multipart.dart';
 import '../../media/presentation/private_attachment_button.dart';
 import '../../media/presentation/public_video_player_native.dart'
     if (dart.library.js_interop) '../../media/presentation/public_video_player_web.dart';
@@ -1062,18 +1063,22 @@ class _MediaGrid extends ConsumerWidget {
   }
 }
 
-class _PublicMediaGrid extends StatelessWidget {
+class _PublicMediaGrid extends ConsumerWidget {
   const _PublicMediaGrid({required this.media});
   final List<V2MediaAsset> media;
 
-  void _open(BuildContext context, int index) {
+  void _open(BuildContext context, int index, bool b13Enabled) {
     showMediaLightbox(
       context: context,
       items: media
           .indexed.map(
             (entry) => MediaLightboxItem(
               heroTag: (context, entry.$1),
-              url: entry.$2.publicUrl,
+              url: selectB13MediaUrl(
+                entry.$2,
+                slot: B13MediaVariantSlot.original,
+                enabled: b13Enabled,
+              ),
               altText: entry.$2.altText,
               description: entry.$2.description,
             ),
@@ -1084,24 +1089,31 @@ class _PublicMediaGrid extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     if (media.isEmpty) return const SizedBox.shrink();
     final l10n = AppLocalizations.of(context);
+    final b13Enabled = ref.watch(b13MediaMultipartEnabledProvider);
     final radius = BorderRadius.circular(AppRadius.tile);
     Widget frame(Widget child) =>
         ClipRSuperellipse(borderRadius: radius, child: child);
 
     if (media.length == 1) {
+      final first = media.first;
       return frame(
         Tooltip(
           message: l10n.t('media.open'),
           child: InkWell(
-            onTap: () => _open(context, 0),
+            onTap: () => _open(context, 0, b13Enabled),
             child: AspectRatio(
               aspectRatio: 16 / 10,
               child: AppMediaImage(
                 heroTag: (context, 0),
-                url: media.first.publicUrl,
+                url: selectB13MediaUrl(
+                  first,
+                  slot: B13MediaVariantSlot.medium,
+                  enabled: b13Enabled,
+                ),
+                blurhash: b13Enabled ? first.blurhash : null,
                 borderRadius: BorderRadius.zero,
               ),
             ),
@@ -1121,10 +1133,15 @@ class _PublicMediaGrid extends StatelessWidget {
                 if (i > 0) const SizedBox(width: 3),
                 Expanded(
                   child: InkWell(
-                    onTap: () => _open(context, i),
+                    onTap: () => _open(context, i, b13Enabled),
                     child: AppMediaImage(
                       heroTag: (context, i),
-                      url: media[i].publicUrl,
+                      url: selectB13MediaUrl(
+                        media[i],
+                        slot: B13MediaVariantSlot.thumb,
+                        enabled: b13Enabled,
+                      ),
+                      blurhash: b13Enabled ? media[i].blurhash : null,
                       height: double.infinity,
                       borderRadius: cellRadius,
                     ),
@@ -1146,10 +1163,15 @@ class _PublicMediaGrid extends StatelessWidget {
             children: [
               Expanded(
                 child: InkWell(
-                  onTap: () => _open(context, 0),
+                  onTap: () => _open(context, 0, b13Enabled),
                   child: AppMediaImage(
                     heroTag: (context, 0),
-                    url: media[0].publicUrl,
+                    url: selectB13MediaUrl(
+                      media[0],
+                      slot: B13MediaVariantSlot.thumb,
+                      enabled: b13Enabled,
+                    ),
+                    blurhash: b13Enabled ? media[0].blurhash : null,
                     height: double.infinity,
                     borderRadius: cellRadius,
                   ),
@@ -1161,10 +1183,15 @@ class _PublicMediaGrid extends StatelessWidget {
                   children: [
                     Expanded(
                       child: InkWell(
-                        onTap: () => _open(context, 1),
+                        onTap: () => _open(context, 1, b13Enabled),
                         child: AppMediaImage(
                           heroTag: (context, 1),
-                          url: media[1].publicUrl,
+                          url: selectB13MediaUrl(
+                            media[1],
+                            slot: B13MediaVariantSlot.thumb,
+                            enabled: b13Enabled,
+                          ),
+                          blurhash: b13Enabled ? media[1].blurhash : null,
                           width: double.infinity,
                           height: double.infinity,
                           borderRadius: cellRadius,
@@ -1174,10 +1201,15 @@ class _PublicMediaGrid extends StatelessWidget {
                     const SizedBox(height: 3),
                     Expanded(
                       child: InkWell(
-                        onTap: () => _open(context, 2),
+                        onTap: () => _open(context, 2, b13Enabled),
                         child: AppMediaImage(
                           heroTag: (context, 2),
-                          url: media[2].publicUrl,
+                          url: selectB13MediaUrl(
+                            media[2],
+                            slot: B13MediaVariantSlot.thumb,
+                            enabled: b13Enabled,
+                          ),
+                          blurhash: b13Enabled ? media[2].blurhash : null,
                           width: double.infinity,
                           height: double.infinity,
                           borderRadius: cellRadius,
@@ -1208,10 +1240,15 @@ class _PublicMediaGrid extends StatelessWidget {
             Tooltip(
               message: l10n.t('media.open'),
               child: InkWell(
-                onTap: () => _open(context, i),
+                onTap: () => _open(context, i, b13Enabled),
                 child: AppMediaImage(
                   heroTag: (context, i),
-                  url: media[i].publicUrl,
+                  url: selectB13MediaUrl(
+                    media[i],
+                    slot: B13MediaVariantSlot.thumb,
+                    enabled: b13Enabled,
+                  ),
+                  blurhash: b13Enabled ? media[i].blurhash : null,
                   borderRadius: cellRadius,
                 ),
               ),
