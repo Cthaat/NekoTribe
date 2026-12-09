@@ -3046,5 +3046,107 @@
     "zoomOut": "Zoom out",
     "resetZoom": "Reset zoom",
     "openOriginal": "Open original in new tab"
+  },
+  "b31": {
+    "common": {
+      "unavailable": "This B3.1 capability is not enabled on this server yet.",
+      "refresh": "Refresh"
+    },
+    "pushPrefs": {
+      "title": "Web Push & Notification Preferences",
+      "channels": {
+        "pushEnabled": "Enable Web Push",
+        "mentions": "Mentions",
+        "replies": "Replies",
+        "likes": "Likes",
+        "follows": "Follows",
+        "directMessages": "Direct messages",
+        "groupEvents": "Group events"
+      },
+      "quietHours": "Quiet hours",
+      "quietActive": "Quiet active",
+      "quietStandby": "Standby",
+      "quietStart": "Start (HH:MM)",
+      "quietEnd": "End (HH:MM)",
+      "timezone": "IANA timezone",
+      "subscriptionsTitle": "Active Push Subscriptions",
+      "emptySubscriptions": "No active Web Push subscriptions yet.",
+      "endpointPlaceholder": "https://push.example.com/v2/...",
+      "p256dhPlaceholder": "P-256DH key (87 chars Base64URL)",
+      "authPlaceholder": "Auth key (22 chars Base64URL)",
+      "registerButton": "Register endpoint",
+      "registered": "Push subscription registered",
+      "deleted": "Push subscription removed",
+      "saved": "Notification preferences updated",
+      "invalidSubscription": "Endpoint must be public HTTPS and keys must match Base64URL sizes.",
+      "validationError": "Check HH:MM time format and IANA timezone.",
+      "loadFailed": "Failed to load notification preferences.",
+      "saveFailed": "Failed to save changes.",
+      "deleteFailed": "Failed to delete subscription."
+    },
+    "lists": {
+      "title": "Custom User Lists",
+      "namePlaceholder": "List name (1-64 chars)",
+      "descriptionPlaceholder": "Description (optional)",
+      "create": "Create",
+      "empty": "No custom lists yet.",
+      "membersLabel": "{count} members",
+      "userIdPlaceholder": "User ID",
+      "addMember": "Add member",
+      "emptyTimeline": "No visible posts in this list timeline yet.",
+      "created": "Custom list created",
+      "deleted": "Custom list deleted",
+      "memberAdded": "Member added to list",
+      "memberRemoved": "Member removed from list",
+      "validationError": "Check list name (1-64 chars) or description (<=256 chars).",
+      "invalidUserId": "Enter a valid positive user ID.",
+      "memberBlockedOrLimit": "Cannot add member: limit of 200 reached or mutual block exists.",
+      "loadFailed": "Failed to load custom lists.",
+      "saveFailed": "Failed to update custom list.",
+      "timelineFailed": "Failed to load list timeline.",
+      "visibility": {
+        "public": "Public",
+        "private": "Private"
+      }
+    },
+    "thread": {
+      "openCompose": "Compose post thread",
+      "viewAction": "View thread",
+      "composeTitle": "Create Post Thread",
+      "composeDescription": "Atomically publish 1 to {max} ordered posts in a thread.",
+      "viewTitle": "Post Thread",
+      "viewDescription": "Read all visible posts belonging to this thread in order.",
+      "addPost": "Add post",
+      "itemPlaceholder": "Thread item #{index}...",
+      "publish": "Publish thread",
+      "created": "Post thread published",
+      "validationError": "Each thread item must be 1-2000 chars (1-25 items).",
+      "createFailed": "Failed to publish thread.",
+      "loadFailed": "Failed to load post thread.",
+      "visibility": {
+        "public": "Public",
+        "followers": "Followers",
+        "private": "Private"
+      }
+    },
+    "exports": {
+      "title": "Async Account Exports",
+      "start": "Start export",
+      "download": "Download archive",
+      "created": "Export job accepted",
+      "expiresAt": "Expires at {time}",
+      "activeConflict": "An active export job is already running (409). Wait or refresh status.",
+      "notReady": "Export archive is not ready yet.",
+      "expired": "Export archive expired after 24h and was cleaned up (410).",
+      "createFailed": "Failed to start export job.",
+      "statusFailed": "Failed to check export status.",
+      "downloadFailed": "Failed to download export archive.",
+      "status": {
+        "pending": "Pending",
+        "running": "Running",
+        "ready": "Ready",
+        "expired": "Expired"
+      }
+    }
   }
 }
