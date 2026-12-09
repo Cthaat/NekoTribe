@@ -124,19 +124,11 @@ export default defineNuxtConfig({
 
   typescript: {
     strict: true,
-    // Typed API responses reference these legacy server declarations.
+    // Typed API responses reference shared declarations.
     tsConfig: {
       compilerOptions: { allowImportingTsExtensions: true },
       files: [
-        '../server/type.d.ts',
-        '../server/api/v1/analytics/type.d.ts',
-        '../server/api/v1/auth/type.d.ts',
-        '../server/api/v1/follow/type.d.ts',
-        '../server/api/v1/hashtags/type.d.ts',
-        '../server/api/v1/interactions/type.d.ts',
-        '../server/api/v1/notifications/type.d.ts',
-        '../server/api/v1/tweets/type.d.ts',
-        '../server/api/v1/users/type.d.ts'
+        '../server/type.d.ts'
       ]
     }
   },
