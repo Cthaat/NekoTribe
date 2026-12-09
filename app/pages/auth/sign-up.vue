@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/button';
 import AppButton from '@/components/app/AppButton.vue';
 import ColorModeIcon from '@/components/ColorModeIcon.vue';
 import LanguageTriggerIcon from '@/components/LanguageTriggerIcon.vue';
+import LiquidGlassBadge from '@/components/glass/LiquidGlassBadge.vue';
+import LiquidGlassCard from '@/components/glass/LiquidGlassCard.vue';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
@@ -305,6 +307,14 @@ watch(agreeToTermsValue, newValue => {
 
 <template>
   <div class="relative min-h-svh w-full overflow-x-clip bg-background">
+    <div
+      aria-hidden="true"
+      class="liquid-glass-stage pointer-events-none absolute inset-x-0 top-0 h-[360px] opacity-85"
+    >
+      <div class="absolute top-12 left-1/4 size-44 rounded-full bg-primary/15 blur-3xl" />
+      <div class="absolute top-20 right-1/4 size-40 rounded-full bg-sky-400/15 blur-3xl" />
+    </div>
+
     <!-- Top bar with brand -->
     <header
       class="sticky top-0 z-20 bg-background/70 backdrop-blur-xl"
@@ -336,8 +346,16 @@ watch(agreeToTermsValue, newValue => {
       </div>
     </header>
 
-    <div class="mx-auto w-full max-w-2xl px-3 py-8 sm:px-4 sm:py-10 md:py-16">
-      <div class="mb-8 space-y-2 text-center">
+    <div class="relative z-10 mx-auto w-full max-w-2xl px-3 py-8 sm:px-4 sm:py-10 md:py-16">
+      <div class="mb-8 flex flex-col items-center gap-2.5 text-center">
+        <div class="relative mb-1 inline-flex">
+          <LiquidGlassCard :blur="8" :tint="0.78" class="flex size-16 items-center justify-center rounded-[20px]">
+            <div class="flex size-10 items-center justify-center rounded-2xl bg-[var(--primary-soft)] text-primary">
+              <Cat class="size-5" />
+            </div>
+          </LiquidGlassCard>
+          <LiquidGlassBadge label="Neko" class="pointer-events-none absolute -top-2 -right-7 z-10" />
+        </div>
         <h1 class="text-3xl font-semibold tracking-tight">
           {{ t('auth.signUp.signUpPrompt') }}
         </h1>

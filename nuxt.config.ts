@@ -2,6 +2,8 @@
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import publicTermsCatalog from './specifications/requirements/ai-public-terms-catalog.json';
+import { b31NitroHandlers } from './server/utils/b31-draft';
+import { b32OgNitroHandlers } from './server/utils/b32-draft';
 import { parseTermsCatalog } from './server/services/ai/public-terms-source';
 
 type ViteHmrProtocol = 'ws' | 'wss';
@@ -159,6 +161,10 @@ export default defineNuxtConfig({
   },
 
   nitro: {
+    ...((handlers => (handlers.length ? { handlers } : {}))([
+      ...b31NitroHandlers(import.meta.url),
+      ...b32OgNitroHandlers(import.meta.url)
+    ])),
     debug: false,
     typescript: {
       tsConfig: { compilerOptions: { allowImportingTsExtensions: true } }
@@ -205,7 +211,12 @@ export default defineNuxtConfig({
     public: {
       wsUrl: '',
       apiBase: '',
-      storageBase: ''
+      storageBase: '',
+      b13MediaMultipartEnabled: false,
+      b21BookmarksRevisionsEnabled: false,
+      b22ChatDiscoveryEnabled: false,
+      b23AiReadingEnabled: false,
+      b31ClientEnabled: false
     }
   }
 });
