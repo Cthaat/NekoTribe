@@ -11,6 +11,7 @@ import '../../features/auth/data/auth_api.dart';
 import '../../features/ai/data/ai_user_provider_api.dart';
 import '../../features/ai/data/ai_writing_api.dart';
 import '../../features/ai/data/ai_group_draft_api.dart';
+import '../../features/b31/data/b31_client_api.dart';
 import '../../features/ai/data/b23_ai_reading_api.dart';
 import '../../features/auth/data/auth_repository.dart';
 import '../../features/auth/data/passkey_client.dart';
@@ -261,6 +262,14 @@ final b23AiReadingEnabledProvider = Provider<bool>(
 
 final b23AiReadingApiProvider = Provider<B23AiReadingApi>(
   (ref) => B23AiReadingApi(ref.watch(apiClientProvider)),
+);
+
+final b31ClientEnabledProvider = Provider<bool>(
+  (ref) => kB31ClientEnabledDefault,
+);
+
+final b31ClientApiProvider = Provider<B31ClientApi>(
+  (ref) => B31ClientApi(ref.watch(apiClientProvider)),
 );
 
 final aiUserProviderApiProvider = Provider<AiUserProviderApi>(
