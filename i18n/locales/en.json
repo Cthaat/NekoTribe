@@ -2189,7 +2189,17 @@
       "glass": "Liquid glass",
       "glassDescription": "Adjust refraction and translucency on floating bars and overlays.",
       "glassStandard": "Lively & clear",
-      "glassSubtle": "Soft & subtle"
+      "glassSubtle": "Soft & subtle",
+      "studioEngineWebgl": "WebGL2 Refraction Engine",
+      "studioEngineFallback": "CSS Fallback",
+      "studioBadge": "Glass",
+      "studioTabOptics": "Optics",
+      "studioTabMotion": "Motion",
+      "studioClearAction": "Clear Glass",
+      "studioTintedAction": "Tinted",
+      "studioSlideLabel": "Slide to test refraction",
+      "studioSlidePending": "Triggering",
+      "studioSlideSuccess": "Triggered"
     },
     "pro": {
       "badge": "Membership",
