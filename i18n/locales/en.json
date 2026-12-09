@@ -2189,7 +2189,17 @@
       "glass": "Liquid glass",
       "glassDescription": "Adjust refraction and translucency on floating bars and overlays.",
       "glassStandard": "Lively & clear",
-      "glassSubtle": "Soft & subtle"
+      "glassSubtle": "Soft & subtle",
+      "studioEngineWebgl": "WebGL2 Refraction Engine",
+      "studioEngineFallback": "CSS Fallback",
+      "studioBadge": "Glass",
+      "studioTabOptics": "Optics",
+      "studioTabMotion": "Motion",
+      "studioClearAction": "Clear Glass",
+      "studioTintedAction": "Tinted",
+      "studioSlideLabel": "Slide to test refraction",
+      "studioSlidePending": "Triggering",
+      "studioSlideSuccess": "Triggered"
     },
     "pro": {
       "badge": "Membership",
@@ -3046,6 +3056,59 @@
     "zoomOut": "Zoom out",
     "resetZoom": "Reset zoom",
     "openOriginal": "Open original in new tab"
+  },
+  "b21": {
+    "collections": {
+      "title": "Bookmark Collections",
+      "all": "All Bookmarks",
+      "unassigned": "Unassigned",
+      "create": "New Collection",
+      "edit": "Edit",
+      "delete": "Delete",
+      "createTitle": "Create Bookmark Collection",
+      "editTitle": "Edit Bookmark Collection",
+      "editorDescription": "Organize saved posts into collections (name up to 40 characters).",
+      "nameLabel": "Name",
+      "namePlaceholder": "e.g. Design, Architecture Notes",
+      "descriptionLabel": "Description (optional)",
+      "descriptionPlaceholder": "Briefly describe this collection (up to 160 chars)",
+      "iconLabel": "Icon",
+      "deleteTitle": "Delete collection?",
+      "deleteDescription": "Removes the collection grouping only; posts remain bookmarked.",
+      "created": "Collection created.",
+      "updated": "Collection updated.",
+      "deleted": "Collection deleted.",
+      "conflict": "Duplicate collection name or maximum of 50 collections reached.",
+      "unavailable": "Bookmark collections service is not ready yet.",
+      "loadFailed": "Failed to load collections.",
+      "saveFailed": "Failed to save collection.",
+      "deleteFailed": "Failed to delete collection.",
+      "toggleFailed": "Failed to update collection membership.",
+      "pickerButton": "Collections",
+      "pickerTitle": "Manage Collections",
+      "pickerDescription": "Add this post to collections; removing keeps its bookmark.",
+      "quickCreatePlaceholder": "Quick create collection...",
+      "empty": "No collections yet. Enter a name above to create one.",
+      "validation": {
+        "nameRequired": "Collection name is required.",
+        "nameTooLong": "Collection name must be at most 40 characters.",
+        "descriptionTooLong": "Description must be at most 160 characters.",
+        "controlChars": "Control characters are not allowed.",
+        "invalid": "Please check your collection input."
+      }
+    },
+    "revisions": {
+      "button": "Edit History",
+      "title": "Post Edit History",
+      "description": "View archived body versions retained for the past 90 days.",
+      "empty": "No archived edit revisions for this post yet.",
+      "notFound": "This post is unavailable or cannot be viewed.",
+      "unavailable": "Edit history service is not ready yet.",
+      "loadFailed": "Failed to load edit history.",
+      "loadOlder": "Load older revisions",
+      "noText": "(No plain text content in this revision)",
+      "markdownLabel": "View archived Markdown"
+    }
   },
   "b22": {
     "common": {
