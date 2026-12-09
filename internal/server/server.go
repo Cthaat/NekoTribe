@@ -59,6 +59,9 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 		if handleRetiredSentiment(w, r) {
 			return
 		}
+		if b32OgMetaRoute(w, r) {
+			return
+		}
 		if path, ok := strings.CutPrefix(r.URL.EscapedPath(), "/api/v2/"); ok {
 			w.Header().Set("Cache-Control", "private, no-store")
 			if rejectAtAdmission(w, r, refresh, path) {
