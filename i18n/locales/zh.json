@@ -3046,5 +3046,58 @@
     "zoomOut": "缩小",
     "resetZoom": "还原尺寸",
     "openOriginal": "在新窗口查看原图"
+  },
+  "b21": {
+    "collections": {
+      "title": "书签收藏夹",
+      "all": "全部收藏",
+      "unassigned": "未分类",
+      "create": "新建收藏夹",
+      "edit": "编辑",
+      "delete": "删除",
+      "createTitle": "创建收藏夹",
+      "editTitle": "编辑收藏夹",
+      "editorDescription": "为已收藏的内容整理专题分组，名称最多 40 个字符。",
+      "nameLabel": "名称",
+      "namePlaceholder": "例如：设计灵感、技术资料",
+      "descriptionLabel": "简介（可选）",
+      "descriptionPlaceholder": "简要说明该收藏夹的用途（最多 160 字）",
+      "iconLabel": "图标",
+      "deleteTitle": "删除收藏夹？",
+      "deleteDescription": "仅会移除该收藏夹分组，不会取消帖子本身的收藏状态。",
+      "created": "收藏夹已创建",
+      "updated": "收藏夹已更新",
+      "deleted": "收藏夹已删除",
+      "conflict": "已存在同名收藏夹或已达 50 个上限。",
+      "unavailable": "书签收藏夹服务暂未就绪。",
+      "loadFailed": "加载收藏夹失败。",
+      "saveFailed": "保存收藏夹失败。",
+      "deleteFailed": "删除收藏夹失败。",
+      "toggleFailed": "更新收藏夹成员失败。",
+      "pickerButton": "收藏夹",
+      "pickerTitle": "加入收藏夹",
+      "pickerDescription": "选择要收录此帖子的收藏夹；移出不会取消主书签。",
+      "quickCreatePlaceholder": "快速新建收藏夹...",
+      "empty": "暂无收藏夹，上方输入名称即可创建。",
+      "validation": {
+        "nameRequired": "请输入收藏夹名称。",
+        "nameTooLong": "收藏夹名称最多 40 个字符。",
+        "descriptionTooLong": "简介最多 160 个字符。",
+        "controlChars": "不能包含控制字符。",
+        "invalid": "请检查收藏夹输入格式。"
+      }
+    },
+    "revisions": {
+      "button": "编辑历史",
+      "title": "帖子编辑历史",
+      "description": "查看帖子近 90 天内归档的历史正文版本（按版本倒序）。",
+      "empty": "该帖子暂无归档的历史版本。",
+      "notFound": "该帖子不存在或当前不可查看。",
+      "unavailable": "编辑历史服务暂未就绪。",
+      "loadFailed": "加载编辑历史失败。",
+      "loadOlder": "加载更早版本",
+      "noText": "（该版本无纯文本内容）",
+      "markdownLabel": "查看 Markdown 原文"
+    }
   }
 }
