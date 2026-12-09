@@ -3057,6 +3057,108 @@
     "resetZoom": "还原尺寸",
     "openOriginal": "在新窗口查看原图"
   },
+  "b31": {
+    "common": {
+      "unavailable": "当前环境暂未启用此 B3.1 能力。",
+      "refresh": "刷新"
+    },
+    "pushPrefs": {
+      "title": "Web Push 订阅与通知偏好",
+      "channels": {
+        "pushEnabled": "启用 Web Push 推送",
+        "mentions": "提及通知",
+        "replies": "回复通知",
+        "likes": "点赞通知",
+        "follows": "关注通知",
+        "directMessages": "私聊消息",
+        "groupEvents": "群组事件"
+      },
+      "quietHours": "免打扰时段",
+      "quietActive": "免打扰生效中",
+      "quietStandby": "未处于免打扰窗口",
+      "quietStart": "开始时间 (HH:MM)",
+      "quietEnd": "结束时间 (HH:MM)",
+      "timezone": "IANA 时区",
+      "subscriptionsTitle": "已绑定推送端点",
+      "emptySubscriptions": "当前暂无活跃 Web Push 订阅。",
+      "endpointPlaceholder": "https://push.example.com/v2/...",
+      "p256dhPlaceholder": "P-256DH 公钥 (87 字符 Base64URL)",
+      "authPlaceholder": "Auth 密钥 (22 字符 Base64URL)",
+      "registerButton": "添加订阅",
+      "registered": "推送订阅已保存",
+      "deleted": "推送订阅已删除",
+      "saved": "通知偏好已更新",
+      "invalidSubscription": "端点须为公网 HTTPS 域名且密钥须符合 Base64URL 长度。",
+      "validationError": "时间格式需为 HH:MM 且时区需为有效 IANA 标识。",
+      "loadFailed": "加载通知偏好或订阅失败。",
+      "saveFailed": "保存失败，请稍后重试。",
+      "deleteFailed": "删除推送订阅失败。"
+    },
+    "lists": {
+      "title": "自定义关注列表",
+      "namePlaceholder": "列表名称 (1-64 字)",
+      "descriptionPlaceholder": "简介 (可选)",
+      "create": "创建",
+      "empty": "暂无自定义列表。",
+      "membersLabel": "{count} 名成员",
+      "userIdPlaceholder": "用户 ID",
+      "addMember": "添加成员",
+      "emptyTimeline": "该列表时间线暂无可见动态。",
+      "created": "列表已创建",
+      "deleted": "列表已删除",
+      "memberAdded": "已添加列表成员",
+      "memberRemoved": "已移除列表成员",
+      "validationError": "请检查列表名称（1-64 字）或简介长度（<=256 字）。",
+      "invalidUserId": "请输入有效的正整数用户 ID。",
+      "memberBlockedOrLimit": "无法添加：可能超出 200 人上限或存在双向屏蔽关系。",
+      "loadFailed": "加载列表失败。",
+      "saveFailed": "保存列表更改失败。",
+      "timelineFailed": "加载列表时间线失败。",
+      "visibility": {
+        "public": "公开",
+        "private": "私密"
+      }
+    },
+    "thread": {
+      "openCompose": "发布帖子串联",
+      "viewAction": "查看完整串联",
+      "composeTitle": "创建帖子串联",
+      "composeDescription": "按顺序原子发布 1 到 {max} 条串联帖子。",
+      "viewTitle": "帖子串联",
+      "viewDescription": "按顺序查看同一串联中的全部可见帖子。",
+      "addPost": "追加一帖",
+      "itemPlaceholder": "第 {index} 条串联内容...",
+      "publish": "发布串联",
+      "created": "串联已发布",
+      "validationError": "每条串联需非空且不超过 2000 字符（共 1-25 条）。",
+      "createFailed": "发布串联失败。",
+      "loadFailed": "加载帖子串联失败。",
+      "visibility": {
+        "public": "公开",
+        "followers": "仅关注者",
+        "private": "仅自己"
+      }
+    },
+    "exports": {
+      "title": "异步数据导出",
+      "start": "发起导出",
+      "download": "下载归档",
+      "created": "导出任务已创建",
+      "expiresAt": "有效期至 {time}",
+      "activeConflict": "已有进行中的导出任务（409），请先完成或刷新状态。",
+      "notReady": "导出任务尚未就绪，请稍候刷新。",
+      "expired": "导出文件已超过 24 小时有效期并清理（410）。",
+      "createFailed": "创建导出任务失败。",
+      "statusFailed": "查询导出状态失败。",
+      "downloadFailed": "下载导出包失败。",
+      "status": {
+        "pending": "排队中",
+        "running": "生成中",
+        "ready": "已就绪",
+        "expired": "已过期"
+      }
+    }
+  },
   "b21": {
     "collections": {
       "title": "书签收藏夹",

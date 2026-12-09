@@ -60,6 +60,8 @@ import { authQueueFor } from '@/services/auth-request-queue';
 import { discussionDraft, stageDiscussionDraft } from '@/utils/ai-discussion-draft';
 import AiPostReadingTools from '@/components/b23/AiPostReadingTools.vue';
 import { isB23AiReadingEnabled } from '@/utils/b23-ai-reading';
+import B31PostThreadDialog from '@/components/b31/B31PostThreadDialog.vue';
+import { isB31ClientEnabled } from '@/utils/b31-client';
 
 const route = useRoute();
 const localePath = useLocalePath();
@@ -71,6 +73,10 @@ const router = useRouter();
 const b23AiReadingEnabled = computed(() =>
   isB23AiReadingEnabled(useRuntimeConfig().public)
 );
+const b31ClientEnabled = computed(() =>
+  isB31ClientEnabled(useRuntimeConfig().public)
+);
+const b31ThreadViewOpen = ref(false);
 const owner = auth.revision;
 const expired = ref(auth.isIdentityChanging);
 const runtimeConfig = useRuntimeConfig();
@@ -829,7 +835,23 @@ async function handleSubmitPostReply(
           :post-id="tweet.id"
           :content="tweet.content"
         />
+        <button
+          v-if="b31ClientEnabled"
+          type="button"
+          class="pressable inline-flex items-center gap-1.5 rounded-xl bg-secondary px-3.5 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-accent"
+          @click="b31ThreadViewOpen = true"
+        >
+          <MessageSquare class="size-3.5 text-primary" />
+          <span>{{ t('b31.thread.viewAction') }}</span>
+        </button>
       </div>
+
+      <B31PostThreadDialog
+        v-if="b31ClientEnabled"
+        v-model:open="b31ThreadViewOpen"
+        mode="view"
+        :post-id="tweet.id"
+      />
 
       <RetweetModal
         v-if="selectedTweetForRetweet"
