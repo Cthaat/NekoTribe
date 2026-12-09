@@ -123,6 +123,11 @@
     "compose": "撰写帖子"
   },
   "globalSearch": {
+    "allResults": "全部搜索结果",
+    "sections": { "posts": "帖子", "users": "用户", "groups": "群组", "tags": "标签" },
+    "noResults": "没有找到匹配的结果",
+    "resultsFailed": "搜索结果加载失败。",
+    "queryLength": "请输入 1 至 100 个字符进行搜索。",
     "recommended": "推荐用户",
     "noRecommendations": "暂无推荐用户。",
     "signIn": "登录后可搜索用户。",
