@@ -13,6 +13,10 @@ import '../../../shared/widgets/safe_back_button.dart';
 import '../../../shared/widgets/status_views.dart';
 import '../../../shared/widgets/ui/settings_group.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../b31/presentation/b31_account_exports_sheet.dart';
+import '../../b31/presentation/b31_lists_sheet.dart';
+import '../../b31/presentation/b31_post_thread_sheet.dart';
+import '../../b31/presentation/b31_push_prefs_sheet.dart';
 import '../data/users_repository.dart';
 import '../domain/user_models.dart';
 
@@ -554,6 +558,58 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ),
                       ],
                     ),
+                    if (ref.watch(b31ClientEnabledProvider))
+                      SettingsGroup(
+                        title: l10n.t('b31.section.title'),
+                        children: [
+                          SettingsTile(
+                            key: const Key('b31-settings-push-tile'),
+                            icon: Icons.notifications_active_outlined,
+                            title: Text(l10n.t('b31.push.title')),
+                            trailing: Icon(
+                              Icons.chevron_right,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                            onTap: () => showB31PushAndPrefsSheet(
+                              context: context,
+                            ),
+                          ),
+                          SettingsTile(
+                            key: const Key('b31-settings-lists-tile'),
+                            icon: Icons.playlist_add_check_rounded,
+                            title: Text(l10n.t('b31.lists.title')),
+                            trailing: Icon(
+                              Icons.chevron_right,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                            onTap: () => showB31ListsSheet(context: context),
+                          ),
+                          SettingsTile(
+                            key: const Key('b31-settings-thread-tile'),
+                            icon: Icons.view_agenda_outlined,
+                            title: Text(l10n.t('b31.thread.compose_action')),
+                            trailing: Icon(
+                              Icons.chevron_right,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                            onTap: () => showB31PostThreadComposerSheet(
+                              context: context,
+                            ),
+                          ),
+                          SettingsTile(
+                            key: const Key('b31-settings-exports-tile'),
+                            icon: Icons.archive_outlined,
+                            title: Text(l10n.t('b31.exports.title')),
+                            trailing: Icon(
+                              Icons.chevron_right,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                            onTap: () => showB31AccountExportsSheet(
+                              context: context,
+                            ),
+                          ),
+                        ],
+                      ),
                     SettingsGroup(
                       title: l10n.t('settings.section.security'),
                       children: [

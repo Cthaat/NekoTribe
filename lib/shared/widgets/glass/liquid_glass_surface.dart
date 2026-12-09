@@ -39,15 +39,20 @@ class LiquidGlassSurface extends StatelessWidget {
     final pressedSurface = interactive
         ? _GlassPress(
             onTap: onTap,
-            builder: (context, highlight) => _buildSurface(context, highlight),
+            builder: (context, highlight, lightFocus) =>
+                _buildSurface(context, highlight, lightFocus),
           )
-        : _buildSurface(context, 0);
+        : _buildSurface(context, 0, const Alignment(-0.35, -1));
     return margin == null
         ? pressedSurface
         : Padding(padding: margin!, child: pressedSurface);
   }
 
-  Widget _buildSurface(BuildContext context, double highlight) {
+  Widget _buildSurface(
+    BuildContext context,
+    double highlight,
+    Alignment lightFocus,
+  ) {
     final scheme = Theme.of(context).colorScheme;
     final dark = scheme.brightness == Brightness.dark;
     final highContrast = MediaQuery.highContrastOf(context);
@@ -73,9 +78,25 @@ class LiquidGlassSurface extends StatelessWidget {
     final rimStrokeWidth = spec.rimStrokeWidth <= 0
         ? 0.0
         : (highContrast ? spec.rimStrokeWidth * 1.35 : spec.rimStrokeWidth);
+    final sheenBegin = Alignment.lerp(
+      const Alignment(-0.35, -1),
+      lightFocus,
+      highlight * 0.7,
+    )!;
+    final sheenEnd = Alignment.lerp(
+      const Alignment(0.25, 0.65),
+      Alignment(-lightFocus.x * 0.55, 0.75),
+      highlight * 0.65,
+    )!;
     final plate = CustomPaint(
       foregroundPainter: _SpecularRimPainter(
         borderRadius: borderRadius,
+        begin: Alignment.lerp(Alignment.topLeft, lightFocus, highlight * 0.65)!,
+        end: Alignment.lerp(
+          Alignment.bottomRight,
+          Alignment(-lightFocus.x, -lightFocus.y),
+          highlight * 0.65,
+        )!,
         colors: [
           Colors.white.withValues(alpha: rimTopAlpha),
           Colors.white.withValues(alpha: dark ? 0.06 : 0.18),
@@ -96,10 +117,15 @@ class LiquidGlassSurface extends StatelessWidget {
             gradient: spec.topSheenAlpha <= 0
                 ? null
                 : LinearGradient(
-                    begin: const Alignment(-0.35, -1),
-                    end: const Alignment(0.25, 0.65),
+                    begin: sheenBegin,
+                    end: sheenEnd,
                     colors: [
-                      Colors.white.withValues(alpha: spec.topSheenAlpha),
+                      Colors.white.withValues(
+                        alpha: (spec.topSheenAlpha + highlight * 0.10).clamp(
+                          0.0,
+                          0.85,
+                        ),
+                      ),
                       Colors.white.withValues(alpha: dark ? 0.02 : 0.08),
                       Colors.transparent,
                     ],
@@ -306,12 +332,16 @@ class _RefractionLayer extends ContainerLayer {
 class _SpecularRimPainter extends CustomPainter {
   const _SpecularRimPainter({
     required this.borderRadius,
+    required this.begin,
+    required this.end,
     required this.colors,
     required this.innerGlowColor,
     required this.strokeWidth,
   });
 
   final BorderRadius borderRadius;
+  final Alignment begin;
+  final Alignment end;
   final List<Color> colors;
   final Color innerGlowColor;
   final double strokeWidth;
@@ -327,8 +357,8 @@ class _SpecularRimPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = strokeWidth
         ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+          begin: begin,
+          end: end,
           colors: colors,
           stops: const [0, 0.36, 0.70, 1],
         ).createShader(bounds),
@@ -341,8 +371,8 @@ class _SpecularRimPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = strokeWidth * 1.5
           ..shader = LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+            begin: begin,
+            end: end,
             colors: [
               innerGlowColor,
               Colors.transparent,
@@ -357,6 +387,8 @@ class _SpecularRimPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _SpecularRimPainter oldDelegate) =>
       borderRadius != oldDelegate.borderRadius ||
+      begin != oldDelegate.begin ||
+      end != oldDelegate.end ||
       strokeWidth != oldDelegate.strokeWidth ||
       innerGlowColor != oldDelegate.innerGlowColor ||
       colors[0] != oldDelegate.colors[0] ||
@@ -368,7 +400,12 @@ class _SpecularRimPainter extends CustomPainter {
 class _GlassPress extends StatefulWidget {
   const _GlassPress({required this.builder, this.onTap});
 
-  final Widget Function(BuildContext context, double highlight) builder;
+  final Widget Function(
+    BuildContext context,
+    double highlight,
+    Alignment lightFocus,
+  )
+  builder;
   final VoidCallback? onTap;
 
   @override
@@ -378,6 +415,7 @@ class _GlassPress extends StatefulWidget {
 class _GlassPressState extends State<_GlassPress>
     with SingleTickerProviderStateMixin {
   late final _press = AnimationController.unbounded(vsync: this);
+  Alignment _lightFocus = const Alignment(-0.35, -1);
 
   void _animateTo(double target) {
     _press.animateWith(
@@ -390,6 +428,17 @@ class _GlassPressState extends State<_GlassPress>
     );
   }
 
+  void _updateFocus(Offset localPosition) {
+    final size = context.size;
+    if (size == null || size.width <= 0 || size.height <= 0) return;
+    final nx = ((localPosition.dx / size.width) * 2 - 1).clamp(-1.0, 1.0);
+    final ny = ((localPosition.dy / size.height) * 2 - 1).clamp(-1.0, 1.0);
+    final next = Alignment(nx, ny);
+    if (next != _lightFocus) {
+      setState(() => _lightFocus = next);
+    }
+  }
+
   @override
   void dispose() {
     _press.dispose();
@@ -399,16 +448,24 @@ class _GlassPressState extends State<_GlassPress>
   @override
   Widget build(BuildContext context) {
     final child = AppMotion.reduced(context)
-        ? widget.builder(context, 0)
+        ? widget.builder(context, 0, const Alignment(-0.35, -1))
         : Listener(
-            onPointerDown: (_) => _animateTo(1),
+            onPointerDown: (e) {
+              _updateFocus(e.localPosition);
+              _animateTo(1);
+            },
+            onPointerMove: (e) => _updateFocus(e.localPosition),
             onPointerUp: (_) => _animateTo(0),
             onPointerCancel: (_) => _animateTo(0),
             child: AnimatedBuilder(
               animation: _press,
               builder: (context, _) => Transform.scale(
                 scale: 1 + _press.value * 0.02,
-                child: widget.builder(context, _press.value.clamp(0, 1)),
+                child: widget.builder(
+                  context,
+                  _press.value.clamp(0, 1),
+                  _lightFocus,
+                ),
               ),
             ),
           );
