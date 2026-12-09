@@ -2115,6 +2115,18 @@
       {
         "path": "server/utils/wsSession.ts",
         "sha256": "95788c537833956384f29e0d4c4b45a38f5c6d69853af84b28a241c282b4d3e1"
+      },
+      {
+        "path": "server/services/v2/global-search/protocol.ts",
+        "sha256": "eacbe14422c3d5740bb3086e00b28cd9c1ba7c799f24a1a446432d18f5476454"
+      },
+      {
+        "path": "server/services/v2/global-search/results.ts",
+        "sha256": "f6ca1dc0053b485698ed99cfe665b2027549723df0f0663937743de13b7cf86f"
+      },
+      {
+        "path": "server/services/v2/global-search/sources.ts",
+        "sha256": "a1de19c36bef0cfe4992680b2052ea9c9df253576b4f5887ebc4352a265b2e49"
       }
     ]
   },
@@ -21331,6 +21343,27 @@
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-global-search-protocol.ts",
+      "source": "server/services/v2/global-search/protocol.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 candidate query and cursor protocol. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-services-v2-global-search-results.ts",
+      "source": "server/services/v2/global-search/results.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 candidate ranking and result assembly. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-services-v2-global-search-sources.ts",
+      "source": "server/services/v2/global-search/sources.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 candidate Oracle visibility queries. Database and cross-backend acceptance are pending."
     }
   ],
   "sharedFiles": [
