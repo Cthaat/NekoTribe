@@ -789,12 +789,40 @@
         "sha256": "2bc391b2228a5bd4d1f184763ebf6789faef18507821a7138dc4d5583538f047"
       },
       {
+        "path": "server/api/v2/auth/oauth/github/callback.get.ts",
+        "sha256": "02d52ad3f93a7893a6f26531154441fd5d8ff1139c40888106bdb207ad26e90c"
+      },
+      {
+        "path": "server/api/v2/auth/oauth/github/login/flows.post.ts",
+        "sha256": "7abd5c6e305e4b8e17668d28c0829f003d1735af0cec470fe3fae3bd90332add"
+      },
+      {
+        "path": "server/api/v2/auth/oauth/github/login/flows/[flow_id]/complete.post.ts",
+        "sha256": "7d05926406713f5d3c9f2f2a789252a02f84e9cb4dba4bf6e176df4e42bc5406"
+      },
+      {
         "path": "server/api/v2/auth/otp.post.ts",
         "sha256": "1ad6eaf3c0b3e961a97bc220a428b29c559b9f56a5ddbc924d8ed94633ec5437"
       },
       {
         "path": "server/api/v2/auth/otp/verification.post.ts",
         "sha256": "d91e7b9bf401962af13fc8445d61a1f934e59f2dcd4edd0f8c8debc8b132cb54"
+      },
+      {
+        "path": "server/api/v2/auth/passkeys/authentication/options.post.ts",
+        "sha256": "60d32e06b05adf21588c34ac19cb6bcdd7101aced7746eb0769c0260f2cedfab"
+      },
+      {
+        "path": "server/api/v2/auth/passkeys/authentication/verification.post.ts",
+        "sha256": "72631b1ba8e2add792e88ae4f604692e446a369b6095d61a9691b558e8d00ff0"
+      },
+      {
+        "path": "server/api/v2/auth/passkeys/registration/options.post.ts",
+        "sha256": "9b6b9b4b63386d95f65d12b2dad27971a10ed8002babf3887fda9b9adb9717fe"
+      },
+      {
+        "path": "server/api/v2/auth/passkeys/registration/verification.post.ts",
+        "sha256": "2ef6ff93b496a117ee5c344396d28701dba350ae7daa0dd200cb5c34835f2ee1"
       },
       {
         "path": "server/api/v2/auth/password-reset.post.ts",
@@ -951,6 +979,10 @@
       {
         "path": "server/api/v2/comments/[id]/likes.post.ts",
         "sha256": "af2f3c340490ec2fee24df830264e28b0de11f34c9c051c8e049db87e4fdc959"
+      },
+      {
+        "path": "server/api/v2/feed/groups.get.ts",
+        "sha256": "1e8af66ece2396f1ad051cb3a826c3d00031fd73ef3bcdde84e47fa6606e4cb1"
       },
       {
         "path": "server/api/v2/groups/[id].delete.ts",
@@ -1529,6 +1561,30 @@
         "sha256": "affdaa8ec9aa07a6f1631f151cbd6f0d4c7ff9e6828513e5def67d0d0f92e33d"
       },
       {
+        "path": "server/api/v2/users/me/oauth/github.delete.ts",
+        "sha256": "6407f2c65816d2605ac096de58ba0eb6bfc3b2ee359faacdf4e2a837a8dc9948"
+      },
+      {
+        "path": "server/api/v2/users/me/oauth/github.get.ts",
+        "sha256": "532e0e98d5c3766f28a348357ef6aec19a8a8618de2e88091629cb7e6034fbff"
+      },
+      {
+        "path": "server/api/v2/users/me/oauth/github/flows.post.ts",
+        "sha256": "f2682cdd485509a5a4fe2a7f416d70538f57c74fb006feb5f779128bb6800149"
+      },
+      {
+        "path": "server/api/v2/users/me/oauth/github/flows/[flow_id]/complete.post.ts",
+        "sha256": "e19ed7d589f11ffd33d7524d6cb1d546a0b1ca2ac51b58e627593b2bbcd9d481"
+      },
+      {
+        "path": "server/api/v2/users/me/passkeys.get.ts",
+        "sha256": "ddd5c7b54c973183bc1f0a8931bb45445d8d39b2d1e6fcc4e8b23e7f2452930b"
+      },
+      {
+        "path": "server/api/v2/users/me/passkeys/[credential_id].delete.ts",
+        "sha256": "f9bd20e9a9623c38e504d08eea06e3001d8cf22a10674ea1578456d62b2b117c"
+      },
+      {
         "path": "server/api/v2/users/me/pinned-post.delete.ts",
         "sha256": "c4937c665d60b00795645444a810cb08bf78babdc9eaf92c66ad0912977397cc"
       },
@@ -1589,6 +1645,26 @@
         "sha256": "9335ded9fb0293c43e44976d36be79b266851e7082f64939666f95e480c7bd3a"
       },
       {
+        "path": "server/handlers/b31/notification-preferences.get.ts",
+        "sha256": "7e0233c41b6c91242d6c27e4e60a331fbe2ae61b285ac238dcc0a549e25f1fdb"
+      },
+      {
+        "path": "server/handlers/b31/notification-preferences.patch.ts",
+        "sha256": "90fd7af1744a9ebbe90639b30ba18832ba7fc9313cdda7bb91d311b2dded95ab"
+      },
+      {
+        "path": "server/handlers/b31/push-subscription.delete.ts",
+        "sha256": "aa6c44d7fd9a3d8a28ba4af34b3c2209e6719996e210a340738cbe89f2e2ef83"
+      },
+      {
+        "path": "server/handlers/b31/push-subscriptions.get.ts",
+        "sha256": "30e33d10b3a5a388d38888cad8e4f060953884db86ba7ec6d10ac916d31616b3"
+      },
+      {
+        "path": "server/handlers/b31/push-subscriptions.post.ts",
+        "sha256": "d1125ef7092cfccfd0f30953a26757505d0f9defb517130ac49df49106dad6be"
+      },
+      {
         "path": "server/middleware/00-cors.ts",
         "sha256": "8db0de5ced423c205ef4d15f2877a90becfcae7bd8149459c033879f7dfa7b07"
       },
@@ -1635,6 +1711,10 @@
       {
         "path": "server/routes/_ws.ts",
         "sha256": "3039c3c1f423260dca5cd4a7c2458f84ea9d39cc52456b5ef41a8ebcff4ce208"
+      },
+      {
+        "path": "server/routes/metrics.get.ts",
+        "sha256": "ef4e4d81377a0836d53d15593c9d6cb63c2dfb6ac013ebbf966141c131d9416a"
       },
       {
         "path": "server/routes/storage/[...segments].get.ts",
@@ -1829,6 +1909,18 @@
         "sha256": "a1ee0fedf8401998c9f7057859cfa981a0bc973575e6e4f9e5df508f44619e21"
       },
       {
+        "path": "server/services/b31/errors.ts",
+        "sha256": "bc9ae87591e0489e9604e3c610a05c05aaa16148c5292d2127a5450e21c394c6"
+      },
+      {
+        "path": "server/services/b31/notification-preferences.ts",
+        "sha256": "e98673ed50ea7bcc7584f962dc4915e5a76fc19e558ee1c45bf9bab03ecc9cda"
+      },
+      {
+        "path": "server/services/b31/push-subscriptions.ts",
+        "sha256": "3e263f54a39da21335afc5c0329612cda0da9c90bb6a0a8347c312d1b253897c"
+      },
+      {
         "path": "server/services/v2/account-resources.ts",
         "sha256": "5d406b5087d33a275071f8f6ba3b565b448b4e3af5ac4a6432bace1f966ef830"
       },
@@ -1861,8 +1953,20 @@
         "sha256": "4b2e670ef420335413dbef29fa9db2354b1f77a2ed32b9b7c19257db7161ba77"
       },
       {
+        "path": "server/services/v2/github-oauth-provider.ts",
+        "sha256": "2f8b32342d6d373ce96802b8a2c89731f2a9db9674c8bc88a22e10683cc3f718"
+      },
+      {
+        "path": "server/services/v2/github-oauth.ts",
+        "sha256": "d8b847068557cb63888a25d128430e06d5f3522421751e7fc842f46fb02a2027"
+      },
+      {
         "path": "server/services/v2/groups.ts",
         "sha256": "1ebd0ccf583c6b13e85fdfc94a2752e590af6ad2987a11a135f6678cea86ff1b"
+      },
+      {
+        "path": "server/services/v2/link-preview.ts",
+        "sha256": "5ffaa6908e4fb6e9fd30550c93744c42be22c1c079f420e1086c936f970c7a3d"
       },
       {
         "path": "server/services/v2/media.ts",
@@ -1907,6 +2011,14 @@
       {
         "path": "server/services/v2/notifications.ts",
         "sha256": "0a844e4a8ba07ab311a664d0859aa898f0217af0e5f68ca0cee95691613e9091"
+      },
+      {
+        "path": "server/services/v2/passkey-auth.ts",
+        "sha256": "9d893d5a180bf32b839c566d7460a1f1ec514205297758c8eb0cfb240704f128"
+      },
+      {
+        "path": "server/services/v2/passkey-webauthn.ts",
+        "sha256": "259c615d49177b0f74c98af281aca9bdfb6c516e82950af5c89370d5a83d2b19"
       },
       {
         "path": "server/services/v2/post-drafts.ts",
@@ -2065,8 +2177,16 @@
         "sha256": "3375e259e095433b8dba4c36b16a71948cf19a6f9545c4e1d91fd7c454cc53e9"
       },
       {
+        "path": "server/utils/b31-draft.ts",
+        "sha256": "2721a6b1fb290831f83529f298e9f170307fa914a69e29ba9371a8911b524c92"
+      },
+      {
         "path": "server/utils/bounded-body.ts",
         "sha256": "0c682884c04bb5c91aafbfd66e27b8ee9e90535fd512b3a2ee42b894b510bcf2"
+      },
+      {
+        "path": "server/utils/bounded-json.ts",
+        "sha256": "b2a96fd1a2f8eddb182f8827e3d828aeeded5b85cccbc2f259c912aeb43e5b9e"
       },
       {
         "path": "server/utils/cache-mode.ts",
@@ -2107,6 +2227,10 @@
       {
         "path": "server/utils/media/upload-media-check.ts",
         "sha256": "5ad87f1ba445a1bc869d12c79ba8d312e3915dba9b231305c60f87bd9afefe0b"
+      },
+      {
+        "path": "server/utils/observability.ts",
+        "sha256": "bad7c997847079cb9d0b87fc2573fabc10579b3c4da96c671f1d3a662a52034a"
       },
       {
         "path": "server/utils/oracle-query-cache.ts",
@@ -2161,12 +2285,12 @@
         "sha256": "260e40ad13ee75dd0e81fae75a4631cbdfe8e8ef597443fcf334cb04e09ae0d6"
       },
       {
-        "path": "server/utils/userSettingsStore.ts",
-        "sha256": "92673b4f5640c3326a6f79207beb840fcee7f602a8e41e1b0f6a8e7e6ff24e77"
-      },
-      {
         "path": "server/utils/users/upload-avatar-check.ts",
         "sha256": "da2be4886e3a5b797e2297391d72c5cfba134e965bf124f34f7f3612bb26196b"
+      },
+      {
+        "path": "server/utils/userSettingsStore.ts",
+        "sha256": "92673b4f5640c3326a6f79207beb840fcee7f602a8e41e1b0f6a8e7e6ff24e77"
       },
       {
         "path": "server/utils/v2.ts",
@@ -2179,94 +2303,6 @@
       {
         "path": "server/utils/wsSession.ts",
         "sha256": "95788c537833956384f29e0d4c4b45a38f5c6d69853af84b28a241c282b4d3e1"
-      },
-      {
-        "path": "server/services/v2/link-preview.ts",
-        "sha256": "5ffaa6908e4fb6e9fd30550c93744c42be22c1c079f420e1086c936f970c7a3d"
-      },
-      {
-        "path": "server/api/v2/feed/groups.get.ts",
-        "sha256": "1e8af66ece2396f1ad051cb3a826c3d00031fd73ef3bcdde84e47fa6606e4cb1"
-      },
-      {
-        "path": "server/api/v2/auth/passkeys/registration/options.post.ts",
-        "sha256": "9b6b9b4b63386d95f65d12b2dad27971a10ed8002babf3887fda9b9adb9717fe"
-      },
-      {
-        "path": "server/api/v2/auth/passkeys/registration/verification.post.ts",
-        "sha256": "2ef6ff93b496a117ee5c344396d28701dba350ae7daa0dd200cb5c34835f2ee1"
-      },
-      {
-        "path": "server/api/v2/auth/passkeys/authentication/options.post.ts",
-        "sha256": "60d32e06b05adf21588c34ac19cb6bcdd7101aced7746eb0769c0260f2cedfab"
-      },
-      {
-        "path": "server/api/v2/auth/passkeys/authentication/verification.post.ts",
-        "sha256": "72631b1ba8e2add792e88ae4f604692e446a369b6095d61a9691b558e8d00ff0"
-      },
-      {
-        "path": "server/api/v2/users/me/passkeys.get.ts",
-        "sha256": "ddd5c7b54c973183bc1f0a8931bb45445d8d39b2d1e6fcc4e8b23e7f2452930b"
-      },
-      {
-        "path": "server/api/v2/users/me/passkeys/[credential_id].delete.ts",
-        "sha256": "f9bd20e9a9623c38e504d08eea06e3001d8cf22a10674ea1578456d62b2b117c"
-      },
-      {
-        "path": "server/services/v2/passkey-auth.ts",
-        "sha256": "9d893d5a180bf32b839c566d7460a1f1ec514205297758c8eb0cfb240704f128"
-      },
-      {
-        "path": "server/services/v2/passkey-webauthn.ts",
-        "sha256": "259c615d49177b0f74c98af281aca9bdfb6c516e82950af5c89370d5a83d2b19"
-      },
-      {
-        "path": "server/api/v2/auth/oauth/github/login/flows.post.ts",
-        "sha256": "7abd5c6e305e4b8e17668d28c0829f003d1735af0cec470fe3fae3bd90332add"
-      },
-      {
-        "path": "server/api/v2/auth/oauth/github/login/flows/[flow_id]/complete.post.ts",
-        "sha256": "7d05926406713f5d3c9f2f2a789252a02f84e9cb4dba4bf6e176df4e42bc5406"
-      },
-      {
-        "path": "server/api/v2/auth/oauth/github/callback.get.ts",
-        "sha256": "02d52ad3f93a7893a6f26531154441fd5d8ff1139c40888106bdb207ad26e90c"
-      },
-      {
-        "path": "server/api/v2/users/me/oauth/github/flows.post.ts",
-        "sha256": "f2682cdd485509a5a4fe2a7f416d70538f57c74fb006feb5f779128bb6800149"
-      },
-      {
-        "path": "server/api/v2/users/me/oauth/github/flows/[flow_id]/complete.post.ts",
-        "sha256": "e19ed7d589f11ffd33d7524d6cb1d546a0b1ca2ac51b58e627593b2bbcd9d481"
-      },
-      {
-        "path": "server/api/v2/users/me/oauth/github.get.ts",
-        "sha256": "532e0e98d5c3766f28a348357ef6aec19a8a8618de2e88091629cb7e6034fbff"
-      },
-      {
-        "path": "server/api/v2/users/me/oauth/github.delete.ts",
-        "sha256": "6407f2c65816d2605ac096de58ba0eb6bfc3b2ee359faacdf4e2a837a8dc9948"
-      },
-      {
-        "path": "server/services/v2/github-oauth.ts",
-        "sha256": "d8b847068557cb63888a25d128430e06d5f3522421751e7fc842f46fb02a2027"
-      },
-      {
-        "path": "server/services/v2/github-oauth-provider.ts",
-        "sha256": "2f8b32342d6d373ce96802b8a2c89731f2a9db9674c8bc88a22e10683cc3f718"
-      },
-      {
-        "path": "server/utils/bounded-json.ts",
-        "sha256": "b2a96fd1a2f8eddb182f8827e3d828aeeded5b85cccbc2f259c912aeb43e5b9e"
-      },
-      {
-        "path": "server/routes/metrics.get.ts",
-        "sha256": "ef4e4d81377a0836d53d15593c9d6cb63c2dfb6ac013ebbf966141c131d9416a"
-      },
-      {
-        "path": "server/utils/observability.ts",
-        "sha256": "bad7c997847079cb9d0b87fc2573fabc10579b3c4da96c671f1d3a662a52034a"
       }
     ]
   },
@@ -21753,6 +21789,69 @@
         "NOTIFICATION-WEBSOCKET"
       ],
       "reason": "Connection-owned remote subscription foundation with explicit generation/cancellation, bounded acknowledgments and transparent failure handling. Isolated tests only; production _ws.ts and wsSession integration remain pending."
+    },
+    {
+      "id": "SOURCE-server-utils-b31-draft.ts",
+      "source": "server/utils/b31-draft.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-b31-push-subscriptions.ts",
+      "source": "server/services/b31/push-subscriptions.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-b31-notification-preferences.ts",
+      "source": "server/services/b31/notification-preferences.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-push-subscriptions.get.ts",
+      "source": "server/handlers/b31/push-subscriptions.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-push-subscriptions.post.ts",
+      "source": "server/handlers/b31/push-subscriptions.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-push-subscription.delete.ts",
+      "source": "server/handlers/b31/push-subscription.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-notification-preferences.get.ts",
+      "source": "server/handlers/b31/notification-preferences.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-notification-preferences.patch.ts",
+      "source": "server/handlers/b31/notification-preferences.patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-b31-errors.ts",
+      "source": "server/services/b31/errors.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
     }
   ],
   "sharedFiles": [
