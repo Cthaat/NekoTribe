@@ -217,7 +217,12 @@ export default defineNuxtConfig({
     public: {
       wsUrl: '',
       apiBase: '',
-      storageBase: ''
+      storageBase: '',
+      b13MediaMultipartEnabled: false,
+      b21BookmarksRevisionsEnabled: false,
+      b22ChatDiscoveryEnabled: false,
+      b23AiReadingEnabled: false,
+      b31ClientEnabled: false
     }
   }
 });
