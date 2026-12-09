@@ -206,6 +206,13 @@ function authError(
 
 export default defineEventHandler(async event => {
   const pathname = getRequestURL(event).pathname;
+  if (
+    process.env.NUXT_B32_ENABLE === '1' &&
+    event.method === 'GET' &&
+    pathname === '/api/v2/public/og-meta'
+  ) {
+    return;
+  }
   // Browser and proxy caches must not retain API payloads across backend switches.
   if (pathname === '/api/v2' || pathname.startsWith('/api/v2/')) {
     setResponseHeader(event, 'Cache-Control', 'private, no-store');
