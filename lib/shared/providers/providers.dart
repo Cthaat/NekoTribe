@@ -28,6 +28,7 @@ import '../../features/posts/data/post_drafts_api.dart';
 import '../../features/posts/data/b21_bookmarks_revisions_api.dart';
 import '../../features/posts/domain/post_models.dart';
 import '../../features/realtime/data/realtime_service.dart';
+import '../../features/search/data/global_search_api.dart';
 import '../../features/sentiment_flow/data/sentiment_flow_api.dart';
 import '../../features/users/data/users_api.dart';
 import '../../features/users/data/users_repository.dart';
@@ -215,6 +216,10 @@ final usersRepositoryProvider = Provider<UsersRepository>(
 
 final mediaApiProvider = Provider<MediaApi>(
   (ref) => MediaApi(ref.watch(apiClientProvider)),
+);
+
+final globalSearchApiProvider = Provider<GlobalSearchApi>(
+  (ref) => GlobalSearchApi(ref.watch(apiClientProvider)),
 );
 
 final b13MediaMultipartEnabledProvider = Provider<bool>(
