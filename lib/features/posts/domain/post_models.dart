@@ -1,5 +1,6 @@
 import '../../../core/constants/api_paths.dart';
 import '../../../core/utils/json_utils.dart';
+import '../../media/domain/b13_media_multipart.dart';
 import '../../users/domain/user_models.dart';
 import 'post_markdown.dart';
 import 'post_poll.dart';
@@ -20,6 +21,8 @@ class V2MediaAsset {
     this.description,
     required this.status,
     required this.createdAt,
+    this.blurhash,
+    this.variants,
   });
 
   final int mediaId;
@@ -36,6 +39,8 @@ class V2MediaAsset {
   final String? description;
   final String status;
   final String createdAt;
+  final String? blurhash;
+  final MediaVariants? variants;
 
   bool get isVideo => mediaType == 'video' || mimeType.startsWith('video/');
 
@@ -54,27 +59,52 @@ class V2MediaAsset {
   }
 
   factory V2MediaAsset.fromJson(Map<String, dynamic> json) {
+    final mediaId = switch (json['media_id']) {
+      int id => id,
+      String id when RegExp(r'^[1-9][0-9]*$').hasMatch(id) =>
+        int.tryParse(id) ?? 0,
+      _ => 0,
+    };
+    final publicUrl = toStr(json['public_url']);
+    final thumbnailUrl = toStrOrNull(json['thumbnail_url']);
+    final isPrivate = _isPrivateUrl(mediaId, publicUrl);
+    final rawBlurHash = toStrOrNull(json['blurhash']);
     return V2MediaAsset(
-      mediaId: switch (json['media_id']) {
-        int id => id,
-        String id when RegExp(r'^[1-9][0-9]*$').hasMatch(id) =>
-          int.tryParse(id) ?? 0,
-        _ => 0,
-      },
+      mediaId: mediaId,
       mediaType: toStr(json['media_type']),
       fileName: toStr(json['file_name']),
-      publicUrl: toStr(json['public_url']),
+      publicUrl: publicUrl,
       fileSize: toInt(json['file_size']) ?? 0,
       mimeType: toStr(json['mime_type']),
       width: toInt(json['width']),
       height: toInt(json['height']),
       duration: toDouble(json['duration']),
-      thumbnailUrl: toStrOrNull(json['thumbnail_url']),
+      thumbnailUrl: thumbnailUrl,
       altText: toStrOrNull(json['alt_text']),
       description: toStrOrNull(json['description']),
       status: toStr(json['status'], defaultValue: 'active'),
       createdAt: toStr(json['created_at']),
+      blurhash: !isPrivate && isValidMediaBlurHash(rawBlurHash)
+          ? rawBlurHash
+          : null,
+      variants: MediaVariants.tryParse(
+        json['variants'],
+        thumbnailUrl: thumbnailUrl,
+        publicUrl: publicUrl,
+        isPrivate: isPrivate,
+        requireMatchingThumbnail: true,
+      ),
     );
+  }
+
+  static bool _isPrivateUrl(int mediaId, String publicUrl) {
+    if (mediaId > 0 && publicUrl == '${ApiPaths.media}/$mediaId/content') {
+      return true;
+    }
+    final uri = Uri.tryParse(publicUrl.trim());
+    if (uri == null) return false;
+    final path = uri.normalizePath().pathSegments.join('/');
+    return path.startsWith('${ApiPaths.media.substring(1)}/');
   }
 }
 

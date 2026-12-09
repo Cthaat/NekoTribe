@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../features/media/presentation/b13_media_widgets.dart';
 import '../../shared/providers/providers.dart';
 import '../theme/tokens.dart';
 
@@ -154,6 +155,7 @@ class AppMediaImage extends ConsumerWidget {
     this.borderRadius,
     this.fit = BoxFit.cover,
     this.heroTag,
+    this.blurhash,
   });
 
   final String url;
@@ -162,6 +164,7 @@ class AppMediaImage extends ConsumerWidget {
   final BorderRadius? borderRadius;
   final Object? heroTag;
   final BoxFit fit;
+  final String? blurhash;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -176,11 +179,18 @@ class AppMediaImage extends ConsumerWidget {
         width: width,
         height: height,
         fit: fit,
-        placeholder: (context, _) => Container(
-          width: width,
-          height: height,
-          color: Theme.of(context).colorScheme.surfaceContainerHigh,
-        ),
+        placeholder: (context, _) => blurhash != null
+            ? B13BlurHashPlaceholder(
+                blurhash: blurhash!,
+                width: width,
+                height: height,
+                fit: fit,
+              )
+            : Container(
+                width: width,
+                height: height,
+                color: Theme.of(context).colorScheme.surfaceContainerHigh,
+              ),
         errorWidget: (context, _, __) => Container(
           width: width,
           height: height,

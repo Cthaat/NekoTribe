@@ -20,6 +20,8 @@ import '../../../shared/widgets/ui/surface_card.dart';
 import '../../ai/presentation/ai_writing_screen.dart';
 import '../../groups/presentation/group_detail_screen.dart';
 import '../../media/data/media_api.dart';
+import '../../media/domain/b13_media_multipart.dart';
+import '../../media/presentation/b13_media_widgets.dart';
 import '../data/local_post_drafts.dart';
 import '../data/posts_api.dart';
 import '../domain/post_draft.dart';
@@ -81,6 +83,7 @@ class _ComposePostScreenState extends ConsumerState<ComposePostScreen> {
   bool _unmodifiedAssistantText = false;
   LocalPostDraftSession? _localDraft;
   String? _error;
+  B13UploadProgress? _b13UploadProgress;
   int _draftRevision = 0;
   late final VoidCallback _stopSessionListener;
 
@@ -246,6 +249,7 @@ class _ComposePostScreenState extends ConsumerState<ComposePostScreen> {
       _markdown = '';
       _usingMarkdown = false;
       _busy = _uploading = _deleting = false;
+      _b13UploadProgress = null;
       _draftWorking = false;
       _error = null;
     });
@@ -403,17 +407,35 @@ class _ComposePostScreenState extends ConsumerState<ComposePostScreen> {
         return;
       }
       final api = ref.read(mediaApiProvider);
+      final b13Enabled = ref.read(b13MediaMultipartEnabledProvider);
+      final b13Api = b13Enabled ? ref.read(b13MediaUploadApiProvider) : null;
+      final b13Scope = B13AccessScope.fromWire(scope);
+      void updateB13Progress(B13UploadProgress progress) {
+        if (_isCurrent(revision) && mounted) {
+          setState(() => _b13UploadProgress = progress);
+        }
+      }
+
       for (final f in result.files) {
         final V2MediaAsset asset;
         final stream = f.readStream;
         if (f.bytes != null) {
-          asset = await api.uploadBytes(
-            bytes: f.bytes!,
-            fileName: f.name,
-            mediaType: mediaType,
-            accessScope: scope,
-            cancelToken: cancel,
-          );
+          asset = b13Api != null
+              ? await b13Api.uploadBytes(
+                  bytes: f.bytes!,
+                  fileName: f.name,
+                  mediaType: mediaType,
+                  accessScope: b13Scope,
+                  cancelToken: cancel,
+                  onProgress: updateB13Progress,
+                )
+              : await api.uploadBytes(
+                  bytes: f.bytes!,
+                  fileName: f.name,
+                  mediaType: mediaType,
+                  accessScope: scope,
+                  cancelToken: cancel,
+                );
         } else if (stream != null) {
           asset = await api.uploadStream(
             chunks: stream,
@@ -424,18 +446,29 @@ class _ComposePostScreenState extends ConsumerState<ComposePostScreen> {
             cancelToken: cancel,
           );
         } else if (!kIsWeb && f.path != null) {
-          asset = await api.uploadFile(
-            file: File(f.path!),
-            mediaType: mediaType,
-            accessScope: scope,
-            cancelToken: cancel,
-          );
+          asset = b13Api != null
+              ? await b13Api.uploadFile(
+                  file: File(f.path!),
+                  mediaType: mediaType,
+                  accessScope: b13Scope,
+                  cancelToken: cancel,
+                  onProgress: updateB13Progress,
+                )
+              : await api.uploadFile(
+                  file: File(f.path!),
+                  mediaType: mediaType,
+                  accessScope: scope,
+                  cancelToken: cancel,
+                );
         } else {
           continue;
         }
         if (!_isCurrent(revision)) return;
         setState(() {
           _media.add(asset);
+          if (_b13UploadProgress?.stage == B13UploadStage.completed) {
+            _b13UploadProgress = null;
+          }
           if (scope != null && !isVideo && f.bytes != null) {
             _privatePreviews[asset] = f.bytes!;
           }
@@ -989,6 +1022,21 @@ class _ComposePostScreenState extends ConsumerState<ComposePostScreen> {
                           return _mediaTile(asset, theme, l10n);
                         },
                       ),
+                    ),
+                  ],
+                  if (ref.watch(b13MediaMultipartEnabledProvider) &&
+                      _b13UploadProgress != null &&
+                      (_uploading ||
+                          _b13UploadProgress!.stage ==
+                              B13UploadStage.failed)) ...[
+                    const SizedBox(height: 10),
+                    B13UploadProgressBanner(
+                      progress: _b13UploadProgress!,
+                      onCancel: () {
+                        _mediaUpload?.cancel();
+                        setState(() => _b13UploadProgress = null);
+                      },
+                      onRetry: () => setState(() => _b13UploadProgress = null),
                     ),
                   ],
                   const SizedBox(height: 8),
