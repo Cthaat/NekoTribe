@@ -11,6 +11,7 @@ import '../../features/auth/data/auth_api.dart';
 import '../../features/ai/data/ai_user_provider_api.dart';
 import '../../features/ai/data/ai_writing_api.dart';
 import '../../features/ai/data/ai_group_draft_api.dart';
+import '../../features/b31/data/b31_client_api.dart';
 import '../../features/auth/data/auth_repository.dart';
 import '../../features/auth/data/passkey_client.dart';
 import '../../features/chat/data/chat_api.dart';
@@ -238,6 +239,14 @@ final chatApiProvider = Provider<ChatApi>(
 
 final aiWritingApiProvider = Provider<AiWritingApi>(
   (ref) => AiWritingApi(ref.watch(apiClientProvider)),
+);
+
+final b31ClientEnabledProvider = Provider<bool>(
+  (ref) => kB31ClientEnabledDefault,
+);
+
+final b31ClientApiProvider = Provider<B31ClientApi>(
+  (ref) => B31ClientApi(ref.watch(apiClientProvider)),
 );
 
 final aiUserProviderApiProvider = Provider<AiUserProviderApi>(

@@ -21,6 +21,7 @@ import '../../../shared/widgets/safe_back_button.dart';
 import '../../../shared/widgets/status_views.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../../ai/presentation/ai_writing_screen.dart';
+import '../../b31/presentation/b31_post_thread_sheet.dart';
 import '../domain/post_draft_metadata.dart';
 import '../domain/post_models.dart';
 import 'post_card.dart';
@@ -706,6 +707,45 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                                                     onPressed: _summaryPending
                                                         ? null
                                                         : _openDiscussionSummary,
+                                                  ),
+                                                if (ref.watch(
+                                                  b31ClientEnabledProvider,
+                                                ))
+                                                  ActionChip(
+                                                    key: const Key(
+                                                      'b31-post-thread',
+                                                    ),
+                                                    backgroundColor:
+                                                        scheme.surfaceContainer,
+                                                    side: BorderSide.none,
+                                                    shape: RoundedRectangleBorder(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            AppRadius.inner,
+                                                          ),
+                                                    ),
+                                                    avatar: Icon(
+                                                      Icons.view_agenda_outlined,
+                                                      size: 16,
+                                                      color: scheme.primary,
+                                                    ),
+                                                    label: Text(
+                                                      l10n.t(
+                                                        'b31.thread.view_action',
+                                                      ),
+                                                      style: theme
+                                                          .textTheme
+                                                          .labelMedium
+                                                          ?.copyWith(
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                          ),
+                                                    ),
+                                                    onPressed: () =>
+                                                        showB31PostThreadViewerSheet(
+                                                          context: context,
+                                                          postId: _post!.postId,
+                                                        ),
                                                   ),
                                               ],
                                             ),
