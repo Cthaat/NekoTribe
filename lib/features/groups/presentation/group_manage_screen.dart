@@ -13,6 +13,8 @@ import '../../../shared/widgets/responsive.dart';
 import '../../../shared/widgets/status_views.dart';
 import '../../ai/presentation/ai_group_draft_screen.dart';
 import '../../ai/presentation/b23_group_knowledge_docs_sheet.dart';
+import '../../notifications/data/unread_summary.dart';
+import '../../notifications/presentation/unread_summary_controller.dart';
 import '../domain/group_draft_metadata.dart';
 import 'group_audit_log_screen.dart';
 import 'group_invite_history_screen.dart';
@@ -562,8 +564,12 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
       return;
     }
     setState(() => _deleting = true);
+    final permissionChanged = unreadSummaryEnabled
+        ? ref.read(unreadSummaryProvider.notifier).capturePermissionChange()
+        : null;
     try {
       await ref.read(groupsApiProvider).deleteGroup(group.groupId);
+      permissionChanged?.call();
       if (!mounted) return;
       context.go('/groups');
     } catch (e) {
