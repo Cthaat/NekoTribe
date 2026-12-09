@@ -28,11 +28,14 @@ import {
 import TweetCard from '@/components/TweetCard.vue';
 import ReadingProgressBar from '@/components/motion/ReadingProgressBar.vue';
 import PostLikersDialog from '@/components/PostLikersDialog.vue';
+import BookmarkCollectionPickerDialog from '@/components/b21/BookmarkCollectionPickerDialog.vue';
+import PostRevisionsDialog from '@/components/b21/PostRevisionsDialog.vue';
 import TweetCardSkeleton from '@/components/TweetCardSkeleton.vue';
 import TweetList from '@/components/TweetList.vue';
 import CommentSection from '@/components/CommentSection.vue';
 import AppEmptyState from '@/components/app/AppEmptyState.vue';
 import TweetComposer from '@/components/TweetComposer.vue';
+import { isB21BookmarksRevisionsEnabled } from '@/api/v2/b21-bookmarks-revisions';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -55,6 +58,8 @@ import { useRoute } from 'vue-router';
 import { usePreferenceStore } from '~/stores/user';
 import { authQueueFor } from '@/services/auth-request-queue';
 import { discussionDraft, stageDiscussionDraft } from '@/utils/ai-discussion-draft';
+import AiPostReadingTools from '@/components/b23/AiPostReadingTools.vue';
+import { isB23AiReadingEnabled } from '@/utils/b23-ai-reading';
 import B31PostThreadDialog from '@/components/b31/B31PostThreadDialog.vue';
 import { isB31ClientEnabled } from '@/utils/b31-client';
 
@@ -65,12 +70,19 @@ const { t } = useAppLocale();
 const app = useNuxtApp();
 const auth = authQueueFor(app);
 const router = useRouter();
+const b23AiReadingEnabled = computed(() =>
+  isB23AiReadingEnabled(useRuntimeConfig().public)
+);
 const b31ClientEnabled = computed(() =>
   isB31ClientEnabled(useRuntimeConfig().public)
 );
 const b31ThreadViewOpen = ref(false);
 const owner = auth.revision;
 const expired = ref(auth.isIdentityChanging);
+const runtimeConfig = useRuntimeConfig();
+const b21Enabled = computed(() =>
+  isB21BookmarksRevisionsEnabled(runtimeConfig.public.b21BookmarksRevisionsEnabled)
+);
 
 const currentPostId = computed(() => Number(route.params.id));
 const citedCommentId = computed(() => {
@@ -518,6 +530,18 @@ async function handleBookmarkTweet(
   }
 }
 
+function onB21BookmarkChanged(payload: { postId: number; isBookmarked?: boolean }): void {
+  if (!active() || typeof payload.isBookmarked !== 'boolean') return;
+  const bookmarked = payload.isBookmarked;
+  patchTweetItem(payload.postId, current => ({
+    ...current,
+    viewer: {
+      ...current.viewer,
+      hasBookmarked: bookmarked
+    }
+  }));
+}
+
 async function handleLikeTweetComment(
   commentId: number,
   action: 'likeComment' | 'unlikeComment'
@@ -797,6 +821,20 @@ async function handleSubmitPostReply(
           <Sparkles class="size-3.5" />
           <span>{{ t(summaryPending ? 'common.loading' : 'aiWriting.summarizePost') }}</span>
         </button>
+        <BookmarkCollectionPickerDialog
+          v-if="b21Enabled"
+          :post-id="currentPostId"
+          @changed="onB21BookmarkChanged"
+        />
+        <PostRevisionsDialog
+          v-if="b21Enabled"
+          :post-id="currentPostId"
+        />
+        <AiPostReadingTools
+          v-if="b23AiReadingEnabled"
+          :post-id="tweet.id"
+          :content="tweet.content"
+        />
         <button
           v-if="b31ClientEnabled"
           type="button"
