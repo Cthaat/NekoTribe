@@ -28,6 +28,7 @@ type RefreshRepository interface {
 }
 
 type RefreshConfig struct {
+	searchPreview                 []byte
 	Admission                     admissionStore
 	loginRegions                  loginRegionMap
 	AccessSeconds, RefreshSeconds int
