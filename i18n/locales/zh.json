@@ -2189,7 +2189,17 @@
       "glass": "液态玻璃",
       "glassDescription": "调节悬浮底栏与浮层的折射和通透质感。",
       "glassStandard": "灵动通透",
-      "glassSubtle": "柔和内敛"
+      "glassSubtle": "柔和内敛",
+      "studioEngineWebgl": "WebGL2 物理折射引擎",
+      "studioEngineFallback": "CSS 降级渲染",
+      "studioBadge": "Glass",
+      "studioTabOptics": "光学镜面",
+      "studioTabMotion": "物理弹性",
+      "studioClearAction": "透明折射",
+      "studioTintedAction": "高亮着色",
+      "studioSlideLabel": "右滑触发反馈预览",
+      "studioSlidePending": "触发中",
+      "studioSlideSuccess": "已触发"
     },
     "pro": {
       "badge": "会员中心",
