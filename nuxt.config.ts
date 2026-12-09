@@ -214,6 +214,8 @@ export default defineNuxtConfig({
       wsUrl: '',
       apiBase: '',
       storageBase: '',
+      b21BookmarksRevisionsEnabled: false,
+      b22ChatDiscoveryEnabled: false,
       b23AiReadingEnabled: false
     }
   }
