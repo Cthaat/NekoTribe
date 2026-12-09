@@ -58,6 +58,8 @@ import { useRoute } from 'vue-router';
 import { usePreferenceStore } from '~/stores/user';
 import { authQueueFor } from '@/services/auth-request-queue';
 import { discussionDraft, stageDiscussionDraft } from '@/utils/ai-discussion-draft';
+import AiPostReadingTools from '@/components/b23/AiPostReadingTools.vue';
+import { isB23AiReadingEnabled } from '@/utils/b23-ai-reading';
 
 const route = useRoute();
 const localePath = useLocalePath();
@@ -66,6 +68,9 @@ const { t } = useAppLocale();
 const app = useNuxtApp();
 const auth = authQueueFor(app);
 const router = useRouter();
+const b23AiReadingEnabled = computed(() =>
+  isB23AiReadingEnabled(useRuntimeConfig().public)
+);
 const owner = auth.revision;
 const expired = ref(auth.isIdentityChanging);
 const runtimeConfig = useRuntimeConfig();
@@ -818,6 +823,11 @@ async function handleSubmitPostReply(
         <PostRevisionsDialog
           v-if="b21Enabled"
           :post-id="currentPostId"
+        />
+        <AiPostReadingTools
+          v-if="b23AiReadingEnabled"
+          :post-id="tweet.id"
+          :content="tweet.content"
         />
       </div>
 

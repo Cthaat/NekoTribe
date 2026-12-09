@@ -3176,5 +3176,75 @@
         "disconnected": "已断开"
       }
     }
+  },
+  "b23": {
+    "common": {
+      "unavailable": "当前环境暂未启用此 AI 阅读能力。",
+      "forbidden": "你无权执行该操作。"
+    },
+    "translate": {
+      "button": "AI 翻译",
+      "title": "内容翻译",
+      "description": "将正文翻译为指定目标语言。",
+      "targetLabel": "目标语言",
+      "run": "立即翻译",
+      "emptyInput": "暂无可翻译的文本内容。",
+      "tooLong": "文本超过 8192 UTF-8 字节上限。",
+      "validationError": "请选择有效的目标语言并检查文本。",
+      "failed": "翻译失败，请稍后重试。"
+    },
+    "postSummary": {
+      "button": "结构化摘要",
+      "title": "AI 内容摘要",
+      "description": "基于当前动态及可选评论生成阅读摘要与来源索引。",
+      "includeComments": "同时汇总评论讨论",
+      "empty": "当前没有可用于生成摘要的内容。",
+      "failed": "生成摘要失败，请稍后重试。"
+    },
+    "channelDigest": {
+      "button": "频道摘要",
+      "title": "频道消息摘要",
+      "description": "提炼当前频道最近消息的核心讨论要点。",
+      "descriptionNamed": "提炼 #{channel} 最近消息的核心讨论要点。",
+      "refresh": "刷新",
+      "empty": "该窗口内暂无可用于摘要的文本消息。",
+      "failed": "生成频道摘要失败。"
+    },
+    "sources": {
+      "post": "动态",
+      "comment": "评论"
+    },
+    "knowledge": {
+      "tab": "知识库",
+      "title": "群组知识文档",
+      "newDoc": "新建文档",
+      "empty": "暂无群组知识文档，点击上方按钮创建。",
+      "loadMore": "加载更多",
+      "loadFailed": "加载知识文档失败。",
+      "titleLabel": "文档标题",
+      "contentLabel": "文档正文",
+      "createAction": "创建文档",
+      "created": "知识文档已创建",
+      "updated": "知识文档已更新",
+      "deleted": "知识文档已删除",
+      "saveFailed": "保存知识文档失败。",
+      "deleteFailed": "删除知识文档失败。",
+      "conflict": "检测到文档版本冲突（可能已被他人修改），请刷新最新版本后重试。",
+      "reloadLatest": "加载最新版本"
+    },
+    "languages": {
+      "ar": "阿拉伯语",
+      "de": "德语",
+      "en": "英语",
+      "es": "西班牙语",
+      "fr": "法语",
+      "it": "意大利语",
+      "ja": "日语",
+      "ko": "韩语",
+      "pt": "葡萄牙语",
+      "ru": "俄语",
+      "zh-Hans": "简体中文",
+      "zh-Hant": "繁体中文"
+    }
   }
 }

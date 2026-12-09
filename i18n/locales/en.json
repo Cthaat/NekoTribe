@@ -3176,5 +3176,75 @@
         "disconnected": "Disconnected"
       }
     }
+  },
+  "b23": {
+    "common": {
+      "unavailable": "This AI reading feature is not enabled on this server yet.",
+      "forbidden": "You do not have permission to perform this action."
+    },
+    "translate": {
+      "button": "Translate",
+      "title": "AI Translation",
+      "description": "Translate post content into the selected target language.",
+      "targetLabel": "Target language",
+      "run": "Translate",
+      "emptyInput": "No text content available to translate.",
+      "tooLong": "Text exceeds the 8192 UTF-8 byte limit.",
+      "validationError": "Please check the text and target language.",
+      "failed": "Failed to translate text."
+    },
+    "postSummary": {
+      "button": "AI Summary",
+      "title": "AI Reading Summary",
+      "description": "Summarize this post with optional comment context and source references.",
+      "includeComments": "Include comments in summary",
+      "empty": "No summarizable content found.",
+      "failed": "Failed to summarize post."
+    },
+    "channelDigest": {
+      "button": "Channel digest",
+      "title": "Channel Message Digest",
+      "description": "Summarize key points from recent messages in this channel.",
+      "descriptionNamed": "Summarize key points from recent messages in #{channel}.",
+      "refresh": "Refresh",
+      "empty": "No summarizable messages in this window.",
+      "failed": "Failed to generate channel digest."
+    },
+    "sources": {
+      "post": "Post",
+      "comment": "Comment"
+    },
+    "knowledge": {
+      "tab": "Knowledge",
+      "title": "Group Knowledge Docs",
+      "newDoc": "New doc",
+      "empty": "No group knowledge docs yet. Create one above.",
+      "loadMore": "Load more",
+      "loadFailed": "Failed to load knowledge docs.",
+      "titleLabel": "Title",
+      "contentLabel": "Content",
+      "createAction": "Create doc",
+      "created": "Knowledge doc created",
+      "updated": "Knowledge doc updated",
+      "deleted": "Knowledge doc deleted",
+      "saveFailed": "Failed to save knowledge doc.",
+      "deleteFailed": "Failed to delete knowledge doc.",
+      "conflict": "Revision conflict detected (409). Reload the latest version before retrying.",
+      "reloadLatest": "Reload latest"
+    },
+    "languages": {
+      "ar": "Arabic",
+      "de": "German",
+      "en": "English",
+      "es": "Spanish",
+      "fr": "French",
+      "it": "Italian",
+      "ja": "Japanese",
+      "ko": "Korean",
+      "pt": "Portuguese",
+      "ru": "Russian",
+      "zh-Hans": "Chinese (Simplified)",
+      "zh-Hant": "Chinese (Traditional)"
+    }
   }
 }

@@ -21,7 +21,8 @@ import {
   PanelRightOpen,
   ArrowDown,
   History,
-  Maximize2
+  Maximize2,
+  Sparkles
 } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -90,6 +91,7 @@ const props = defineProps<{
   channels?: Channel[];
   showMobileNavigationToggle?: boolean;
   b22DiscoveryEnabled?: boolean;
+  b23AiReadingEnabled?: boolean;
   composerRevision: number;
   sendMessage: (content: string, attachments?: File[], replyToMessageId?: number) => Promise<boolean>;
   sendDirectMessage: (targetUserId: number, content: string, attachments?: File[], replyToMessageId?: number) => Promise<boolean>;
@@ -104,6 +106,7 @@ const emit = defineEmits<{
   (e: 'open-thread', message: ChatMessageType): void;
   (e: 'open-global-search'): void;
   (e: 'open-call-history'): void;
+  (e: 'open-channel-digest'): void;
   (e: 'edit', message: ChatMessageType): void;
   (e: 'delete', messageId: number): void;
   (e: 'pin', messageId: number): void;
@@ -683,6 +686,24 @@ onBeforeUnmount(() => {
               </TooltipTrigger>
               <TooltipContent>
                 <p>{{ t('b22.callHistory.openAction') }}</p>
+              </TooltipContent>
+            </Tooltip>
+
+            <!-- AI 频道摘要 (B2.3 opt-in) -->
+            <Tooltip v-if="props.b23AiReadingEnabled">
+              <TooltipTrigger as-child>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground"
+                  :aria-label="t('b23.channelDigest.button')"
+                  @click="emit('open-channel-digest')"
+                >
+                  <Sparkles class="h-4 w-4 text-primary" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>{{ t('b23.channelDigest.button') }}</p>
               </TooltipContent>
             </Tooltip>
 

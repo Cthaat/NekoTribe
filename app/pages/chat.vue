@@ -42,6 +42,8 @@ import {
   isB22ChatDiscoveryEnabled,
   type B22ChatGlobalSearchHit
 } from '@/utils/b22-chat-discovery';
+import AiChannelDigestDialog from '@/components/b23/AiChannelDigestDialog.vue';
+import { isB23AiReadingEnabled } from '@/utils/b23-ai-reading';
 import {
   Avatar,
   AvatarFallback,
@@ -1404,10 +1406,16 @@ const b22GlobalSearchOpen = ref(false);
 const b22CallHistoryOpen = ref(false);
 const b22ThreadRootMessageId = ref<number | null>(null);
 
+const b23AiReadingEnabled = computed(() =>
+  isB23AiReadingEnabled(useRuntimeConfig().public)
+);
+const b23ChannelDigestOpen = ref(false);
+
 watch(
   () => activeChannel.value?.id,
   () => {
     b22ThreadRootMessageId.value = null;
+    b23ChannelDigestOpen.value = false;
   }
 );
 
@@ -1471,7 +1479,6 @@ async function handleSelectCallConversation(
   navTab.value = 'direct';
   await openDirectConversation(conversation);
 }
-
 async function handleSelectChannel(
   channel: Channel
 ): Promise<void> {
@@ -3012,6 +3019,13 @@ onBeforeUnmount(() => {
       />
     </template>
 
+    <AiChannelDigestDialog
+      v-if="b23AiReadingEnabled"
+      v-model:open="b23ChannelDigestOpen"
+      :channel-id="activeChannel?.id ?? null"
+      :channel-name="activeChannel?.name"
+    />
+
     <div
       data-chat-content-panel="true"
       class="h-full min-h-0 flex-1 min-w-0 overflow-hidden bg-card md:rounded-[20px]"
@@ -3246,6 +3260,7 @@ onBeforeUnmount(() => {
           :channels="chatChannels"
           :show-mobile-navigation-toggle="true"
           :b22-discovery-enabled="b22DiscoveryEnabled"
+          :b23-ai-reading-enabled="b23AiReadingEnabled"
           :composer-revision="channelComposerRevision"
           :send-message="handleSendMessage"
           @load-more="handleLoadMore"
@@ -3254,6 +3269,7 @@ onBeforeUnmount(() => {
           @open-thread="handleOpenMessageThread"
           @open-global-search="b22GlobalSearchOpen = true"
           @open-call-history="b22CallHistoryOpen = true"
+          @open-channel-digest="b23ChannelDigestOpen = true"
           @edit="handleEditMessage"
           @delete="handleDeleteMessage"
           @pin="handlePinMessage"

@@ -215,7 +215,8 @@ export default defineNuxtConfig({
       apiBase: '',
       storageBase: '',
       b21BookmarksRevisionsEnabled: false,
-      b22ChatDiscoveryEnabled: false
+      b22ChatDiscoveryEnabled: false,
+      b23AiReadingEnabled: false
     }
   }
 });
