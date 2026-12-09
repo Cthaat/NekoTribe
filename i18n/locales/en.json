@@ -3046,5 +3046,21 @@
     "zoomOut": "Zoom out",
     "resetZoom": "Reset zoom",
     "openOriginal": "Open original in new tab"
+  },
+  "b13": {
+    "media": {
+      "modeS3": "S3 Direct",
+      "modeLocal": "Local Upload",
+      "stageHashing": "Computing file SHA-256…",
+      "stageInitializing": "Requesting multipart plan…",
+      "stageUploadingLocal": "Uploading attachment directly…",
+      "stageUploadingParts": "Uploading part {current} / {total}…",
+      "stageCompleting": "Verifying checksum and generating previews…",
+      "stageCompleted": "Media upload complete",
+      "stageFailed": "Media upload interrupted",
+      "cancelUpload": "Cancel upload",
+      "retryUpload": "Retry upload",
+      "previewBadge": "BlurHash Progressive Preview"
+    }
   }
 }

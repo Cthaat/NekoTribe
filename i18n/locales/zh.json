@@ -3046,5 +3046,21 @@
     "zoomOut": "缩小",
     "resetZoom": "还原尺寸",
     "openOriginal": "在新窗口查看原图"
+  },
+  "b13": {
+    "media": {
+      "modeS3": "S3 直传",
+      "modeLocal": "本地上传",
+      "stageHashing": "正在计算文件 SHA-256…",
+      "stageInitializing": "正在申请分片上传计划…",
+      "stageUploadingLocal": "正在通过本地接口上传附件…",
+      "stageUploadingParts": "正在上传分片 {current} / {total}…",
+      "stageCompleting": "正在校验完整性并生成预览图…",
+      "stageCompleted": "媒体上传完成",
+      "stageFailed": "媒体上传中断",
+      "cancelUpload": "取消上传",
+      "retryUpload": "重试上传",
+      "previewBadge": "BlurHash 渐进式预览"
+    }
   }
 }

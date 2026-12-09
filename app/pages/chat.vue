@@ -110,6 +110,8 @@ import { useRealtimeSocket } from '@/composables/useRealtimeSocket';
 import { useChatTyping } from '@/composables/useChatTyping';
 import { useDirectMessageViewport } from '@/composables/useDirectMessageViewport';
 import { useWebRtcCalls } from '@/composables/useWebRtcCalls';
+import { useB13MediaUpload } from '@/composables/useB13MediaUpload';
+import B13UploadProgressCard from '@/components/b13/B13UploadProgressCard.vue';
 import type { RealtimeMessage } from '@/composables/useRealtimeSocket';
 import type { Group } from '@/types/groups';
 import type {
@@ -152,6 +154,13 @@ interface ChatWsEvent {
 }
 
 const preferenceStore = usePreferenceStore();
+const b13Upload = useB13MediaUpload();
+
+function abortActiveChatUpload(): void {
+  channelAttachmentUpload?.abort();
+  directAttachmentUpload?.abort();
+  b13Upload.resetProgress();
+}
 const realtime = useRealtimeSocket();
 const calls = useWebRtcCalls();
 const app = useNuxtApp();
@@ -1429,7 +1438,14 @@ async function uploadAttachments(
       form.append('file', file);
       form.append('alt_text', file.name);
       form.append('access_scope', 'chat');
-      const media = await app.runWithContext(() => v2UploadMedia(form, signal));
+      const media = b13Upload.isEnabled.value
+        ? await app.runWithContext(() => b13Upload.uploadMediaFile({
+            file,
+            accessScope: 'chat',
+            altText: file.name,
+            signal
+          }))
+        : await app.runWithContext(() => v2UploadMedia(form, signal));
       if (!current()) return null;
       if (!media || media.thumbnail_url !== null || !isPrivateMediaContent(media.media_id, media.public_url)) {
         throw new Error('INVALID_CHAT_ATTACHMENT_RECEIPT');
@@ -1497,6 +1513,7 @@ async function handleSendMessage(
   } finally {
     if (channelAttachmentUpload === upload) channelAttachmentUpload = null;
     if (channelComposerRevision.value === revision) isSending.value = false;
+    if (b13Upload.activeProgress.value?.stage === 'completed') b13Upload.resetProgress();
   }
 }
 
@@ -2080,6 +2097,7 @@ async function handleSendDirectMessage(
   } finally {
     if (directAttachmentUpload === upload) directAttachmentUpload = null;
     if (current()) isSendingDirectMessage.value = false;
+    if (b13Upload.activeProgress.value?.stage === 'completed') b13Upload.resetProgress();
   }
 }
 
@@ -3153,6 +3171,18 @@ onBeforeUnmount(() => {
             ? 'chat.feedback.loadChannelsFailed' : 'chat.empty.noChannels') }}
         </div>
       </template>
+      <div
+        v-if="b13Upload.isEnabled.value && b13Upload.activeProgress.value && (isSending || isSendingDirectMessage || b13Upload.activeProgress.value.stage === 'failed')"
+        class="pointer-events-none fixed bottom-20 right-4 z-40 w-[min(22rem,calc(100vw-2rem))]"
+      >
+        <B13UploadProgressCard
+          class="pointer-events-auto"
+          :progress="b13Upload.activeProgress.value"
+          :can-cancel="true"
+          @cancel="abortActiveChatUpload"
+          @retry="b13Upload.resetProgress"
+        />
+      </div>
     </div>
   </div>
 </template>

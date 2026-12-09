@@ -18,6 +18,7 @@ import {
   ZoomIn,
   ZoomOut
 } from 'lucide-vue-next';
+import type { V2MediaVariants } from '@/types/v2';
 
 export interface LightboxOriginRect {
   top: number;
@@ -32,6 +33,8 @@ interface MediaItem {
   thumbnailUrl: string;
   altText?: string | null;
   description?: string | null;
+  blurhash?: string | null;
+  variants?: V2MediaVariants | null;
 }
 
 const props = defineProps<{
@@ -149,6 +152,17 @@ onBeforeUnmount(() => {
 });
 
 const currentItem = computed(() => props.items[currentIndex.value]);
+const b13MediaEnabled = computed(
+  () => useRuntimeConfig().public?.b13MediaMultipartEnabled === true
+);
+const currentOriginalUrl = computed(() => {
+  const item = currentItem.value;
+  if (!item) return '';
+  if (b13MediaEnabled.value && item.variants?.original) {
+    return item.variants.original;
+  }
+  return item.originalUrl;
+});
 const hasMultiple = computed(() => props.items.length > 1);
 const isImage = computed(() => currentItem.value?.type === 'image');
 
@@ -377,8 +391,8 @@ function onKeydown(e: KeyboardEvent): void {
             </template>
 
             <a
-              v-if="currentItem?.originalUrl"
-              :href="currentItem.originalUrl"
+              v-if="currentOriginalUrl"
+              :href="currentOriginalUrl"
               target="_blank"
               rel="noreferrer noopener"
               class="pressable inline-flex size-9 items-center justify-center rounded-full bg-black/45 text-white ring-1 ring-white/20 backdrop-blur-xl transition-colors hover:bg-white/20"
@@ -421,16 +435,16 @@ function onKeydown(e: KeyboardEvent): void {
               <template v-if="currentItem">
                 <img
                   v-if="currentItem.type === 'image'"
-                  :key="`image-${currentItem.originalUrl}`"
-                  :src="currentItem.originalUrl"
+                  :key="`image-${currentOriginalUrl}`"
+                  :src="currentOriginalUrl"
                   draggable="false"
                   class="block max-h-[86vh] max-w-[92vw] rounded-[18px] object-contain shadow-2xl select-none"
                   :alt="currentItem.altText || t('media.lightboxAlt')"
                 />
                 <video
                   v-else-if="currentItem.type === 'video'"
-                  :key="`video-${currentItem.originalUrl}`"
-                  :src="currentItem.originalUrl"
+                  :key="`video-${currentOriginalUrl}`"
+                  :src="currentOriginalUrl"
                   class="block max-h-[86vh] max-w-[92vw] rounded-[18px] object-contain shadow-2xl"
                   controls
                   autoplay
