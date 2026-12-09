@@ -18,7 +18,9 @@ import '../../features/auth/data/passkey_client.dart';
 import '../../features/chat/data/b22_chat_discovery_api.dart';
 import '../../features/chat/data/chat_api.dart';
 import '../../features/groups/data/groups_api.dart';
+import '../../features/media/data/b13_media_upload_api.dart';
 import '../../features/media/data/media_api.dart';
+import '../../features/media/domain/b13_media_multipart.dart';
 import '../../features/moderation/data/moderation_api.dart';
 import '../../features/notifications/data/notifications_api.dart';
 import '../../features/posts/data/posts_api.dart';
@@ -213,6 +215,17 @@ final usersRepositoryProvider = Provider<UsersRepository>(
 
 final mediaApiProvider = Provider<MediaApi>(
   (ref) => MediaApi(ref.watch(apiClientProvider)),
+);
+
+final b13MediaMultipartEnabledProvider = Provider<bool>(
+  (ref) => kB13MediaMultipartEnabledDefault,
+);
+
+final b13MediaUploadApiProvider = Provider<B13MediaUploadApi>(
+  (ref) => B13MediaUploadApi(
+    ref.watch(apiClientProvider),
+    ref.watch(mediaApiProvider),
+  ),
 );
 
 final postsApiProvider = Provider<PostsApi>(

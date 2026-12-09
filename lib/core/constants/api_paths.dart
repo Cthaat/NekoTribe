@@ -72,6 +72,9 @@ class ApiPaths {
   // Media
   static const String media = '/api/v2/media';
   static const String privateMediaUpload = '$media/private';
+  static const String mediaUploadsInit = '$media/uploads/init';
+  static String mediaUploadComplete(String uploadId) =>
+      '$media/uploads/$uploadId/complete';
 
   // Notifications
   static const String notifications = '/api/v2/notifications';
