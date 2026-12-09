@@ -69,9 +69,12 @@ void main() {
       : (q.x > q.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0));
   vec2 normal = mat2(u_axis_x, u_axis_y) * (localNormal * sign(centered));
 
-  // 弯月面凸边剖面：越接近物理边缘（dist -> 0），斜率折射越强
-  float t = clamp((dist + bw) / bw, 0.0, 1.0);
-  float curve = t * t * (3.0 - 2.0 * t);
+  // Liquid Glass v3.2 弯月面透镜剖面 + 菲涅尔边缘高光（中心保持零畸变）
+  float x = clamp(-dist / bw, 0.0, 1.0);
+  float t = 1.0 - x;
+  float smoothBezel = t * t * (3.0 - 2.0 * t);
+  float sphericalMeniscus = 1.0 - sqrt(max(0.0, (2.0 - x) * x));
+  float curve = mix(smoothBezel, sphericalMeniscus, 0.45);
 
   vec2 baseShift = normal * (curve * u_refraction);
   vec2 caShift = normal * (curve * u_aberration);
@@ -80,6 +83,13 @@ void main() {
   vec4 center = texture(u_texture_input, toSampleUv(pos - baseShift, safeSize));
   float bCh = texture(u_texture_input, toSampleUv(pos - baseShift + caShift, safeSize)).b;
 
-  vec3 refracted = vec3(rCh, center.g, bCh) + vec3(curve * 0.04 * center.a);
+  vec2 nDir = length(normal) > 0.0001 ? normalize(normal) : vec2(0.0, -1.0);
+  vec2 keyDir = normalize(vec2(-0.62, -0.78));
+  float rimMask = pow(t, 2.2);
+  float keyGlow = clamp(dot(nDir, keyDir) * 0.5 + 0.5, 0.0, 1.0);
+  float echoGlow = clamp(dot(nDir, -keyDir), 0.0, 1.0) * 0.35;
+  float spec = (curve * 0.035 + rimMask * (keyGlow * 0.08 + echoGlow * 0.03)) * center.a;
+
+  vec3 refracted = vec3(rCh, center.g, bCh) + vec3(spec);
   frag_color = saturateColor(vec4(refracted, center.a));
 }

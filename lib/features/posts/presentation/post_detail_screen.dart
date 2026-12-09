@@ -21,17 +21,26 @@ import '../../../shared/widgets/safe_back_button.dart';
 import '../../../shared/widgets/status_views.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../../ai/presentation/ai_writing_screen.dart';
+import '../data/b21_bookmarks_revisions_api.dart';
 import '../domain/post_draft_metadata.dart';
 import '../domain/post_models.dart';
+import 'b21_bookmark_collections_bar.dart';
+import 'b21_post_revisions_sheet.dart';
 import 'post_card.dart';
 import 'post_likers_screen.dart';
 import 'compose_post_screen.dart';
 import 'report_dialog.dart';
 
 class PostDetailScreen extends ConsumerStatefulWidget {
-  const PostDetailScreen({super.key, required this.postId, this.commentId});
+  const PostDetailScreen({
+    super.key,
+    required this.postId,
+    this.commentId,
+    this.b21EnabledOverride,
+  });
   final int postId;
   final int? commentId;
+  final bool? b21EnabledOverride;
 
   @override
   ConsumerState<PostDetailScreen> createState() => _PostDetailScreenState();
@@ -67,6 +76,8 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
   final _replyController = TextEditingController();
   final _readProgress = ValueNotifier<double>(0);
   bool get _active => mounted && !_expired;
+  bool get _b21Enabled =>
+      widget.b21EnabledOverride ?? b21BookmarksRevisionsEnabled;
 
   @override
   void initState() {
@@ -522,6 +533,51 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
       appBar: LiquidGlassAppBar(
         leading: const SafeBackButton(),
         title: Text(l10n.t('post.title')),
+        actions: _b21Enabled &&
+                signedIn &&
+                _post != null &&
+                _post!.postId == widget.postId
+            ? [
+                IconButton(
+                  key: const Key('b21-open-collections-button'),
+                  tooltip: l10n.t('b21.collections.picker_button'),
+                  icon: const Icon(Icons.create_new_folder_outlined),
+                  onPressed: () {
+                    final post = _post;
+                    if (!_active || post == null) return;
+                    showB21CollectionPickerSheet(
+                      context: context,
+                      postId: post.postId,
+                      onBookmarkStateChanged: (bookmarked) {
+                        if (!_active || bookmarked == null || _post == null) {
+                          return;
+                        }
+                        setState(() {
+                          _post = _post!.copyWith(
+                            viewerState: _post!.viewerState.copyWith(
+                              isBookmarked: bookmarked,
+                            ),
+                          );
+                        });
+                      },
+                    );
+                  },
+                ),
+                IconButton(
+                  key: const Key('b21-open-revisions-button'),
+                  tooltip: l10n.t('b21.revisions.button'),
+                  icon: const Icon(Icons.history_rounded),
+                  onPressed: () {
+                    final post = _post;
+                    if (!_active || post == null) return;
+                    showB21PostRevisionsSheet(
+                      context: context,
+                      postId: post.postId,
+                    );
+                  },
+                ),
+              ]
+            : null,
       ),
       body: _expired
           ? Center(child: Text(l10n.t('visibility.sessionChanged')))

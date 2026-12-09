@@ -21,6 +21,7 @@ import '../../features/moderation/data/moderation_api.dart';
 import '../../features/notifications/data/notifications_api.dart';
 import '../../features/posts/data/posts_api.dart';
 import '../../features/posts/data/post_drafts_api.dart';
+import '../../features/posts/data/b21_bookmarks_revisions_api.dart';
 import '../../features/posts/domain/post_models.dart';
 import '../../features/realtime/data/realtime_service.dart';
 import '../../features/sentiment_flow/data/sentiment_flow_api.dart';
@@ -218,6 +219,10 @@ final postsApiProvider = Provider<PostsApi>(
 
 final postDraftsApiProvider = Provider<PostDraftsApi>(
   (ref) => PostDraftsApi(ref.watch(apiClientProvider)),
+);
+
+final b21BookmarksRevisionsApiProvider = Provider<B21BookmarksRevisionsApi>(
+  (ref) => B21BookmarksRevisionsApi(ref.watch(apiClientProvider)),
 );
 
 // Lets an open list card receive confirmed edits made inside its detail route.
