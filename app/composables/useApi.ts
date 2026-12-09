@@ -1,6 +1,7 @@
 import { getCurrentInstance } from 'vue';
 import type { $Fetch, FetchError, FetchOptions, MappedResponseType } from 'ofetch';
 import { withJsonAccept } from '~/utils/apiHeaders';
+import { captureUnreadAccess } from '../services/unread-access';
 import { authQueueFor } from '../services/auth-request-queue';
 import { resolveApiRequestBase } from '../utils/apiBase';
 
@@ -616,6 +617,7 @@ export const apiFetch = async <T, R extends 'json' | 'blob' | 'stream' = 'json'>
   const nuxtApp = tryUseNuxtApp();
   const authQueue = nuxtApp ? authQueueFor(nuxtApp) : null;
   const authRevision = authQueue?.revision;
+  const observeAccess = nuxtApp && captureUnreadAccess(nuxtApp, path, options.method ?? 'GET');
   const assertActiveRequest = (): void => {
     if (authQueue && authQueue.revision !== authRevision) {
       throw cancelledRequest('Authentication action superseded');
@@ -677,7 +679,11 @@ export const apiFetch = async <T, R extends 'json' | 'blob' | 'stream' = 'json'>
     }),
     onRequest: context => runGuardedHooks(options.onRequest, context, assertActiveRequest),
     onRequestError: context => runGuardedHooks(options.onRequestError, context, assertActiveRequest),
-    onResponse: context => runGuardedHooks(options.onResponse, context, assertActiveRequest),
+    onResponse: context => {
+      assertActiveRequest();
+      observeAccess?.(context.response.status);
+      return runGuardedHooks(options.onResponse, context, assertActiveRequest);
+    },
     onResponseError: context => runGuardedHooks(options.onResponseError, context, assertActiveRequest)
   };
 

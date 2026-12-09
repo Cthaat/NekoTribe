@@ -200,6 +200,7 @@ export default defineNuxtConfig({
     nlsLang: '',
     public: {
       globalSearchEnabled: false,
+      unreadSummaryEnabled: false,
       wsUrl: '',
       apiBase: '',
       storageBase: '',
