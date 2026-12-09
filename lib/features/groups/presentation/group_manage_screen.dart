@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +12,7 @@ import '../../../shared/widgets/app_avatar.dart';
 import '../../../shared/widgets/responsive.dart';
 import '../../../shared/widgets/status_views.dart';
 import '../../ai/presentation/ai_group_draft_screen.dart';
+import '../../ai/presentation/b23_group_knowledge_docs_sheet.dart';
 import '../domain/group_draft_metadata.dart';
 import 'group_audit_log_screen.dart';
 import 'group_invite_history_screen.dart';
@@ -612,6 +615,23 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
                     groupId: group.groupId,
                     slug: group.slug,
                   ),
+                ),
+              ),
+            ),
+          if (ref.watch(b23AiReadingEnabledProvider) &&
+              !_loading &&
+              _error == null &&
+              group != null &&
+              group.membership.status == 'active' &&
+              isOwner)
+            IconButton(
+              key: const Key('b23-group-knowledge-docs'),
+              icon: const Icon(Icons.menu_book_outlined),
+              tooltip: l10n.t('b23.knowledge.open_action'),
+              onPressed: () => unawaited(
+                showB23GroupKnowledgeDocsSheet(
+                  context: context,
+                  groupId: group.groupId,
                 ),
               ),
             ),

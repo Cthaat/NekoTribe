@@ -12,8 +12,10 @@ import '../../features/ai/data/ai_user_provider_api.dart';
 import '../../features/ai/data/ai_writing_api.dart';
 import '../../features/ai/data/ai_group_draft_api.dart';
 import '../../features/b31/data/b31_client_api.dart';
+import '../../features/ai/data/b23_ai_reading_api.dart';
 import '../../features/auth/data/auth_repository.dart';
 import '../../features/auth/data/passkey_client.dart';
+import '../../features/chat/data/b22_chat_discovery_api.dart';
 import '../../features/chat/data/chat_api.dart';
 import '../../features/groups/data/groups_api.dart';
 import '../../features/media/data/media_api.dart';
@@ -21,6 +23,7 @@ import '../../features/moderation/data/moderation_api.dart';
 import '../../features/notifications/data/notifications_api.dart';
 import '../../features/posts/data/posts_api.dart';
 import '../../features/posts/data/post_drafts_api.dart';
+import '../../features/posts/data/b21_bookmarks_revisions_api.dart';
 import '../../features/posts/domain/post_models.dart';
 import '../../features/realtime/data/realtime_service.dart';
 import '../../features/sentiment_flow/data/sentiment_flow_api.dart';
@@ -220,6 +223,10 @@ final postDraftsApiProvider = Provider<PostDraftsApi>(
   (ref) => PostDraftsApi(ref.watch(apiClientProvider)),
 );
 
+final b21BookmarksRevisionsApiProvider = Provider<B21BookmarksRevisionsApi>(
+  (ref) => B21BookmarksRevisionsApi(ref.watch(apiClientProvider)),
+);
+
 // Lets an open list card receive confirmed edits made inside its detail route.
 final savedPostProvider = StateProvider.autoDispose.family<V2Post?, int>(
   (_, _) => null,
@@ -237,8 +244,24 @@ final chatApiProvider = Provider<ChatApi>(
   (ref) => ChatApi(ref.watch(apiClientProvider)),
 );
 
+final b22ChatDiscoveryEnabledProvider = Provider<bool>(
+  (ref) => kB22ChatDiscoveryEnabledDefault,
+);
+
+final b22ChatDiscoveryApiProvider = Provider<B22ChatDiscoveryApi>(
+  (ref) => B22ChatDiscoveryApi(ref.watch(apiClientProvider)),
+);
+
 final aiWritingApiProvider = Provider<AiWritingApi>(
   (ref) => AiWritingApi(ref.watch(apiClientProvider)),
+);
+
+final b23AiReadingEnabledProvider = Provider<bool>(
+  (ref) => kB23AiReadingEnabledDefault,
+);
+
+final b23AiReadingApiProvider = Provider<B23AiReadingApi>(
+  (ref) => B23AiReadingApi(ref.watch(apiClientProvider)),
 );
 
 final b31ClientEnabledProvider = Provider<bool>(

@@ -8,17 +8,26 @@ import '../../../shared/theme/tokens.dart';
 import '../../../shared/widgets/app_avatar.dart';
 import '../../../shared/widgets/responsive.dart';
 import '../../../shared/widgets/glass/liquid_glass_bars.dart';
+import '../../../shared/widgets/glass/liquid_glass_controls.dart';
 import '../../../shared/widgets/glass/liquid_glass_surface.dart';
 import '../../../shared/widgets/glass/liquid_glass_tokens.dart';
 import '../../../shared/widgets/safe_back_button.dart';
 import '../../../shared/widgets/ui/settings_group.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 
-class AppearanceScreen extends ConsumerWidget {
+class AppearanceScreen extends ConsumerStatefulWidget {
   const AppearanceScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AppearanceScreen> createState() => _AppearanceScreenState();
+}
+
+class _AppearanceScreenState extends ConsumerState<AppearanceScreen> {
+  String _studioTab = 'optics';
+  int _studioPulseCount = 0;
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final themePreference = ref.watch(themeProvider);
     final locale = ref.watch(localeProvider);
@@ -51,322 +60,375 @@ class AppearanceScreen extends ConsumerWidget {
                 padding: const EdgeInsets.all(18),
                 child: Column(
                   children: [
-                    Text(
-                      l10n.t('appearance.preview_title'),
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 268),
-                      child: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: ShapeDecoration(
-                          color: social.surfaceSubtle,
-                          shape: RoundedSuperellipseBorder(
-                            borderRadius: BorderRadius.circular(
-                              AppRadius.canvas,
-                            ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          l10n.t('appearance.preview_title'),
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                        child: Container(
-                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 14),
-                          decoration: ShapeDecoration(
-                            color: social.surfaceBase,
-                            shape: RoundedSuperellipseBorder(
-                              borderRadius: BorderRadius.circular(
-                                AppRadius.card,
-                              ),
-                            ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
                           ),
-                          child: Column(
+                          decoration: BoxDecoration(
+                            color: social.statusOnlineBg,
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
+                          ),
+                          child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Container(
-                                width: 42,
-                                height: 4,
+                                width: 6,
+                                height: 6,
                                 decoration: BoxDecoration(
-                                  color: scheme.surfaceContainerHigh,
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.pill,
+                                  color: social.statusOnlineFg,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                l10n.t('appearance.studio.engine_impeller'),
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: social.statusOnlineFg,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(AppRadius.canvas),
+                        child: Container(
+                          decoration: ShapeDecoration(
+                            color: social.surfaceSubtle,
+                            shape: RoundedSuperellipseBorder(
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.canvas,
+                              ),
+                            ),
+                          ),
+                          child: Stack(
+                            children: [
+                              Positioned(
+                                top: -28,
+                                left: -24,
+                                child: Container(
+                                  width: 128,
+                                  height: 128,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: scheme.primary.withValues(
+                                      alpha: 0.24,
+                                    ),
                                   ),
                                 ),
                               ),
-                              const SizedBox(height: 12),
-                              Stack(
-                                alignment: Alignment.bottomCenter,
-                                children: [
-                                  Column(
-                                    children: [
-                                      Container(
-                                        padding: const EdgeInsets.all(12),
-                                        decoration: ShapeDecoration(
-                                          color: social.surfaceCard,
-                                          shape: RoundedSuperellipseBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              AppRadius.card,
-                                            ),
-                                            side:
-                                                theme.brightness ==
-                                                    Brightness.dark
-                                                ? BorderSide(
-                                                    color: Colors.white
-                                                        .withValues(
-                                                          alpha: 0.055,
-                                                        ),
-                                                    width: 0.8,
-                                                  )
-                                                : BorderSide.none,
-                                          ),
-                                        ),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          children: [
-                                            Row(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                AppAvatar(
-                                                  url: null,
-                                                  size: 36,
-                                                  name: l10n.t(
-                                                    'appearance.preview_sample_name',
-                                                  ),
-                                                  seed: 7,
-                                                ),
-                                                const SizedBox(width: 10),
-                                                Expanded(
-                                                  child: Column(
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment
-                                                            .start,
-                                                    children: [
-                                                      Text(
-                                                        l10n.t(
-                                                          'appearance.preview_sample_name',
-                                                        ),
-                                                        style: theme
-                                                            .textTheme
-                                                            .labelLarge
-                                                            ?.copyWith(
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w600,
-                                                            ),
-                                                      ),
-                                                      const SizedBox(height: 4),
-                                                      Text(
-                                                        l10n.t(
-                                                          'appearance.preview_sample_msg',
-                                                        ),
-                                                        style: theme
-                                                            .textTheme
-                                                            .bodySmall
-                                                            ?.copyWith(
-                                                              color: scheme
-                                                                  .onSurfaceVariant,
-                                                              height: 1.5,
-                                                            ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                            const SizedBox(height: 10),
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 10,
-                                                    vertical: 8,
-                                                  ),
-                                              decoration: ShapeDecoration(
-                                                color: social.surfaceSubtle,
-                                                shape: RoundedSuperellipseBorder(
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                        AppRadius.tile,
-                                                      ),
-                                                ),
-                                              ),
-                                              child: Row(
+                              Positioned(
+                                top: 68,
+                                right: -22,
+                                child: Container(
+                                  width: 112,
+                                  height: 112,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: const Color(
+                                      0xFF38BDF8,
+                                    ).withValues(alpha: 0.22),
+                                  ),
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Stack(
+                                      clipBehavior: Clip.none,
+                                      children: [
+                                        LiquidGlassCard(
+                                          radius: AppRadius.card,
+                                          padding: const EdgeInsets.all(14),
+                                          intensityOverride:
+                                              themePreference.glassIntensity,
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              Row(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
                                                 children: [
-                                                  Container(
-                                                    width: 8,
-                                                    height: 8,
-                                                    decoration: BoxDecoration(
-                                                      color: scheme.primary,
-                                                      shape: BoxShape.circle,
+                                                  AppAvatar(
+                                                    url: null,
+                                                    size: 36,
+                                                    name: l10n.t(
+                                                      'appearance.preview_sample_name',
                                                     ),
+                                                    seed: 7,
                                                   ),
-                                                  const SizedBox(width: 8),
+                                                  const SizedBox(width: 10),
                                                   Expanded(
-                                                    child: Container(
-                                                      height: 8,
-                                                      decoration: BoxDecoration(
-                                                        color: social
-                                                            .surfaceHover,
-                                                        borderRadius:
-                                                            BorderRadius.circular(
-                                                              AppRadius.pill,
+                                                    child: Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .start,
+                                                      children: [
+                                                        Row(
+                                                          children: [
+                                                            Expanded(
+                                                              child: Text(
+                                                                l10n.t(
+                                                                  'appearance.preview_sample_name',
+                                                                ),
+                                                                maxLines: 1,
+                                                                overflow:
+                                                                    TextOverflow
+                                                                        .ellipsis,
+                                                                style: theme
+                                                                    .textTheme
+                                                                    .labelLarge
+                                                                    ?.copyWith(
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w600,
+                                                                    ),
+                                                              ),
                                                             ),
-                                                      ),
+                                                            if (_studioPulseCount >
+                                                                0)
+                                                              Padding(
+                                                                padding:
+                                                                    const EdgeInsets.only(
+                                                                      left: 6,
+                                                                    ),
+                                                                child: Text(
+                                                                  '+$_studioPulseCount',
+                                                                  style: theme
+                                                                      .textTheme
+                                                                      .labelSmall
+                                                                      ?.copyWith(
+                                                                        color: scheme
+                                                                            .primary,
+                                                                        fontWeight:
+                                                                            FontWeight
+                                                                                .w700,
+                                                                      ),
+                                                                ),
+                                                              ),
+                                                          ],
+                                                        ),
+                                                        const SizedBox(
+                                                          height: 4,
+                                                        ),
+                                                        Text(
+                                                          l10n.t(
+                                                            'appearance.preview_sample_msg',
+                                                          ),
+                                                          style: theme
+                                                              .textTheme
+                                                              .bodySmall
+                                                              ?.copyWith(
+                                                                color: scheme
+                                                                    .onSurfaceVariant,
+                                                                height: 1.45,
+                                                              ),
+                                                        ),
+                                                      ],
                                                     ),
                                                   ),
                                                 ],
                                               ),
-                                            ),
-                                            const SizedBox(height: 10),
-                                            Align(
-                                              alignment: Alignment.centerRight,
-                                              child: AnimatedContainer(
-                                                duration: AppMotion.resolve(
-                                                  context,
-                                                  AppMotion.glide,
-                                                ),
-                                                curve: AppMotion.glideCurve,
+                                              const SizedBox(height: 10),
+                                              Container(
                                                 padding:
                                                     const EdgeInsets.symmetric(
-                                                      horizontal: 14,
-                                                      vertical: 6,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color: scheme.primary,
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                        AppRadius.pill,
-                                                      ),
-                                                ),
-                                                child: Text(
-                                                  l10n.t('common.follow'),
-                                                  style: theme
-                                                      .textTheme
-                                                      .labelMedium
-                                                      ?.copyWith(
-                                                        color: scheme.onPrimary,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                      ),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Row(
-                                        children: [
-                                          for (final color in [
-                                            scheme.primary,
-                                            const Color(0xFFEC4899),
-                                            const Color(0xFF16A34A),
-                                          ])
-                                            Expanded(
-                                              child: Container(
-                                                height: 42,
-                                                margin:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 3,
+                                                      horizontal: 10,
+                                                      vertical: 8,
                                                     ),
                                                 decoration: ShapeDecoration(
-                                                  color: color,
-                                                  shape: RoundedSuperellipseBorder(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          AppRadius.tile,
-                                                        ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 22),
-                                    ],
-                                  ),
-                                  LiquidGlassSurface(
-                                    preset: LiquidGlassPreset.navDock,
-                                    intensityOverride:
-                                        themePreference.glassIntensity,
-                                    borderRadius: BorderRadius.circular(
-                                      AppRadius.pill,
-                                    ),
-                                    padding: const EdgeInsets.all(4),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: LiquidGlassSurface(
-                                            preset:
-                                                LiquidGlassPreset.pillIndicator,
-                                            borderRadius: BorderRadius.circular(
-                                              AppRadius.pill,
-                                            ),
-                                            blurEnabled: false,
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 6,
-                                              vertical: 5,
-                                            ),
-                                            child: Column(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(
-                                                  Icons.home_rounded,
-                                                  color: scheme.primary,
-                                                  size: 14,
-                                                ),
-                                                const SizedBox(height: 1),
-                                                Text(
-                                                  l10n.t('tab.home'),
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: theme
-                                                      .textTheme
-                                                      .labelSmall
-                                                      ?.copyWith(
-                                                        fontSize: 9.5,
-                                                        height: 1.1,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                        color: scheme.primary,
+                                                  color: social.surfaceSubtle
+                                                      .withValues(alpha: 0.72),
+                                                  shape:
+                                                      RoundedSuperellipseBorder(
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              AppRadius.tile,
+                                                            ),
                                                       ),
                                                 ),
-                                              ],
+                                                child: Row(
+                                                  children: [
+                                                    Container(
+                                                      width: 8,
+                                                      height: 8,
+                                                      decoration: BoxDecoration(
+                                                        color: scheme.primary,
+                                                        shape: BoxShape.circle,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 8),
+                                                    Expanded(
+                                                      child: Text(
+                                                        l10n.t(
+                                                          _studioTab == 'optics'
+                                                              ? 'appearance.studio.tab_optics'
+                                                              : 'appearance.studio.tab_physics',
+                                                        ),
+                                                        style: theme
+                                                            .textTheme
+                                                            .labelSmall
+                                                            ?.copyWith(
+                                                              color: scheme
+                                                                  .onSurfaceVariant,
+                                                            ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        Positioned(
+                                          top: -8,
+                                          right: -4,
+                                          child: LiquidGlassBadge(
+                                            label: l10n.t(
+                                              'appearance.studio.badge',
+                                            ),
+                                            intensityOverride:
+                                                themePreference.glassIntensity,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 10),
+                                    LiquidGlassSegmentedControl<String>(
+                                      options: [
+                                        (
+                                          'optics',
+                                          l10n.t(
+                                            'appearance.studio.tab_optics',
+                                          ),
+                                        ),
+                                        (
+                                          'physics',
+                                          l10n.t(
+                                            'appearance.studio.tab_physics',
+                                          ),
+                                        ),
+                                      ],
+                                      selected: _studioTab,
+                                      height: 36,
+                                      onSelect: (value) =>
+                                          setState(() => _studioTab = value),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: [
+                                        LiquidGlassButton(
+                                          material: LiquidGlassMaterial.clear,
+                                          size: LiquidGlassControlSize.sm,
+                                          intensityOverride:
+                                              themePreference.glassIntensity,
+                                          onPressed: () => setState(
+                                            () => _studioPulseCount++,
+                                          ),
+                                          child: Text(
+                                            l10n.t(
+                                              'appearance.studio.clear_action',
                                             ),
                                           ),
                                         ),
-                                        for (final item in [
-                                          (
-                                            Icons.groups_outlined,
-                                            l10n.t('group.title'),
+                                        LiquidGlassButton(
+                                          material: LiquidGlassMaterial.tinted,
+                                          size: LiquidGlassControlSize.sm,
+                                          intensityOverride:
+                                              themePreference.glassIntensity,
+                                          onPressed: () {
+                                            final next =
+                                                themePreference
+                                                        .glassIntensity ==
+                                                    LiquidGlassIntensity
+                                                        .standard
+                                                ? LiquidGlassIntensity.subtle
+                                                : LiquidGlassIntensity.standard;
+                                            ref
+                                                .read(themeProvider.notifier)
+                                                .setGlassIntensity(next);
+                                          },
+                                          child: Text(
+                                            l10n.t(
+                                              'appearance.studio.tinted_action',
+                                            ),
                                           ),
-                                          (
-                                            Icons.notifications_none,
-                                            l10n.t('tab.notifications'),
-                                          ),
-                                        ])
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 10),
+                                    LiquidGlassSlideToConfirm(
+                                      label: l10n.t(
+                                        'appearance.studio.slide_label',
+                                      ),
+                                      successLabel: l10n.t(
+                                        'appearance.studio.slide_success',
+                                      ),
+                                      intensityOverride:
+                                          themePreference.glassIntensity,
+                                      onConfirm: () => setState(
+                                        () => _studioPulseCount++,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    LiquidGlassSurface(
+                                      preset: LiquidGlassPreset.navDock,
+                                      intensityOverride:
+                                          themePreference.glassIntensity,
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.pill,
+                                      ),
+                                      padding: const EdgeInsets.all(4),
+                                      child: Row(
+                                        children: [
                                           Expanded(
-                                            child: Padding(
+                                            child: LiquidGlassSurface(
+                                              preset: LiquidGlassPreset
+                                                  .pillIndicator,
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                    AppRadius.pill,
+                                                  ),
+                                              blurEnabled: false,
                                               padding:
                                                   const EdgeInsets.symmetric(
-                                                    horizontal: 4,
+                                                    horizontal: 6,
                                                     vertical: 5,
                                                   ),
                                               child: Column(
                                                 mainAxisSize: MainAxisSize.min,
                                                 children: [
                                                   Icon(
-                                                    item.$1,
-                                                    color:
-                                                        scheme.onSurfaceVariant,
+                                                    Icons.home_rounded,
+                                                    color: scheme.primary,
                                                     size: 14,
                                                   ),
                                                   const SizedBox(height: 1),
                                                   Text(
-                                                    item.$2,
+                                                    l10n.t('tab.home'),
                                                     maxLines: 1,
                                                     overflow:
                                                         TextOverflow.ellipsis,
@@ -376,18 +438,67 @@ class AppearanceScreen extends ConsumerWidget {
                                                         ?.copyWith(
                                                           fontSize: 9.5,
                                                           height: 1.1,
-                                                          color: scheme
-                                                              .onSurfaceVariant,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                          color: scheme.primary,
                                                         ),
                                                   ),
                                                 ],
                                               ),
                                             ),
                                           ),
-                                      ],
+                                          for (final item in [
+                                            (
+                                              Icons.groups_outlined,
+                                              l10n.t('group.title'),
+                                            ),
+                                            (
+                                              Icons.notifications_none,
+                                              l10n.t('tab.notifications'),
+                                            ),
+                                          ])
+                                            Expanded(
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 4,
+                                                      vertical: 5,
+                                                    ),
+                                                child: Column(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    Icon(
+                                                      item.$1,
+                                                      color: scheme
+                                                          .onSurfaceVariant,
+                                                      size: 14,
+                                                    ),
+                                                    const SizedBox(height: 1),
+                                                    Text(
+                                                      item.$2,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: theme
+                                                          .textTheme
+                                                          .labelSmall
+                                                          ?.copyWith(
+                                                            fontSize: 9.5,
+                                                            height: 1.1,
+                                                            color: scheme
+                                                                .onSurfaceVariant,
+                                                          ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ],
                           ),
