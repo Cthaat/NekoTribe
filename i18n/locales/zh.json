@@ -3109,5 +3109,72 @@
       "noText": "（该版本无纯文本内容）",
       "markdownLabel": "查看 Markdown 原文"
     }
+  },
+  "b22": {
+    "common": {
+      "unavailable": "当前环境暂未启用此聊天发现能力。",
+      "forbidden": "你无权查看该会话内容。",
+      "loadMore": "加载更多"
+    },
+    "search": {
+      "openAction": "全局消息搜索",
+      "title": "全局消息搜索",
+      "description": "跨频道与私聊按关键词、发送者或时间窗口检索消息。",
+      "placeholder": "输入消息关键词...",
+      "submit": "搜索",
+      "senderIdPlaceholder": "发送者 ID（可选）",
+      "startAtLabel": "开始时间（含）",
+      "endAtLabel": "结束时间（不含）",
+      "initialHint": "输入关键词开始检索频道与私聊消息。",
+      "empty": "未找到匹配的聊天消息。",
+      "nonTextHit": "[非文本消息]",
+      "hitChannel": "频道 #{id}",
+      "hitDirect": "私聊 #{id}",
+      "validationEmpty": "请输入搜索关键词。",
+      "validationTooLong": "搜索关键词长度不能超过 400 字节。",
+      "validationFilter": "请检查发送者 ID 或时间范围格式。",
+      "loadFailed": "搜索失败，请稍后重试。",
+      "jumpNotice": "该会话尚未在当前列表加载。",
+      "scopes": {
+        "all": "全部",
+        "channel": "频道",
+        "direct": "私聊"
+      }
+    },
+    "thread": {
+      "openAction": "查看讨论串",
+      "title": "消息讨论串",
+      "description": "查看该频道消息下的线程回复并继续讨论。",
+      "repliesHeading": "线程回复（{count}）",
+      "emptyReplies": "暂无线程回复。",
+      "replyPlaceholder": "输入讨论串回复...",
+      "sendReply": "发送线程回复",
+      "replySent": "线程回复已发送",
+      "replyFailed": "线程回复发送失败。",
+      "loadFailed": "加载讨论串失败。"
+    },
+    "callHistory": {
+      "openAction": "通话记录",
+      "title": "我的通话记录",
+      "description": "仅展示当前登录账号的语音与视频通话历史。",
+      "empty": "暂无通话记录。",
+      "loadFailed": "加载通话记录失败。",
+      "peerLabel": "对方用户 #{id}",
+      "direction": {
+        "incoming": "呼入",
+        "outgoing": "呼出"
+      },
+      "mode": {
+        "voice": "语音",
+        "video": "视频"
+      },
+      "outcome": {
+        "completed": "已完成",
+        "declined": "已拒接",
+        "canceled": "已取消",
+        "missed": "未接听",
+        "disconnected": "已断开"
+      }
+    }
   }
 }
