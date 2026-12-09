@@ -1,0 +1,38 @@
+{
+  "id": "B3-1-PUSH-SSRF-VECTORS",
+  "revision": 1,
+  "blockedHostSuffixes": ["localhost", "local", "internal", "home.arpa", "onion"],
+  "validKeys": {
+    "p256dh": "BBERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERE",
+    "auth": "IiIiIiIiIiIiIiIiIiIiIg"
+  },
+  "validEndpoints": [
+    "https://fcm.googleapis.com/fcm/send/example-token-01",
+    "https://updates.push.services.mozilla.com/wpush/v2/example-token-02",
+    "https://web.push.apple.com:443/QExampleToken03"
+  ],
+  "invalidEndpoints": [
+    { "url": "http://fcm.googleapis.com/fcm/send/insecure", "reason": "non-https" },
+    { "url": "https://user:pass@fcm.googleapis.com/fcm/send/creds", "reason": "embedded-credentials" },
+    { "url": "https://127.0.0.1/push", "reason": "loopback-ipv4" },
+    { "url": "https://10.0.0.5/push", "reason": "rfc1918-ipv4" },
+    { "url": "https://172.16.0.1/push", "reason": "rfc1918-172" },
+    { "url": "https://192.168.1.10/push", "reason": "rfc1918-192" },
+    { "url": "https://100.64.0.1/push", "reason": "cgnat" },
+    { "url": "https://169.254.169.254/latest/meta-data", "reason": "link-local-metadata" },
+    { "url": "https://[::1]/push", "reason": "loopback-ipv6" },
+    { "url": "https://[::ffff:127.0.0.1]/push", "reason": "ipv4-mapped-ipv6" },
+    { "url": "https://[fc00::1]/push", "reason": "ula-ipv6" },
+    { "url": "https://[fe80::1]/push", "reason": "link-local-ipv6" },
+    { "url": "https://localhost/push", "reason": "localhost-host" },
+    { "url": "https://push.service.local/notify", "reason": "local-suffix" },
+    { "url": "https://push.cluster.internal/notify", "reason": "internal-suffix" },
+    { "url": "https://8.8.8.8/push", "reason": "bare-ip-literal" },
+    { "url": "https://fcm.googleapis.com:8443/fcm/send/custom-port", "reason": "non-443-port" }
+  ],
+  "invalidKeys": [
+    { "p256dh": "AxERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERE", "auth": "IiIiIiIiIiIiIiIiIiIiIg", "reason": "p256dh-not-0x04-uncompressed" },
+    { "p256dh": "short", "auth": "IiIiIiIiIiIiIiIiIiIiIg", "reason": "p256dh-wrong-length" },
+    { "p256dh": "BBERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERE", "auth": "short", "reason": "auth-wrong-length" }
+  ]
+}

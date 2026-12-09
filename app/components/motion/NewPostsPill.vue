@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { ArrowUp } from 'lucide-vue-next';
-import LiquidGlassSurface from '@/components/glass/LiquidGlassSurface.vue';
+import LiquidGlassButton from '@/components/glass/LiquidGlassButton.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -34,17 +34,17 @@ const displayText = computed(() => {
       v-if="visible"
       class="pointer-events-none fixed inset-x-0 top-[68px] z-30 flex justify-center md:top-4 md:pl-[72px] lg:pl-[220px]"
     >
-      <LiquidGlassSurface
-        as="button"
-        type="button"
-        preset="island"
-        interactive
-        class="pointer-events-auto inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-primary"
+      <LiquidGlassButton
+        material="tinted"
+        size="sm"
+        class="pointer-events-auto bg-primary text-primary-foreground shadow-lg"
         @click="emit('click')"
       >
-        <ArrowUp class="size-3.5 shrink-0" />
-        <span>{{ displayText }}</span>
-      </LiquidGlassSurface>
+        <span class="relative z-10 inline-flex items-center gap-1.5">
+          <ArrowUp class="size-3.5 shrink-0" />
+          <span>{{ displayText }}</span>
+        </span>
+      </LiquidGlassButton>
     </div>
   </Transition>
 </template>
