@@ -3046,5 +3046,72 @@
     "zoomOut": "Zoom out",
     "resetZoom": "Reset zoom",
     "openOriginal": "Open original in new tab"
+  },
+  "b22": {
+    "common": {
+      "unavailable": "This chat discovery capability is not enabled on this server yet.",
+      "forbidden": "You do not have permission to view this conversation.",
+      "loadMore": "Load more"
+    },
+    "search": {
+      "openAction": "Global message search",
+      "title": "Global Message Search",
+      "description": "Search across your channels and direct conversations by keyword, sender, or time range.",
+      "placeholder": "Search messages...",
+      "submit": "Search",
+      "senderIdPlaceholder": "Sender ID (optional)",
+      "startAtLabel": "Start time (inclusive)",
+      "endAtLabel": "End time (exclusive)",
+      "initialHint": "Enter a keyword to search across channel and direct messages.",
+      "empty": "No matching chat messages found.",
+      "nonTextHit": "[Non-text message]",
+      "hitChannel": "Channel #{id}",
+      "hitDirect": "Direct #{id}",
+      "validationEmpty": "Please enter a search keyword.",
+      "validationTooLong": "Search keyword cannot exceed 400 UTF-8 bytes.",
+      "validationFilter": "Please check sender ID or time range.",
+      "loadFailed": "Failed to search messages.",
+      "jumpNotice": "This conversation is not loaded in the current sidebar yet.",
+      "scopes": {
+        "all": "All",
+        "channel": "Channels",
+        "direct": "Direct"
+      }
+    },
+    "thread": {
+      "openAction": "Open thread",
+      "title": "Message Thread",
+      "description": "View threaded replies for this channel message and join the discussion.",
+      "repliesHeading": "Thread replies ({count})",
+      "emptyReplies": "No replies in this thread yet.",
+      "replyPlaceholder": "Reply in thread...",
+      "sendReply": "Send thread reply",
+      "replySent": "Thread reply sent",
+      "replyFailed": "Failed to send thread reply.",
+      "loadFailed": "Failed to load thread."
+    },
+    "callHistory": {
+      "openAction": "Call history",
+      "title": "My Call History",
+      "description": "Recent voice and video calls for your current account.",
+      "empty": "No call history yet.",
+      "loadFailed": "Failed to load call history.",
+      "peerLabel": "Peer #{id}",
+      "direction": {
+        "incoming": "Incoming",
+        "outgoing": "Outgoing"
+      },
+      "mode": {
+        "voice": "Voice",
+        "video": "Video"
+      },
+      "outcome": {
+        "completed": "Completed",
+        "declined": "Declined",
+        "canceled": "Canceled",
+        "missed": "Missed",
+        "disconnected": "Disconnected"
+      }
+    }
   }
 }

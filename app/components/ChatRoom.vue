@@ -20,6 +20,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   ArrowDown,
+  History,
   Maximize2
 } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
@@ -88,6 +89,7 @@ const props = defineProps<{
   loadingOlderDirectMessages?: boolean;
   channels?: Channel[];
   showMobileNavigationToggle?: boolean;
+  b22DiscoveryEnabled?: boolean;
   composerRevision: number;
   sendMessage: (content: string, attachments?: File[], replyToMessageId?: number) => Promise<boolean>;
   sendDirectMessage: (targetUserId: number, content: string, attachments?: File[], replyToMessageId?: number) => Promise<boolean>;
@@ -99,6 +101,9 @@ const emit = defineEmits<{
   (e: 'load-older-direct-messages'): void;
   (e: 'react', messageId: number, emoji: string): void;
   (e: 'reply', message: ChatMessageType): void;
+  (e: 'open-thread', message: ChatMessageType): void;
+  (e: 'open-global-search'): void;
+  (e: 'open-call-history'): void;
   (e: 'edit', message: ChatMessageType): void;
   (e: 'delete', messageId: number): void;
   (e: 'pin', messageId: number): void;
@@ -646,6 +651,41 @@ onBeforeUnmount(() => {
               </SheetContent>
             </Sheet>
 
+            <!-- 全局消息搜索 & 通话记录 (B2.2 opt-in) -->
+            <Tooltip v-if="props.b22DiscoveryEnabled">
+              <TooltipTrigger as-child>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground"
+                  :aria-label="t('b22.search.openAction')"
+                  @click="emit('open-global-search')"
+                >
+                  <Search class="h-4 w-4 text-primary" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>{{ t('b22.search.openAction') }}</p>
+              </TooltipContent>
+            </Tooltip>
+
+            <Tooltip v-if="props.b22DiscoveryEnabled">
+              <TooltipTrigger as-child>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground"
+                  :aria-label="t('b22.callHistory.openAction')"
+                  @click="emit('open-call-history')"
+                >
+                  <History class="h-4 w-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>{{ t('b22.callHistory.openAction') }}</p>
+              </TooltipContent>
+            </Tooltip>
+
             <!-- 搜索 -->
             <Tooltip>
               <TooltipTrigger as-child>
@@ -760,10 +800,12 @@ onBeforeUnmount(() => {
                   :is-own="isOwnMessage(message)"
                   :allow-edit="!channelSearchActive"
                   :hide-reply="channelSearchActive"
+                  :show-thread-action="Boolean(props.b22DiscoveryEnabled) && !channelSearchActive"
                   :show-avatar="shouldShowAvatar(index)"
                   :is-first-in-group="isFirstInGroup(index)"
                   :is-last-in-group="isLastInGroup(index)"
                   @reply="handleReply"
+                  @open-thread="emit('open-thread', $event)"
                   @edit="emit('edit', $event)"
                   @delete="emit('delete', $event)"
                   @pin="emit('pin', $event)"
