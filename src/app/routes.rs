@@ -102,6 +102,14 @@ fn native_router(
     let redis =
         redis::Client::open(config.redis.connection_url()).map_err(|_| SessionStoreError)?;
     let admission = crate::middleware::rate_limit::Admission::new(redis.clone())?;
+    let search = crate::search::http::router(
+        options.search_cursor.clone(),
+        pool.clone(),
+        redis.clone(),
+        &options.keys,
+        repository.clone(),
+        options.cors.clone(),
+    )?;
     let readiness = super::readiness::native_route(pool.clone(), redis);
     let realtime = Arc::new(
         crate::local_presence::LocalPresenceEvents::new(Some(source), Some(publisher))
@@ -118,6 +126,7 @@ fn native_router(
         Some(realtime.clone()),
         Some(realtime),
     )
+    .merge(search)
     .merge(crate::b32::router(options.cors.clone()))
     .merge(crate::observability::router(options.metrics_access.clone()))
     .merge(readiness.layer(axum_middleware::from_fn_with_state(
