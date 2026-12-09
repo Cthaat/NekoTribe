@@ -1,6 +1,7 @@
 pub mod ai;
 pub mod app;
 pub mod auth;
+pub mod b31;
 pub mod b32;
 pub mod cache;
 pub mod chat_channel_status;
