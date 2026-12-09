@@ -42,6 +42,7 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 	if refresh.linkPreview == nil {
 		refresh.linkPreview = newLinkPreviewService(refresh.NotificationPublisher)
 	}
+	b31RT := newB31Runtime()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		privateMediaID, privateMedia := privateMediaContentSegment(r.URL.EscapedPath())
 		if privateMedia {
@@ -87,7 +88,7 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			respond(w, 200, 200, "ok", map[string]string{"status": "ok", "service": "nekotribe-go"})
 			return
 		}
-		if userProviderRoute(w, r, codec, repository, refresh.userProvider) || aiMediaVisionRoute(w, r, codec, repository, refresh) || aiConversationRoute(w, r, codec, repository, refresh) {
+		if userProviderRoute(w, r, codec, repository, refresh.userProvider) || aiMediaVisionRoute(w, r, codec, repository, refresh) || aiConversationRoute(w, r, codec, repository, refresh) || b31PushPrefsRoute(w, r, codec, repository, b31RT) {
 			return
 		}
 		if directConversationsRoute(w, r, codec, repository, refresh) ||
