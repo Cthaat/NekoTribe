@@ -95,7 +95,8 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 		if userProviderRoute(w, r, codec, repository, refresh.userProvider) || aiMediaVisionRoute(w, r, codec, repository, refresh) || aiConversationRoute(w, r, codec, repository, refresh) || b31PushPrefsRoute(w, r, codec, repository, b31RT) || b31Social.handleListsThreadsRoute(w, r, codec, repository) || b31Social.handleExportsRoute(w, r, codec, repository) {
 			return
 		}
-		if directConversationsRoute(w, r, codec, repository, refresh) ||
+		if globalSearchRoute(w, r, codec, repository, refresh) ||
+			directConversationsRoute(w, r, codec, repository, refresh) ||
 			webRTCIceRoute(w, r, codec, repository, refresh) ||
 			linkPreviewRoute(w, r, codec, repository, refresh.linkPreview) ||
 			passkeyRoute(w, r, codec, repository, refresh) ||
