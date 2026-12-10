@@ -50,14 +50,20 @@ pub trait SessionRepository: Send + Sync {
         Box::pin(async { Err(SessionStoreError) })
     }
 
-    fn login_account_by_id(&self, _user: u64) -> StoreFuture<'_, Option<crate::auth::login::LoginAccount>> {
+    fn login_account_by_id(
+        &self,
+        _user: u64,
+    ) -> StoreFuture<'_, Option<crate::auth::login::LoginAccount>> {
         Box::pin(async { Err(SessionStoreError) })
     }
     fn personal_ai_provider(
         &self,
         _user: u64,
         _operation: crate::ai::user_provider::Operation,
-    ) -> StoreFuture<'_, Result<Option<crate::ai::user_provider::Record>, crate::ai::user_provider::Error>> {
+    ) -> StoreFuture<
+        '_,
+        Result<Option<crate::ai::user_provider::Record>, crate::ai::user_provider::Error>,
+    > {
         Box::pin(async { Err(SessionStoreError) })
     }
     fn moderate_user(
@@ -138,7 +144,9 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'_, crate::users::profile_pin::Outcome> {
         Box::pin(async { Err(SessionStoreError) })
     }
-    fn ai_operations_data(&self) -> StoreFuture<'_, (Vec<crate::db::row::DbRow>, Vec<crate::db::row::DbRow>)> {
+    fn ai_operations_data(
+        &self,
+    ) -> StoreFuture<'_, (Vec<crate::db::row::DbRow>, Vec<crate::db::row::DbRow>)> {
         Box::pin(async { Err(SessionStoreError) })
     }
     fn write_account_statement(
@@ -478,7 +486,8 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'a, crate::direct_send::DirectSend> {
         Box::pin(async move {
             let content = input.plain_content().ok_or(SessionStoreError)?;
-            self.send_direct_message(sender, conversation, content, storage).await
+            self.send_direct_message(sender, conversation, content, storage)
+                .await
         })
     }
     fn direct_message_extras(
@@ -507,13 +516,24 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'_, crate::direct_history::DirectHistory> {
         Box::pin(async { Err(SessionStoreError) })
     }
-    fn direct_read_status(&self, _user: u64, _conversation: u64, _cursor: Option<u64>) -> StoreFuture<'_, crate::direct_read::Outcome> {
+    fn direct_read_status(
+        &self,
+        _user: u64,
+        _conversation: u64,
+        _cursor: Option<u64>,
+    ) -> StoreFuture<'_, crate::direct_read::Outcome> {
         Box::pin(async { Err(SessionStoreError) })
     }
     fn direct_typing_peer(&self, _user: u64, _conversation: u64) -> StoreFuture<'_, Option<u64>> {
         Box::pin(async { Err(SessionStoreError) })
     }
-    fn can_deliver_direct_read(&self, _user: u64, _conversation: u64, _reader: u64, _cursor: u64) -> StoreFuture<'_, bool> {
+    fn can_deliver_direct_read(
+        &self,
+        _user: u64,
+        _conversation: u64,
+        _reader: u64,
+        _cursor: u64,
+    ) -> StoreFuture<'_, bool> {
         Box::pin(async { Err(SessionStoreError) })
     }
     fn can_read_chat_channel(&self, _user_id: u64, _channel_id: u64) -> StoreFuture<'_, bool> {
@@ -613,10 +633,19 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'_, crate::media::private_read::Lookup> {
         Box::pin(async { Err(SessionStoreError) })
     }
-    fn owned_vision_image(&self, _viewer: i64, _media_id: i64) -> StoreFuture<'_, Option<crate::media::vision::Asset>> {
+    fn owned_vision_image(
+        &self,
+        _viewer: i64,
+        _media_id: i64,
+    ) -> StoreFuture<'_, Option<crate::media::vision::Asset>> {
         Box::pin(async { Err(SessionStoreError) })
     }
-    fn update_media_alt_text(&self, _viewer: i64, _media_id: i64, _alt: Option<String>) -> StoreFuture<'_, crate::media::vision::AltTextUpdate> {
+    fn update_media_alt_text(
+        &self,
+        _viewer: i64,
+        _media_id: i64,
+        _alt: Option<String>,
+    ) -> StoreFuture<'_, crate::media::vision::AltTextUpdate> {
         Box::pin(async { Err(SessionStoreError) })
     }
     fn update_post_atomic<'a>(
@@ -805,7 +834,9 @@ pub trait SessionRepository: Send + Sync {
         ids: Vec<u64>,
     ) -> StoreFuture<'_, crate::posts::polls::History> {
         Box::pin(async move {
-            Ok(crate::posts::polls::History::Ready(ids.into_iter().map(|_| None).collect()))
+            Ok(crate::posts::polls::History::Ready(
+                ids.into_iter().map(|_| None).collect(),
+            ))
         })
     }
     fn read_attached_post_markdown(
@@ -813,7 +844,9 @@ pub trait SessionRepository: Send + Sync {
         ids: Vec<u64>,
     ) -> StoreFuture<'_, crate::posts::markdown::History> {
         Box::pin(async move {
-            Ok(crate::posts::markdown::History::Ready(ids.into_iter().map(|_| None).collect()))
+            Ok(crate::posts::markdown::History::Ready(
+                ids.into_iter().map(|_| None).collect(),
+            ))
         })
     }
     fn post_poll(
@@ -1173,6 +1206,7 @@ pub fn build_native_router_with_realtime_and_publisher(
         .merge(crate::posts::draft_http::router())
         .merge(crate::unread_summary::router())
         .merge(crate::users::profile_pin::router())
+        .merge(crate::b31::router())
         .route("/api/v2/links/preview", get(crate::link_preview::route))
         .route("/api/v2/feed/groups", get(crate::group_content::activity))
         .route("/api/v2/calls/ice-servers", get(crate::webrtc::ice::get))
@@ -1195,23 +1229,27 @@ pub fn build_native_router_with_realtime_and_publisher(
         )
         .route(
             "/api/v2/ai/conversations/{id}/generate",
-            post(crate::ai::conversation_http::generate)
-                .layer(middleware::from_fn(crate::ai::stream_response::stream_response)),
+            post(crate::ai::conversation_http::generate).layer(middleware::from_fn(
+                crate::ai::stream_response::stream_response,
+            )),
         )
         .route(
             "/api/v2/ai/conversations/{id}/knowledge-generate",
-            post(crate::ai::conversation_http::generate_knowledge)
-                .layer(middleware::from_fn(crate::ai::stream_response::stream_response)),
+            post(crate::ai::conversation_http::generate_knowledge).layer(middleware::from_fn(
+                crate::ai::stream_response::stream_response,
+            )),
         )
         .route(
             "/api/v2/ai/conversations/{id}/group-generate",
-            post(crate::ai::conversation_http::generate_group)
-                .layer(middleware::from_fn(crate::ai::stream_response::stream_response)),
+            post(crate::ai::conversation_http::generate_group).layer(middleware::from_fn(
+                crate::ai::stream_response::stream_response,
+            )),
         )
         .route(
             "/api/v2/ai/conversations/{id}/moderation-generate",
-            post(crate::ai::conversation_http::generate_moderation)
-                .layer(middleware::from_fn(crate::ai::stream_response::stream_response)),
+            post(crate::ai::conversation_http::generate_moderation).layer(middleware::from_fn(
+                crate::ai::stream_response::stream_response,
+            )),
         )
         .route(
             "/api/v2/ai/conversations/{id}/messages/{message_id}/moderation-feedback",
@@ -1222,8 +1260,14 @@ pub fn build_native_router_with_realtime_and_publisher(
             get(|| async { Json(json!({"status":"ok","service":"nekotribe"})) }),
         )
         .route("/api/v2/auth/sessions/others", delete(revoke))
-        .route("/api/v2/ai/media/describe", post(crate::ai::media_description::describe))
-        .route("/api/v2/media/{id}", delete(crate::media::delete::remove).patch(crate::media::vision::patch_alt_text))
+        .route(
+            "/api/v2/ai/media/describe",
+            post(crate::ai::media_description::describe),
+        )
+        .route(
+            "/api/v2/media/{id}",
+            delete(crate::media::delete::remove).patch(crate::media::vision::patch_alt_text),
+        )
         .route(
             crate::media::private_read::CONTENT_ROUTE,
             get(crate::media::private_read::read).head(crate::media::private_read::read),
@@ -1273,7 +1317,10 @@ pub fn build_native_router_with_realtime_and_publisher(
             "/api/v2/moderation/stats",
             get(crate::moderation::dashboard::stats),
         )
-        .route("/api/v2/moderation/ai/operations", get(crate::ai::operations::read))
+        .route(
+            "/api/v2/moderation/ai/operations",
+            get(crate::ai::operations::read),
+        )
         .route(
             "/api/v2/moderation/users",
             get(crate::moderation::user_queue::list),
