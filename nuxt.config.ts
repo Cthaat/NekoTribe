@@ -164,7 +164,7 @@ export default defineNuxtConfig({
           }))
         : []),
       ...(process.env.NEKO_NUXT_UNREAD_DRAFT === '1'
-        ? [{ route: '/api/v2/sync/unread-summary', method: 'get',
+        ? [{ route: '/api/v2/sync/unread-summary', method: 'get' as const,
             handler: fileURLToPath(new URL('./server/handlers/unread-summary.get.ts', import.meta.url)) }]
         : [])
     ])),
