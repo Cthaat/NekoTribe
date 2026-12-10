@@ -469,270 +469,6 @@
         "sha256": "65ba80667e440fb773950a03e9af6f25727b344061856e649f0f6e009f4112d9"
       },
       {
-        "path": "server/api/v1/account/sessions/[id].delete.ts",
-        "sha256": "3bc2d654a98af4cf40295620d0f14da186732499c07ed91e49e80493687b6c3d"
-      },
-      {
-        "path": "server/api/v1/account/sessions/index.get.ts",
-        "sha256": "55362074878adf97e39ca9b22ee3d5d66a84bd31bd20f611146e90631084e678"
-      },
-      {
-        "path": "server/api/v1/account/sessions/others.delete.ts",
-        "sha256": "123890f6a0a78e31db3f06fa7ea041553f1a543ba1b46c0914b07524d684ca38"
-      },
-      {
-        "path": "server/api/v1/account/settings/index.get.ts",
-        "sha256": "976345b5b79cea4dc056f818b43be27e05bac8eb955c38ee59f49bcfe6fc730b"
-      },
-      {
-        "path": "server/api/v1/account/settings/index.put.ts",
-        "sha256": "9df6edeaab8602481e5f7673e9b4e883c757152e6e18b5982c8a7a3eb3e617ae"
-      },
-      {
-        "path": "server/api/v1/account/statements/[id].put.ts",
-        "sha256": "6f45676fb1d31a3ca8a01b34d986a4ee455f3117b754dac6e134c0f099c5d305"
-      },
-      {
-        "path": "server/api/v1/account/statements/[id]/appeal.post.ts",
-        "sha256": "169567564005ad8a55fee1a20798ae2ecd2b847d95622295338f977dd812df79"
-      },
-      {
-        "path": "server/api/v1/account/statements/index.get.ts",
-        "sha256": "eb3ee1b302f93748dd42e96e0641821770c2cad02e7d842996c4d1a23f00ca2f"
-      },
-      {
-        "path": "server/api/v1/analytics/tweets/[tweetId]/stats.get.ts",
-        "sha256": "536238b14087a03fbd6d426da80c17254e88e4645b3615c290dba737714c068b"
-      },
-      {
-        "path": "server/api/v1/analytics/type.d.ts",
-        "sha256": "95653d8cb375992a3448b4647eee93acdc4bf313a0f7098ceacbe98d04734876"
-      },
-      {
-        "path": "server/api/v1/analytics/users/[userId]/stats.get.ts",
-        "sha256": "8ebd6e10e5a7a9da3d81b624454247dcff2f3e1bcfeda212c1e46964d923889e"
-      },
-      {
-        "path": "server/api/v1/auth/check-verification.post.ts",
-        "sha256": "ef33921dc3a98fab1e583aa65ea48d6c015b04c047b2cc4aedea8b89f60fcfcb"
-      },
-      {
-        "path": "server/api/v1/auth/get-verification.post.ts",
-        "sha256": "d24012cbb43af58f166edd55f7dac1e454891bcd3be9a9a73bb981627d3702d4"
-      },
-      {
-        "path": "server/api/v1/auth/login.post.ts",
-        "sha256": "87916d650183909d4e44d3ccc4ad9080d370786def5e8d230811db9374f79e46"
-      },
-      {
-        "path": "server/api/v1/auth/logout.get.ts",
-        "sha256": "8e881497353e1f914a2edcdafcce84c8808dbd620b69a6dd9485d707df56b5f0"
-      },
-      {
-        "path": "server/api/v1/auth/refresh.get.ts",
-        "sha256": "8ef196bb5085292b40a651f11134dddd67a6f3ccffe4adad09d6fb54ba7c29d1"
-      },
-      {
-        "path": "server/api/v1/auth/register.post.ts",
-        "sha256": "4ed19345c742e4af91215e97b6667e0f1c6bf4b0d4ec7c7cc73a1a8689f36bec"
-      },
-      {
-        "path": "server/api/v1/auth/reset-password.post.ts",
-        "sha256": "ada9da2e889ba52257ab68b5bb9acbd07a0990b445958dd3780ba59fb9ff150f"
-      },
-      {
-        "path": "server/api/v1/auth/type.d.ts",
-        "sha256": "ea0b3919bdc7cf2bcf2762427a61cb2f73c3c40de574f98252b51369ba8f069e"
-      },
-      {
-        "path": "server/api/v1/follow/[userId]/followers.get.ts",
-        "sha256": "3096589a7ac0a22e3c880bf89c7c8275a4458799bf1ca42c5e958aa56e5e21fa"
-      },
-      {
-        "path": "server/api/v1/follow/[userId]/following.get.ts",
-        "sha256": "d6642891e00048fd761f683674956d9a61dbd32a267ffb5cff611aca73330bd5"
-      },
-      {
-        "path": "server/api/v1/follow/[userId]/mutual-follows.get.ts",
-        "sha256": "97ba8c9ed07f2f06c5bf398ce398bede586d45e2da1be0ab937a2e14f176ae21"
-      },
-      {
-        "path": "server/api/v1/follow/action.post.ts",
-        "sha256": "abafd9885e6f0ada78b13c903de9c8c193d0f1a26ec756e7fc51859d5477bac2"
-      },
-      {
-        "path": "server/api/v1/follow/blocked.get.ts",
-        "sha256": "286987f98f9ab4445c58724aee98c93b2262ee4b88ccb9e8660224415b600d04"
-      },
-      {
-        "path": "server/api/v1/follow/type.d.ts",
-        "sha256": "b3b98ddfe46619fef8844fc9e7d9a0840be8fe07eda0668f13d819ee88b7519c"
-      },
-      {
-        "path": "server/api/v1/hashtags/[tag]/tweets.get.ts",
-        "sha256": "8daf66ea3c9c0ac03ae90e6087378cb74655e03af270bf2cc79c0c3af2dedc1c"
-      },
-      {
-        "path": "server/api/v1/hashtags/search.get.ts",
-        "sha256": "7017012015805ec2106994199c1162febe924cfa0c335fee72de1baef67ed520"
-      },
-      {
-        "path": "server/api/v1/hashtags/stats.get.ts",
-        "sha256": "366d7a5278be27b3e44f6adadd5817d09b21deb9de07648b89f4cc2cdbcf8d0b"
-      },
-      {
-        "path": "server/api/v1/hashtags/trending.get.ts",
-        "sha256": "c6c959c3ea4a759848f46953fd4dc768164f459670ce23da9b4b81fa13b3bdc3"
-      },
-      {
-        "path": "server/api/v1/hashtags/type.d.ts",
-        "sha256": "ad9e19eb42c1cbbe0914560487c8fbfba484a5a0f905555a2bea5618872c8e93"
-      },
-      {
-        "path": "server/api/v1/interactions/bookmark.post.ts",
-        "sha256": "952687820ec1266e0dd39a4a0e4598fe736794d02525283cf75917fa83f9ddd8"
-      },
-      {
-        "path": "server/api/v1/interactions/comment.post.ts",
-        "sha256": "d16d68d3a1b2c340f69dded5960386ed03668867909c07f8382b9aa26da3165e"
-      },
-      {
-        "path": "server/api/v1/interactions/comments/[commentId].delete.ts",
-        "sha256": "befde0dc0c66e9d75be0ff8ab90fd9bf3e597952b826590b6469e9774d02d37d"
-      },
-      {
-        "path": "server/api/v1/interactions/like.post.ts",
-        "sha256": "b94d6b485c5c089af5018ed95726ed3e7a0a156b07822f96c3313c59a836ce33"
-      },
-      {
-        "path": "server/api/v1/interactions/type.d.ts",
-        "sha256": "4da7bc0d047b15cb3fd82dd4d4d70f964ba1e7c569c013c51042a5dd606e5668"
-      },
-      {
-        "path": "server/api/v1/notifications/[notificationId].delete.ts",
-        "sha256": "a372932d431fe9a66148f502934d5372066ae078910de309dcf1d60214d4a13e"
-      },
-      {
-        "path": "server/api/v1/notifications/[notificationId].put.ts",
-        "sha256": "7789051cd412ad325d4d9787d9dc921083ec31ca314b238958a241b528b2e6a8"
-      },
-      {
-        "path": "server/api/v1/notifications/[notificationId]/restore.post.ts",
-        "sha256": "fd278a16bb729687d3571a09d043281c719c2b8559b8640b8954a7009f906248"
-      },
-      {
-        "path": "server/api/v1/notifications/batch-send.post.ts",
-        "sha256": "c6eb352ee3b122cfea08b9a4de76771c1da3ec15751868aef7cfbf14d0a508ab"
-      },
-      {
-        "path": "server/api/v1/notifications/list.get.ts",
-        "sha256": "d992c548844ff2dd423914cb02eb7aa8cc128aafbaa28c0a2ddb9c3a48b061a4"
-      },
-      {
-        "path": "server/api/v1/notifications/read-all.put.ts",
-        "sha256": "cb3c4f60d821f1a977d136f568995ce85c3edba63adcf5209bf3cb76ee283e94"
-      },
-      {
-        "path": "server/api/v1/notifications/send.post.ts",
-        "sha256": "142fbe0a7dc6c8d5ec33e6e0fee9f3bbb15bd2942959dfeb6a2206cd2d453369"
-      },
-      {
-        "path": "server/api/v1/notifications/type.d.ts",
-        "sha256": "b19ea7419af3419fc543801e43120f56109f93fa645040ee884b472107e51bb3"
-      },
-      {
-        "path": "server/api/v1/system/config.get.ts",
-        "sha256": "ebfc85229366b7d90569813a7379f39f602d6c692a5b0f1b6728395dd7d4eeb0"
-      },
-      {
-        "path": "server/api/v1/tweets/[tweetId].delete.ts",
-        "sha256": "632e7c24872561e7554c93e4391a6d79ca318270cab6f54aa5c7e792d9342254"
-      },
-      {
-        "path": "server/api/v1/tweets/[tweetId].get.ts",
-        "sha256": "375c87b16b6b38c9a7d4acdf51d051238e83807eed8d5082b1b4dc768677a19c"
-      },
-      {
-        "path": "server/api/v1/tweets/[tweetId]/comments.get.ts",
-        "sha256": "5e3448450ac47fc8767ab71766afa79f905d273f676bca9825fa12055ffbc850"
-      },
-      {
-        "path": "server/api/v1/tweets/[tweetId]/likes.get.ts",
-        "sha256": "5d43501cbce73be84ab7a63b5a832dd89da8ef092eb2f27a4de6541cffb54587"
-      },
-      {
-        "path": "server/api/v1/tweets/[tweetId]/replies.get.ts",
-        "sha256": "d196069b561e4900704b0769d5b9239132d1cc01dbc55e0feb0e5d054b4a9391"
-      },
-      {
-        "path": "server/api/v1/tweets/[tweetId]/retweets.get.ts",
-        "sha256": "3e4435bd412bb8de09823efb9c320dfa0a7b1d65d24af018e8e99a1c987fd2df"
-      },
-      {
-        "path": "server/api/v1/tweets/list.get.ts",
-        "sha256": "5cd5df2f2f80f34de443c6b55ae1cd0b1730269e9ab386fc220c2ec01a3a657d"
-      },
-      {
-        "path": "server/api/v1/tweets/media/[tweetId]/[mediaId].delete.ts",
-        "sha256": "068ef3631b4abc33bafddbb2d8f0d7bd3fe07e9f34230d641a7c7c7ccac956fe"
-      },
-      {
-        "path": "server/api/v1/tweets/media/upload.post.ts",
-        "sha256": "29a574643d30de9a237430b01b2220d931643a39140f4347164caa0c00253c3a"
-      },
-      {
-        "path": "server/api/v1/tweets/search.post.ts",
-        "sha256": "fda46a256e25436bf965f058a0975f3ecc1d3fc239b75e0f8e8c44c80eb7e312"
-      },
-      {
-        "path": "server/api/v1/tweets/send-tweets.post.ts",
-        "sha256": "4d6a5a95fcf04dc072abcf4be7248fad2876e87d80aaa482ae03ee4aaf8d6481"
-      },
-      {
-        "path": "server/api/v1/tweets/type.d.ts",
-        "sha256": "87cdd5660260f86b9e299cb7c301da2c467d5369cc682630678c0afee62c94ac"
-      },
-      {
-        "path": "server/api/v1/users/[userId].get.ts",
-        "sha256": "e9316013ef758caaa79b3e663ff9332fb5fa15fd4c4f254a16f35ab4b26e3b8d"
-      },
-      {
-        "path": "server/api/v1/users/[userId]/isfollow.get.ts",
-        "sha256": "3177881e0be1e844d7c58ce0d4a8da01fcfb0fce149d731d1552ddd9e6f6aa35"
-      },
-      {
-        "path": "server/api/v1/users/[userId]/stats.get.ts",
-        "sha256": "296699f4793ec2fb1622e310473a1526c2805d2b91277039ac2d9b8998a86c4e"
-      },
-      {
-        "path": "server/api/v1/users/me.get.ts",
-        "sha256": "8f24e59cb5ee53ddb3a37ac27388ce3f77b3e3fb295e7521359415fed92170a6"
-      },
-      {
-        "path": "server/api/v1/users/me.put.ts",
-        "sha256": "14a44864ad06df1778348b584cfef3c36031bcb6b80ea715d0983c52fdb4634d"
-      },
-      {
-        "path": "server/api/v1/users/me/avatar.post.ts",
-        "sha256": "18dbfd2009ef67920e08136b7795d791d251d1657b6dbd81122f77d870542779"
-      },
-      {
-        "path": "server/api/v1/users/me/email.put.ts",
-        "sha256": "46b57cec1090f596613d7d518899f6584c379731e9a194778446f32d9fd7695b"
-      },
-      {
-        "path": "server/api/v1/users/search.get.ts",
-        "sha256": "fc2612351be212ee5aa64803385671b0f9593ba44ab1fe6baeb87731804f6918"
-      },
-      {
-        "path": "server/api/v1/users/suggestions.get.ts",
-        "sha256": "83a3198c569cf78aa86d1afae8dc4c30686030a042bd37a58ba30da85316e255"
-      },
-      {
-        "path": "server/api/v1/users/type.d.ts",
-        "sha256": "4e2dbaf958baf2d90c250ebb0abb969fbb63df401a17020c334efa15df54addc"
-      },
-      {
         "path": "server/api/v2/[...path].ts",
         "sha256": "7f6d336861605dfcc075f080f6c1c35bef671aa54638e187b50d785e497fb934"
       },
@@ -789,12 +525,40 @@
         "sha256": "2bc391b2228a5bd4d1f184763ebf6789faef18507821a7138dc4d5583538f047"
       },
       {
+        "path": "server/api/v2/auth/oauth/github/callback.get.ts",
+        "sha256": "02d52ad3f93a7893a6f26531154441fd5d8ff1139c40888106bdb207ad26e90c"
+      },
+      {
+        "path": "server/api/v2/auth/oauth/github/login/flows.post.ts",
+        "sha256": "7abd5c6e305e4b8e17668d28c0829f003d1735af0cec470fe3fae3bd90332add"
+      },
+      {
+        "path": "server/api/v2/auth/oauth/github/login/flows/[flow_id]/complete.post.ts",
+        "sha256": "7d05926406713f5d3c9f2f2a789252a02f84e9cb4dba4bf6e176df4e42bc5406"
+      },
+      {
         "path": "server/api/v2/auth/otp.post.ts",
         "sha256": "1ad6eaf3c0b3e961a97bc220a428b29c559b9f56a5ddbc924d8ed94633ec5437"
       },
       {
         "path": "server/api/v2/auth/otp/verification.post.ts",
         "sha256": "d91e7b9bf401962af13fc8445d61a1f934e59f2dcd4edd0f8c8debc8b132cb54"
+      },
+      {
+        "path": "server/api/v2/auth/passkeys/authentication/options.post.ts",
+        "sha256": "60d32e06b05adf21588c34ac19cb6bcdd7101aced7746eb0769c0260f2cedfab"
+      },
+      {
+        "path": "server/api/v2/auth/passkeys/authentication/verification.post.ts",
+        "sha256": "72631b1ba8e2add792e88ae4f604692e446a369b6095d61a9691b558e8d00ff0"
+      },
+      {
+        "path": "server/api/v2/auth/passkeys/registration/options.post.ts",
+        "sha256": "9b6b9b4b63386d95f65d12b2dad27971a10ed8002babf3887fda9b9adb9717fe"
+      },
+      {
+        "path": "server/api/v2/auth/passkeys/registration/verification.post.ts",
+        "sha256": "2ef6ff93b496a117ee5c344396d28701dba350ae7daa0dd200cb5c34835f2ee1"
       },
       {
         "path": "server/api/v2/auth/password-reset.post.ts",
@@ -951,6 +715,10 @@
       {
         "path": "server/api/v2/comments/[id]/likes.post.ts",
         "sha256": "af2f3c340490ec2fee24df830264e28b0de11f34c9c051c8e049db87e4fdc959"
+      },
+      {
+        "path": "server/api/v2/feed/groups.get.ts",
+        "sha256": "1e8af66ece2396f1ad051cb3a826c3d00031fd73ef3bcdde84e47fa6606e4cb1"
       },
       {
         "path": "server/api/v2/groups/[id].delete.ts",
@@ -1529,6 +1297,30 @@
         "sha256": "affdaa8ec9aa07a6f1631f151cbd6f0d4c7ff9e6828513e5def67d0d0f92e33d"
       },
       {
+        "path": "server/api/v2/users/me/oauth/github.delete.ts",
+        "sha256": "6407f2c65816d2605ac096de58ba0eb6bfc3b2ee359faacdf4e2a837a8dc9948"
+      },
+      {
+        "path": "server/api/v2/users/me/oauth/github.get.ts",
+        "sha256": "532e0e98d5c3766f28a348357ef6aec19a8a8618de2e88091629cb7e6034fbff"
+      },
+      {
+        "path": "server/api/v2/users/me/oauth/github/flows.post.ts",
+        "sha256": "f2682cdd485509a5a4fe2a7f416d70538f57c74fb006feb5f779128bb6800149"
+      },
+      {
+        "path": "server/api/v2/users/me/oauth/github/flows/[flow_id]/complete.post.ts",
+        "sha256": "e19ed7d589f11ffd33d7524d6cb1d546a0b1ca2ac51b58e627593b2bbcd9d481"
+      },
+      {
+        "path": "server/api/v2/users/me/passkeys.get.ts",
+        "sha256": "ddd5c7b54c973183bc1f0a8931bb45445d8d39b2d1e6fcc4e8b23e7f2452930b"
+      },
+      {
+        "path": "server/api/v2/users/me/passkeys/[credential_id].delete.ts",
+        "sha256": "f9bd20e9a9623c38e504d08eea06e3001d8cf22a10674ea1578456d62b2b117c"
+      },
+      {
         "path": "server/api/v2/users/me/pinned-post.delete.ts",
         "sha256": "c4937c665d60b00795645444a810cb08bf78babdc9eaf92c66ad0912977397cc"
       },
@@ -1589,12 +1381,80 @@
         "sha256": "9335ded9fb0293c43e44976d36be79b266851e7082f64939666f95e480c7bd3a"
       },
       {
-        "path": "server/handlers/unread-delivery.ts",
-        "sha256": "b5b47582a3d66e79cb4d4a6c1a964fc5b7678448e8c50a4a405dc5c052500f07"
+        "path": "server/handlers/b31/account-export-download.get.ts",
+        "sha256": "81537842109af5db714caadb1cea711f45f9ec1dce3324208bd023583ffceed5"
       },
       {
-        "path": "server/handlers/unread-summary.get.ts",
-        "sha256": "ec61858fc72297b4ad9623c8c0a6f8ccf0777dbe3fbbb3a31834317fb37084f5"
+        "path": "server/handlers/b31/account-export.get.ts",
+        "sha256": "e1287935e6e8ac856ccd655269e7bea47b72f0e34a2e308d147eee246ad0a273"
+      },
+      {
+        "path": "server/handlers/b31/account-exports.post.ts",
+        "sha256": "49e576483878e01fda0861aa6e5d68e6e5b22adbb36ac9a0d5cf32688411031d"
+      },
+      {
+        "path": "server/handlers/b31/list-member.delete.ts",
+        "sha256": "b79203f593e6293b3dc3d2e5dc95da047a88a16574d96cc82dce1664f3e5823b"
+      },
+      {
+        "path": "server/handlers/b31/list-member.post.ts",
+        "sha256": "28a2ae1781dcd65a569f3f8b5b9edcdcf785de28303996bda86c62fa2dffc68e"
+      },
+      {
+        "path": "server/handlers/b31/list-timeline.get.ts",
+        "sha256": "14a890e5c3258469b899efa1b97b65b09a704d248db6d0ddbeee689b00071c2f"
+      },
+      {
+        "path": "server/handlers/b31/list.delete.ts",
+        "sha256": "43b13bf26817ef758b1690e6e1fdfdb879104e1aadf09d136d230a17371ba785"
+      },
+      {
+        "path": "server/handlers/b31/list.get.ts",
+        "sha256": "712381be599cf5068dc696277c58670dcd87935e1c6d08de1ab7845ff43e7616"
+      },
+      {
+        "path": "server/handlers/b31/list.patch.ts",
+        "sha256": "8104edb114d90ad3d12c4a83304a0665d63e36d52495b0258392ce83c61d1596"
+      },
+      {
+        "path": "server/handlers/b31/lists.get.ts",
+        "sha256": "a564955f67ba37921322647a56d3bd8ab346f9bba28edcbd44365d9dc5783e99"
+      },
+      {
+        "path": "server/handlers/b31/lists.post.ts",
+        "sha256": "f53eab47a90af2db39bf9bfd4094499d6706aa1864b6f62f44d6a428f23143e6"
+      },
+      {
+        "path": "server/handlers/b31/notification-preferences.get.ts",
+        "sha256": "7e0233c41b6c91242d6c27e4e60a331fbe2ae61b285ac238dcc0a549e25f1fdb"
+      },
+      {
+        "path": "server/handlers/b31/notification-preferences.patch.ts",
+        "sha256": "90fd7af1744a9ebbe90639b30ba18832ba7fc9313cdda7bb91d311b2dded95ab"
+      },
+      {
+        "path": "server/handlers/b31/post-thread.get.ts",
+        "sha256": "f9de9b28dea9912b96f5b5b3c59209f33884956ec7f9c3b15712d35cf3b623c7"
+      },
+      {
+        "path": "server/handlers/b31/posts-threads.post.ts",
+        "sha256": "0d93f36903f672fe4ed3b78a40c3bb7f9162c4bfc7a96386e6b32aa43f62128a"
+      },
+      {
+        "path": "server/handlers/b31/push-subscription.delete.ts",
+        "sha256": "aa6c44d7fd9a3d8a28ba4af34b3c2209e6719996e210a340738cbe89f2e2ef83"
+      },
+      {
+        "path": "server/handlers/b31/push-subscriptions.get.ts",
+        "sha256": "30e33d10b3a5a388d38888cad8e4f060953884db86ba7ec6d10ac916d31616b3"
+      },
+      {
+        "path": "server/handlers/b31/push-subscriptions.post.ts",
+        "sha256": "d1125ef7092cfccfd0f30953a26757505d0f9defb517130ac49df49106dad6be"
+      },
+      {
+        "path": "server/handlers/b32/og-meta.get.ts",
+        "sha256": "5631bb73ac30bba8e29fc1737ea6ee89a28a2884a4778f347817dd9759e2000a"
       },
       {
         "path": "server/middleware/00-cors.ts",
@@ -1606,7 +1466,7 @@
       },
       {
         "path": "server/middleware/auth.ts",
-        "sha256": "096b02549fca2e9dae5ae4fea629bd695c251e9f8e5aade172ddf5387fd948db"
+        "sha256": "e87f88b6b5a5043e6c3c0d8158de4dacc895078508b53e30f63479ad4b7a024b"
       },
       {
         "path": "server/middleware/rate-limit.ts",
@@ -1626,7 +1486,7 @@
       },
       {
         "path": "server/plugins/02-oracle.ts",
-        "sha256": "05ebf683d3f29ebc50f2239e97fd69738549f12091a490a812ef03bf9ad3ba28"
+        "sha256": "dca8ea1e3ac5ba2180e01c8cc545636f8ed68ea5e6de22805a8a0734e1ee3021"
       },
       {
         "path": "server/plugins/03-log.ts",
@@ -1643,6 +1503,10 @@
       {
         "path": "server/routes/_ws.ts",
         "sha256": "3039c3c1f423260dca5cd4a7c2458f84ea9d39cc52456b5ef41a8ebcff4ce208"
+      },
+      {
+        "path": "server/routes/metrics.get.ts",
+        "sha256": "ef4e4d81377a0836d53d15593c9d6cb63c2dfb6ac013ebbf966141c131d9416a"
       },
       {
         "path": "server/routes/storage/[...segments].get.ts",
@@ -1837,6 +1701,34 @@
         "sha256": "a1ee0fedf8401998c9f7057859cfa981a0bc973575e6e4f9e5df508f44619e21"
       },
       {
+        "path": "server/services/b31/async-exports.ts",
+        "sha256": "0e5fd37e2920add410db9f661dd0c5c0f489c5c6dd907911333ba94c1fe040cf"
+      },
+      {
+        "path": "server/services/b31/errors.ts",
+        "sha256": "bc9ae87591e0489e9604e3c610a05c05aaa16148c5292d2127a5450e21c394c6"
+      },
+      {
+        "path": "server/services/b31/notification-preferences.ts",
+        "sha256": "e98673ed50ea7bcc7584f962dc4915e5a76fc19e558ee1c45bf9bab03ecc9cda"
+      },
+      {
+        "path": "server/services/b31/post-threads.ts",
+        "sha256": "849a2a9449668b63379cbcf62cd48f040840761a0661b360d67f2a32e3c2eb81"
+      },
+      {
+        "path": "server/services/b31/push-subscriptions.ts",
+        "sha256": "3e263f54a39da21335afc5c0329612cda0da9c90bb6a0a8347c312d1b253897c"
+      },
+      {
+        "path": "server/services/b31/user-lists.ts",
+        "sha256": "73b90faa9c588d194a666b618f6f224f621a277afe4447659ba60b4d39ad2aba"
+      },
+      {
+        "path": "server/services/b32/og-etag.ts",
+        "sha256": "811435217d72297f1306571032105417ba5da18a400b55da8e12d19bcdded52a"
+      },
+      {
         "path": "server/services/v2/account-resources.ts",
         "sha256": "5d406b5087d33a275071f8f6ba3b565b448b4e3af5ac4a6432bace1f966ef830"
       },
@@ -1869,8 +1761,20 @@
         "sha256": "4b2e670ef420335413dbef29fa9db2354b1f77a2ed32b9b7c19257db7161ba77"
       },
       {
+        "path": "server/services/v2/github-oauth-provider.ts",
+        "sha256": "2f8b32342d6d373ce96802b8a2c89731f2a9db9674c8bc88a22e10683cc3f718"
+      },
+      {
+        "path": "server/services/v2/github-oauth.ts",
+        "sha256": "d8b847068557cb63888a25d128430e06d5f3522421751e7fc842f46fb02a2027"
+      },
+      {
         "path": "server/services/v2/groups.ts",
         "sha256": "a137f8015a27a18a71ca3ccbaa2ba715b122820d7a70466e22aac354eb2dc586"
+      },
+      {
+        "path": "server/services/v2/link-preview.ts",
+        "sha256": "5ffaa6908e4fb6e9fd30550c93744c42be22c1c079f420e1086c936f970c7a3d"
       },
       {
         "path": "server/services/v2/media.ts",
@@ -1917,6 +1821,14 @@
         "sha256": "57fedafc90fb8d675659decfc656e728b602e2865592b1d74d3047dccaa5bdf5"
       },
       {
+        "path": "server/services/v2/passkey-auth.ts",
+        "sha256": "9d893d5a180bf32b839c566d7460a1f1ec514205297758c8eb0cfb240704f128"
+      },
+      {
+        "path": "server/services/v2/passkey-webauthn.ts",
+        "sha256": "259c615d49177b0f74c98af281aca9bdfb6c516e82950af5c89370d5a83d2b19"
+      },
+      {
         "path": "server/services/v2/post-drafts.ts",
         "sha256": "4638b616d47d7705dd94bbad5132fcadb449e5ba02b82b1a8adab0300c042197"
       },
@@ -1959,18 +1871,6 @@
       {
         "path": "server/services/v2/recommendation-feedback.ts",
         "sha256": "155ebdfa11edea94ffbaa0e52bde8f19f29942487312c87beaa4da58dbdff592"
-      },
-      {
-        "path": "server/services/v2/unread-hints.ts",
-        "sha256": "a30306045a9409f445797e930c3e21b64beaa4e2ba84c307a5a11bf7f23b47ae"
-      },
-      {
-        "path": "server/services/v2/unread-policy.ts",
-        "sha256": "c1d95df1c8cbb0f0f71d8aabb16732a6835a675af2f7116fdacbe50024d03755"
-      },
-      {
-        "path": "server/services/v2/unread-summary.ts",
-        "sha256": "7fa67a7a3f82ca0fdd3b6587be5fa32b7a5c429d4f7ae440a1c85e3e86f7762d"
       },
       {
         "path": "server/services/v2/user-avatar.ts",
@@ -2038,7 +1938,7 @@
       },
       {
         "path": "server/types/v2.d.ts",
-        "sha256": "ebc7108013ee3f93aebaa5aa180fd44edb386110f470cb583c5af947e0ad3d16"
+        "sha256": "310aae24bf092cab34cfc5ac47a6b42d18e16a0afb5e389be0201cd6ac847481"
       },
       {
         "path": "server/utils/ai-model-quota.ts",
@@ -2046,7 +1946,7 @@
       },
       {
         "path": "server/utils/api-cache.ts",
-        "sha256": "5d37f3b226a66a4408e9cd9bc9b443a55fa93455fd9e0956a3d569eb305ec3ea"
+        "sha256": "6a44859ead362a73e7fc729070c4530c3b1519ab1f152e10f379a4448557cd42"
       },
       {
         "path": "server/utils/auth-entry-errors.ts",
@@ -2085,8 +1985,20 @@
         "sha256": "3375e259e095433b8dba4c36b16a71948cf19a6f9545c4e1d91fd7c454cc53e9"
       },
       {
+        "path": "server/utils/b31-draft.ts",
+        "sha256": "a03c10cb5ab593b924344ca58a01cace096b5aee4b2ece010557b5c7348b34cc"
+      },
+      {
+        "path": "server/utils/b32-draft.ts",
+        "sha256": "57b9faf955336979dec4c037c47196bcf1419318a1f428b83fe212f927057501"
+      },
+      {
         "path": "server/utils/bounded-body.ts",
         "sha256": "0c682884c04bb5c91aafbfd66e27b8ee9e90535fd512b3a2ee42b894b510bcf2"
+      },
+      {
+        "path": "server/utils/bounded-json.ts",
+        "sha256": "b2a96fd1a2f8eddb182f8827e3d828aeeded5b85cccbc2f259c912aeb43e5b9e"
       },
       {
         "path": "server/utils/cache-mode.ts",
@@ -2118,7 +2030,7 @@
       },
       {
         "path": "server/utils/logging.ts",
-        "sha256": "cadb3666d45b8f9faf02d167ed90f2951bfa017449c1085dae5311157eee0355"
+        "sha256": "38220957899cd7396f3d884cbd312dfbde17bd9ad2d586c791aa07608645c1b3"
       },
       {
         "path": "server/utils/login-region.ts",
@@ -2127,6 +2039,10 @@
       {
         "path": "server/utils/media/upload-media-check.ts",
         "sha256": "5ad87f1ba445a1bc869d12c79ba8d312e3915dba9b231305c60f87bd9afefe0b"
+      },
+      {
+        "path": "server/utils/observability.ts",
+        "sha256": "bad7c997847079cb9d0b87fc2573fabc10579b3c4da96c671f1d3a662a52034a"
       },
       {
         "path": "server/utils/oracle-query-cache.ts",
@@ -2181,20 +2097,16 @@
         "sha256": "260e40ad13ee75dd0e81fae75a4631cbdfe8e8ef597443fcf334cb04e09ae0d6"
       },
       {
-        "path": "server/utils/unread-redis.ts",
-        "sha256": "4d93f2757273c62e8414c7d680adf5c4a7405b4cb30459e89ba2deda2ee38ede"
+        "path": "server/utils/users/upload-avatar-check.ts",
+        "sha256": "da2be4886e3a5b797e2297391d72c5cfba134e965bf124f34f7f3612bb26196b"
       },
       {
         "path": "server/utils/userSettingsStore.ts",
         "sha256": "92673b4f5640c3326a6f79207beb840fcee7f602a8e41e1b0f6a8e7e6ff24e77"
       },
       {
-        "path": "server/utils/users/upload-avatar-check.ts",
-        "sha256": "da2be4886e3a5b797e2297391d72c5cfba134e965bf124f34f7f3612bb26196b"
-      },
-      {
         "path": "server/utils/v2.ts",
-        "sha256": "84df31a9ab036b1ac0c14ef55ba3edcb3322391fd9d736dbf95dccd0470dcd70"
+        "sha256": "786b70bcc1815ea13b85eabc8d620e56fdd076362b6e7627b376229f2497890d"
       },
       {
         "path": "server/utils/webrtc-signaling.ts",
@@ -2205,92 +2117,80 @@
         "sha256": "95788c537833956384f29e0d4c4b45a38f5c6d69853af84b28a241c282b4d3e1"
       },
       {
-        "path": "server/services/v2/link-preview.ts",
-        "sha256": "5ffaa6908e4fb6e9fd30550c93744c42be22c1c079f420e1086c936f970c7a3d"
+        "path": "server/services/v2/global-search/protocol.ts",
+        "sha256": "eacbe14422c3d5740bb3086e00b28cd9c1ba7c799f24a1a446432d18f5476454"
       },
       {
-        "path": "server/api/v2/feed/groups.get.ts",
-        "sha256": "1e8af66ece2396f1ad051cb3a826c3d00031fd73ef3bcdde84e47fa6606e4cb1"
+        "path": "server/services/v2/global-search/results.ts",
+        "sha256": "f6ca1dc0053b485698ed99cfe665b2027549723df0f0663937743de13b7cf86f"
       },
       {
-        "path": "server/api/v2/auth/passkeys/registration/options.post.ts",
-        "sha256": "9b6b9b4b63386d95f65d12b2dad27971a10ed8002babf3887fda9b9adb9717fe"
+        "path": "server/services/v2/global-search/sources.ts",
+        "sha256": "a1de19c36bef0cfe4992680b2052ea9c9df253576b4f5887ebc4352a265b2e49"
       },
       {
-        "path": "server/api/v2/auth/passkeys/registration/verification.post.ts",
-        "sha256": "2ef6ff93b496a117ee5c344396d28701dba350ae7daa0dd200cb5c34835f2ee1"
+        "path": "server/services/v2/global-search/history.ts",
+        "sha256": "7d02d27e05a380f04b503de497c6fb58a590ec43b6c944a34ef4c75f5fffde65"
       },
       {
-        "path": "server/api/v2/auth/passkeys/authentication/options.post.ts",
-        "sha256": "60d32e06b05adf21588c34ac19cb6bcdd7101aced7746eb0769c0260f2cedfab"
+        "path": "server/services/v2/global-search/trending.ts",
+        "sha256": "0805f2432f037acb070282d93399f22eedfa37290621a2465305d924fc177d5d"
       },
       {
-        "path": "server/api/v2/auth/passkeys/authentication/verification.post.ts",
-        "sha256": "72631b1ba8e2add792e88ae4f604692e446a369b6095d61a9691b558e8d00ff0"
+        "path": "server/handlers/global-search/delete-history.ts",
+        "sha256": "9a6a9cdfc2b77f0f9551971692b6d8c0c1f99e35950daf2c6267abfa612c43ec"
       },
       {
-        "path": "server/api/v2/users/me/passkeys.get.ts",
-        "sha256": "ddd5c7b54c973183bc1f0a8931bb45445d8d39b2d1e6fcc4e8b23e7f2452930b"
+        "path": "server/handlers/global-search/history.ts",
+        "sha256": "9dead3997b0888b4abf1d578fad0f2c0b0190900228298c6f9fd838ebb82df3f"
       },
       {
-        "path": "server/api/v2/users/me/passkeys/[credential_id].delete.ts",
-        "sha256": "f9bd20e9a9623c38e504d08eea06e3001d8cf22a10674ea1578456d62b2b117c"
+        "path": "server/handlers/global-search/search.ts",
+        "sha256": "ccb7cd35fe2a0c6e45ee9fd688ec5b10f8e82e228b5d29c51f871aa14ab00dbf"
       },
       {
-        "path": "server/services/v2/passkey-auth.ts",
-        "sha256": "9d893d5a180bf32b839c566d7460a1f1ec514205297758c8eb0cfb240704f128"
+        "path": "server/handlers/global-search/startup.ts",
+        "sha256": "7218943745959429989084fb0d7da0829039dca565147b5ab7e149357ed6cff5"
       },
       {
-        "path": "server/services/v2/passkey-webauthn.ts",
-        "sha256": "259c615d49177b0f74c98af281aca9bdfb6c516e82950af5c89370d5a83d2b19"
+        "path": "server/handlers/global-search/suggestions.ts",
+        "sha256": "1cb8c9e069a2ca0de73764a7dbc8e54b546cc3f2c9ad67330d58091324e4877d"
       },
       {
-        "path": "server/api/v2/auth/oauth/github/login/flows.post.ts",
-        "sha256": "7abd5c6e305e4b8e17668d28c0829f003d1735af0cec470fe3fae3bd90332add"
+        "path": "server/handlers/global-search/trending.ts",
+        "sha256": "af4b4b3c8e59e6533253fc1d7763341d7300b40e2ba87f1dd1335cb039df9ad2"
       },
       {
-        "path": "server/api/v2/auth/oauth/github/login/flows/[flow_id]/complete.post.ts",
-        "sha256": "7d05926406713f5d3c9f2f2a789252a02f84e9cb4dba4bf6e176df4e42bc5406"
+        "path": "server/services/v2/global-search/http.ts",
+        "sha256": "993514fb4252a237d455ddbc19d42b99cf48e5fcffa10c0014246f155a6ecf58"
       },
       {
-        "path": "server/api/v2/auth/oauth/github/callback.get.ts",
-        "sha256": "02d52ad3f93a7893a6f26531154441fd5d8ff1139c40888106bdb207ad26e90c"
+        "path": "server/utils/global-search-context.ts",
+        "sha256": "8ae9965f3da13933bd125a49a4aeb7944d8d139fd170dbf6908e28ee4c6a8265"
       },
       {
-        "path": "server/api/v2/users/me/oauth/github/flows.post.ts",
-        "sha256": "f2682cdd485509a5a4fe2a7f416d70538f57c74fb006feb5f779128bb6800149"
+        "path": "server/handlers/unread-summary.get.ts",
+        "sha256": "ec61858fc72297b4ad9623c8c0a6f8ccf0777dbe3fbbb3a31834317fb37084f5"
       },
       {
-        "path": "server/api/v2/users/me/oauth/github/flows/[flow_id]/complete.post.ts",
-        "sha256": "e19ed7d589f11ffd33d7524d6cb1d546a0b1ca2ac51b58e627593b2bbcd9d481"
+        "path": "server/services/v2/unread-policy.ts",
+        "sha256": "c1d95df1c8cbb0f0f71d8aabb16732a6835a675af2f7116fdacbe50024d03755"
       },
       {
-        "path": "server/api/v2/users/me/oauth/github.get.ts",
-        "sha256": "532e0e98d5c3766f28a348357ef6aec19a8a8618de2e88091629cb7e6034fbff"
+        "path": "server/services/v2/unread-summary.ts",
+        "sha256": "7fa67a7a3f82ca0fdd3b6587be5fa32b7a5c429d4f7ae440a1c85e3e86f7762d"
       },
       {
-        "path": "server/api/v2/users/me/oauth/github.delete.ts",
-        "sha256": "6407f2c65816d2605ac096de58ba0eb6bfc3b2ee359faacdf4e2a837a8dc9948"
+        "path": "server/handlers/unread-delivery.ts",
+        "sha256": "b5b47582a3d66e79cb4d4a6c1a964fc5b7678448e8c50a4a405dc5c052500f07"
       },
       {
-        "path": "server/services/v2/github-oauth.ts",
-        "sha256": "d8b847068557cb63888a25d128430e06d5f3522421751e7fc842f46fb02a2027"
+        "path": "server/services/v2/unread-hints.ts",
+        "sha256": "a30306045a9409f445797e930c3e21b64beaa4e2ba84c307a5a11bf7f23b47ae"
       },
       {
-        "path": "server/services/v2/github-oauth-provider.ts",
-        "sha256": "2f8b32342d6d373ce96802b8a2c89731f2a9db9674c8bc88a22e10683cc3f718"
-      },
-      {
-        "path": "server/utils/bounded-json.ts",
-        "sha256": "b2a96fd1a2f8eddb182f8827e3d828aeeded5b85cccbc2f259c912aeb43e5b9e"
-      },
-      {
-        "path": "server/routes/metrics.get.ts",
-        "sha256": "ef4e4d81377a0836d53d15593c9d6cb63c2dfb6ac013ebbf966141c131d9416a"
-      },
-      {
-        "path": "server/utils/observability.ts",
-        "sha256": "bad7c997847079cb9d0b87fc2573fabc10579b3c4da96c671f1d3a662a52034a"
+        "path": "server/utils/unread-redis.ts",
+        "sha256": "4d93f2757273c62e8414c7d680adf5c4a7405b4cb30459e89ba2deda2ee38ede"
       }
     ]
   },
@@ -4121,8 +4021,7 @@
         "server/storage/http.ts",
         "server/utils/oracle-query-cache.ts",
         "server/storage/providers/s3.ts",
-        "server/storage/providers/s3-request.ts",
-        "server/api/v1/users/me/avatar.post.ts"
+        "server/storage/providers/s3-request.ts"
       ],
       "operations": [
         "PUT /api/v2/users/me/avatar"
@@ -4149,8 +4048,7 @@
             "server/utils/oracle-query-cache.ts",
             "tests/auth-compatibility.test.mjs",
             "server/storage/providers/s3.ts",
-            "server/storage/providers/s3-request.ts",
-            "server/api/v1/users/me/avatar.post.ts"
+            "server/storage/providers/s3-request.ts"
           ],
           "evidence": []
         },
@@ -20813,470 +20711,6 @@
       "reason": ""
     },
     {
-      "id": "SOURCE-server-api-v1-account-sessions-[id].delete.ts",
-      "source": "server/api/v1/account/sessions/[id].delete.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-account-sessions-index.get.ts",
-      "source": "server/api/v1/account/sessions/index.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-account-sessions-others.delete.ts",
-      "source": "server/api/v1/account/sessions/others.delete.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-account-settings-index.get.ts",
-      "source": "server/api/v1/account/settings/index.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-account-settings-index.put.ts",
-      "source": "server/api/v1/account/settings/index.put.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-account-statements-[id].put.ts",
-      "source": "server/api/v1/account/statements/[id].put.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-account-statements-[id]-appeal.post.ts",
-      "source": "server/api/v1/account/statements/[id]/appeal.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-account-statements-index.get.ts",
-      "source": "server/api/v1/account/statements/index.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-analytics-tweets-[tweetId]-stats.get.ts",
-      "source": "server/api/v1/analytics/tweets/[tweetId]/stats.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-analytics-type.d.ts",
-      "source": "server/api/v1/analytics/type.d.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-analytics-users-[userId]-stats.get.ts",
-      "source": "server/api/v1/analytics/users/[userId]/stats.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-auth-check-verification.post.ts",
-      "source": "server/api/v1/auth/check-verification.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-auth-get-verification.post.ts",
-      "source": "server/api/v1/auth/get-verification.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-auth-login.post.ts",
-      "source": "server/api/v1/auth/login.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-auth-logout.get.ts",
-      "source": "server/api/v1/auth/logout.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-auth-refresh.get.ts",
-      "source": "server/api/v1/auth/refresh.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-auth-register.post.ts",
-      "source": "server/api/v1/auth/register.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-auth-reset-password.post.ts",
-      "source": "server/api/v1/auth/reset-password.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-auth-type.d.ts",
-      "source": "server/api/v1/auth/type.d.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-follow-[userId]-followers.get.ts",
-      "source": "server/api/v1/follow/[userId]/followers.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-follow-[userId]-following.get.ts",
-      "source": "server/api/v1/follow/[userId]/following.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-follow-[userId]-mutual-follows.get.ts",
-      "source": "server/api/v1/follow/[userId]/mutual-follows.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-follow-action.post.ts",
-      "source": "server/api/v1/follow/action.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-follow-blocked.get.ts",
-      "source": "server/api/v1/follow/blocked.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-follow-type.d.ts",
-      "source": "server/api/v1/follow/type.d.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-hashtags-[tag]-tweets.get.ts",
-      "source": "server/api/v1/hashtags/[tag]/tweets.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-hashtags-search.get.ts",
-      "source": "server/api/v1/hashtags/search.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-hashtags-stats.get.ts",
-      "source": "server/api/v1/hashtags/stats.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-hashtags-trending.get.ts",
-      "source": "server/api/v1/hashtags/trending.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-hashtags-type.d.ts",
-      "source": "server/api/v1/hashtags/type.d.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-interactions-bookmark.post.ts",
-      "source": "server/api/v1/interactions/bookmark.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-interactions-comment.post.ts",
-      "source": "server/api/v1/interactions/comment.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-interactions-comments-[commentId].delete.ts",
-      "source": "server/api/v1/interactions/comments/[commentId].delete.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-interactions-like.post.ts",
-      "source": "server/api/v1/interactions/like.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-interactions-type.d.ts",
-      "source": "server/api/v1/interactions/type.d.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-notifications-[notificationId].delete.ts",
-      "source": "server/api/v1/notifications/[notificationId].delete.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-notifications-[notificationId].put.ts",
-      "source": "server/api/v1/notifications/[notificationId].put.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-notifications-[notificationId]-restore.post.ts",
-      "source": "server/api/v1/notifications/[notificationId]/restore.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-notifications-batch-send.post.ts",
-      "source": "server/api/v1/notifications/batch-send.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-notifications-list.get.ts",
-      "source": "server/api/v1/notifications/list.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-notifications-read-all.put.ts",
-      "source": "server/api/v1/notifications/read-all.put.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-notifications-send.post.ts",
-      "source": "server/api/v1/notifications/send.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-notifications-type.d.ts",
-      "source": "server/api/v1/notifications/type.d.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-system-config.get.ts",
-      "source": "server/api/v1/system/config.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-tweets-[tweetId].delete.ts",
-      "source": "server/api/v1/tweets/[tweetId].delete.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-tweets-[tweetId].get.ts",
-      "source": "server/api/v1/tweets/[tweetId].get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-tweets-[tweetId]-comments.get.ts",
-      "source": "server/api/v1/tweets/[tweetId]/comments.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-tweets-[tweetId]-likes.get.ts",
-      "source": "server/api/v1/tweets/[tweetId]/likes.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-tweets-[tweetId]-replies.get.ts",
-      "source": "server/api/v1/tweets/[tweetId]/replies.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-tweets-[tweetId]-retweets.get.ts",
-      "source": "server/api/v1/tweets/[tweetId]/retweets.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-tweets-list.get.ts",
-      "source": "server/api/v1/tweets/list.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-tweets-media-[tweetId]-[mediaId].delete.ts",
-      "source": "server/api/v1/tweets/media/[tweetId]/[mediaId].delete.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-tweets-media-upload.post.ts",
-      "source": "server/api/v1/tweets/media/upload.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-tweets-search.post.ts",
-      "source": "server/api/v1/tweets/search.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-tweets-send-tweets.post.ts",
-      "source": "server/api/v1/tweets/send-tweets.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-tweets-type.d.ts",
-      "source": "server/api/v1/tweets/type.d.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-users-[userId].get.ts",
-      "source": "server/api/v1/users/[userId].get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-users-[userId]-isfollow.get.ts",
-      "source": "server/api/v1/users/[userId]/isfollow.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-users-[userId]-stats.get.ts",
-      "source": "server/api/v1/users/[userId]/stats.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-users-me.get.ts",
-      "source": "server/api/v1/users/me.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-users-me.put.ts",
-      "source": "server/api/v1/users/me.put.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-users-me-avatar.post.ts",
-      "source": "server/api/v1/users/me/avatar.post.ts",
-      "disposition": "alias",
-      "featureIds": [
-        "API-put_users_me_avatar"
-      ],
-      "reason": "Optional Nuxt V1 adapter uses the shared avatar transaction with the legacy request field priority and response envelope."
-    },
-    {
-      "id": "SOURCE-server-api-v1-users-me-email.put.ts",
-      "source": "server/api/v1/users/me/email.put.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-users-search.get.ts",
-      "source": "server/api/v1/users/search.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-users-suggestions.get.ts",
-      "source": "server/api/v1/users/suggestions.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-api-v1-users-type.d.ts",
-      "source": "server/api/v1/users/type.d.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
       "id": "SOURCE-server-api-v2-[...path].ts",
       "source": "server/api/v2/[...path].ts",
       "disposition": "unreviewed",
@@ -21328,20 +20762,6 @@
       "reason": ""
     },
     {
-      "id": "SOURCE-server-handlers-unread-delivery.ts",
-      "source": "server/handlers/unread-delivery.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "Draft delivery on the authenticated user channel. Broker delivery and cross-instance recipient isolation await runtime acceptance."
-    },
-    {
-      "id": "SOURCE-server-handlers-unread-summary.get.ts",
-      "source": "server/handlers/unread-summary.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "B1.2 build-gated HTTP handler validates GET input and returns a private, no-store snapshot. Handler fixtures use substituted auth and database boundaries."
-    },
-    {
       "id": "SOURCE-server-middleware-00-cors.ts",
       "source": "server/middleware/00-cors.ts",
       "disposition": "unreviewed",
@@ -21353,7 +20773,7 @@
       "source": "server/middleware/auth.ts",
       "disposition": "unreviewed",
       "featureIds": [],
-      "reason": "B1.2 gated GET retains 401 for confirmed inactive sessions and reports 503 for session store failures. The middleware fixture covers a failing close after both touch outcomes."
+      "reason": ""
     },
     {
       "id": "SOURCE-server-middleware-rate-limit.ts",
@@ -21504,27 +20924,6 @@
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
-    },
-    {
-      "id": "SOURCE-server-services-v2-unread-hints.ts",
-      "source": "server/services/v2/unread-hints.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "Post-commit invalidation hints for the draft unread summary. Partial commits and delivery failures await cross-backend acceptance."
-    },
-    {
-      "id": "SOURCE-server-services-v2-unread-policy.ts",
-      "source": "server/services/v2/unread-policy.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "B1.2 reads the live moderator list per request and rejects grants outside the platform allowlist. Cross-instance policy delivery and revocation await deployment evidence."
-    },
-    {
-      "id": "SOURCE-server-services-v2-unread-summary.ts",
-      "source": "server/services/v2/unread-summary.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "B1.2 reads viewer eligibility and six counts in one Oracle statement and compares invite expiry at database wall-clock precision. Oracle and cross-backend acceptance are pending."
     },
     {
       "id": "SOURCE-server-services-v2-users.ts",
@@ -21761,13 +21160,6 @@
       "reason": ""
     },
     {
-      "id": "SOURCE-server-utils-unread-redis.ts",
-      "source": "server/utils/unread-redis.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "Draft unread delivery and cache use a per-command Redis timeout. Shared-client and multi-instance behavior await runtime acceptance."
-    },
-    {
       "id": "SOURCE-server-utils-userSettingsStore.ts",
       "source": "server/utils/userSettingsStore.ts",
       "disposition": "unreviewed",
@@ -21819,6 +21211,335 @@
         "NOTIFICATION-WEBSOCKET"
       ],
       "reason": "Connection-owned remote subscription foundation with explicit generation/cancellation, bounded acknowledgments and transparent failure handling. Isolated tests only; production _ws.ts and wsSession integration remain pending."
+    },
+    {
+      "id": "SOURCE-server-utils-b31-draft.ts",
+      "source": "server/utils/b31-draft.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-b31-push-subscriptions.ts",
+      "source": "server/services/b31/push-subscriptions.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-b31-notification-preferences.ts",
+      "source": "server/services/b31/notification-preferences.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-push-subscriptions.get.ts",
+      "source": "server/handlers/b31/push-subscriptions.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-push-subscriptions.post.ts",
+      "source": "server/handlers/b31/push-subscriptions.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-push-subscription.delete.ts",
+      "source": "server/handlers/b31/push-subscription.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-notification-preferences.get.ts",
+      "source": "server/handlers/b31/notification-preferences.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-notification-preferences.patch.ts",
+      "source": "server/handlers/b31/notification-preferences.patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-b31-errors.ts",
+      "source": "server/services/b31/errors.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-b31-post-threads.ts",
+      "source": "server/services/b31/post-threads.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-b31-user-lists.ts",
+      "source": "server/services/b31/user-lists.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-b31-async-exports.ts",
+      "source": "server/services/b31/async-exports.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-posts-threads.post.ts",
+      "source": "server/handlers/b31/posts-threads.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-post-thread.get.ts",
+      "source": "server/handlers/b31/post-thread.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-lists.get.ts",
+      "source": "server/handlers/b31/lists.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-lists.post.ts",
+      "source": "server/handlers/b31/lists.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-list.get.ts",
+      "source": "server/handlers/b31/list.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-list.patch.ts",
+      "source": "server/handlers/b31/list.patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-list.delete.ts",
+      "source": "server/handlers/b31/list.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-list-member.post.ts",
+      "source": "server/handlers/b31/list-member.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-list-member.delete.ts",
+      "source": "server/handlers/b31/list-member.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-list-timeline.get.ts",
+      "source": "server/handlers/b31/list-timeline.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-account-exports.post.ts",
+      "source": "server/handlers/b31/account-exports.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-account-export.get.ts",
+      "source": "server/handlers/b31/account-export.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-account-export-download.get.ts",
+      "source": "server/handlers/b31/account-export-download.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-utils-b32-draft.ts",
+      "source": "server/utils/b32-draft.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-b32-og-etag.ts",
+      "source": "server/services/b32/og-etag.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b32-og-meta.get.ts",
+      "source": "server/handlers/b32/og-meta.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-global-search-protocol.ts",
+      "source": "server/services/v2/global-search/protocol.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 candidate query and cursor protocol. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-services-v2-global-search-results.ts",
+      "source": "server/services/v2/global-search/results.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 candidate ranking and result assembly. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-services-v2-global-search-sources.ts",
+      "source": "server/services/v2/global-search/sources.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 candidate Oracle visibility queries. Database and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-services-v2-global-search-history.ts",
+      "source": "server/services/v2/global-search/history.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 candidate owner-scoped history and catalog readiness. Database and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-services-v2-global-search-trending.ts",
+      "source": "server/services/v2/global-search/trending.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 candidate shared popularity events and visibility rechecks. Redis and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-global-search-delete-history.ts",
+      "source": "server/handlers/global-search/delete-history.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 opt-in delete-history entry. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-global-search-history.ts",
+      "source": "server/handlers/global-search/history.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 opt-in history entry. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-global-search-search.ts",
+      "source": "server/handlers/global-search/search.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 opt-in search entry. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-global-search-startup.ts",
+      "source": "server/handlers/global-search/startup.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 opt-in startup entry. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-global-search-suggestions.ts",
+      "source": "server/handlers/global-search/suggestions.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 opt-in suggestions entry. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-global-search-trending.ts",
+      "source": "server/handlers/global-search/trending.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 opt-in trending entry. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-services-v2-global-search-http.ts",
+      "source": "server/services/v2/global-search/http.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 candidate HTTP orchestration, cursor ownership and side effects. Cross-backend acceptance is pending."
+    },
+    {
+      "id": "SOURCE-server-utils-global-search-context.ts",
+      "source": "server/utils/global-search-context.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 per-request capability for the opt-in search routes. HTTP acceptance is pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-unread-summary.get.ts",
+      "source": "server/handlers/unread-summary.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.2 build-gated HTTP handler validates GET input and returns a private, no-store snapshot. Handler fixtures use substituted auth and database boundaries."
+    },
+    {
+      "id": "SOURCE-server-services-v2-unread-policy.ts",
+      "source": "server/services/v2/unread-policy.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.2 reads the live moderator list per request and rejects grants outside the platform allowlist. Cross-instance policy delivery and revocation await deployment evidence."
+    },
+    {
+      "id": "SOURCE-server-services-v2-unread-summary.ts",
+      "source": "server/services/v2/unread-summary.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.2 reads viewer eligibility and six counts in one Oracle statement and compares invite expiry at database wall-clock precision. Oracle and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-unread-delivery.ts",
+      "source": "server/handlers/unread-delivery.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft delivery on the authenticated user channel. Broker delivery and cross-instance recipient isolation await runtime acceptance."
+    },
+    {
+      "id": "SOURCE-server-services-v2-unread-hints.ts",
+      "source": "server/services/v2/unread-hints.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Post-commit invalidation hints for the draft unread summary. Partial commits and delivery failures await cross-backend acceptance."
+    },
+    {
+      "id": "SOURCE-server-utils-unread-redis.ts",
+      "source": "server/utils/unread-redis.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft unread delivery and cache use a per-command Redis timeout. Shared-client and multi-instance behavior await runtime acceptance."
     }
   ],
   "sharedFiles": [

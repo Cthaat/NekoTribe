@@ -67,6 +67,8 @@ import { describeAiMedia, updateImageAltText, validImageAltText } from '@/api/v2
 import { usePreferenceStore } from '@/stores/user';
 import { isPrivateMediaContent } from '@/utils/private-media';
 import { authQueueFor } from '@/services/auth-request-queue';
+import B13UploadProgressCard from '@/components/b13/B13UploadProgressCard.vue';
+import { useB13MediaUpload } from '@/composables/useB13MediaUpload';
 
 interface MediaDraft {
   id: string;
@@ -185,6 +187,7 @@ const writingDraft = ref('');
 let writingRevision = -1;
 let assistantApplied = false;
 const preferences = usePreferenceStore();
+const b13Upload = useB13MediaUpload();
 const app = useNuxtApp();
 const auth = authQueueFor(app);
 const draftRevision = auth.revision;
@@ -641,7 +644,15 @@ async function uploadMediaDraft(draft: MediaDraft, accessScope: 'public' | 'post
     if (accessScope === 'post') body.append('access_scope', 'post');
     if (alt) body.append('alt_text', alt);
     if (draft.description.trim()) body.append('description', draft.description.trim());
-    const asset = await v2UploadMedia(body, signal);
+    const asset = b13Upload.isEnabled.value
+      ? await b13Upload.uploadMediaFile({
+          file: draft.file,
+          accessScope,
+          altText: alt || undefined,
+          description: draft.description.trim() || undefined,
+          signal
+        })
+      : await v2UploadMedia(body, signal);
     signal.throwIfAborted();
     if (scope !== mediaScope) throw new Error('Media draft changed');
     if (!Number.isSafeInteger(asset.media_id) || asset.media_id < 1 ||
@@ -828,6 +839,13 @@ watch([() => props.replyTo?.id, () => props.quoteTo?.id], () => {
   if (savedDraftId.value !== null) reset();
 }, { flush: 'sync' });
 
+function cancelMediaUpload(): void {
+  mediaUpload?.abort();
+  mediaUpload = null;
+  preparingMedia.value = false;
+  b13Upload.resetProgress();
+}
+
 function clearScope(): void {
   mediaScope++;
   mediaUpload?.abort();
@@ -843,6 +861,7 @@ function clearScope(): void {
     URL.revokeObjectURL(draft.previewUrl);
   });
   mediaDrafts.value = [];
+  b13Upload.resetProgress();
 }
 
 onMounted(() => {
@@ -1044,6 +1063,14 @@ defineExpose({
           </div>
         </div>
       </div>
+
+      <B13UploadProgressCard
+        v-if="b13Upload.isEnabled.value && b13Upload.activeProgress.value && (preparingMedia || b13Upload.activeProgress.value.stage === 'failed')"
+        :progress="b13Upload.activeProgress.value"
+        :can-cancel="preparingMedia || b13Upload.activeProgress.value.stage === 'failed'"
+        @cancel="cancelMediaUpload()"
+        @retry="void handleSubmit()"
+      />
 
       <Dialog :open="!!visionSuggestion" @update:open="open => { if (!open) visionSuggestion = null; }">
         <DialogContent v-if="visionSuggestion">
