@@ -2178,7 +2178,7 @@
       },
       {
         "path": "server/services/v2/unread-summary.ts",
-        "sha256": "7fa67a7a3f82ca0fdd3b6587be5fa32b7a5c429d4f7ae440a1c85e3e86f7762d"
+        "sha256": "50ec9e6350fae95ddcbdc1afee7662de5f2971520a91e29e5a32633cac111dae"
       },
       {
         "path": "server/handlers/unread-delivery.ts",
@@ -2191,6 +2191,10 @@
       {
         "path": "server/utils/unread-redis.ts",
         "sha256": "4d93f2757273c62e8414c7d680adf5c4a7405b4cb30459e89ba2deda2ee38ede"
+      },
+      {
+        "path": "server/services/v2/unread-cache.ts",
+        "sha256": "da0d409a2d5077163d724640ff05ff879d9ce25bf4024e380d8773810383b97d"
       }
     ]
   },
@@ -21540,6 +21544,13 @@
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": "Draft unread delivery and cache use a per-command Redis timeout. Shared-client and multi-instance behavior await runtime acceptance."
+    },
+    {
+      "id": "SOURCE-server-services-v2-unread-cache.ts",
+      "source": "server/services/v2/unread-cache.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Opt-in cache keeps the verified sample time only after reading current Oracle counts and eligibility. Redis timeouts, view identity and cross-instance expiry await runtime acceptance."
     }
   ],
   "sharedFiles": [
