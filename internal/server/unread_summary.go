@@ -62,12 +62,17 @@ SELECT i.notifications, i.mentions,
  TO_CHAR(SYS_EXTRACT_UTC(v.sampled),'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"')
 FROM viewer v CROSS JOIN inbox i`
 
-func (s OracleSessions) readUnreadSummary(ctx context.Context, viewer int64, accounts string) (unreadSummary, error) {
+func unreadAdminJSON(accounts string) (string, error) {
 	admins := make([]string, 0)
 	for account := range conversationPolicy("", accounts).Accounts {
 		admins = append(admins, account)
 	}
 	encoded, err := json.Marshal(admins)
+	return string(encoded), err
+}
+
+func (s OracleSessions) readUnreadSummary(ctx context.Context, viewer int64, accounts string) (unreadSummary, error) {
+	encoded, err := unreadAdminJSON(accounts)
 	if err != nil {
 		return unreadSummary{}, err
 	}
