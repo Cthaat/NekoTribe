@@ -1,5 +1,6 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 import { fileURLToPath } from 'node:url';
+import { searchDraftRoutes } from './config/search-draft';
 import tailwindcss from '@tailwindcss/vite';
 import publicTermsCatalog from './specifications/requirements/ai-public-terms-catalog.json';
 import { b31NitroHandlers } from './server/utils/b31-draft';
@@ -153,8 +154,18 @@ export default defineNuxtConfig({
   nitro: {
     ...((handlers => (handlers.length ? { handlers } : {}))([
       ...b31NitroHandlers(import.meta.url),
-      ...b32OgNitroHandlers(import.meta.url)
+      ...b32OgNitroHandlers(import.meta.url),
+      ...(process.env.NEKO_NUXT_SEARCH_DRAFT === '1'
+        ? searchDraftRoutes.map(({ route, method, entry }) => ({
+            route,
+            method,
+            handler: fileURLToPath(new URL('./server/handlers/global-search/' + entry + '.ts', import.meta.url))
+          }))
+        : [])
     ])),
+    ...(process.env.NEKO_NUXT_SEARCH_DRAFT === '1' && {
+      plugins: [fileURLToPath(new URL('./server/handlers/global-search/startup.ts', import.meta.url))]
+    }),
     debug: false,
     typescript: {
       tsConfig: { compilerOptions: { allowImportingTsExtensions: true } }
