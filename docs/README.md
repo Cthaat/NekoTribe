@@ -81,7 +81,7 @@
 | `docs/audits/2026-09-10-t11-null-schema-repair.json` | `tests/contracts/null-schemas.test.mjs:11` | OpenAPI 空 schema 修复测试直接读取。 |
 | `docs/ai-writing-development.md`<br>`docs/deployment.md`<br>`docs/startup-safety.md`<br>`docs/architecture/shared-api.md`<br>`docs/architecture/schema-migrations.md` | `.env.example:56`、`../README.md` 及跨工作区文档链接 | 公开引用路径，保持路径稳定。 |
 | `data/neko_tribe-oracle-v2.sql`<br>`data/nekotribe-schema-only.sql` | `docker-compose.yml`、`docker-compose.local.yml`、`scripts/docker-init-db.sh`、`scripts/init-db.mjs`、`scripts/package-nuxt.mjs`、`tests/helpers/schema-fixture.mjs`、`tests/schema-migrations.test.mjs`、`tests/startup-safety.test.mjs` | **实际 Oracle 数据库基线位于 `data/`**（而非 `doc/neko_tribe-oracle-v2.sql`）。 |
-| `config/versions/{Neko,oracle-server,shadcn-web}.json` | `app/pages/about.vue:15-17`、`server/api/v1/system/config.get.ts:11` | 前端「关于」页面静态导入（已同步至 `v2.0.0` 发布基线，保留原路径与字段结构）。 |
+| `config/versions/{Neko,oracle-server,shadcn-web}.json` | `app/pages/about.vue:15-17` | 前端「关于」页面静态导入（已同步至 `v2.0.0` 发布基线，保留原路径与字段结构）。 |
 
 ---
 
