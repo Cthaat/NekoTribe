@@ -65,6 +65,7 @@ import {
   normalizeAvatarUrl
 } from '@/utils/assets';
 import { isPrivateMediaContent } from '@/utils/private-media';
+import { isValidMediaBlurHash, parseMediaVariants } from '@/utils/b13-media-multipart';
 
 export {
   v2DeleteComment,
@@ -124,6 +125,24 @@ export function mapMediaToPostMedia(
   media: V2MediaAsset
 ): PostMediaVM {
   const privateContent = isPrivateMediaContent(media.media_id, media.public_url);
+  const parsedVariants = !privateContent
+    ? parseMediaVariants(media.variants, {
+        thumbnailUrl: media.thumbnail_url,
+        publicUrl: media.public_url,
+        isPrivate: false
+      })
+    : null;
+  const normalizedVariants = parsedVariants
+    ? {
+        thumb: normalizePublicMediaUrl(parsedVariants.thumb),
+        medium: normalizePublicMediaUrl(parsedVariants.medium),
+        original: normalizePublicMediaUrl(parsedVariants.original)
+      }
+    : undefined;
+  const validBlurHash = !privateContent && isValidMediaBlurHash(media.blurhash)
+    ? media.blurhash
+    : undefined;
+
   return {
     id: media.media_id,
     type: mediaTypeOf(media),
@@ -134,7 +153,9 @@ export function mapMediaToPostMedia(
     altText: media.alt_text,
     description: media.description,
     fileName: media.file_name || undefined,
-    ...(privateContent ? { privateFileName: media.file_name || '' } : {})
+    ...(privateContent ? { privateFileName: media.file_name || '' } : {}),
+    ...(validBlurHash ? { blurhash: validBlurHash } : {}),
+    ...(normalizedVariants ? { variants: normalizedVariants } : {})
   };
 }
 
