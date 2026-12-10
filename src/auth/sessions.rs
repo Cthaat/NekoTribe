@@ -25,6 +25,10 @@ pub struct SessionStoreError;
 pub type StoreFuture<'a, T> =
     Pin<Box<dyn Future<Output = Result<T, SessionStoreError>> + Send + 'a>>;
 pub trait SessionRepository: Send + Sync {
+    fn unread_summary(&self, _viewer: u64, _accounts: String) -> StoreFuture<'_, Option<serde_json::Value>> {
+        Box::pin(async { Err(SessionStoreError) })
+    }
+
     fn github_oauth(
         &self,
         _operation: crate::auth::github_oauth::Operation,
@@ -1193,6 +1197,7 @@ pub fn build_native_router_with_realtime_and_publisher(
         .merge(crate::auth::passkey::router())
         .merge(crate::posts::poll_http::router())
         .merge(crate::posts::draft_http::router())
+        .merge(crate::unread_summary::router())
         .merge(crate::users::profile_pin::router())
         .merge(crate::b31::router())
         .route("/api/v2/links/preview", get(crate::link_preview::route))

@@ -49,6 +49,7 @@ pub mod notification_events;
 pub mod notification_source;
 pub mod notification_websocket;
 pub mod notifications;
+mod unread_summary;
 mod observability;
 pub mod proxy;
 pub mod recommendation_feedback;

@@ -904,6 +904,10 @@ impl<E: SessionExecutor> OracleSessions<E> {
     }
 }
 impl<E: SessionExecutor> SessionRepository for OracleSessions<E> {
+    fn unread_summary(&self, viewer: u64, accounts: String) -> StoreFuture<'_, Option<serde_json::Value>> {
+        Box::pin(crate::unread_summary::snapshot(&self.executor, viewer, accounts))
+    }
+
     fn github_oauth(
         &self,
         operation: crate::auth::github_oauth::Operation,
