@@ -86,6 +86,10 @@ func LoadConfig(lookup func(string) (string, bool)) (Config, error) {
 	c.Refresh.LocalStorage = localStorageConfig(lookup)
 	c.Refresh.ModerationAllowAll = get("MODERATION_ALLOW_ALL")
 	c.Refresh.ModerationAdminAccounts = get("MODERATION_ADMIN_ACCOUNTS")
+	c.Refresh.unreadSummary = get("NEKO_GO_UNREAD_SUMMARY") == "1"
+	if c.Refresh.unreadSummary {
+		c.Refresh.unreadPolicy = unreadPolicyFile(get("NEKO_UNREAD_MODERATION_ACCOUNTS_FILE"), c.Refresh.ModerationAdminAccounts)
+	}
 	c.Refresh.AIModelConfig = get("AI_MODEL_CONFIG_JSON")
 	c.Refresh.sentiment = configuredSentiment(get)
 	c.Refresh.userProvider = configuredUserProvider(get)

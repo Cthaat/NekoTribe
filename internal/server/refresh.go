@@ -29,6 +29,8 @@ type RefreshRepository interface {
 
 type RefreshConfig struct {
 	searchPreview                 []byte
+	unreadSummary                 bool
+	unreadPolicy                  func() (string, error)
 	Admission                     admissionStore
 	loginRegions                  loginRegionMap
 	AccessSeconds, RefreshSeconds int
