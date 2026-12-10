@@ -28,6 +28,7 @@ type RefreshRepository interface {
 }
 
 type RefreshConfig struct {
+	searchPreview                 []byte
 	unreadSummary                 bool
 	unreadCacheEnabled            bool
 	unreadSamples                 *unreadSampleCache

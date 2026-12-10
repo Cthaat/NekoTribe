@@ -79,6 +79,9 @@ func LoadConfig(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, errConfig
 	}
 	c.Refresh.CookieSecure = shared("COOKIE_SECURE") == "true"
+	if c.Refresh.searchPreview, err = searchPreviewKey(get); err != nil {
+		return Config{}, err
+	}
 	c.Refresh.Storage = storageURLConfig(lookup)
 	c.Refresh.LocalStorage = localStorageConfig(lookup)
 	c.Refresh.ModerationAllowAll = get("MODERATION_ALLOW_ALL")
