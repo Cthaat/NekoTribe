@@ -1,3 +1,4 @@
+import { v2ServiceUnavailable } from '../utils/auth-entry-errors';
 import { searchRequestKey, searchUnavailable } from '../utils/global-search-context';
 import type oracledb from 'oracledb';
 import {
@@ -164,6 +165,8 @@ export default defineEventHandler(async event => {
   // prevent those flows. Public posts authenticate credentials when supplied.
   if (publicRoute instanceof RegExp) return;
 
+  const summary = process.env.NEKO_UNREAD_DRAFT_COMPILED === '1' && event.method === 'GET' &&
+    pathname.replace(/\/+$/, '') === '/api/v2/sync/unread-summary';
   const searchRequest = Boolean(searchRequestKey(event));
   if (searchRequest) {
     const cookie = getCookie(event, 'access_token');
@@ -173,6 +176,8 @@ export default defineEventHandler(async event => {
     }
   }
   const token = extractToken(event);
+  if (summary && !getCookie(event, 'access_token') && token &&
+      !/^Bearer\s+\S+$/i.test(getHeader(event, 'authorization') ?? '')) throw authError(policy, 'Token无效或已过期');
   if (!token) {
     if (publicRoute || (searchRequest && event.method === 'GET' && /^\/api\/v2\/search(?:\/|$)/.test(pathname))) return;
     throw authError(policy, '请先登录');
@@ -188,6 +193,7 @@ export default defineEventHandler(async event => {
   if (!payload) throw authError(policy, 'Token无效或已过期');
 
   const context = event.context as unknown as AuthEventContext;
+  let inactive = false;
   let connection: oracledb.Connection | null = null;
   try {
     connection = await context.getOracleConnection();
@@ -210,12 +216,15 @@ export default defineEventHandler(async event => {
       const message = '账号不可用';
       throw createError({ statusCode: 403, message, data: { code: 40301, message, data: null, meta: null } });
     }
-    if (searchRequest && !(error instanceof InactiveAccessSession)) throw searchUnavailable();
+    inactive = error instanceof InactiveAccessSession;
+    if (summary && !inactive) v2ServiceUnavailable();
+    if (searchRequest && !inactive) throw searchUnavailable();
     throw authError(policy, 'Token无效或已过期');
   } finally {
     if (connection) {
       try { await connection.close(); }
       catch {
+        if (summary && !inactive) v2ServiceUnavailable();
         if (searchRequest) throw searchUnavailable();
         throw authError(policy, 'Token无效或已过期');
       }
