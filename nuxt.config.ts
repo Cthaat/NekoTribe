@@ -168,9 +168,14 @@ export default defineNuxtConfig({
             handler: fileURLToPath(new URL('./server/handlers/unread-summary.get.ts', import.meta.url)) }]
         : [])
     ])),
-    ...(process.env.NEKO_NUXT_SEARCH_DRAFT === '1' && {
-      plugins: [fileURLToPath(new URL('./server/handlers/global-search/startup.ts', import.meta.url))]
-    }),
+    ...((plugins => (plugins.length ? { plugins } : {}))([
+      ...(process.env.NEKO_NUXT_SEARCH_DRAFT === '1'
+        ? [fileURLToPath(new URL('./server/handlers/global-search/startup.ts', import.meta.url))]
+        : []),
+      ...(process.env.NEKO_NUXT_UNREAD_DRAFT === '1'
+        ? [fileURLToPath(new URL('./server/handlers/unread-delivery.ts', import.meta.url))]
+        : [])
+    ])),
     debug: false,
     typescript: {
       tsConfig: { compilerOptions: { allowImportingTsExtensions: true } }

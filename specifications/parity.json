@@ -1746,7 +1746,7 @@
       },
       {
         "path": "server/services/v2/chat.ts",
-        "sha256": "5495837f221a3536d2f09e163738b6fc21c68a6164c23656baaf2e337d5685aa"
+        "sha256": "288874aa2b11336d766574369dab81b6d243194944423c740bcdc76d306b34ac"
       },
       {
         "path": "server/services/v2/content-analytics.ts",
@@ -1770,7 +1770,7 @@
       },
       {
         "path": "server/services/v2/groups.ts",
-        "sha256": "1ebd0ccf583c6b13e85fdfc94a2752e590af6ad2987a11a135f6678cea86ff1b"
+        "sha256": "a137f8015a27a18a71ca3ccbaa2ba715b122820d7a70466e22aac354eb2dc586"
       },
       {
         "path": "server/services/v2/link-preview.ts",
@@ -1794,7 +1794,7 @@
       },
       {
         "path": "server/services/v2/moderation-post-actions.ts",
-        "sha256": "25fe93bdacf5eaed20e98ac43eaa44cf1c8aa73ba94da7959c1e3ea1db2a349d"
+        "sha256": "9a6d829f956f3eb72da919a5c3deeba5ddf04391d78867c25843584d317dd8d5"
       },
       {
         "path": "server/services/v2/moderation-publish-policy.ts",
@@ -1802,11 +1802,11 @@
       },
       {
         "path": "server/services/v2/moderation-reports.ts",
-        "sha256": "5fd4b8b5c510048ce84aaf8273768285e31b38619d0bd641d79feba356f5cbd3"
+        "sha256": "e7475cb1c0d708f04a697e646bc332bdbe05c04e099614fcf3ceb6487770b8c7"
       },
       {
         "path": "server/services/v2/moderation-user-actions.ts",
-        "sha256": "a0b7053219e89eca9d790a135236dbf9a710ea6622240931de50bc3b7c50732c"
+        "sha256": "ee4e79ebe59b18a425730c934454ebfccb4466df9e7970d8ca920a928c7e65c0"
       },
       {
         "path": "server/services/v2/moderation-user-queue.ts",
@@ -1818,7 +1818,7 @@
       },
       {
         "path": "server/services/v2/notifications.ts",
-        "sha256": "0a844e4a8ba07ab311a664d0859aa898f0217af0e5f68ca0cee95691613e9091"
+        "sha256": "57fedafc90fb8d675659decfc656e728b602e2865592b1d74d3047dccaa5bdf5"
       },
       {
         "path": "server/services/v2/passkey-auth.ts",
@@ -1882,7 +1882,7 @@
       },
       {
         "path": "server/services/v2/users.ts",
-        "sha256": "07fcd0d58430b7e213fb8811046f788ce17adda1bf6577195814782ddc81e415"
+        "sha256": "f8f835d7d649084cfb1158a6f02f202b55f157382184f0c88c959f4540bea705"
       },
       {
         "path": "server/services/v2/webrtc-calls.ts",
@@ -2066,7 +2066,7 @@
       },
       {
         "path": "server/utils/realtime-subscription.ts",
-        "sha256": "e5712e1b8623a7798f6d59a77cb4a093d5d7d7c43e35794139f9bbd98ad20acb"
+        "sha256": "ec8a1cf5f98d49d9e2888af27abf97d1cc2a066f97b5e14cc290d6baf056bcea"
       },
       {
         "path": "server/utils/redis-config.ts",
@@ -2074,7 +2074,7 @@
       },
       {
         "path": "server/utils/redis.ts",
-        "sha256": "cebd0a30bdcff4016ab812e1df31e873f1812dbf7e410a6cbbeb2bf29761149a"
+        "sha256": "8035947fbf48918c32e5f772ed4a6e38de9126b94bd7b47ebbf0ffa740938862"
       },
       {
         "path": "server/utils/router-id.ts",
@@ -2179,6 +2179,18 @@
       {
         "path": "server/services/v2/unread-summary.ts",
         "sha256": "7fa67a7a3f82ca0fdd3b6587be5fa32b7a5c429d4f7ae440a1c85e3e86f7762d"
+      },
+      {
+        "path": "server/handlers/unread-delivery.ts",
+        "sha256": "b5b47582a3d66e79cb4d4a6c1a964fc5b7678448e8c50a4a405dc5c052500f07"
+      },
+      {
+        "path": "server/services/v2/unread-hints.ts",
+        "sha256": "a30306045a9409f445797e930c3e21b64beaa4e2ba84c307a5a11bf7f23b47ae"
+      },
+      {
+        "path": "server/utils/unread-redis.ts",
+        "sha256": "4d93f2757273c62e8414c7d680adf5c4a7405b4cb30459e89ba2deda2ee38ede"
       }
     ]
   },
@@ -21507,6 +21519,27 @@
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": "B1.2 reads viewer eligibility and six counts in one Oracle statement and compares invite expiry at database wall-clock precision. Oracle and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-unread-delivery.ts",
+      "source": "server/handlers/unread-delivery.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft delivery on the authenticated user channel. Broker delivery and cross-instance recipient isolation await runtime acceptance."
+    },
+    {
+      "id": "SOURCE-server-services-v2-unread-hints.ts",
+      "source": "server/services/v2/unread-hints.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Post-commit invalidation hints for the draft unread summary. Partial commits and delivery failures await cross-backend acceptance."
+    },
+    {
+      "id": "SOURCE-server-utils-unread-redis.ts",
+      "source": "server/utils/unread-redis.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft unread delivery and cache use a per-command Redis timeout. Shared-client and multi-instance behavior await runtime acceptance."
     }
   ],
   "sharedFiles": [
