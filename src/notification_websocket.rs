@@ -3,6 +3,7 @@ use crate::{
         sessions::{named_cookie, CorsPolicy, NativeState},
         TokenKind,
     },
+    db::pool::OraclePool,
     httpx::errors::ApiError,
     notification_events::{typing_kind, TypingScope},
 };
@@ -13,6 +14,7 @@ use axum::{
     },
     http::{HeaderMap, StatusCode, Uri},
     response::Response,
+    Extension,
 };
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc, time::Duration};
@@ -170,6 +172,18 @@ pub(crate) fn valid_chat_event(channel_id: u64, body: &[u8]) -> bool {
         .is_ok_and(|data| positive_socket_id(&data["channel_id"]) == Some(channel_id))
 }
 
+fn summary_hint(event: &NotificationEnvelope<'_>, body: &[u8]) -> bool {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Source {
+        server_id: String,
+    }
+    event.kind == crate::unread_events::KIND
+        && strict_detail_data(event, body).is_some()
+        && serde_json::from_str::<Source>(event.data.get())
+            .is_ok_and(|source| !source.server_id.is_empty())
+}
+
 fn is_notification(kind: &str) -> bool {
     matches!(
         kind,
@@ -255,7 +269,7 @@ pub(crate) fn event_matches_channel(channel: &str, user_channel: &str, body: &[u
     if event.kind.starts_with("call_") {
         return channel == user_channel && crate::webrtc::valid_on_user_channel(channel, body);
     }
-    (channel == user_channel && (is_notification(&event.kind) || direct_message_ids(&event).is_some()
+    (channel == user_channel && (summary_hint(&event, body) || is_notification(&event.kind) || direct_message_ids(&event).is_some()
         || direct_read_ids(&event, body).is_some() || matches!(typing_event(&event, body), Some((TypingTarget::Direct(_), _)))))
         || (channel == "ws:presence" && valid_presence_frame(&event))
 }
@@ -315,6 +329,7 @@ pub(crate) async fn upgrade(
     ws: WebSocketUpgrade,
     State(state): State<NativeState>,
     OriginalUri(uri): OriginalUri,
+    pool: Option<Extension<OraclePool>>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     if !origin_allowed(&headers, &state.cors, state.storage_urls.site_base_url()) {
@@ -356,6 +371,7 @@ pub(crate) async fn upgrade(
                 claims.user_id,
                 claims.session_id,
                 events,
+                pool.map(|Extension(pool)| pool),
             )
         }))
 }
@@ -463,6 +479,7 @@ async fn handle(
     user: u64,
     session: String,
     mut events: mpsc::Receiver<Vec<u8>>,
+    pool: Option<OraclePool>,
 ) {
     let metrics = crate::observability::metrics();
     let _socket = metrics.socket();
@@ -592,11 +609,21 @@ async fn handle(
                     },"timestamp":now()})).await { break; }
                     continue;
                 };
-                if let Ok(event) = serde_json::from_slice::<NotificationEnvelope<'_>>(&body) {
-                    if let Some((TypingTarget::Channel(_), actor)) = typing_event(&event, &body) {
-                        if actor == user || room_access(&state, actor, delivery.channel).await != Ok(true) { continue; }
-                    }
-                }
+                let Ok(event) = serde_json::from_slice::<NotificationEnvelope<'_>>(&body) else { continue; };
+                let body = if let Some((TypingTarget::Channel(_), actor)) = typing_event(&event, &body) {
+                    if actor == user || room_access(&state, actor, delivery.channel).await != Ok(true) { continue; }
+                    body
+                } else if let Some(pool) = pool.as_ref() {
+                    let Some(checked) = crate::chat_room_delivery::authorize(
+                        pool, &state.storage_urls, user, delivery.channel, body,
+                    ).await else { continue; };
+                    if !alive(&state, &token, user, &session).await { break; }
+                    checked
+                } else if crate::chat_visibility::candidate_enabled() {
+                    continue;
+                } else {
+                    body
+                };
                 let Ok(text) = String::from_utf8(body) else { continue };
                 if !send_text(&mut socket, text).await { break; }
             },
@@ -619,7 +646,8 @@ async fn handle(
                     _ => None,
                 };
                 if !valid_timestamp(&value.timestamp)
-                    || !(is_notification(&value.kind) || valid_presence_frame(&value) || direct.is_some()
+                    || !((crate::unread_summary::enabled() && summary_hint(&value, &body))
+                        || is_notification(&value.kind) || valid_presence_frame(&value) || direct.is_some()
                         || receipt.is_some() || typing.is_some() || valid_realtime_status(&value, user))
                     || !value.data.get().trim_start().starts_with('{') { continue; }
                 if !alive(&state, &token, user, &session).await { break; }

@@ -9,7 +9,9 @@ use tokio::sync::watch;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TurnError {
+    Session,
     Forbidden,
+    Hidden,
     InvalidSource,
     SourceChanged,
     InvalidAnswer,
@@ -63,6 +65,9 @@ pub trait Dependencies {
         Box::pin(async move { Ok(lexical_hits(&discovery.await?)) })
     }
     fn hydrate<'a>(&'a self, candidates: &'a [Candidate]) -> TurnFuture<'a, Vec<Source>>;
+    fn rehydrate<'a>(&'a self, candidates: &'a [Candidate]) -> TurnFuture<'a, Vec<Source>> {
+        self.hydrate(candidates)
+    }
     fn refresh_stale(&self, _hits: &[Hit]) -> Option<TurnFuture<'_, Vec<Hit>>> {
         None
     }
@@ -78,13 +83,7 @@ pub struct TurnResult {
 }
 
 fn candidates(rows: &[Source]) -> Vec<Candidate> {
-    rows.iter()
-        .map(|row| Candidate {
-            kind: row.kind.clone(),
-            id: row.id,
-            version: row.version.clone(),
-        })
-        .collect()
+    rows.iter().map(Source::reference).collect()
 }
 fn check_rows(expected: &[Candidate], rows: &[Source]) -> Result<(), TurnError> {
     if rows.len() > expected.len() {
@@ -92,12 +91,12 @@ fn check_rows(expected: &[Candidate], rows: &[Source]) -> Result<(), TurnError> 
     }
     let expected: HashMap<_, _> = expected
         .iter()
-        .map(|v| ((&v.kind, v.id), &v.version))
+        .map(|v| ((&v.kind, v.id), v))
         .collect();
     let mut seen = HashSet::new();
     for row in rows {
         let key = (&row.kind, row.id);
-        if !seen.insert(key) || expected.get(&key).copied() != Some(&row.version) {
+        if !seen.insert(key) || expected.get(&key).copied() != Some(&row.reference()) {
             return Err(TurnError::InvalidSource);
         }
     }
@@ -164,7 +163,7 @@ pub async fn run(
     if answer.is_empty() || answer.len() > 65536 {
         return Err(TurnError::InvalidAnswer);
     }
-    let after = checked(deps.hydrate(&used), signal.clone()).await?;
+    let after = checked(deps.rehydrate(&used), signal.clone()).await?;
     check_rows(&used, &after)?;
     if signal.as_ref().is_some_and(|s| *s.borrow()) {
         return Err(TurnError::Cancelled);
@@ -228,6 +227,7 @@ mod tests {
 
     fn source() -> Source {
         Source {
+            revision: None,
             kind: "post".into(),
             id: 1,
             post_id: 1,

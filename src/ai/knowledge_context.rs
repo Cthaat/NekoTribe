@@ -55,6 +55,13 @@ pub fn select(
             let mut refs = Vec::new();
             let mut clean = Vec::new();
             for citation in citations {
+                if citation["kind"] == super::knowledge_document::KIND {
+                    let reference = serde_json::from_value(citation.clone())
+                        .map_err(|_| ContextError::Invalid)?;
+                    refs.push(reference);
+                    clean.push(citation.clone());
+                    continue;
+                }
                 let kind = citation
                     .get("kind")
                     .and_then(Value::as_str)
@@ -98,6 +105,7 @@ pub fn select(
                     return Err(ContextError::Invalid);
                 }
                 refs.push(Candidate {
+                    document: None,
                     kind: kind.into(),
                     id,
                     version: version.into(),
@@ -161,14 +169,19 @@ pub fn select(
             .and_then(Value::as_array)
         {
             for c in citations {
-                let r = Candidate {
-                    kind: c["kind"].as_str().unwrap_or_default().to_owned(),
-                    id: c["id"].as_i64().unwrap_or_default(),
-                    version: c["version"].as_str().unwrap_or_default().to_owned(),
+                let r: Candidate = if c["kind"] == super::knowledge_document::KIND {
+                    serde_json::from_value(c.clone()).map_err(|_| ContextError::Invalid)?
+                } else {
+                    Candidate {
+                        document: None,
+                        kind: c["kind"].as_str().unwrap_or_default().to_owned(),
+                        id: c["id"].as_i64().unwrap_or_default(),
+                        version: c["version"].as_str().unwrap_or_default().to_owned(),
+                    }
                 };
                 let key = (r.kind.clone(), r.id);
                 if let Some(version) = versions.get(&key) {
-                    if version != &r.version {
+                    if version != &r {
                         return Err(ContextError::Invalid);
                     };
                     continue;
@@ -180,7 +193,7 @@ pub fn select(
             break;
         }
         for r in new {
-            versions.insert((r.kind.clone(), r.id), r.version.clone());
+            versions.insert((r.kind.clone(), r.id), r.clone());
             sources.push(r)
         }
         history = next;

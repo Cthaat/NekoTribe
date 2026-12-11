@@ -51,6 +51,9 @@ impl Tier {
             (
                 "POST",
                 "ai/media/describe"
+                | "ai/translate"
+                | "ai/posts/{id}/summarize"
+                | "ai/chat/channels/{id}/digest"
                 | "users/me/ai-provider/test"
                 | "ai/conversations/{id}/generate"
                 | "ai/conversations/{id}/knowledge-generate"
@@ -58,7 +61,7 @@ impl Tier {
                 | "ai/conversations/{id}/moderation-generate",
             ) => Self::Ai,
             ("GET", "users/me/export")
-            | ("POST", "media" | "media/private")
+            | ("POST", "media" | "media/private" | "media/uploads/init" | "media/uploads/{upload_id}/complete")
             | ("PUT", "users/me/avatar") => Self::Transfer,
             ("GET" | "HEAD", _) => Self::Read,
             _ => Self::Write,
@@ -143,22 +146,51 @@ impl Admission {
 }
 
 pub(crate) async fn admit(request: Request<Body>, next: Next) -> Response {
-    let tier = request
+    let template = request
         .extensions()
         .get::<MatchedPath>()
-        .and_then(|p| Tier::classify(request.method(), p.as_str()));
+        .map(MatchedPath::as_str);
+    let protected_candidate = match (request.method(), template) {
+        (&Method::POST, Some(crate::ai::translation::PATH)) => Some(crate::ai::translation::PATH),
+        (&Method::POST, Some(crate::ai::post_summary::PATH)) => Some(crate::ai::post_summary::PATH),
+        (&Method::POST, Some(crate::ai::channel_digest::PATH)) => {
+            Some(crate::ai::channel_digest::PATH)
+        }
+        _ => None,
+    };
+    let rejection_template = protected_candidate.or(match template {
+        Some(crate::ai::group_docs::COLLECTION) => Some(crate::ai::group_docs::COLLECTION),
+        Some(crate::ai::group_docs::ITEM) => Some(crate::ai::group_docs::ITEM),
+        _ => None,
+    });
+    let tier = template.and_then(|path| Tier::classify(request.method(), path));
     let Some((tier, store)) = tier.zip(request.extensions().get::<Admission>()) else {
+        if let Some(path) = protected_candidate {
+            return crate::ai::translation::http_error_at(
+                path,
+                crate::ai::translation::unavailable(),
+            );
+        }
         return next.run(request).await;
     };
     let limit = store.budgets[tier as usize].0;
     let ip = crate::auth::login::client_ip(request.headers(), request.extensions());
     let Some((admitted, remaining, ttl)) = store.reserve(tier, &ip).await else {
+        if let Some(path) = protected_candidate {
+            return crate::ai::translation::http_error_at(
+                path,
+                crate::ai::translation::unavailable(),
+            );
+        }
         return next.run(request).await;
     };
     let mut response = if admitted {
         next.run(request).await
     } else {
-        rejection(request.method(), request.uri().path())
+        match rejection_template {
+            Some(path) => rejection(request.method(), path),
+            None => rejection(request.method(), request.uri().path()),
+        }
     };
     budget_headers(&mut response, admitted, limit, remaining, ttl);
     response

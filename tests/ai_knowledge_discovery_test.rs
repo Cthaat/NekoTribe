@@ -23,6 +23,7 @@ impl DiscoveryReader for Fake {
         let id = if kind == "post" { 11 } else { 21 };
         let post_id = if self.corrupt { 12 } else { 11 };
         Ok(vec![Source {
+            revision: None,
             kind: kind.into(),
             id,
             post_id,
@@ -100,6 +101,7 @@ impl DiscoveryReader for Mixed {
         } else {
             let id = if kind == "post" { 11 } else { 21 };
             Ok(vec![Source {
+                revision: None,
                 kind: kind.into(),
                 id,
                 post_id: 11,
@@ -190,6 +192,7 @@ impl DiscoveryReader for VectorReader {
             .iter()
             .take(limit)
             .map(|id| Source {
+                revision: None,
                 kind: kind.into(),
                 id: *id,
                 post_id: if matches!(kind, "post" | "group_post") {

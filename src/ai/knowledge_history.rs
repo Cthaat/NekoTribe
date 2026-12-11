@@ -1,6 +1,6 @@
 //! Versioned knowledge answer storage and current-source checks.
 use super::{
-    knowledge_citations,
+    knowledge_citations, knowledge_document,
     knowledge_source::{self, Candidate, Source},
 };
 use serde::Serialize;
@@ -14,18 +14,39 @@ pub enum HistoryError {
     SourceChanged,
     Store,
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Citation {
     pub kind: String,
     pub id: i64,
     pub version: String,
-    #[serde(skip_serializing_if = "is_zero")]
     pub post_id: i64,
-    #[serde(skip_serializing_if = "is_zero")]
     pub group_id: i64,
+    pub revision: Option<i64>,
 }
-fn is_zero(value: &i64) -> bool {
-    *value == 0
+impl Serialize for Citation {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        if let Some(revision) = self.revision {
+            return Candidate {
+                kind: self.kind.clone(),
+                id: self.id,
+                version: self.version.clone(),
+                document: Some(knowledge_document::Identity { group_id: self.group_id, revision }),
+            }.serialize(serializer);
+        }
+        let mut wire = serializer.serialize_struct("KnowledgeCitation", 3
+            + (self.post_id != 0) as usize + (self.group_id != 0) as usize)?;
+        wire.serialize_field("kind", &self.kind)?;
+        wire.serialize_field("id", &self.id)?;
+        wire.serialize_field("version", &self.version)?;
+        if self.post_id != 0 {
+            wire.serialize_field("post_id", &self.post_id)?;
+        }
+        if self.group_id != 0 {
+            wire.serialize_field("group_id", &self.group_id)?;
+        }
+        wire.end()
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Restored {
@@ -54,6 +75,9 @@ pub(crate) fn encode_with_dependencies(
         validate_dependencies(dependencies, sources)?;
         json!({"version":2,"answer":answer,"sources":sources,"dependencies":dependencies})
     } else {
+        if sources.iter().any(|reference| reference.document.is_some()) {
+            return Err(HistoryError::Invalid);
+        }
         json!({"version":1,"answer":answer,"sources":sources})
     };
     let encoded = serde_json::to_string(&value).map_err(|_| HistoryError::Invalid)?;
@@ -76,6 +100,16 @@ pub(crate) fn validate_dependencies(
     Ok(())
 }
 
+pub(super) fn is_document_history(encoded: &str) -> bool {
+    serde_json::from_str::<Value>(encoded).is_ok_and(|body| {
+        ["sources", "dependencies"].iter().any(|field| {
+            body[*field].as_array().is_some_and(|refs| {
+                refs.iter().any(|reference| reference["kind"] == knowledge_document::KIND)
+            })
+        })
+    })
+}
+
 pub fn restore(
     encoded: &str,
     hydrate: impl FnOnce(&[Candidate]) -> Result<Vec<Source>, HistoryError>,
@@ -85,7 +119,8 @@ pub fn restore(
     }
     let value: Value = serde_json::from_str(encoded).map_err(|_| HistoryError::Invalid)?;
     let body = value.as_object().ok_or(HistoryError::Invalid)?;
-    let dependencies = match body.get("version").and_then(Value::as_f64) {
+    let version = body.get("version").and_then(Value::as_f64);
+    let dependencies = match version {
         Some(1.0) if body.len() == 3 => None,
         Some(2.0) if body.len() == 4 => Some(decode_references(body.get("dependencies"))?),
         _ => return Err(HistoryError::Invalid),
@@ -95,27 +130,35 @@ pub fn restore(
         .and_then(Value::as_str)
         .ok_or(HistoryError::Invalid)?;
     let candidates = decode_references(body.get("sources"))?;
-    let answer = knowledge_citations::parse(
-        &json!({"answer":answer,"citations":candidates}).to_string(),
+    let answer = knowledge_citations::parse_with_mode(
+        &json!({"answer":answer,"citations":(1..=candidates.len()).collect::<Vec<_>>()}).to_string(),
         &candidates,
+        true,
     )
     .map_err(|_| HistoryError::Invalid)?;
     if let Some(ref dependencies) = dependencies {
         validate_dependencies(dependencies, &answer.sources)?;
     }
     let refs = dependencies.as_deref().unwrap_or(&answer.sources);
+    let uses_documents = refs.iter().any(|reference| reference.document.is_some());
+    if uses_documents && version != Some(2.0) {
+        return Err(HistoryError::Invalid);
+    }
+    if uses_documents && !knowledge_document::read_enabled() {
+        return Err(HistoryError::SourceChanged);
+    }
     let rows = hydrate(refs)?;
     if rows.len() != refs.len() {
         return Err(HistoryError::SourceChanged);
     }
-    let expected: HashSet<_> = refs
+    let expected = refs
         .iter()
-        .map(|s| (s.kind.as_str(), s.id, s.version.as_str()))
-        .collect();
+        .map(|s| ((s.kind.as_str(), s.id), s))
+        .collect::<std::collections::HashMap<_, _>>();
     let mut seen = HashSet::new();
     for row in &rows {
-        let key = (row.kind.as_str(), row.id, row.version.as_str());
-        if !expected.contains(&key)
+        let key = (row.kind.as_str(), row.id);
+        if expected.get(&key).copied() != Some(&row.reference())
             || !seen.insert(key)
             || !knowledge_source::valid_location(&row.kind, row.id, row.post_id, row.group_id)
         {
@@ -128,13 +171,10 @@ pub fn restore(
         .map(|reference| {
             let row = rows
                 .iter()
-                .find(|row| {
-                    row.kind == reference.kind
-                        && row.id == reference.id
-                        && row.version == reference.version
-                })
+                .find(|row| row.reference() == *reference)
                 .ok_or(HistoryError::SourceChanged)?;
             Ok(Citation {
+                revision: row.revision,
                 kind: reference.kind.clone(),
                 id: reference.id,
                 version: reference.version.clone(),
@@ -158,6 +198,10 @@ fn decode_references(value: Option<&Value>) -> Result<Vec<Candidate>, HistoryErr
         .ok_or(HistoryError::Invalid)?;
     let mut candidates = Vec::with_capacity(raw.len());
     for value in raw {
+        if value.get("kind").and_then(Value::as_str) == Some(knowledge_document::KIND) {
+            candidates.push(serde_json::from_value(value.clone()).map_err(|_| HistoryError::Invalid)?);
+            continue;
+        }
         let item = value
             .as_object()
             .filter(|o| o.len() == 3)
@@ -176,6 +220,7 @@ fn decode_references(value: Option<&Value>) -> Result<Vec<Candidate>, HistoryErr
             .and_then(Value::as_str)
             .ok_or(HistoryError::Invalid)?;
         candidates.push(Candidate {
+            document: None,
             kind: kind.into(),
             id,
             version: version.into(),
@@ -193,6 +238,7 @@ mod tests {
     fn restricted_history_rechecks_uncited_dependencies_without_exposing_them() {
         let sources: Vec<_> = (1..=2)
             .map(|id| Source {
+                revision: None,
                 kind: "group_post".into(),
                 id,
                 post_id: id,
@@ -204,6 +250,7 @@ mod tests {
         let dependencies: Vec<_> = sources
             .iter()
             .map(|source| Candidate {
+                document: None,
                 kind: source.kind.clone(),
                 id: source.id,
                 version: source.version.clone(),

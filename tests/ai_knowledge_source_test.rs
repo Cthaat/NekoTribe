@@ -31,6 +31,7 @@ fn reader_can_omit_missing_terms_without_treating_them_as_posts() {
         calls: Cell::new(0),
     };
     let terms = Candidate {
+        document: None,
         kind: "terms".into(),
         id: 3,
         version: "b".repeat(64),
@@ -73,6 +74,7 @@ impl Reader for MixedReader {
             )
         } else {
             Ok(Some(Source {
+                revision: None,
                 kind: "post".into(),
                 id: 11,
                 post_id: 11,
@@ -95,11 +97,13 @@ fn mixed_history_revalidates_terms_authority_before_restoration() {
     ))
     .unwrap();
     let terms = Candidate {
+        document: None,
         kind: "terms".into(),
         id: 1,
         version: vectors["versions"][0]["version"].as_str().unwrap().into(),
     };
     let post = Candidate {
+        document: None,
         kind: "post".into(),
         id: 11,
         version: source_version("post", 11, 11, "public post"),
@@ -148,11 +152,13 @@ fn versions_match_shared_cross_language_vectors() {
 #[test]
 fn hydration_reloads_and_rejects_stale_duplicate_and_inconsistent_sources() {
     let c = Candidate {
+        document: None,
         kind: "post".into(),
         id: 11,
         version: source_version("post", 11, 11, "public"),
     };
     let source = Source {
+        revision: None,
         kind: "post".into(),
         id: 11,
         post_id: 11,
@@ -220,6 +226,7 @@ fn validation_happens_before_reads_and_oversized_content_is_omitted() {
         calls: Cell::new(0),
     };
     let candidate = Candidate {
+        document: None,
         kind: "post".into(),
         id: 11,
         version: "0".repeat(64),
@@ -251,6 +258,7 @@ fn validation_happens_before_reads_and_oversized_content_is_omitted() {
     .is_err());
     let large = Fake {
         source: Some(Source {
+            revision: None,
             kind: "post".into(),
             id: 11,
             post_id: 11,

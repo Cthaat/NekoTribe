@@ -16,12 +16,22 @@ use crate::{
 pub type SchemaSnapshot = Value;
 
 fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
+    let supplied;
     let (content, expected_id, count) = match feature {
         "two-factor" => (
             include_str!("../../contracts/requirements/two-factor-schema-catalog.json"),
             "AUTH-2FA-SCHEMA-CATALOG",
             9,
         ),
+        "media-multipart" => {
+            // The contract owner supplies the frozen catalog until the formal sync lands.
+            use sha2::{Digest, Sha256};
+            let path = std::env::var_os("NEKOTRIBE_B13_SCHEMA_CATALOG")
+                .unwrap_or_else(|| "contracts/requirements/media-multipart-schema-catalog.json".into());
+            supplied = std::fs::read_to_string(path).map_err(|_| SessionStoreError)?.replace("\r\n","\n");
+            if hex::encode(Sha256::digest(supplied.as_bytes())) != "1b90dbb99f7e57b4a9c0baad20841750ad73927ea212ea2a1a54c8840868005a" { return Err(SessionStoreError); }
+            (supplied.as_str(),"MEDIA-MULTIPART-SCHEMA-CATALOG",6)
+        }
         "media" => (
             include_str!("../../contracts/requirements/media-schema-catalog.json"),
             "MEDIA-SCHEMA-CATALOG",
@@ -82,10 +92,33 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
             "GITHUB-OAUTH-SCHEMA-CATALOG",
             3,
         ),
+        "bookmark-collections" => {
+            use sha2::{Digest, Sha256};
+            let path = std::env::var_os("NEKOTRIBE_B21_SCHEMA_CATALOG")
+                .unwrap_or_else(|| "contracts/requirements/bookmark-collections-schema-catalog.json".into());
+            supplied = std::fs::read_to_string(path).map_err(|_| SessionStoreError)?.replace("\r\n","\n");
+            let digest = hex::encode(Sha256::digest(supplied.as_bytes()));
+            if !matches!(digest.as_str(),
+                "eb37893546e3764d20a1ccc29c653ced45e8670e8a1ee5bdc545b900c241c9cc" |
+                "0b10df70aff9054a179a32d675776377d4a5570ab10c4df07cbf144a582be525") {
+                return Err(SessionStoreError);
+            }
+            (supplied.as_str(), "BOOKMARK-COLLECTIONS-SCHEMA-CATALOG", 5)
+        }
+        "post-revisions" => {
+            use sha2::{Digest, Sha256};
+            let path = std::env::var_os("NEKOTRIBE_B21_REVISION_CATALOG")
+                .unwrap_or_else(|| "contracts/requirements/post-revisions-schema-catalog.json".into());
+            supplied = std::fs::read_to_string(path).map_err(|_| SessionStoreError)?.replace("\r\n","\n");
+            if hex::encode(Sha256::digest(supplied.as_bytes())) != "70c02725476b667e0e8232cbf5966fc40c4657442ddde5486ddef2e433f3e3ad" {
+                return Err(SessionStoreError);
+            }
+            (supplied.as_str(), "POST-REVISIONS-SCHEMA-CATALOG", 3)
+        }
         _ => return Err(SessionStoreError),
     };
-    let value: Value = serde_json::from_str(content).map_err(|_| SessionStoreError)?;
-    let revision = if feature == "ai-conversations" { 4 } else { 1 };
+    let mut value: Value = serde_json::from_str(content).map_err(|_| SessionStoreError)?;
+    let revision = match feature { "ai-conversations" => 4, "media-multipart" => 2, _ => 1 };
     if value["id"] != expected_id
         || value["revision"] != revision
         || value["feature"]["id"] != feature
@@ -96,6 +129,7 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
     {
         return Err(SessionStoreError);
     }
+    super::readiness_b23::compose(&mut value)?;
     Ok(value)
 }
 
@@ -258,10 +292,11 @@ fn matches_column(expected: &Value, actual: &Value) -> bool {
         .strip_prefix("VARCHAR2(")
         .and_then(|s| s.strip_suffix(')'))
     {
+        let unit = text(expected, "charUsed");
+        let length_key = if unit == Some("B") { "DATA_LENGTH" } else { "CHAR_LENGTH" };
         return text(actual, "DATA_TYPE") == Some("VARCHAR2")
-            && inner.parse::<i64>().ok() == actual.get("CHAR_LENGTH").and_then(number)
-            && text(expected, "charUsed")
-                .is_none_or(|unit| text(actual, "CHAR_USED") == Some(unit));
+            && inner.parse::<i64>().ok() == actual.get(length_key).and_then(number)
+            && unit.is_none_or(|unit| text(actual, "CHAR_USED") == Some(unit));
     }
     text(actual, "DATA_TYPE")
         == Some(if kind == "TIMESTAMP" {
@@ -317,6 +352,40 @@ fn matches_table(expected: &Value, actual: &Value) -> bool {
         .all(|c| actual_constraints.iter().any(|a| matches_constraint(c, a)))
 }
 
+fn matches_recorded_table(expected: &Value, actual: &Value, ledger: bool) -> bool {
+    let (Some(columns), Some(actual_columns), Some(expected_keys), Some(keys)) = (
+        array(expected, "columns"), array(actual, "columns"),
+        array(expected, "constraints"), array(actual, "constraints"),
+    ) else {
+        return false;
+    };
+    if columns.len() != actual_columns.len() || !matches_table(expected, actual) {
+        return false;
+    }
+    let mut seen = BTreeSet::new();
+    for key in keys {
+        if text(key, "CONSTRAINT_TYPE") == Some("C") {
+            let condition = normalized(text(key, "SEARCH_CONDITION_VC"));
+            if columns.iter().any(|column| {
+                column["nullable"] == false && text(column, "name")
+                    .is_some_and(|name| condition == format!("{name}ISNOTNULL"))
+            }) {
+                continue;
+            }
+        }
+        let Some((i, _)) = expected_keys.iter().enumerate().find(|(_, wanted)| {
+            (ledger || text(wanted, "name") == text(key, "CONSTRAINT_NAME"))
+                && matches_constraint(wanted, key)
+        }) else {
+            return false;
+        };
+        if text(key, "DEFERRABLE") != Some("NOT DEFERRABLE") || !seen.insert(i) {
+            return false;
+        }
+    }
+    seen.len() == expected_keys.len()
+}
+
 pub fn validate_snapshot(snapshot: &SchemaSnapshot) -> Result<(), SessionStoreError> {
     validate_feature_snapshot(snapshot, "two-factor")
 }
@@ -324,7 +393,13 @@ pub fn validate_feature_snapshot(
     snapshot: &SchemaSnapshot,
     feature_name: &str,
 ) -> Result<(), SessionStoreError> {
-    let spec = catalog(feature_name)?;
+    validate_catalog_snapshot(snapshot, &catalog(feature_name)?)
+}
+
+fn validate_catalog_snapshot(
+    snapshot: &SchemaSnapshot,
+    spec: &Value,
+) -> Result<(), SessionStoreError> {
     let owner = snapshot.get("owner").ok_or(SessionStoreError)?;
     let user = text(owner, "user")
         .filter(|s| !s.is_empty())
@@ -343,7 +418,14 @@ pub fn validate_feature_snapshot(
     if ledger {
         let expected = spec.get("ledger").ok_or(SessionStoreError)?;
         let actual = tables.get("N_SCHEMA_MIGRATIONS").ok_or(SessionStoreError)?;
-        if !matches_table(expected, actual) {
+        let has_recorded_objects = array(&spec["feature"], "steps")
+            .is_some_and(|steps| steps.iter().any(|step| step["requiresRecorded"] == true));
+        let matches_ledger = if has_recorded_objects {
+            matches_recorded_table(expected, actual, true)
+        } else {
+            matches_table(expected, actual)
+        };
+        if !matches_ledger {
             return Err(SessionStoreError);
         }
         let checksums = spec
@@ -366,10 +448,24 @@ pub fn validate_feature_snapshot(
     let feature = spec.get("feature").ok_or(SessionStoreError)?;
     for step in array(feature, "steps").ok_or(SessionStoreError)? {
         let name = text(step, "name").ok_or(SessionStoreError)?;
+        let recorded = step["requiresRecorded"] == true;
+        if recorded
+            && (!ledger || !array(snapshot, "records").is_some_and(|rows| {
+                rows.iter().any(|row| row["STEP_ID"] == step["id"])
+            }))
+        {
+            return Err(SessionStoreError);
+        }
         match text(step, "kind") {
             Some("table" | "column") => {
                 let table = text(step, "table").ok_or(SessionStoreError)?;
-                if !tables.get(table).is_some_and(|a| matches_table(step, a)) {
+                if !tables.get(table).is_some_and(|actual| {
+                    if recorded {
+                        matches_recorded_table(step, actual, false)
+                    } else {
+                        matches_table(step, actual)
+                    }
+                }) {
                     return Err(SessionStoreError);
                 }
             }
@@ -380,6 +476,9 @@ pub fn validate_feature_snapshot(
                     .ok_or(SessionStoreError)?;
                 if actual.get("INCREMENT_BY").and_then(number) != Some(1)
                     || text(actual, "CYCLE_FLAG") != Some("N")
+                    || step.get("maxValue").is_some_and(|max| {
+                        number(max) != actual.get("MAX_VALUE").and_then(number)
+                    })
                 {
                     return Err(SessionStoreError);
                 }
@@ -391,12 +490,42 @@ pub fn validate_feature_snapshot(
                     .ok_or(SessionStoreError)?;
                 let wanted = array(step, "columns").ok_or(SessionStoreError)?;
                 let cols = array(actual, "columns").ok_or(SessionStoreError)?;
-                if text(actual, "TABLE_NAME") != text(step, "table")
+                let directions = array(step, "directions");
+                if (recorded && (text(actual, "TABLE_OWNER") != Some(user)
+                    || text(actual, "VISIBILITY") != Some("VISIBLE")
+                    || !matches!(text(actual, "INDEX_TYPE"), Some("NORMAL" | "FUNCTION-BASED NORMAL"))
+                    || text(actual, "FUNCIDX_STATUS") == Some("DISABLED")))
+                    || text(actual, "TABLE_NAME") != text(step, "table")
                     || text(actual, "UNIQUENESS") != Some("NONUNIQUE")
                     || text(actual, "STATUS") != Some("VALID")
                     || cols.len() != wanted.len()
-                    || !cols.iter().zip(wanted).all(|(a, e)| {
-                        text(a, "COLUMN_NAME") == e.as_str() && text(a, "DESCEND") == Some("ASC")
+                    || directions.is_some_and(|items| items.len() != wanted.len())
+                    || !cols.iter().zip(wanted).enumerate().all(|(i, (a, e))| {
+                        let direction = directions.map_or(Some("ASC"), |items| items[i].as_str());
+                        if text(a, "DESCEND") != direction
+                            || (recorded && a.get("COLUMN_POSITION").and_then(number) != Some(i as i64 + 1))
+                        {
+                            return false;
+                        }
+                        let (Some(column), Some(name)) = (text(a, "COLUMN_NAME"), e.as_str()) else {
+                            return false;
+                        };
+                        match direction {
+                            Some("ASC") => column == name,
+                            Some("DESC") => {
+                                let expression = normalized(text(a, "COLUMN_EXPRESSION"));
+                                let generated = column.strip_prefix("SYS_NC")
+                                    .and_then(|value| value.strip_suffix('$'))
+                                    .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_digit()));
+                                if generated {
+                                    expression == name || expression == format!("SYS_OP_DESCEND({name})")
+                                } else {
+                                    column == name && (expression.is_empty() || expression == name
+                                        || expression == format!("SYS_OP_DESCEND({name})"))
+                                }
+                            }
+                            _ => false,
+                        }
                     })
                 {
                     return Err(SessionStoreError);
@@ -431,6 +560,32 @@ fn bind(key: &str, value: &str) -> BindMap {
 /// Collects only public Oracle dictionary metadata and ledger checksums; no DDL.
 pub(crate) fn collect_snapshot(connection: &::oracle::Connection) -> Result<Value, DbError> {
     collect_feature_with("two-factor", |sql, binds| query(connection, sql, binds))
+}
+pub(crate) fn check_preview_columns(conn: &::oracle::Connection) -> Result<(), DbError> {
+    let rows = query(conn, "SELECT column_name, data_type, char_length, nullable, data_default, char_used FROM user_tab_columns WHERE USER=SYS_CONTEXT('USERENV','CURRENT_SCHEMA') AND table_name='N_MEDIA_ASSETS' AND column_name IN ('BLURHASH','MEDIUM_STORAGE_KEY')", BindMap::new())?;
+    let spec = catalog("media-multipart").map_err(|_| DbError::SchemaNotReady)?;
+    for step in array(&spec["feature"], "steps").ok_or(DbError::SchemaNotReady)? {
+        if text(step, "kind") == Some("column") && !matches_table(step, &json!({"columns":rows,"constraints":[]})) {
+            return Err(DbError::SchemaNotReady);
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn check_private_scope(conn: &::oracle::Connection) -> Result<(), DbError> {
+    let columns = query(conn, "SELECT column_name, data_type, char_length, nullable, data_default, char_used FROM user_tab_columns WHERE USER=SYS_CONTEXT('USERENV','CURRENT_SCHEMA') AND table_name='N_MEDIA_ASSETS' AND column_name='ACCESS_SCOPE'", BindMap::new())?;
+    let constraints = query(conn, "SELECT constraint_type, search_condition_vc, status, validated FROM user_constraints WHERE table_name='N_MEDIA_ASSETS' AND constraint_type='C'", BindMap::new())?;
+    let expected = json!({
+        "columns":[{"name":"ACCESS_SCOPE","type":"VARCHAR2(16)","nullable":false,"default":"'public'"}],
+        "constraints":[{"type":"C","expression":"access_scope IN ('public','chat','post')"}]
+    });
+    matches_table(&expected, &json!({"columns":columns,"constraints":constraints}))
+        .then_some(()).ok_or(DbError::SchemaNotReady)
+}
+
+pub(crate) fn check_multipart(conn: &::oracle::Connection) -> Result<(), DbError> {
+    let snapshot=collect_feature_with("media-multipart", |sql, binds| query(conn,sql,binds))?;
+    validate_feature_snapshot(&snapshot,"media-multipart").map_err(|_|DbError::SchemaNotReady)
 }
 pub(crate) fn collect_media_snapshot(connection: &::oracle::Connection) -> Result<Value, DbError> {
     collect_feature_with("media", |sql, binds| query(connection, sql, binds))
@@ -476,6 +631,18 @@ pub(crate) fn github_oauth_ready(connection: &::oracle::Connection) -> bool {
         .is_ok_and(|snapshot| validate_feature_snapshot(&snapshot, "github-oauth").is_ok())
 }
 
+pub(crate) fn check_bookmark_collections(connection: &::oracle::Connection) -> Result<(), DbError> {
+    let snapshot = collect_feature_with("bookmark-collections", |sql, binds| query(connection, sql, binds))
+        .map_err(|_| DbError::SchemaNotReady)?;
+    validate_feature_snapshot(&snapshot, "bookmark-collections").map_err(|_| DbError::SchemaNotReady)
+}
+
+pub(crate) fn check_post_revisions(connection: &::oracle::Connection) -> Result<(), DbError> {
+    let snapshot = collect_feature_with("post-revisions", |sql, binds| query(connection, sql, binds))
+        .map_err(|_| DbError::SchemaNotReady)?;
+    validate_feature_snapshot(&snapshot, "post-revisions").map_err(|_| DbError::SchemaNotReady)
+}
+
 /// Collects an Oracle dictionary snapshot through an injected SELECT executor.
 pub fn collect_with<F>(read: F) -> Result<Value, DbError>
 where
@@ -483,11 +650,92 @@ where
 {
     collect_feature_with("two-factor", read)
 }
-pub fn collect_feature_with<F>(feature: &str, mut read: F) -> Result<Value, DbError>
+pub fn collect_feature_with<F>(feature: &str, read: F) -> Result<Value, DbError>
 where
     F: FnMut(&'static str, BindMap) -> Result<Vec<Value>, DbError>,
 {
     let spec = catalog(feature).map_err(|_| DbError::SchemaNotReady)?;
+    collect_catalog_with(&spec, read)
+}
+
+pub(crate) fn load_b22_catalog(env: &str, digest: &str) -> Option<Value> {
+    use sha2::{Digest, Sha256};
+    use std::{fs::File, io::Read, path::PathBuf};
+
+    fn load(path: PathBuf) -> Option<Vec<u8>> {
+        const LIMIT: usize = 512 * 1024;
+        if !path.is_absolute() {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        File::open(path)
+            .ok()?
+            .take((LIMIT + 1) as u64)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        (bytes.len() <= LIMIT).then_some(bytes)
+    }
+
+    let bytes = load(PathBuf::from(std::env::var_os(env)?))?;
+    if format!("{:x}", Sha256::digest(&bytes)) != digest {
+        return None;
+    }
+    let mut spec: Value = serde_json::from_slice(&bytes).ok()?;
+    if let Some(path) = std::env::var_os("NEKOTRIBE_B22_COMBINED_LEDGER") {
+        const PIN: &str = "a42ea01611d3ff00c3bc666242b2785999c1b273ff574a4211d5d5541c6705d3";
+        let combined: Value = serde_json::from_slice(&load(PathBuf::from(path))?).ok()?;
+        let checksums: BTreeMap<String, String> =
+            serde_json::from_value(combined.get("migrationChecksums")?.clone()).ok()?;
+        let mut hash = Sha256::new();
+        for (id, checksum) in &checksums {
+            hash.update(format!("{id}\t{checksum}\n"));
+        }
+        if checksums.len() != 80 || format!("{:x}", hash.finalize()) != PIN {
+            return None;
+        }
+        if !spec.get("migrationChecksums")?.as_object()?.iter().all(|(id, checksum)| {
+            checksums.get(id).is_some_and(|value| checksum.as_str() == Some(value.as_str()))
+        }) {
+            return None;
+        }
+        spec["migrationChecksums"] = serde_json::to_value(checksums).ok()?;
+    }
+    super::readiness_b23::compose(&mut spec).ok()?;
+    Some(spec)
+}
+
+pub(crate) fn check_chat_threads(
+    connection: &::oracle::Connection,
+    spec: &Value,
+) -> Result<(), DbError> {
+    check_b22_catalog(connection, spec)
+}
+
+pub(crate) fn check_b22_catalog(
+    connection: &::oracle::Connection,
+    spec: &Value,
+) -> Result<(), DbError> {
+    let snapshot = collect_catalog_with(spec, |sql, binds| query(connection, sql, binds))?;
+    let records = snapshot["records"]
+        .as_array()
+        .ok_or(DbError::SchemaNotReady)?;
+    let steps = spec["feature"]["steps"]
+        .as_array()
+        .ok_or(DbError::SchemaNotReady)?;
+    if snapshot["ledgerPresent"] != true
+        || steps
+            .iter()
+            .any(|step| !records.iter().any(|record| record["STEP_ID"] == step["id"]))
+    {
+        return Err(DbError::SchemaNotReady);
+    }
+    validate_catalog_snapshot(&snapshot, spec).map_err(|_| DbError::SchemaNotReady)
+}
+
+fn collect_catalog_with<F>(spec: &Value, mut read: F) -> Result<Value, DbError>
+where
+    F: FnMut(&'static str, BindMap) -> Result<Vec<Value>, DbError>,
+{
     let steps = spec["feature"]["steps"]
         .as_array()
         .ok_or(DbError::SchemaNotReady)?;
@@ -521,17 +769,35 @@ where
     if text(&owner, "SCHEMA_NAME") != Some(user) {
         return Err(DbError::SchemaNotReady);
     }
+    let strict = steps.iter().any(|step| step["requiresRecorded"] == true);
+    if strict {
+        prove_object(&mut read, "N_SCHEMA_MIGRATIONS", "TABLE")?;
+        for step in steps.iter().filter(|step| step["requiresRecorded"] == true) {
+            let name = text(step, "name").ok_or(DbError::SchemaNotReady)?;
+            let kind = match text(step, "kind") {
+                Some("table") => "TABLE",
+                Some("sequence") => "SEQUENCE",
+                Some("index") => "INDEX",
+                _ => return Err(DbError::SchemaNotReady),
+            };
+            prove_object(&mut read, name, kind)?;
+        }
+    }
     let mut tables = Map::new();
     for table in table_names {
         let exists = read(
-            "SELECT table_name AS NAME FROM user_tables WHERE table_name = :name",
+            if strict {
+                "SELECT table_name AS NAME FROM user_tables WHERE table_name = :name AND temporary = 'N'"
+            } else {
+                "SELECT table_name AS NAME FROM user_tables WHERE table_name = :name"
+            },
             bind("name", &table),
         )?;
         if exists.is_empty() {
             continue;
         }
-        let cols = read("SELECT column_name, data_type, data_precision, data_scale, char_length, nullable, data_default, char_used FROM user_tab_columns WHERE table_name = :table_name", bind("table_name", &table))?;
-        let constraints = read("SELECT c.constraint_name, c.constraint_type, c.search_condition_vc, c.delete_rule, c.status, c.validated, r.table_name AS referenced_table, c.r_owner AS referenced_owner FROM user_constraints c LEFT JOIN user_constraints r ON r.constraint_name = c.r_constraint_name AND c.r_owner = USER WHERE c.table_name = :table_name", bind("table_name", &table))?;
+        let cols = read("SELECT column_name, data_type, data_precision, data_scale, char_length, nullable, data_default, char_used, data_length FROM user_tab_columns WHERE table_name = :table_name", bind("table_name", &table))?;
+        let constraints = read("SELECT c.constraint_name, c.constraint_type, c.search_condition_vc, c.delete_rule, c.status, c.validated, c.deferrable, r.table_name AS referenced_table, c.r_owner AS referenced_owner FROM user_constraints c LEFT JOIN user_constraints r ON r.constraint_name = c.r_constraint_name AND c.r_owner = USER WHERE c.table_name = :table_name", bind("table_name", &table))?;
         let constraint_cols = read("SELECT c.constraint_name, c.column_name, c.position, r.column_name AS referenced_column FROM user_cons_columns c LEFT JOIN user_constraints f ON f.constraint_name = c.constraint_name LEFT JOIN user_cons_columns r ON r.constraint_name = f.r_constraint_name AND r.position = c.position AND f.r_owner = USER WHERE c.table_name = :table_name ORDER BY c.constraint_name, c.position", bind("table_name", &table))?;
         let mut enriched = Vec::new();
         for mut item in constraints {
@@ -567,12 +833,31 @@ where
     };
     let mut sequences = Map::new();
     for name in sequence_names {
-        if let Some(row) = read("SELECT sequence_name, increment_by, cycle_flag FROM user_sequences WHERE sequence_name = :name", bind("name", &name))?.into_iter().next() { sequences.insert(name, row); }
+        if let Some(row) = read("SELECT sequence_name, increment_by, cycle_flag, max_value FROM user_sequences WHERE sequence_name = :name", bind("name", &name))?.into_iter().next() { sequences.insert(name, row); }
     }
     let mut indexes = Map::new();
     for name in index_names {
-        if let Some(mut row) = read("SELECT index_name, table_name, uniqueness, status FROM user_indexes WHERE index_name = :name", bind("name", &name))?.into_iter().next() {
-            let cols = read("SELECT column_name, descend FROM user_ind_columns WHERE index_name = :name ORDER BY column_position", bind("name", &name))?;
+        if let Some(mut row) = read("SELECT index_name, table_name, uniqueness, status, table_owner, index_type, visibility, funcidx_status FROM user_indexes WHERE index_name = :name", bind("name", &name))?.into_iter().next() {
+            let mut cols = read("SELECT column_name, descend, column_position FROM user_ind_columns WHERE index_name = :name ORDER BY column_position", bind("name", &name))?;
+            if strict {
+                for (i, column) in cols.iter_mut().enumerate() {
+                    if text(column, "DESCEND") != Some("DESC") {
+                        continue;
+                    }
+                    let expression = read(
+                        "SELECT column_expression FROM user_ind_expressions WHERE index_name = :name AND column_position = :position",
+                        BTreeMap::from([
+                            ("name".to_owned(), DbValue::String(name.clone())),
+                            ("position".to_owned(), DbValue::I64(i as i64 + 1)),
+                        ]),
+                    )?;
+                    if let [value] = expression.as_slice() {
+                        column["COLUMN_EXPRESSION"] = value["COLUMN_EXPRESSION"].clone();
+                    } else if !expression.is_empty() {
+                        return Err(DbError::SchemaNotReady);
+                    }
+                }
+            }
             if let Some(obj) = row.as_object_mut() { obj.insert("columns".into(), json!(cols)); }
             indexes.insert(name, row);
         }
@@ -580,4 +865,24 @@ where
     Ok(
         json!({"owner":{"user":owner.get("USER_NAME"),"schema":owner.get("SCHEMA_NAME")}, "ledgerPresent":ledger_present, "tables":tables, "records":records, "sequences":sequences, "indexes":indexes}),
     )
+}
+
+fn prove_object<F>(read: &mut F, name: &str, kind: &str) -> Result<(), DbError>
+where
+    F: FnMut(&'static str, BindMap) -> Result<Vec<Value>, DbError>,
+{
+    let objects = read(
+        "SELECT object_type FROM user_objects WHERE object_name = :name",
+        bind("name", name),
+    )?;
+    let public = read(
+        "SELECT synonym_name FROM all_synonyms WHERE owner = 'PUBLIC' AND synonym_name = :name",
+        bind("name", name),
+    )?;
+    if let [object] = objects.as_slice() {
+        if text(object, "OBJECT_TYPE") == Some(kind) && public.is_empty() {
+            return Ok(());
+        }
+    }
+    Err(DbError::SchemaNotReady)
 }

@@ -22,6 +22,7 @@ hex = "0.4"
 getrandom = "=0.3.4"
 hmac = "=0.12.1"
 html5ever = "0.35"
+icu_normalizer = { version = "=2.2.0", default-features = false, features = ["compiled_data"] }
 http = "1"
 ipnet = "2"
 jsonwebtoken = { version = "=10.3.0", default-features = false, features = ["rust_crypto"] }
@@ -54,6 +55,7 @@ zip = { version = "9.8.2", default-features = false, features = ["deflate"] }
 cap-std = "3"
 same-file = "1.0.6"
 imagesize = { version = "0.14", default-features = false, features = ["gif", "heif", "jpeg", "png", "webp"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 [dev-dependencies]
 dotenvy = "0.15"

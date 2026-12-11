@@ -7,8 +7,9 @@ use crate::{
         sessions::NativeState,
         storage_urls::StorageUrlPolicy,
     },
-    chat_channel_status::{lock_channel_access, MERGE_READ},
+    chat_channel_status::lock_channel_access,
     chat_message_search::{Scope, Search},
+    chat_visibility::Visibility,
     db::{
         oracle::{BindMap, DbError},
         row::DbRow,
@@ -29,12 +30,27 @@ use std::collections::HashMap;
 
 pub type History = Option<(Vec<Value>, u64)>;
 
+pub(crate) struct CommittedHistory {
+    pub page: (Vec<Value>, u64),
+    pub cursor_advanced: bool,
+}
+
+const ADVANCE_READ: &str = "MERGE INTO n_chat_channel_reads r USING
+(SELECT :channel_id AS channel_id,:user_id AS user_id,:message_id AS message_id FROM dual) src
+ON (r.channel_id=src.channel_id AND r.user_id=src.user_id)
+WHEN MATCHED THEN UPDATE SET r.last_read_message_id=src.message_id,r.last_read_at=CURRENT_TIMESTAMP
+WHERE NVL(r.last_read_message_id,0)<src.message_id
+WHEN NOT MATCHED THEN INSERT (channel_id,user_id,last_read_message_id,last_read_at)
+VALUES (src.channel_id,src.user_id,src.message_id,CURRENT_TIMESTAMP)";
+const TOUCH_READ: &str = "UPDATE n_chat_channel_reads SET last_read_at=CURRENT_TIMESTAMP
+WHERE channel_id=:channel_id AND user_id=:user_id";
+
 const COUNT: &str = "SELECT COUNT(*) AS total FROM n_chat_messages m
 JOIN v_user_profile_public u ON u.user_id=m.author_id
-WHERE m.channel_id=:channel_id AND m.is_deleted=0{search}";
-const PAGE: &str = "SELECT * FROM (
+WHERE m.channel_id=:channel_id AND m.is_deleted=0/* child:m */{search}";
+const PAGE: &str = "WITH message_page AS (
   SELECT m.message_id,m.channel_id,m.group_id,m.author_id AS user_id,m.message_type,m.content,
-m.is_pinned,m.is_deleted,m.created_at,m.updated_at,m.edited_at,m.deleted_at,
+m.is_pinned,m.is_deleted,m.created_at,m.updated_at,m.edited_at,m.deleted_at/* thread fields */,
 u.username,u.avatar_url,u.display_name,u.bio,u.location,u.website,u.is_verified,
 u.followers_count,u.following_count,u.posts_count,u.likes_count,
 fn_get_user_relationship(:viewer_id,u.user_id) AS relation,
@@ -42,22 +58,24 @@ rm.message_id AS reply_id,rm.content AS reply_content,COALESCE(ru.display_name,r
   ROW_NUMBER() OVER (ORDER BY m.created_at DESC,m.message_id DESC) AS rn
   FROM n_chat_messages m
   JOIN v_user_profile_public u ON u.user_id=m.author_id
-  LEFT JOIN n_chat_messages rm ON rm.message_id=m.reply_to_message_id AND rm.channel_id=m.channel_id AND rm.is_deleted=0
+  LEFT JOIN n_chat_messages rm ON rm.message_id=m.reply_to_message_id AND rm.channel_id=m.channel_id AND rm.is_deleted=0/* quote */
   LEFT JOIN n_users ru ON ru.user_id=rm.author_id
-  WHERE m.channel_id=:channel_id AND m.is_deleted=0{search}
-) WHERE rn BETWEEN :start_row AND :end_row
-ORDER BY created_at ASC,message_id ASC";
+  WHERE m.channel_id=:channel_id AND m.is_deleted=0/* child:m */{search}
+)
+SELECT mp.*, totals.total FROM ({count}) totals
+LEFT JOIN message_page mp ON mp.rn BETWEEN :start_row AND :end_row
+ORDER BY mp.created_at ASC,mp.message_id ASC";
 pub(crate) const BY_ID: &str = "SELECT m.message_id,m.channel_id,m.group_id,m.author_id AS user_id,m.message_type,m.content,
-m.is_pinned,m.is_deleted,m.created_at,m.updated_at,m.edited_at,m.deleted_at,
+m.is_pinned,m.is_deleted,m.created_at,m.updated_at,m.edited_at,m.deleted_at/* thread fields */,
 u.username,u.avatar_url,u.display_name,u.bio,u.location,u.website,u.is_verified,
 u.followers_count,u.following_count,u.posts_count,u.likes_count,
 fn_get_user_relationship(:viewer_id,u.user_id) AS relation,
 rm.message_id AS reply_id,rm.content AS reply_content,COALESCE(ru.display_name,ru.username) AS reply_author_name
   FROM n_chat_messages m
   JOIN v_user_profile_public u ON u.user_id=m.author_id
-  LEFT JOIN n_chat_messages rm ON rm.message_id=m.reply_to_message_id AND rm.channel_id=m.channel_id AND rm.is_deleted=0
+  LEFT JOIN n_chat_messages rm ON rm.message_id=m.reply_to_message_id AND rm.channel_id=m.channel_id AND rm.is_deleted=0/* quote */
   LEFT JOIN n_users ru ON ru.user_id=rm.author_id
-WHERE m.channel_id=:channel_id AND m.message_id=:message_id AND m.is_deleted=0";
+WHERE m.channel_id=:channel_id AND m.message_id=:message_id AND m.is_deleted=0/* child:m */";
 const ACCESS: &str = "SELECT CASE WHEN gm.role IN ('owner','admin','moderator') THEN 1 ELSE 0 END AS can_manage
 FROM n_chat_channels c JOIN n_groups g ON g.group_id=c.group_id
 JOIN n_group_members gm ON gm.group_id=c.group_id AND gm.user_id=:user_id
@@ -81,7 +99,7 @@ pub(crate) fn message_json(row: &DbRow, viewer: i64, manage: bool) -> Result<Val
     let reply = row.get("REPLY_ID").and_then(DbValue::as_i64).map(|id| json!({
         "message_id": id, "content": row_text(row, "REPLY_CONTENT"), "author_name": row_text(row, "REPLY_AUTHOR_NAME")
     }));
-    Ok(json!({
+    let mut message = json!({
         "message_id":row_number(row,"MESSAGE_ID"), "channel_id":row_number(row,"CHANNEL_ID"),
         "group_id":row_number(row,"GROUP_ID"), "message_type":kind, "content":row_text(row,"CONTENT"),
         "author":public_profile_json(row), "reply_to":reply, "media":[], "reactions":[],
@@ -89,7 +107,12 @@ pub(crate) fn message_json(row: &DbRow, viewer: i64, manage: bool) -> Result<Val
         "can_delete":manage || row_number(row,"USER_ID")==viewer, "can_pin":manage,
         "created_at":date("CREATED_AT").unwrap_or_default(), "updated_at":date("UPDATED_AT").unwrap_or_default(),
         "edited_at":date("EDITED_AT"), "deleted_at":date("DELETED_AT"),
-    }))
+    });
+    if row.contains_key("THREAD_ROOT_ID") {
+        message["thread_root_id"] = json!(row.get("THREAD_ROOT_ID").and_then(DbValue::as_i64));
+        message["thread_reply_count"] = json!(row_number(row, "THREAD_REPLY_COUNT"));
+    }
+    Ok(message)
 }
 
 pub(crate) fn append_details(
@@ -110,7 +133,10 @@ pub(crate) fn append_details(
         indexes.insert(id, index);
     }
     let keys = keys.join(",");
-    for row in query(conn, &MEDIA.replace("%s", &keys), binds.clone())? {
+    let media_sql=if crate::media::preview::enabled() {
+        format!("SELECT a.message_id,ma.* FROM {}", MEDIA.split_once("FROM ").expect("media query").1)
+    } else { MEDIA.to_owned() };
+    for row in query(conn, &media_sql.replace("%s", &keys), binds.clone())? {
         let index = *indexes
             .get(&row_number(&row, "MESSAGE_ID"))
             .ok_or(DbError::SchemaNotReady)?;
@@ -145,7 +171,7 @@ pub(crate) fn execute(
     page: SessionPage,
     search: &Search,
     storage: &StorageUrlPolicy,
-) -> Result<History, DbError> {
+) -> Result<Option<CommittedHistory>, DbError> {
     let viewer = i64::try_from(viewer).map_err(|_| DbError::SchemaNotReady)?;
     let channel = i64::try_from(channel).map_err(|_| DbError::SchemaNotReady)?;
     let tx = OracleTx::new(conn);
@@ -166,19 +192,21 @@ pub(crate) fn execute(
         let manage = row_number(access, "CAN_MANAGE") == 1;
         let mut binds = BindMap::from([("channel_id".into(), DbValue::I64(channel))]);
         let predicates = search.predicates(Scope::Channel, &mut binds);
-        let count = query(conn, &COUNT.replace("{search}", &predicates), binds.clone())?;
-        let total = count
-            .first()
-            .and_then(|row| row.get("TOTAL"))
-            .and_then(DbValue::as_i64)
-            .and_then(|n| u64::try_from(n).ok())
-            .ok_or(DbError::SchemaNotReady)?;
+        let visibility = Visibility::load(conn)?;
         binds.extend([
             ("viewer_id".into(), DbValue::I64(viewer)),
             ("start_row".into(), DbValue::F64(page.start)),
             ("end_row".into(), DbValue::F64(page.end)),
         ]);
-        let rows = query(conn, &PAGE.replace("{search}", &predicates), binds)?;
+        let sql = PAGE.replace("{count}", COUNT).replace("{search}", &predicates);
+        let mut rows = visibility.query(conn, &sql, binds, viewer, Some(channel))?;
+        let total = rows
+            .first()
+            .and_then(|row| row.get("TOTAL"))
+            .and_then(DbValue::as_i64)
+            .and_then(|n| u64::try_from(n).ok())
+            .ok_or(DbError::SchemaNotReady)?;
+        rows.retain(|row| row_number(row, "MESSAGE_ID") > 0);
         let mut messages = rows
             .iter()
             .map(|row| {
@@ -187,6 +215,7 @@ pub(crate) fn execute(
                 Ok::<_, DbError>(message)
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let mut cursor_advanced = false;
         if let Some(last) = rows.last() {
             append_details(conn, viewer, &rows, &mut messages, storage)?;
             if search.is_empty() && page.page == 1.0 {
@@ -195,10 +224,17 @@ pub(crate) fn execute(
                     "message_id".into(),
                     DbValue::I64(row_number(last, "MESSAGE_ID")),
                 );
-                tx.execute(MERGE_READ, binds)?;
+                cursor_advanced = tx.execute(ADVANCE_READ, binds)?.rows_affected > 0;
+                if !cursor_advanced {
+                    // Repeat reads still refresh the activity timestamp.
+                    tx.execute(TOUCH_READ, actor())?;
+                }
             }
         }
-        Ok(Some((messages, total)))
+        Ok(Some(CommittedHistory {
+            page: (messages, total),
+            cursor_advanced,
+        }))
     })();
     match result {
         Ok(Some(page)) => match tx.commit() {
