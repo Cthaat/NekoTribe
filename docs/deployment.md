@@ -215,8 +215,6 @@ yarn dev
 
 Windows 也可双击 `dev.cmd`。生产构建执行 `yarn build`，之后 `yarn start` 或双击 `start.cmd`。Linux 入口为 `sh scripts/dev.sh` 和 `sh scripts/start.sh`。应用前台输出日志，Ctrl+C 停止；重复启动遇到端口占用应停止旧进程或更换 `PORT`，入口不扫描或终止其他进程。
 
-在开发进程中设置 `NUXT_ENABLE_DEBUG_PAGES=1` 可启用 `/test`、`/test-token-refresh` 和 `/ws` 调试页。生产构建始终排除这些页面。
-
 `HOST`、`PORT` 控制本机监听；服务端口默认 3000。混合模式先显式启动依赖，Oracle 就绪并完成必要初始化后再启动 Node：
 
 ```text

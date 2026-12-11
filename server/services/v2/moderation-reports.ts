@@ -1,3 +1,4 @@
+import { hintAudience } from './unread-hints';
 import { getRouterParam, setResponseHeader } from 'h3';
 import type { H3Event } from 'h3';
 import type { Connection } from 'oracledb';
@@ -71,6 +72,7 @@ export async function v2CreateReport(event: H3Event, connection: Connection) {
     if (!row) v2ServerError();
     const report = await mapReport(connection, viewer_id, row);
     await connection.commit();
+    hintAudience('moderation');
     return v2Ok(report, 'report created');
   } catch (error) {
     try { await connection.rollback(); } catch { v2ServerError(); }
