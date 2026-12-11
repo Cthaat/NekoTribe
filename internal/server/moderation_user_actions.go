@@ -105,7 +105,7 @@ func parseUserAction(body map[string]any, id int64) (userActionInput, string) {
 }
 
 func (s OracleSessions) ModerateUser(ctx context.Context, viewer int64, input userActionInput, storage StorageURLPolicy) (moderationQueueUser, error) {
-	return statementTransaction(ctx, s.DB, func(tx *sql.Tx) (moderationQueueUser, error) {
+	result, err := statementTransaction(ctx, s.DB, func(tx *sql.Tx) (moderationQueueUser, error) {
 		var item moderationQueueUser
 		spec := moderationUserActions
 		key, actor := sql.Named("user_id", input.ID), sql.Named("viewer_id", viewer)
@@ -201,6 +201,13 @@ func (s OracleSessions) ModerateUser(ctx context.Context, viewer int64, input us
 		}
 		return users[0], nil
 	})
+	if err == nil {
+		s.unreadModerationCommitted(ctx)
+		if input.Action == "ban" || input.Action == "unban" {
+			unreadCommitted(ctx, input.ID)
+		}
+	}
+	return result, err
 }
 
 func handleModerationUserActions(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repo SessionRepository, config RefreshConfig) bool {

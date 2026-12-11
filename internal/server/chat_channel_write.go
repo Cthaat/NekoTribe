@@ -71,6 +71,20 @@ func (s OracleSessions) WriteChatChannel(ctx context.Context, user, id int64, ch
 		}
 	}
 
+	var threaded bool
+	if !change.remove {
+		threaded, err = chatThreadColumn(ctx, tx)
+		if err != nil {
+			return channel, err
+		}
+	}
+	privacyChanged := false
+	if _, enabled := ctx.Value(unreadPublisherKey{}).(unreadChanges); enabled && !change.create && change.private != nil {
+		var old int64
+		if err := tx.QueryRowContext(ctx, `SELECT is_private FROM n_chat_channels WHERE channel_id=:channel_id`, channelBind).Scan(&old); err == nil {
+			privacyChanged = (old != 0) != *change.private
+		}
+	}
 	var query string
 	var binds []any
 	switch {
@@ -117,13 +131,20 @@ func (s OracleSessions) WriteChatChannel(ctx context.Context, user, id int64, ch
 		}
 	}
 	if !change.remove {
-		channel, err = scanChatChannel(tx.QueryRowContext(ctx, chatChannelByIDSQL, userBind, groupBind, channelBind))
+		view := threadViewer(ctx, user)
+		query := chatThreadLegacyChannelSQL(chatChannelByIDSQL, threaded, view)
+		channel, err = scanChatChannel(tx.QueryRowContext(ctx, query, view.binds(query, userBind, groupBind, channelBind)...))
 		if err != nil {
 			return chatChannel{}, errSessionStore
 		}
 	}
 	if tx.Commit() != nil {
 		return chatChannel{}, errSessionStore
+	}
+	if change.remove {
+		s.unreadChannelChanged(ctx, id)
+	} else if privacyChanged {
+		s.unreadAudience(ctx, unreadGroupMembers, groupBind)
 	}
 	return channel, nil
 }
@@ -245,6 +266,8 @@ func chatChannelWriteRoute(w http.ResponseWriter, r *http.Request, codec *auth.T
 	}
 	channel, err := store.WriteChatChannel(r.Context(), user, target, change)
 	switch {
+	case errors.Is(err, errChatThreadUnavailable):
+		respond(w, 503, 50301, "聊天暂不可用", nil)
 	case errors.Is(err, errChatGroupForbidden):
 		respond(w, 403, 40301, "需要群组管理权限", nil)
 	case err != nil:

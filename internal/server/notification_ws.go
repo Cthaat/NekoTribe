@@ -118,7 +118,7 @@ func socketEventMatchesChannel(channel, userChannel string, body []byte) bool {
 		return false
 	}
 	if channel == userChannel {
-		if isNotificationEvent(event.Type) || validDirectSocketEvent(event.Type, event.Data) || validUserSocketSignal(event.Type, body) {
+		if isNotificationEvent(event.Type) || validUnreadHint(event.Type, body) || validDirectSocketEvent(event.Type, event.Data) || validUserSocketSignal(event.Type, body) {
 			return true
 		}
 		_, valid := decodeWebRTCBrokerFrame(body, event.Type)
@@ -227,6 +227,7 @@ func notificationWebSocket(w http.ResponseWriter, r *http.Request, codec *auth.T
 		return e == nil && n == 1
 	}
 	chatAccess, _ := repository.(chatChannelAccess)
+	chatDelivery, _ := repository.(chatThreadDeliveryStore)
 	directAccess, _ := repository.(directMessageAccess)
 	signalAccess, _ := repository.(directSignalAccess)
 	typing, _ := config.DirectEvents.(typingPublisher)
@@ -397,6 +398,7 @@ func notificationWebSocket(w http.ResponseWriter, r *http.Request, codec *auth.T
 				continue
 			}
 			event := delivery.frame
+			body := delivery.body
 			if isTypingEvent(event.Type) {
 				actor := numericChatSocketID(event.Data["user_id"])
 				if actor == 0 || actor == claims.UserID || !freshTypingSignal(event.Timestamp, time.Now()) {
@@ -409,7 +411,18 @@ func notificationWebSocket(w http.ResponseWriter, r *http.Request, codec *auth.T
 					continue
 				}
 			}
-			if !writeBody(delivery.body) {
+			if !isTypingEvent(event.Type) {
+				checkCtx, finish := context.WithTimeout(ctx, 5*time.Second)
+				body = chatThreadDeliveryBody(checkCtx, chatDelivery, claims.UserID, delivery.room.id, event, body, config.Storage)
+				finish()
+				if body == nil {
+					continue
+				}
+				if !alive() {
+					return
+				}
+			}
+			if !writeBody(body) {
 				return
 			}
 		case body, ok := <-events:
@@ -424,7 +437,7 @@ func notificationWebSocket(w http.ResponseWriter, r *http.Request, codec *auth.T
 				continue
 			}
 			call, callEvent := decodeWebRTCBrokerFrame(body, event.Type)
-			if !callEvent && !isNotificationEvent(event.Type) && !(event.Type == "presence_update" && validPresenceEvent(event.Data)) &&
+			if !callEvent && !isNotificationEvent(event.Type) && !(config.unreadSummary && validUnreadHint(event.Type, body)) && !(event.Type == "presence_update" && validPresenceEvent(event.Data)) &&
 				!validDirectSocketEvent(event.Type, event.Data) && !validUserSocketSignal(event.Type, body) &&
 				!validRealtimeStatus(event.Type, event.Data, event.Timestamp, claims.UserID) {
 				continue

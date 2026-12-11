@@ -15,9 +15,10 @@ import (
 )
 
 type chatSendInput struct {
-	content string
-	reply   *int64
-	media   []int64
+	content           string
+	reply, threadRoot *int64
+	media             []int64
+	thread            chatThreadConfig
 }
 
 type chatSendStore interface {
@@ -61,6 +62,9 @@ func (s OracleSessions) SendChatMessage(ctx context.Context, user, channel int64
 	}
 	defer tx.Rollback()
 	if err := lockChatChannelAccess(ctx, tx, user, channel); err != nil {
+		if input.threadRoot != nil && errors.Is(err, errChatGroupForbidden) {
+			return message, errChatThreadMissing
+		}
 		return message, err
 	}
 
@@ -80,9 +84,25 @@ func (s OracleSessions) SendChatMessage(ctx context.Context, user, channel int64
 	if err := checkPublishAccess(ctx, tx, user); err != nil {
 		return message, err
 	}
+	threaded, err := chatThreadColumn(ctx, tx)
+	if err != nil {
+		return message, err
+	}
 	var found int64
-	if input.reply != nil {
-		err := tx.QueryRowContext(ctx, chatSendReplySQL, sql.Named("message_id", *input.reply), channelBind).Scan(&found)
+	if input.threadRoot != nil {
+		if !threaded || !input.thread.enabled || !input.thread.writeEnabled || readyChatThread(ctx, tx, input.thread) != nil {
+			return message, errChatThreadUnavailable
+		}
+		if err := lockChatThreadTargets(ctx, tx, input, user, channel, group); err != nil {
+			return message, err
+		}
+	} else if input.reply != nil {
+		view := threadViewer(ctx, user)
+		query := chatSendReplySQL
+		if threaded {
+			query = chatThreadLegacyLockSQL(query, view)
+		}
+		err := tx.QueryRowContext(ctx, query, view.binds(query, sql.Named("message_id", *input.reply), channelBind)...).Scan(&found)
 		if errors.Is(err, sql.ErrNoRows) {
 			return message, errChatReply
 		}
@@ -113,8 +133,14 @@ func (s OracleSessions) SendChatMessage(ctx context.Context, user, channel int64
 		return message, errSessionStore
 	}
 	messageBind := sql.Named("message_id", id)
-	if writeOneChatRow(ctx, tx, chatSendInsertSQL, messageBind, channelBind, sql.Named("group_id", group), userBind,
-		sql.Named("content", input.content), sql.Named("reply", input.reply)) != nil {
+	insertSQL := chatSendInsertSQL
+	binds := []any{messageBind, channelBind, sql.Named("group_id", group), userBind,
+		sql.Named("content", input.content), sql.Named("reply", input.reply)}
+	if input.threadRoot != nil {
+		insertSQL = chatThreadSendInsertSQL
+		binds = append(binds, sql.Named("thread_root_id", *input.threadRoot))
+	}
+	if writeOneChatRow(ctx, tx, insertSQL, binds...) != nil {
 		return message, errSessionStore
 	}
 	for position, media := range input.media {
@@ -125,19 +151,36 @@ func (s OracleSessions) SendChatMessage(ctx context.Context, user, channel int64
 	if writeOneChatRow(ctx, tx, chatSendSummarySQL, messageBind, channelBind) != nil {
 		return message, errSessionStore
 	}
-	message, err = readChatMessage(ctx, tx, user, channel, id, manage == 1, storage)
+	message, err = readChatMessage(ctx, tx, user, channel, id, manage == 1, threaded, storage)
 	if err != nil || tx.Commit() != nil {
 		return chatMessage{}, errSessionStore
 	}
+	s.unreadChannelChanged(ctx, channel)
 	return message, nil
 }
 
-func parseChatSend(r *http.Request) (chatSendInput, string) {
+const reservedChatForward = "forward_from_message_id 暂不支持"
+const invalidChatThreadRoot = "thread_root_id 参数错误"
+
+func parseChatSend(r *http.Request, candidate bool) (chatSendInput, string) {
 	var input chatSendInput
 	raw, err := io.ReadAll(io.LimitReader(r.Body, (1<<20)+1))
 	var body map[string]any
 	if err != nil || len(raw) > 1<<20 || json.Unmarshal(raw, &body) != nil || body == nil {
 		return input, "请求体格式错误"
+	}
+	if _, supplied := body["forward_from_message_id"]; candidate && supplied {
+		return input, reservedChatForward
+	}
+	if _, supplied := body["thread_root_id"]; candidate && supplied {
+		// Re-read the exact JSON integer to avoid accepting numbers rounded by
+		// the legacy field decoder near the safe integer boundary.
+		var exact map[string]json.RawMessage
+		var id int64
+		if json.Unmarshal(raw, &exact) != nil || json.Unmarshal(exact["thread_root_id"], &id) != nil || !usableChatReadID(id) {
+			return input, invalidChatThreadRoot
+		}
+		input.threadRoot = &id
 	}
 	if value := body["content"]; value != nil {
 		text, ok := value.(string)
@@ -186,9 +229,18 @@ func chatSendID(value any) (int64, bool) {
 }
 
 func sendChatMessage(w http.ResponseWriter, r *http.Request, repository SessionRepository, config RefreshConfig, user, channel int64) {
-	input, failure := parseChatSend(r)
+	candidate := config.chatThread.enabled || config.chatThread.writeEnabled || config.chatGlobalSearch.enabled || config.callHistory.read || config.callHistory.record
+	input, failure := parseChatSend(r, candidate)
+	if input.threadRoot != nil || failure == invalidChatThreadRoot || failure == reservedChatForward {
+		w = chatReadResponseWriter{w, r.URL.EscapedPath()}
+	}
 	if failure != "" {
 		respond(w, 400, 40001, failure, nil)
+		return
+	}
+	input.thread = config.chatThread
+	if input.threadRoot != nil && (!input.thread.enabled || !input.thread.writeEnabled) {
+		respond(w, 503, 50301, "聊天暂不可用", nil)
 		return
 	}
 	store, ok := repository.(chatSendStore)
@@ -198,6 +250,10 @@ func sendChatMessage(w http.ResponseWriter, r *http.Request, repository SessionR
 	}
 	message, err := store.SendChatMessage(r.Context(), user, channel, input, config.Storage)
 	switch {
+	case errors.Is(err, errChatThreadMissing):
+		respond(w, 404, 40401, "聊天消息不存在", nil)
+	case errors.Is(err, errChatThreadUnavailable):
+		respond(w, 503, 50301, "聊天暂不可用", nil)
 	case errors.Is(err, errPublishForbidden):
 		respond(w, 403, 40301, publishPolicy.Message, nil)
 	case errors.Is(err, errChatGroupForbidden):
@@ -213,7 +269,10 @@ func sendChatMessage(w http.ResponseWriter, r *http.Request, repository SessionR
 	case err != nil:
 		respond(w, 500, 50001, "服务器内部错误", nil)
 	default:
-		publisher, ok := config.NotificationPublisher.(chatMessagePublisher)
+		publisher, ok := config.ChatChannelEvents.(chatMessagePublisher)
+		if !ok {
+			publisher, ok = config.NotificationPublisher.(chatMessagePublisher)
+		}
 		if !ok || publisher.PublishChatMessage(context.WithoutCancel(r.Context()), message) != nil {
 			log.Print("chat message delivery unavailable")
 		}
@@ -241,40 +300,70 @@ func (p *UserEventPublisher) PublishChatMessage(ctx context.Context, message cha
 }
 
 func (p *UserEventPublisher) PublishChatRoomEvent(ctx context.Context, event chatRoomEvent) error {
-	if p == nil || p.client == nil || p.clock == nil || p.serverID == "" ||
-		event.channel < 1 || event.channel > maxSocketID {
+	if p == nil || p.clock == nil {
 		return errNotificationEvent
 	}
-	data := map[string]any{"channel_id": event.channel, "server_id": p.serverID}
+	payload, err := encodeChatRoomEvent(event, p.serverID, p.clock().UnixMilli())
+	if err != nil {
+		return err
+	}
+	return p.publishChatRoomPayload(ctx, event.channel, payload)
+}
+
+func encodeChatRoomEvent(event chatRoomEvent, serverID string, timestamp int64) ([]byte, error) {
+	if serverID == "" || !usableChatReadID(event.channel) || !usableChatReadID(event.messageID) {
+		return nil, errNotificationEvent
+	}
+	data := map[string]any{"channel_id": event.channel, "server_id": serverID}
 	if event.message != nil {
 		message := *event.message
-		if message.ChannelID != event.channel {
-			return errNotificationEvent
+		if message.ChannelID != event.channel || message.ID != event.messageID {
+			return nil, errNotificationEvent
 		}
-		message.CanDelete, message.CanPin = false, false
-		message.Author.Relationship = SelfRelationship{Relation: "none"}
-		message.Reactions = slices.Clone(message.Reactions)
-		for i := range message.Reactions {
-			message.Reactions[i].Reacted = false
-		}
+		message = neutralChatMessage(message)
 		data["message"] = message
 		data["viewer_neutral"] = true
 	} else {
 		data["message_id"] = event.messageID
 	}
-	return p.publishChatRoomData(ctx, event.channel, event.kind, data)
+	return encodeChatRoomData(event.channel, event.kind, data, timestamp)
+}
+
+func neutralChatMessage(message chatMessage) chatMessage {
+	message.CanDelete, message.CanPin = false, false
+	message.Author.Relationship = SelfRelationship{Relation: "none"}
+	message.Reactions = slices.Clone(message.Reactions)
+	for i := range message.Reactions {
+		message.Reactions[i].Reacted = false
+	}
+	return message
 }
 
 func (p *UserEventPublisher) publishChatRoomData(ctx context.Context, channel int64, kind string, data map[string]any) error {
 	if p == nil || p.client == nil || p.clock == nil || p.serverID == "" || channel < 1 || channel > maxSocketID {
 		return errNotificationEvent
 	}
-	frame := map[string]any{"type": kind, "timestamp": p.clock().UnixMilli(), "data": data}
+	payload, err := encodeChatRoomData(channel, kind, data, p.clock().UnixMilli())
+	if err != nil {
+		return err
+	}
+	return p.publishChatRoomPayload(ctx, channel, payload)
+}
+
+func encodeChatRoomData(channel int64, kind string, data map[string]any, timestamp int64) ([]byte, error) {
+	frame := map[string]any{"type": kind, "timestamp": timestamp, "data": data}
 	if !isTypingEvent(kind) {
 		frame["room"] = chatSocketRoom(channel)
 	}
 	payload, err := json.Marshal(frame)
 	if err != nil || len(payload) > 262144 || !validChatSocketEvent(channel, payload) {
+		return nil, errNotificationEvent
+	}
+	return payload, nil
+}
+
+func (p *UserEventPublisher) publishChatRoomPayload(ctx context.Context, channel int64, payload []byte) error {
+	if p == nil || p.client == nil {
 		return errNotificationEvent
 	}
 	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)

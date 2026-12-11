@@ -275,6 +275,7 @@ type chatChannelConnector struct {
 	statusCurrent  driver.Value
 	historyEnrich  bool
 	historyFail    bool
+	historyEmpty   bool
 	historyQueries []listQueryCall
 	sendStatus     string
 	accountMuted   bool
@@ -285,6 +286,8 @@ type chatChannelConnector struct {
 	privateChecks  int
 	mutationAuthor int64
 	mutationFail   bool
+	threadTargets  map[int64]driver.Value
+	threadLocks    []int64
 }
 type chatChannelConn struct {
 	*testConn
@@ -297,14 +300,13 @@ func (f *chatChannelConnector) Connect(context.Context) (driver.Conn, error) {
 }
 func (c *chatChannelConn) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	var result []driver.Value
-	for _, statement := range []string{chatMessageCountSQL, chatMessagePageSQL} {
-		if strings.HasPrefix(query, statement) {
-			c.fixture.historyQueries = append(c.fixture.historyQueries, listQueryCall{query, args})
-			query = statement
-			break
-		}
+	if strings.HasPrefix(query, chatMessagePageSQL) {
+		c.fixture.historyQueries = append(c.fixture.historyQueries, listQueryCall{query, args})
+		query = chatMessagePageSQL
 	}
 	switch query {
+	case chatThreadLegacySchemaSQL:
+		result = []driver.Value{int64(0)}
 	case chatMemberListSQL:
 		if len(args) != 2 || args[1].Name != "user_id" || args[1].Value != int64(42) {
 			return nil, errors.New("missing viewer scope")
@@ -336,6 +338,23 @@ func (c *chatChannelConn) QueryContext(_ context.Context, query string, args []d
 		result = []driver.Value{int64(6), "text", c.fixture.sendStatus, int64(1)}
 	case chatSendReplySQL:
 		result = []driver.Value{int64(77)}
+	case chatThreadSendTargetSQL:
+		if !c.fixture.locked || len(args) != 6 ||
+			args[0].Name != "channel_id" || args[0].Value != int64(7) ||
+			args[1].Name != "group_id" || args[1].Value != int64(6) ||
+			args[2].Name != "viewer_id" || args[2].Value != int64(42) ||
+			args[3].Name != "message_offset" || args[3].Value != "+08:00" ||
+			args[4].Name != "membership_offset" || args[4].Value != "+00:00" ||
+			args[5].Name != "message_id" {
+			return nil, errors.New("thread lock missing scope or time proof")
+		}
+		id := args[5].Value.(int64)
+		c.fixture.threadLocks = append(c.fixture.threadLocks, id)
+		parent, found := c.fixture.threadTargets[id]
+		if !found {
+			return emptyRows{&c.fixture.state}, nil
+		}
+		result = []driver.Value{parent}
 	case chatSendMediaSQL:
 		result = []driver.Value{int64(77), c.fixture.sendMediaKey}
 	case directExtrasContract.SQL["asset_is_linked"]:
@@ -356,12 +375,18 @@ func (c *chatChannelConn) QueryContext(_ context.Context, query string, args []d
 		result = []driver.Value{int64(8)}
 	case chatMessageAccessSQL:
 		result = []driver.Value{int64(1)}
-	case chatMessageCountSQL:
-		result = []driver.Value{int64(2)}
 	case chatMessagePageSQL, chatMessageByIDSQL:
 		result = []driver.Value{int64(8), int64(7), int64(6), int64(42), "text", "hello",
 			int64(0), int64(0), nil, nil, nil, nil, "reader", nil, nil, nil, nil, nil,
 			int64(0), int64(0), int64(0), int64(0), int64(0), "self", nil, "hidden", "hidden"}
+		if query == chatMessagePageSQL {
+			if c.fixture.historyEmpty {
+				result = make([]driver.Value, len(result)+1)
+			} else {
+				result = append(result, int64(1))
+			}
+			result = append(result, int64(2))
+		}
 	case readChatChannelSQL:
 		result = []driver.Value{int64(1)}
 	case chatChannelGroupSQL:
@@ -593,6 +618,17 @@ func TestChatMessageHistoryLoadsDetailsBeforeAdvancingCursor(t *testing.T) {
 			message.Media[0].MediaID != 77 || len(message.Reactions) != 1 || !message.Reactions[0].Reacted {
 			t.Fatalf("unexpected message: %+v", message)
 		}
+	}
+}
+
+func TestChatMessageHistoryRetainsTotalOnEmptyPage(t *testing.T) {
+	f := &chatChannelConnector{historyEmpty: true}
+	db := sql.OpenDB(f)
+	defer db.Close()
+	items, total, err := (OracleSessions{DB: db}).ListChatMessages(context.Background(), 42, 7,
+		SessionPage{Page: 2, Start: 21, End: 40}, chatMessageSearch{}, StorageURLPolicy{})
+	if err != nil || len(items) != 0 || total != 2 || f.writes != 0 || len(f.historyQueries) != 1 {
+		t.Fatalf("items=%d total=%d writes=%d queries=%d err=%v", len(items), total, f.writes, len(f.historyQueries), err)
 	}
 }
 
