@@ -91,3 +91,24 @@ d5953ee1c78e4051a0de4bf57d8547d543bb6815:contracts/requirements/profile-pinned-p
 d5953ee1c78e4051a0de4bf57d8547d543bb6815:contracts/requirements/profile-pinned-post-schema-catalog.json:generic-api-key:113
 d5953ee1c78e4051a0de4bf57d8547d543bb6815:contracts/requirements/profile-pinned-post-schema-catalog.json:generic-api-key:114
 d5953ee1c78e4051a0de4bf57d8547d543bb6815:contracts/requirements/profile-pinned-post-schema-catalog.json:generic-api-key:115
+
+# Verified public B1.3 Oracle migration SHA-256 checksums.
+34fabaa18ddfa9b60b78194ad46969dd3bf80ddd:contracts/requirements/ai-user-provider-schema-catalog.json:generic-api-key:120
+34fabaa18ddfa9b60b78194ad46969dd3bf80ddd:contracts/requirements/direct-message-extras-schema-catalog.json:generic-api-key:120
+34fabaa18ddfa9b60b78194ad46969dd3bf80ddd:contracts/requirements/github-oauth-schema-catalog.json:generic-api-key:120
+34fabaa18ddfa9b60b78194ad46969dd3bf80ddd:contracts/requirements/global-search-schema-catalog.json:generic-api-key:120
+34fabaa18ddfa9b60b78194ad46969dd3bf80ddd:contracts/requirements/media-multipart-schema-catalog.json:generic-api-key:109
+34fabaa18ddfa9b60b78194ad46969dd3bf80ddd:contracts/requirements/media-multipart-schema-catalog.json:generic-api-key:110
+34fabaa18ddfa9b60b78194ad46969dd3bf80ddd:contracts/requirements/media-multipart-schema-catalog.json:generic-api-key:111
+34fabaa18ddfa9b60b78194ad46969dd3bf80ddd:contracts/requirements/media-multipart-schema-catalog.json:generic-api-key:112
+34fabaa18ddfa9b60b78194ad46969dd3bf80ddd:contracts/requirements/media-multipart-schema-catalog.json:generic-api-key:113
+34fabaa18ddfa9b60b78194ad46969dd3bf80ddd:contracts/requirements/media-multipart-schema-catalog.json:generic-api-key:114
+34fabaa18ddfa9b60b78194ad46969dd3bf80ddd:contracts/requirements/media-multipart-schema-catalog.json:generic-api-key:115
+34fabaa18ddfa9b60b78194ad46969dd3bf80ddd:contracts/requirements/media-multipart-schema-catalog.json:generic-api-key:120
+34fabaa18ddfa9b60b78194ad46969dd3bf80ddd:contracts/requirements/media-multipart-schema-catalog.json:generic-api-key:60
+34fabaa18ddfa9b60b78194ad46969dd3bf80ddd:contracts/requirements/media-multipart-schema-catalog.json:generic-api-key:93
+34fabaa18ddfa9b60b78194ad46969dd3bf80ddd:contracts/requirements/passkey-auth-schema-catalog.json:generic-api-key:120
+34fabaa18ddfa9b60b78194ad46969dd3bf80ddd:contracts/requirements/post-drafts-schema-catalog.json:generic-api-key:120
+34fabaa18ddfa9b60b78194ad46969dd3bf80ddd:contracts/requirements/post-markdown-schema-catalog.json:generic-api-key:120
+34fabaa18ddfa9b60b78194ad46969dd3bf80ddd:contracts/requirements/post-polls-schema-catalog.json:generic-api-key:120
+34fabaa18ddfa9b60b78194ad46969dd3bf80ddd:contracts/requirements/profile-pinned-post-schema-catalog.json:generic-api-key:120
