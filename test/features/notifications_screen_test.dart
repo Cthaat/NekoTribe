@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nekotribe/features/notifications/data/unread_summary.dart';
+import 'package:nekotribe/features/notifications/presentation/unread_summary_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nekotribe/core/auth/token_store.dart';
@@ -220,8 +222,13 @@ void main() {
       ProviderScope(
         overrides: [
           ..._overrides(api),
-          notificationsUnreadProvider.overrideWith(
-            (ref) => NotificationsUnreadController(ref)..set(2),
+          unreadSummaryProvider.overrideWith(
+            (_) => _TestUnreadSummaryController(
+              store: _FakeTokenStore(),
+              service: _FakeRealtimeService(),
+              fetch: () async => _testUnreadSummary(await api.unreadCount()),
+              initial: _testUnreadSummary(2),
+            ),
           ),
         ],
         child: MaterialApp.router(
@@ -236,7 +243,7 @@ void main() {
     final container = ProviderScope.containerOf(
       tester.element(find.byType(NotificationsScreen)),
     );
-    expect(container.read(notificationsUnreadProvider), 1);
+    expect(container.read(summaryNotificationCount), 1);
 
     const actions = ValueKey('notification-actions-3001');
     const trash = Key('notifications-toggle-trash');
@@ -246,7 +253,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(api.deletedNotificationId, 3001);
-    expect(container.read(notificationsUnreadProvider), 0);
+    expect(container.read(summaryNotificationCount), 0);
     expect(find.text('未读待删'), findsNothing);
 
     await tester.tap(find.byKey(trash));
@@ -257,7 +264,7 @@ void main() {
     await tester.tap(find.text('恢复'));
     await tester.pumpAndSettle();
     expect(find.text('未读待删'), findsNothing);
-    expect(container.read(notificationsUnreadProvider), 1);
+    expect(container.read(summaryNotificationCount), 1);
 
     await tester.tap(find.byKey(trash));
     await tester.pumpAndSettle();
@@ -344,6 +351,10 @@ void main() {
 
 List<Override> _overrides(NotificationsApi api) {
   return [
+    appConfigBundleProvider.overrideWithValue(
+      const AppConfigBundle(defaults: _testConfig, presets: []),
+    ),
+    appConfigInitialProvider.overrideWithValue(_testConfig),
     notificationsApiProvider.overrideWithValue(api),
     realtimeServiceProvider.overrideWithValue(_FakeRealtimeService()),
   ];
@@ -650,4 +661,42 @@ class _FakeTokenStore extends TokenStore {
 
   @override
   Future<String> deviceFingerprint() async => 'test-device';
+}
+
+UnreadSummary _testUnreadSummary(int notificationsUnread) =>
+    UnreadSummary.fromEnvelope({
+      'code': 200,
+      'message': 'OK',
+      'meta': null,
+      'data': {
+        'notifications_unread': notificationsUnread,
+        'dm_unread': 0,
+        'channel_unread': 0,
+        'mentions_unread': 0,
+        'group_invites_pending': 0,
+        'moderation_pending': 0,
+        'updated_at': '2099-01-01T00:00:00.000Z',
+      },
+    });
+
+class _TestUnreadSummaryController extends UnreadSummaryController {
+  _TestUnreadSummaryController({
+    required super.store,
+    required super.service,
+    required super.fetch,
+    UnreadSummary? initial,
+  }) : super(authenticated: true) {
+    if (initial != null) state = AsyncData(initial);
+  }
+
+  @override
+  Future<void> refresh() async {
+    if (!mounted) return;
+    try {
+      final sample = await fetch();
+      if (mounted) state = AsyncData(sample);
+    } catch (error, stack) {
+      if (mounted) state = AsyncError(error, stack);
+    }
+  }
 }

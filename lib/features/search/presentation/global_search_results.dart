@@ -10,7 +10,10 @@ import '../../../shared/widgets/status_views.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../domain/global_search_page.dart';
 
-const globalSearchEnabled = bool.fromEnvironment('NEKOTRIBE_GLOBAL_SEARCH');
+const globalSearchEnabled = bool.fromEnvironment(
+  'NEKOTRIBE_GLOBAL_SEARCH',
+  defaultValue: true,
+);
 
 class GlobalSearchResults extends ConsumerStatefulWidget {
   const GlobalSearchResults({super.key, required this.query});

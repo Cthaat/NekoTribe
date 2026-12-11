@@ -192,11 +192,11 @@ Widget _wrapWithLocale(Widget child, List<Override> overrides) {
 }
 
 void main() {
-  test('B2.3 flag defaults to false and OpenAPI helpers enforce constraints', () {
-    expect(kB23AiReadingEnabledDefault, isFalse);
+  test('B2.3 flag defaults to true and OpenAPI helpers enforce constraints', () {
+    expect(kB23AiReadingEnabledDefault, isTrue);
     final container = ProviderContainer();
     addTearDown(container.dispose);
-    expect(container.read(b23AiReadingEnabledProvider), isFalse);
+    expect(container.read(b23AiReadingEnabledProvider), isTrue);
 
     expect(b23LanguageTags.length, 12);
     expect(B23AiReadingApi.normalizeLanguageTag('ZH-HANS'), 'zh-Hans');

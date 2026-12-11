@@ -10,7 +10,7 @@ import '../../posts/domain/post_models.dart';
 
 const bool kB13MediaMultipartEnabledDefault = bool.fromEnvironment(
   'NEKOTRIBE_B13_CLIENT_ENABLED',
-  defaultValue: false,
+  defaultValue: true,
 );
 
 const int kB13PartSize = 8388608;

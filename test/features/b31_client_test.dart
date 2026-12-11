@@ -280,11 +280,11 @@ Widget _wrapWithLocale(Widget child, List<Override> overrides) {
 }
 
 void main() {
-  test('B3.1 flag defaults to false and validators enforce SSRF, keys, quiet hours, limits', () {
-    expect(kB31ClientEnabledDefault, isFalse);
+  test('B3.1 flag defaults to true and validators enforce SSRF, keys, quiet hours, limits', () {
+    expect(kB31ClientEnabledDefault, isTrue);
     final container = ProviderContainer();
     addTearDown(container.dispose);
-    expect(container.read(b31ClientEnabledProvider), isFalse);
+    expect(container.read(b31ClientEnabledProvider), isTrue);
 
     expect(
       B31ClientApi.validatePushEndpoint('https://push.nekotribe.example/sub#frag'),

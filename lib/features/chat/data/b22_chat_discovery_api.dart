@@ -10,7 +10,7 @@ import '../domain/chat_models.dart';
 
 const bool kB22ChatDiscoveryEnabledDefault = bool.fromEnvironment(
   'NEKOTRIBE_B22_CLIENT_ENABLED',
-  defaultValue: false,
+  defaultValue: true,
 );
 
 const int b22MaxSafeId = 9007199254740991;

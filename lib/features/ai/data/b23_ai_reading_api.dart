@@ -9,7 +9,7 @@ import '../../../core/utils/json_utils.dart';
 
 const bool kB23AiReadingEnabledDefault = bool.fromEnvironment(
   'NEKOTRIBE_B23_CLIENT_ENABLED',
-  defaultValue: false,
+  defaultValue: true,
 );
 
 const int b23MaxId = 999999999999999;
