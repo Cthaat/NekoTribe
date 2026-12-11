@@ -1,6 +1,7 @@
 pub(crate) mod ice;
 pub mod persistence;
 pub(crate) mod history;
+pub(crate) mod durable;
 mod protocol;
 mod store;
 #[cfg(test)]
@@ -87,9 +88,18 @@ async fn publish(
     media: Option<(&str, &Value)>,
     target: Option<u64>,
 ) {
-    let Some(publisher) = &state.notification_publisher else {
-        return;
-    };
+    if let Some(publisher) = &state.notification_publisher {
+        publish_via(publisher.as_ref(), meta, kind, media, target).await;
+    }
+}
+
+async fn publish_via(
+    publisher: &dyn NotificationPublisher,
+    meta: &Metadata,
+    kind: &str,
+    media: Option<(&str, &Value)>,
+    target: Option<u64>,
+) {
     let bytes = meta
         .frame(kind, media, publisher.presence_server_id())
         .to_string()
@@ -196,6 +206,11 @@ impl Socket {
                 publish(state, &record.metadata, "call_timeout", None, None).await;
                 None
             }
+            Ok(Outcome::Expired(record)) => {
+                self.clear(&record.metadata.call_id);
+                publish(state, &record.metadata, "call_hangup", None, None).await;
+                None
+            }
             Ok(Outcome::Ok(record)) => {
                 match command.action {
                     Action::Invite | Action::Accept => {
@@ -249,6 +264,10 @@ impl Socket {
                 self.clear(&record.metadata.call_id);
                 publish(state, &record.metadata, "call_timeout", None, None).await;
             }
+            Ok(Outcome::Expired(record)) => {
+                self.clear(&record.metadata.call_id);
+                publish(state, &record.metadata, "call_hangup", None, None).await;
+            }
             Ok(Outcome::Ok(record)) if action == Action::Disconnect => {
                 self.clear(&record.metadata.call_id);
                 let kind = if record.stage == Stage::Ringing {
@@ -299,7 +318,9 @@ impl Socket {
         let Ok(Some(record)) = store.current(&event.metadata.call_id).await else {
             return false;
         };
-        if record.metadata != event.metadata || record.deadline <= timestamp_ms() {
+        if record.metadata != event.metadata
+            || (!durable::enabled() && record.deadline <= timestamp_ms())
+        {
             return false;
         }
         if event.kind == "call_invite" {

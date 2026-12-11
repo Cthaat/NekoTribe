@@ -34,7 +34,7 @@ pub fn build_router(config: AppConfig) -> Router {
         let repository = Arc::new(OracleSessions {
             executor: pool.clone(),
         });
-        return native_router(config, repository, pool)
+        return native_router(config, repository, pool, false)
             .map(|(router, _)| router)
             .unwrap_or_else(|_| {
                 Router::new().fallback(|| async { ApiError::server_error("服务器内部错误") })
@@ -74,12 +74,13 @@ pub async fn prepare_router(
     tokio::time::timeout(std::time::Duration::from_secs(15), repository.preflight())
         .await
         .map_err(|_| SessionStoreError)??;
+    crate::webrtc::durable::preflight(&pool).await?;
     let cleanup = config.native.as_ref()
         .filter(|_| crate::media::preview::enabled())
         .map(|n| (n.local_storage.clone(), n.storage_urls.clone()));
     let hints_enabled = crate::unread_summary::enabled();
     let revisions_enabled = crate::posts::post_revisions::enabled();
-    let (router, realtime) = native_router(config, repository.clone(), pool.clone())?;
+    let (router, realtime) = native_router(config, repository.clone(), pool.clone(), true)?;
     let sweep = tokio::spawn(async move {
         let work = async move {
             tokio::join!(
@@ -116,6 +117,7 @@ fn native_router(
     config: AppConfig,
     repository: Arc<dyn SessionRepository>,
     pool: OraclePool,
+    start_background: bool,
 ) -> Result<(Router, Arc<crate::local_presence::LocalPresenceEvents>), SessionStoreError> {
     let options = config.native.as_ref().ok_or(SessionStoreError)?;
     let codec = options.keys.codec().map_err(|_| SessionStoreError)?;
@@ -146,13 +148,16 @@ fn native_router(
         repository.clone(),
         options.cors.clone(),
     )?;
-    let readiness = super::readiness::native_route(pool.clone(), redis);
+    let readiness = super::readiness::native_route(pool.clone(), redis.clone());
     let mut storage=options.local_storage.clone();
     if let Some(s3)=&mut storage.s3 {s3.bind(pool.clone());}
     let realtime = Arc::new(
         crate::local_presence::LocalPresenceEvents::new(Some(source), Some(publisher))
             .map_err(|_| SessionStoreError)?,
     );
+    if start_background {
+        crate::webrtc::durable::start(redis, pool.clone(), realtime.clone());
+    }
     let router = sessions::build_native_router_with_realtime_and_publisher(
         codec,
         repository,
