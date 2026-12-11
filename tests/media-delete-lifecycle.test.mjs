@@ -10,7 +10,7 @@ import {build} from 'esbuild';
 const root=fileURLToPath(new URL('../',import.meta.url)),require=createRequire(import.meta.url);
 const {sql:directSql}=JSON.parse(readFileSync(new URL('../specifications/requirements/direct-message-extras.json',import.meta.url),'utf8'));
 const stubs={
- '~/server/storage':`export const STORAGE_MEDIA_MAX_SIZE=32; export const ensureStorageTempDir=async()=>{}; export const storePostMediaFile=async()=>{}; export const deleteStorageReference=input=>globalThis.__mediaDelete.remove(input);`,
+ '~/server/storage':`export const buildPublicUrlForKey=key=>"/storage/"+key; export const managedPublicUrlToStorageKey=url=>url.startsWith("/storage/")?url.slice(9):null; export const STORAGE_MEDIA_MAX_SIZE=32; export const ensureStorageTempDir=async()=>{}; export const storePostMediaFile=async()=>{}; export const deleteStorageReference=input=>globalThis.__mediaDelete.remove(input);`,
  '~/server/models/v2':`export const v2EnsureMediaDescriptionColumn=async()=>{}; export const v2MapMedia=()=>({});`,
  './api-cache':`export const readApiResponseCache=async()=>({status:'disabled'}),writeApiResponseCache=async()=>{},invalidateApiResponseCache=async()=>{},shouldInvalidateApiResponseCache=()=>false;`,
  './logging':`export const getRequestLogContext=()=>null,logError=()=>{},logInfo=()=>{},serializeLogError=()=>({});`,

@@ -152,7 +152,10 @@ export default defineNuxtConfig({
   },
 
   nitro: {
-    replace: { 'process.env.NEKO_UNREAD_DRAFT_COMPILED': JSON.stringify(process.env.NEKO_NUXT_UNREAD_DRAFT === '1' ? '1' : '0') },
+    replace: {
+      'process.env.NEKO_UNREAD_DRAFT_COMPILED': JSON.stringify(process.env.NEKO_NUXT_UNREAD_DRAFT === '1' ? '1' : '0'),
+      'process.env.NEKO_MEDIA_DRAFT_COMPILED': JSON.stringify(process.env.NEKO_NUXT_MEDIA_DRAFT === '1' ? '1' : '0')
+    },
     ...((handlers => (handlers.length ? { handlers } : {}))([
       ...b31NitroHandlers(import.meta.url),
       ...b32OgNitroHandlers(import.meta.url),

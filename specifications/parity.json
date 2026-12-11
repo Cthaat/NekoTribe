@@ -1457,6 +1457,38 @@
         "sha256": "5631bb73ac30bba8e29fc1737ea6ee89a28a2884a4778f347817dd9759e2000a"
       },
       {
+        "path": "server/handlers/global-search/delete-history.ts",
+        "sha256": "9a6a9cdfc2b77f0f9551971692b6d8c0c1f99e35950daf2c6267abfa612c43ec"
+      },
+      {
+        "path": "server/handlers/global-search/history.ts",
+        "sha256": "9dead3997b0888b4abf1d578fad0f2c0b0190900228298c6f9fd838ebb82df3f"
+      },
+      {
+        "path": "server/handlers/global-search/search.ts",
+        "sha256": "ccb7cd35fe2a0c6e45ee9fd688ec5b10f8e82e228b5d29c51f871aa14ab00dbf"
+      },
+      {
+        "path": "server/handlers/global-search/startup.ts",
+        "sha256": "7218943745959429989084fb0d7da0829039dca565147b5ab7e149357ed6cff5"
+      },
+      {
+        "path": "server/handlers/global-search/suggestions.ts",
+        "sha256": "1cb8c9e069a2ca0de73764a7dbc8e54b546cc3f2c9ad67330d58091324e4877d"
+      },
+      {
+        "path": "server/handlers/global-search/trending.ts",
+        "sha256": "af4b4b3c8e59e6533253fc1d7763341d7300b40e2ba87f1dd1335cb039df9ad2"
+      },
+      {
+        "path": "server/handlers/unread-delivery.ts",
+        "sha256": "b5b47582a3d66e79cb4d4a6c1a964fc5b7678448e8c50a4a405dc5c052500f07"
+      },
+      {
+        "path": "server/handlers/unread-summary.get.ts",
+        "sha256": "ec61858fc72297b4ad9623c8c0a6f8ccf0777dbe3fbbb3a31834317fb37084f5"
+      },
+      {
         "path": "server/middleware/00-cors.ts",
         "sha256": "8db0de5ced423c205ef4d15f2877a90becfcae7bd8149459c033879f7dfa7b07"
       },
@@ -1474,7 +1506,7 @@
       },
       {
         "path": "server/models/v2.ts",
-        "sha256": "b694420631faec61a9bf0cce239a93fa8832c8ca113d405d9e6f0b8e20b573c1"
+        "sha256": "9d2693a18ea41b6227abb4e0699f89e1abeb7202ba91ed4d44bd8f267d68d3ca"
       },
       {
         "path": "server/plugins/00-session-configuration.ts",
@@ -1769,8 +1801,32 @@
         "sha256": "d8b847068557cb63888a25d128430e06d5f3522421751e7fc842f46fb02a2027"
       },
       {
+        "path": "server/services/v2/global-search/history.ts",
+        "sha256": "7d02d27e05a380f04b503de497c6fb58a590ec43b6c944a34ef4c75f5fffde65"
+      },
+      {
+        "path": "server/services/v2/global-search/http.ts",
+        "sha256": "993514fb4252a237d455ddbc19d42b99cf48e5fcffa10c0014246f155a6ecf58"
+      },
+      {
+        "path": "server/services/v2/global-search/protocol.ts",
+        "sha256": "eacbe14422c3d5740bb3086e00b28cd9c1ba7c799f24a1a446432d18f5476454"
+      },
+      {
+        "path": "server/services/v2/global-search/results.ts",
+        "sha256": "f6ca1dc0053b485698ed99cfe665b2027549723df0f0663937743de13b7cf86f"
+      },
+      {
+        "path": "server/services/v2/global-search/sources.ts",
+        "sha256": "a1de19c36bef0cfe4992680b2052ea9c9df253576b4f5887ebc4352a265b2e49"
+      },
+      {
+        "path": "server/services/v2/global-search/trending.ts",
+        "sha256": "0805f2432f037acb070282d93399f22eedfa37290621a2465305d924fc177d5d"
+      },
+      {
         "path": "server/services/v2/groups.ts",
-        "sha256": "a137f8015a27a18a71ca3ccbaa2ba715b122820d7a70466e22aac354eb2dc586"
+        "sha256": "32bb7f15334d4642c5b740e60e613820c6e87e0ed26c5f37ccd4b60148d21afa"
       },
       {
         "path": "server/services/v2/link-preview.ts",
@@ -1778,7 +1834,7 @@
       },
       {
         "path": "server/services/v2/media.ts",
-        "sha256": "f3cbfc3a6151652a8029fbb149072264169e27419fa18e3765ac58a8be87fa03"
+        "sha256": "4049f284eb93a89b93f22a4bfe163b8e4a995be803124942fc2abb92414843eb"
       },
       {
         "path": "server/services/v2/moderation-appeals.ts",
@@ -1873,6 +1929,22 @@
         "sha256": "155ebdfa11edea94ffbaa0e52bde8f19f29942487312c87beaa4da58dbdff592"
       },
       {
+        "path": "server/services/v2/unread-cache.ts",
+        "sha256": "da0d409a2d5077163d724640ff05ff879d9ce25bf4024e380d8773810383b97d"
+      },
+      {
+        "path": "server/services/v2/unread-hints.ts",
+        "sha256": "a30306045a9409f445797e930c3e21b64beaa4e2ba84c307a5a11bf7f23b47ae"
+      },
+      {
+        "path": "server/services/v2/unread-policy.ts",
+        "sha256": "c1d95df1c8cbb0f0f71d8aabb16732a6835a675af2f7116fdacbe50024d03755"
+      },
+      {
+        "path": "server/services/v2/unread-summary.ts",
+        "sha256": "50ec9e6350fae95ddcbdc1afee7662de5f2971520a91e29e5a32633cac111dae"
+      },
+      {
         "path": "server/services/v2/user-avatar.ts",
         "sha256": "879f85d7ac4d0f5e14a497d1ae1cce08d63a6dd31b9c83584a370bcc54906df4"
       },
@@ -1906,11 +1978,15 @@
       },
       {
         "path": "server/storage/index.ts",
-        "sha256": "f9415c2ab629150440e9bb19951a1672c8a8e5a9571e2ad1deed045bb6a980f6"
+        "sha256": "63e7a112b1e7f1df81a5ed5139fd1f7449b6bfee53a8385644efea76f98a8fbb"
       },
       {
         "path": "server/storage/local-path.ts",
         "sha256": "2b67ad8e961c37762aa4b7598df935c933ecc746a0d13bc93da634b4bcdb7f5a"
+      },
+      {
+        "path": "server/storage/media-previews.ts",
+        "sha256": "843724370265d89a9b774d0e2cf40a55586f6c5f697f493772a5e8e9a7aa4339"
       },
       {
         "path": "server/storage/media-probe.ts",
@@ -1930,7 +2006,11 @@
       },
       {
         "path": "server/storage/types.ts",
-        "sha256": "bb12890b9e862a236d7fba90faefae82e484bd770ef1589a96b0793cfb3b8f71"
+        "sha256": "2e1a15adcbbcae9f36249eecb62523ae05a2c1cf1dff6a1a21ec5b897a0a4d5c"
+      },
+      {
+        "path": "server/storage/variant-keys.ts",
+        "sha256": "7e337477139a5242d33021c4b1686625738ff2d1a0dd7d9d49b7619169be29d6"
       },
       {
         "path": "server/type.d.ts",
@@ -1938,7 +2018,7 @@
       },
       {
         "path": "server/types/v2.d.ts",
-        "sha256": "310aae24bf092cab34cfc5ac47a6b42d18e16a0afb5e389be0201cd6ac847481"
+        "sha256": "26d1e34b25132ac7d383a265648ef0a40859871cbd25a302d1e51136ba8740b3"
       },
       {
         "path": "server/utils/ai-model-quota.ts",
@@ -2025,6 +2105,10 @@
         "sha256": "e931254481cf8709269ff2d2324191b7c1b925492a5f037efab83102e8a7aec9"
       },
       {
+        "path": "server/utils/global-search-context.ts",
+        "sha256": "8ae9965f3da13933bd125a49a4aeb7944d8d139fd170dbf6908e28ee4c6a8265"
+      },
+      {
         "path": "server/utils/jwt.ts",
         "sha256": "e776c6a08e2476e06150ca6bd58d0b8661d7ae9272e0468fd65e965825e23fda"
       },
@@ -2097,12 +2181,16 @@
         "sha256": "260e40ad13ee75dd0e81fae75a4631cbdfe8e8ef597443fcf334cb04e09ae0d6"
       },
       {
-        "path": "server/utils/users/upload-avatar-check.ts",
-        "sha256": "da2be4886e3a5b797e2297391d72c5cfba134e965bf124f34f7f3612bb26196b"
+        "path": "server/utils/unread-redis.ts",
+        "sha256": "4d93f2757273c62e8414c7d680adf5c4a7405b4cb30459e89ba2deda2ee38ede"
       },
       {
         "path": "server/utils/userSettingsStore.ts",
         "sha256": "92673b4f5640c3326a6f79207beb840fcee7f602a8e41e1b0f6a8e7e6ff24e77"
+      },
+      {
+        "path": "server/utils/users/upload-avatar-check.ts",
+        "sha256": "da2be4886e3a5b797e2297391d72c5cfba134e965bf124f34f7f3612bb26196b"
       },
       {
         "path": "server/utils/v2.ts",
@@ -2115,86 +2203,6 @@
       {
         "path": "server/utils/wsSession.ts",
         "sha256": "95788c537833956384f29e0d4c4b45a38f5c6d69853af84b28a241c282b4d3e1"
-      },
-      {
-        "path": "server/services/v2/global-search/protocol.ts",
-        "sha256": "eacbe14422c3d5740bb3086e00b28cd9c1ba7c799f24a1a446432d18f5476454"
-      },
-      {
-        "path": "server/services/v2/global-search/results.ts",
-        "sha256": "f6ca1dc0053b485698ed99cfe665b2027549723df0f0663937743de13b7cf86f"
-      },
-      {
-        "path": "server/services/v2/global-search/sources.ts",
-        "sha256": "a1de19c36bef0cfe4992680b2052ea9c9df253576b4f5887ebc4352a265b2e49"
-      },
-      {
-        "path": "server/services/v2/global-search/history.ts",
-        "sha256": "7d02d27e05a380f04b503de497c6fb58a590ec43b6c944a34ef4c75f5fffde65"
-      },
-      {
-        "path": "server/services/v2/global-search/trending.ts",
-        "sha256": "0805f2432f037acb070282d93399f22eedfa37290621a2465305d924fc177d5d"
-      },
-      {
-        "path": "server/handlers/global-search/delete-history.ts",
-        "sha256": "9a6a9cdfc2b77f0f9551971692b6d8c0c1f99e35950daf2c6267abfa612c43ec"
-      },
-      {
-        "path": "server/handlers/global-search/history.ts",
-        "sha256": "9dead3997b0888b4abf1d578fad0f2c0b0190900228298c6f9fd838ebb82df3f"
-      },
-      {
-        "path": "server/handlers/global-search/search.ts",
-        "sha256": "ccb7cd35fe2a0c6e45ee9fd688ec5b10f8e82e228b5d29c51f871aa14ab00dbf"
-      },
-      {
-        "path": "server/handlers/global-search/startup.ts",
-        "sha256": "7218943745959429989084fb0d7da0829039dca565147b5ab7e149357ed6cff5"
-      },
-      {
-        "path": "server/handlers/global-search/suggestions.ts",
-        "sha256": "1cb8c9e069a2ca0de73764a7dbc8e54b546cc3f2c9ad67330d58091324e4877d"
-      },
-      {
-        "path": "server/handlers/global-search/trending.ts",
-        "sha256": "af4b4b3c8e59e6533253fc1d7763341d7300b40e2ba87f1dd1335cb039df9ad2"
-      },
-      {
-        "path": "server/services/v2/global-search/http.ts",
-        "sha256": "993514fb4252a237d455ddbc19d42b99cf48e5fcffa10c0014246f155a6ecf58"
-      },
-      {
-        "path": "server/utils/global-search-context.ts",
-        "sha256": "8ae9965f3da13933bd125a49a4aeb7944d8d139fd170dbf6908e28ee4c6a8265"
-      },
-      {
-        "path": "server/handlers/unread-summary.get.ts",
-        "sha256": "ec61858fc72297b4ad9623c8c0a6f8ccf0777dbe3fbbb3a31834317fb37084f5"
-      },
-      {
-        "path": "server/services/v2/unread-policy.ts",
-        "sha256": "c1d95df1c8cbb0f0f71d8aabb16732a6835a675af2f7116fdacbe50024d03755"
-      },
-      {
-        "path": "server/services/v2/unread-summary.ts",
-        "sha256": "50ec9e6350fae95ddcbdc1afee7662de5f2971520a91e29e5a32633cac111dae"
-      },
-      {
-        "path": "server/handlers/unread-delivery.ts",
-        "sha256": "b5b47582a3d66e79cb4d4a6c1a964fc5b7678448e8c50a4a405dc5c052500f07"
-      },
-      {
-        "path": "server/services/v2/unread-hints.ts",
-        "sha256": "a30306045a9409f445797e930c3e21b64beaa4e2ba84c307a5a11bf7f23b47ae"
-      },
-      {
-        "path": "server/utils/unread-redis.ts",
-        "sha256": "4d93f2757273c62e8414c7d680adf5c4a7405b4cb30459e89ba2deda2ee38ede"
-      },
-      {
-        "path": "server/services/v2/unread-cache.ts",
-        "sha256": "da0d409a2d5077163d724640ff05ff879d9ce25bf4024e380d8773810383b97d"
       }
     ]
   },
@@ -20766,6 +20774,195 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-handlers-b31-account-export-download.get.ts",
+      "source": "server/handlers/b31/account-export-download.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-account-export.get.ts",
+      "source": "server/handlers/b31/account-export.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-account-exports.post.ts",
+      "source": "server/handlers/b31/account-exports.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-list-member.delete.ts",
+      "source": "server/handlers/b31/list-member.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-list-member.post.ts",
+      "source": "server/handlers/b31/list-member.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-list-timeline.get.ts",
+      "source": "server/handlers/b31/list-timeline.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-list.delete.ts",
+      "source": "server/handlers/b31/list.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-list.get.ts",
+      "source": "server/handlers/b31/list.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-list.patch.ts",
+      "source": "server/handlers/b31/list.patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-lists.get.ts",
+      "source": "server/handlers/b31/lists.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-lists.post.ts",
+      "source": "server/handlers/b31/lists.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-notification-preferences.get.ts",
+      "source": "server/handlers/b31/notification-preferences.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-notification-preferences.patch.ts",
+      "source": "server/handlers/b31/notification-preferences.patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-post-thread.get.ts",
+      "source": "server/handlers/b31/post-thread.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-posts-threads.post.ts",
+      "source": "server/handlers/b31/posts-threads.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-push-subscription.delete.ts",
+      "source": "server/handlers/b31/push-subscription.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-push-subscriptions.get.ts",
+      "source": "server/handlers/b31/push-subscriptions.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b31-push-subscriptions.post.ts",
+      "source": "server/handlers/b31/push-subscriptions.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-b32-og-meta.get.ts",
+      "source": "server/handlers/b32/og-meta.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-global-search-delete-history.ts",
+      "source": "server/handlers/global-search/delete-history.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 opt-in delete-history entry. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-global-search-history.ts",
+      "source": "server/handlers/global-search/history.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 opt-in history entry. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-global-search-search.ts",
+      "source": "server/handlers/global-search/search.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 opt-in search entry. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-global-search-startup.ts",
+      "source": "server/handlers/global-search/startup.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 opt-in startup entry. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-global-search-suggestions.ts",
+      "source": "server/handlers/global-search/suggestions.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 opt-in suggestions entry. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-global-search-trending.ts",
+      "source": "server/handlers/global-search/trending.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 opt-in trending entry. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-unread-delivery.ts",
+      "source": "server/handlers/unread-delivery.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft delivery on the authenticated user channel. Broker delivery and cross-instance recipient isolation await runtime acceptance."
+    },
+    {
+      "id": "SOURCE-server-handlers-unread-summary.get.ts",
+      "source": "server/handlers/unread-summary.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.2 build-gated HTTP handler validates GET input and returns a private, no-store snapshot. Handler fixtures use substituted auth and database boundaries."
+    },
+    {
       "id": "SOURCE-server-middleware-00-cors.ts",
       "source": "server/middleware/00-cors.ts",
       "disposition": "unreviewed",
@@ -20872,6 +21069,55 @@
       "reason": "Retired public upload URL with a shared 410 response."
     },
     {
+      "id": "SOURCE-server-services-b31-async-exports.ts",
+      "source": "server/services/b31/async-exports.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-b31-errors.ts",
+      "source": "server/services/b31/errors.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-b31-notification-preferences.ts",
+      "source": "server/services/b31/notification-preferences.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-b31-post-threads.ts",
+      "source": "server/services/b31/post-threads.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-b31-push-subscriptions.ts",
+      "source": "server/services/b31/push-subscriptions.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-b31-user-lists.ts",
+      "source": "server/services/b31/user-lists.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-b32-og-etag.ts",
+      "source": "server/services/b32/og-etag.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-services-v2-auth.ts",
       "source": "server/services/v2/auth.ts",
       "disposition": "feature",
@@ -20886,6 +21132,48 @@
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-global-search-history.ts",
+      "source": "server/services/v2/global-search/history.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 candidate owner-scoped history and catalog readiness. Database and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-services-v2-global-search-http.ts",
+      "source": "server/services/v2/global-search/http.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 candidate HTTP orchestration, cursor ownership and side effects. Cross-backend acceptance is pending."
+    },
+    {
+      "id": "SOURCE-server-services-v2-global-search-protocol.ts",
+      "source": "server/services/v2/global-search/protocol.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 candidate query and cursor protocol. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-services-v2-global-search-results.ts",
+      "source": "server/services/v2/global-search/results.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 candidate ranking and result assembly. HTTP and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-services-v2-global-search-sources.ts",
+      "source": "server/services/v2/global-search/sources.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 candidate Oracle visibility queries. Database and cross-backend acceptance are pending."
+    },
+    {
+      "id": "SOURCE-server-services-v2-global-search-trending.ts",
+      "source": "server/services/v2/global-search/trending.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 candidate shared popularity events and visibility rechecks. Redis and cross-backend acceptance are pending."
     },
     {
       "id": "SOURCE-server-services-v2-groups.ts",
@@ -20930,6 +21218,34 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-services-v2-unread-cache.ts",
+      "source": "server/services/v2/unread-cache.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Opt-in cache keeps the verified sample time only after reading current Oracle counts and eligibility. Redis timeouts, view identity and cross-instance expiry await runtime acceptance."
+    },
+    {
+      "id": "SOURCE-server-services-v2-unread-hints.ts",
+      "source": "server/services/v2/unread-hints.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Post-commit invalidation hints for the draft unread summary. Partial commits and delivery failures await cross-backend acceptance."
+    },
+    {
+      "id": "SOURCE-server-services-v2-unread-policy.ts",
+      "source": "server/services/v2/unread-policy.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.2 reads the live moderator list per request and rejects grants outside the platform allowlist. Cross-instance policy delivery and revocation await deployment evidence."
+    },
+    {
+      "id": "SOURCE-server-services-v2-unread-summary.ts",
+      "source": "server/services/v2/unread-summary.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.2 reads viewer eligibility and six counts in one Oracle statement and compares invite expiry at database wall-clock precision. Oracle and cross-backend acceptance are pending."
+    },
+    {
       "id": "SOURCE-server-services-v2-users.ts",
       "source": "server/services/v2/users.ts",
       "disposition": "unreviewed",
@@ -20965,6 +21281,20 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-storage-local-path.ts",
+      "source": "server/storage/local-path.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-storage-media-previews.ts",
+      "source": "server/storage/media-previews.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft public JPEG derivatives and BlurHash for B1.3. Image output, failure recovery and physical cleanup await acceptance."
+    },
+    {
       "id": "SOURCE-server-storage-providers-local.ts",
       "source": "server/storage/providers/local.ts",
       "disposition": "unreviewed",
@@ -20984,6 +21314,13 @@
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
+    },
+    {
+      "id": "SOURCE-server-storage-variant-keys.ts",
+      "source": "server/storage/variant-keys.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft public original and derivative key mapping for B1.3. Cross-stack ownership, alias locking and deletion await acceptance."
     },
     {
       "id": "SOURCE-server-type.d.ts",
@@ -21007,11 +21344,13 @@
       "reason": ""
     },
     {
-      "id": "SOURCE-server-utils-auth-token-response.test.ts",
-      "source": "server/utils/auth-token-response.test.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
+      "id": "SOURCE-server-utils-auth-mailer.ts",
+      "source": "server/utils/auth/mailer.ts",
+      "disposition": "feature",
+      "featureIds": [
+        "B0.1-RATE-LIMIT-LOGIN-ALERT"
+      ],
+      "reason": "B0.1 covers the common admission or post-login alert boundary."
     },
     {
       "id": "SOURCE-server-utils-auth-refresh-request.ts",
@@ -21041,8 +21380,22 @@
       "reason": "Shares the active-account predicate and atomic session validation across V2 authentication and realtime."
     },
     {
+      "id": "SOURCE-server-utils-auth-token-response.test.ts",
+      "source": "server/utils/auth-token-response.test.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-utils-auth-token-response.ts",
       "source": "server/utils/auth-token-response.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-utils-auth-verifyCode.ts",
+      "source": "server/utils/auth/verifyCode.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
@@ -21055,17 +21408,15 @@
       "reason": ""
     },
     {
-      "id": "SOURCE-server-utils-auth-mailer.ts",
-      "source": "server/utils/auth/mailer.ts",
-      "disposition": "feature",
-      "featureIds": [
-        "B0.1-RATE-LIMIT-LOGIN-ALERT"
-      ],
-      "reason": "B0.1 covers the common admission or post-login alert boundary."
+      "id": "SOURCE-server-utils-b31-draft.ts",
+      "source": "server/utils/b31-draft.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
     },
     {
-      "id": "SOURCE-server-utils-auth-verifyCode.ts",
-      "source": "server/utils/auth/verifyCode.ts",
+      "id": "SOURCE-server-utils-b32-draft.ts",
+      "source": "server/utils/b32-draft.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
@@ -21092,6 +21443,13 @@
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
+    },
+    {
+      "id": "SOURCE-server-utils-global-search-context.ts",
+      "source": "server/utils/global-search-context.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "B1.1 per-request capability for the opt-in search routes. HTTP acceptance is pending."
     },
     {
       "id": "SOURCE-server-utils-jwt.ts",
@@ -21129,6 +21487,24 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-utils-realtime-redis.ts",
+      "source": "server/utils/realtime-redis.ts",
+      "disposition": "feature",
+      "featureIds": [
+        "NOTIFICATION-WEBSOCKET"
+      ],
+      "reason": "Connection-owned remote subscription foundation with explicit generation/cancellation, bounded acknowledgments and transparent failure handling. Isolated tests only; production _ws.ts and wsSession integration remain pending."
+    },
+    {
+      "id": "SOURCE-server-utils-realtime-subscription.ts",
+      "source": "server/utils/realtime-subscription.ts",
+      "disposition": "feature",
+      "featureIds": [
+        "NOTIFICATION-WEBSOCKET"
+      ],
+      "reason": "Connection-owned remote subscription foundation with explicit generation/cancellation, bounded acknowledgments and transparent failure handling. Isolated tests only; production _ws.ts and wsSession integration remain pending."
+    },
+    {
       "id": "SOURCE-server-utils-redis-config.ts",
       "source": "server/utils/redis-config.ts",
       "disposition": "unreviewed",
@@ -21164,6 +21540,13 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-utils-unread-redis.ts",
+      "source": "server/utils/unread-redis.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft unread delivery and cache use a per-command Redis timeout. Shared-client and multi-instance behavior await runtime acceptance."
+    },
+    {
       "id": "SOURCE-server-utils-userSettingsStore.ts",
       "source": "server/utils/userSettingsStore.ts",
       "disposition": "unreviewed",
@@ -21190,367 +21573,6 @@
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
-    },
-    {
-      "id": "SOURCE-server-storage-local-path.ts",
-      "source": "server/storage/local-path.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-utils-realtime-subscription.ts",
-      "source": "server/utils/realtime-subscription.ts",
-      "disposition": "feature",
-      "featureIds": [
-        "NOTIFICATION-WEBSOCKET"
-      ],
-      "reason": "Connection-owned remote subscription foundation with explicit generation/cancellation, bounded acknowledgments and transparent failure handling. Isolated tests only; production _ws.ts and wsSession integration remain pending."
-    },
-    {
-      "id": "SOURCE-server-utils-realtime-redis.ts",
-      "source": "server/utils/realtime-redis.ts",
-      "disposition": "feature",
-      "featureIds": [
-        "NOTIFICATION-WEBSOCKET"
-      ],
-      "reason": "Connection-owned remote subscription foundation with explicit generation/cancellation, bounded acknowledgments and transparent failure handling. Isolated tests only; production _ws.ts and wsSession integration remain pending."
-    },
-    {
-      "id": "SOURCE-server-utils-b31-draft.ts",
-      "source": "server/utils/b31-draft.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-services-b31-push-subscriptions.ts",
-      "source": "server/services/b31/push-subscriptions.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-services-b31-notification-preferences.ts",
-      "source": "server/services/b31/notification-preferences.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-handlers-b31-push-subscriptions.get.ts",
-      "source": "server/handlers/b31/push-subscriptions.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-handlers-b31-push-subscriptions.post.ts",
-      "source": "server/handlers/b31/push-subscriptions.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-handlers-b31-push-subscription.delete.ts",
-      "source": "server/handlers/b31/push-subscription.delete.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-handlers-b31-notification-preferences.get.ts",
-      "source": "server/handlers/b31/notification-preferences.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-handlers-b31-notification-preferences.patch.ts",
-      "source": "server/handlers/b31/notification-preferences.patch.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-services-b31-errors.ts",
-      "source": "server/services/b31/errors.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-services-b31-post-threads.ts",
-      "source": "server/services/b31/post-threads.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-services-b31-user-lists.ts",
-      "source": "server/services/b31/user-lists.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-services-b31-async-exports.ts",
-      "source": "server/services/b31/async-exports.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-handlers-b31-posts-threads.post.ts",
-      "source": "server/handlers/b31/posts-threads.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-handlers-b31-post-thread.get.ts",
-      "source": "server/handlers/b31/post-thread.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-handlers-b31-lists.get.ts",
-      "source": "server/handlers/b31/lists.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-handlers-b31-lists.post.ts",
-      "source": "server/handlers/b31/lists.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-handlers-b31-list.get.ts",
-      "source": "server/handlers/b31/list.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-handlers-b31-list.patch.ts",
-      "source": "server/handlers/b31/list.patch.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-handlers-b31-list.delete.ts",
-      "source": "server/handlers/b31/list.delete.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-handlers-b31-list-member.post.ts",
-      "source": "server/handlers/b31/list-member.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-handlers-b31-list-member.delete.ts",
-      "source": "server/handlers/b31/list-member.delete.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-handlers-b31-list-timeline.get.ts",
-      "source": "server/handlers/b31/list-timeline.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-handlers-b31-account-exports.post.ts",
-      "source": "server/handlers/b31/account-exports.post.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-handlers-b31-account-export.get.ts",
-      "source": "server/handlers/b31/account-export.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-handlers-b31-account-export-download.get.ts",
-      "source": "server/handlers/b31/account-export-download.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-utils-b32-draft.ts",
-      "source": "server/utils/b32-draft.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-services-b32-og-etag.ts",
-      "source": "server/services/b32/og-etag.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-handlers-b32-og-meta.get.ts",
-      "source": "server/handlers/b32/og-meta.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
-    },
-    {
-      "id": "SOURCE-server-services-v2-global-search-protocol.ts",
-      "source": "server/services/v2/global-search/protocol.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "B1.1 candidate query and cursor protocol. HTTP and cross-backend acceptance are pending."
-    },
-    {
-      "id": "SOURCE-server-services-v2-global-search-results.ts",
-      "source": "server/services/v2/global-search/results.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "B1.1 candidate ranking and result assembly. HTTP and cross-backend acceptance are pending."
-    },
-    {
-      "id": "SOURCE-server-services-v2-global-search-sources.ts",
-      "source": "server/services/v2/global-search/sources.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "B1.1 candidate Oracle visibility queries. Database and cross-backend acceptance are pending."
-    },
-    {
-      "id": "SOURCE-server-services-v2-global-search-history.ts",
-      "source": "server/services/v2/global-search/history.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "B1.1 candidate owner-scoped history and catalog readiness. Database and cross-backend acceptance are pending."
-    },
-    {
-      "id": "SOURCE-server-services-v2-global-search-trending.ts",
-      "source": "server/services/v2/global-search/trending.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "B1.1 candidate shared popularity events and visibility rechecks. Redis and cross-backend acceptance are pending."
-    },
-    {
-      "id": "SOURCE-server-handlers-global-search-delete-history.ts",
-      "source": "server/handlers/global-search/delete-history.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "B1.1 opt-in delete-history entry. HTTP and cross-backend acceptance are pending."
-    },
-    {
-      "id": "SOURCE-server-handlers-global-search-history.ts",
-      "source": "server/handlers/global-search/history.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "B1.1 opt-in history entry. HTTP and cross-backend acceptance are pending."
-    },
-    {
-      "id": "SOURCE-server-handlers-global-search-search.ts",
-      "source": "server/handlers/global-search/search.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "B1.1 opt-in search entry. HTTP and cross-backend acceptance are pending."
-    },
-    {
-      "id": "SOURCE-server-handlers-global-search-startup.ts",
-      "source": "server/handlers/global-search/startup.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "B1.1 opt-in startup entry. HTTP and cross-backend acceptance are pending."
-    },
-    {
-      "id": "SOURCE-server-handlers-global-search-suggestions.ts",
-      "source": "server/handlers/global-search/suggestions.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "B1.1 opt-in suggestions entry. HTTP and cross-backend acceptance are pending."
-    },
-    {
-      "id": "SOURCE-server-handlers-global-search-trending.ts",
-      "source": "server/handlers/global-search/trending.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "B1.1 opt-in trending entry. HTTP and cross-backend acceptance are pending."
-    },
-    {
-      "id": "SOURCE-server-services-v2-global-search-http.ts",
-      "source": "server/services/v2/global-search/http.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "B1.1 candidate HTTP orchestration, cursor ownership and side effects. Cross-backend acceptance is pending."
-    },
-    {
-      "id": "SOURCE-server-utils-global-search-context.ts",
-      "source": "server/utils/global-search-context.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "B1.1 per-request capability for the opt-in search routes. HTTP acceptance is pending."
-    },
-    {
-      "id": "SOURCE-server-handlers-unread-summary.get.ts",
-      "source": "server/handlers/unread-summary.get.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "B1.2 build-gated HTTP handler validates GET input and returns a private, no-store snapshot. Handler fixtures use substituted auth and database boundaries."
-    },
-    {
-      "id": "SOURCE-server-services-v2-unread-policy.ts",
-      "source": "server/services/v2/unread-policy.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "B1.2 reads the live moderator list per request and rejects grants outside the platform allowlist. Cross-instance policy delivery and revocation await deployment evidence."
-    },
-    {
-      "id": "SOURCE-server-services-v2-unread-summary.ts",
-      "source": "server/services/v2/unread-summary.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "B1.2 reads viewer eligibility and six counts in one Oracle statement and compares invite expiry at database wall-clock precision. Oracle and cross-backend acceptance are pending."
-    },
-    {
-      "id": "SOURCE-server-handlers-unread-delivery.ts",
-      "source": "server/handlers/unread-delivery.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "Draft delivery on the authenticated user channel. Broker delivery and cross-instance recipient isolation await runtime acceptance."
-    },
-    {
-      "id": "SOURCE-server-services-v2-unread-hints.ts",
-      "source": "server/services/v2/unread-hints.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "Post-commit invalidation hints for the draft unread summary. Partial commits and delivery failures await cross-backend acceptance."
-    },
-    {
-      "id": "SOURCE-server-utils-unread-redis.ts",
-      "source": "server/utils/unread-redis.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "Draft unread delivery and cache use a per-command Redis timeout. Shared-client and multi-instance behavior await runtime acceptance."
-    },
-    {
-      "id": "SOURCE-server-services-v2-unread-cache.ts",
-      "source": "server/services/v2/unread-cache.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": "Opt-in cache keeps the verified sample time only after reading current Oracle counts and eligibility. Redis timeouts, view identity and cross-instance expiry await runtime acceptance."
     }
   ],
   "sharedFiles": [

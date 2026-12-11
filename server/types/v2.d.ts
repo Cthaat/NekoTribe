@@ -309,6 +309,8 @@ interface V2StatementAppealData {
 }
 
 interface V2MediaAsset {
+  blurhash?: string;
+  variants?: { thumb:string; medium:string; original:string };
   media_id: number;
   media_type: string;
   file_name: string;
