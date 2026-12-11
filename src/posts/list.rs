@@ -72,7 +72,9 @@ pub(crate) async fn list_posts(
     )
     .await;
     if filtered {
-        Ok(result.unwrap_or_else(|err| super::bookmark_collections::respond(&uri, Err(err))))
+        Ok(result.unwrap_or_else(|err| {
+            super::bookmark_collections::respond::<serde_json::Value>(&uri, Err(err))
+        }))
     } else {
         result
     }
