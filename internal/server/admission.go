@@ -84,6 +84,12 @@ func rejectAtAdmission(w http.ResponseWriter, r *http.Request, config RefreshCon
 		return false
 	}
 	tier := classifyAdmission(r.Method, strings.TrimRight(path, "/"))
+	if config.LocalStorage.mediaDraft && r.Method == "POST" && path == "media/uploads/init" {
+		tier = classifyAdmission("POST", "media")
+	}
+	if _, ok := completeUploadID("/api/v2/" + path); ok && config.LocalStorage.mediaDraft && r.Method == "POST" {
+		tier = classifyAdmission("POST", "media")
+	}
 	key := "neko:v2:admission:1:" + tier.name + ":" + canonicalClientIP(requestIP(r, config.TrustProxy))
 	result, err := config.Admission.admit(r.Context(), key, tier)
 	if err != nil {

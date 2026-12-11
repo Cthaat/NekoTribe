@@ -162,6 +162,7 @@ func (s OracleSessions) RespondGroupInvite(ctx context.Context, viewer, id int64
 	if tx.Commit() != nil {
 		return out, errSessionStore
 	}
+	unreadCommitted(ctx, viewer)
 	return out, nil
 }
 
