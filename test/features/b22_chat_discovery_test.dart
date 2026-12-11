@@ -168,8 +168,8 @@ V2ChatMessage _sampleMessage({required int id, required String content}) {
 }
 
 void main() {
-  test('B2.2 flag defaults to false and OpenAPI helpers validate strictly', () {
-    expect(kB22ChatDiscoveryEnabledDefault, isFalse);
+  test('B2.2 flag defaults to true and OpenAPI helpers validate strictly', () {
+    expect(kB22ChatDiscoveryEnabledDefault, isTrue);
 
     final query = B22ChatDiscoveryApi.buildSearchQuery(
       q: '  neko  ',
@@ -320,13 +320,14 @@ void main() {
   ) async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
-    expect(container.read(b22ChatDiscoveryEnabledProvider), isFalse);
+    expect(container.read(b22ChatDiscoveryEnabledProvider), isTrue);
 
     final realtime = _StubRealtime();
     addTearDown(realtime.dispose);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          b22ChatDiscoveryEnabledProvider.overrideWithValue(false),
           appConfigBundleProvider.overrideWithValue(_testBundle),
           appConfigInitialProvider.overrideWithValue(_testConfig),
           chatApiProvider.overrideWithValue(_StubChatApi()),

@@ -294,7 +294,13 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [moderationApiProvider.overrideWithValue(api)],
+        overrides: [
+          appConfigBundleProvider.overrideWithValue(
+            const AppConfigBundle(defaults: _testConfig, presets: []),
+          ),
+          appConfigInitialProvider.overrideWithValue(_testConfig),
+          moderationApiProvider.overrideWithValue(api),
+        ],
         child: const MaterialApp(home: ModerationScreen(initialTab: 2)),
       ),
     );
@@ -321,6 +327,10 @@ void main() {
           path: '/moderation',
           builder: (_, __) => ProviderScope(
             overrides: [
+              appConfigBundleProvider.overrideWithValue(
+                const AppConfigBundle(defaults: _testConfig, presets: []),
+              ),
+              appConfigInitialProvider.overrideWithValue(_testConfig),
               moderationApiProvider.overrideWithValue(api),
               authRepositoryProvider.overrideWithValue(fixture.auth),
             ],
@@ -383,6 +393,10 @@ class _AppealsFixture {
 
   Widget screen({int initialTab = 4}) => ProviderScope(
     overrides: [
+      appConfigBundleProvider.overrideWithValue(
+        const AppConfigBundle(defaults: _testConfig, presets: []),
+      ),
+      appConfigInitialProvider.overrideWithValue(_testConfig),
       moderationApiProvider.overrideWithValue(api),
       authRepositoryProvider.overrideWithValue(auth),
       usersRepositoryProvider.overrideWithValue(_FakeReviewerRepository()),

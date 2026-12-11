@@ -9,7 +9,7 @@ import '../../../core/utils/json_utils.dart';
 
 const bool kB31ClientEnabledDefault = bool.fromEnvironment(
   'NEKOTRIBE_B31_CLIENT_ENABLED',
-  defaultValue: false,
+  defaultValue: true,
 );
 
 const int b31MaxPushSubscriptions = 10;

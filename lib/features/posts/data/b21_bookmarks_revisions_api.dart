@@ -6,7 +6,7 @@ import '../domain/post_models.dart';
 
 const bool b21BookmarksRevisionsEnabled = bool.fromEnvironment(
   'NEKOTRIBE_B21_CLIENT_ENABLED',
-  defaultValue: false,
+  defaultValue: true,
 );
 
 const List<String> b21BookmarkIconKeys = [

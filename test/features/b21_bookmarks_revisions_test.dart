@@ -163,8 +163,8 @@ class _FakePosts extends PostsApi {
 }
 
 void main() {
-  test('b21BookmarksRevisionsEnabled defaults to false', () {
-    expect(b21BookmarksRevisionsEnabled, isFalse);
+  test('b21BookmarksRevisionsEnabled defaults to true', () {
+    expect(b21BookmarksRevisionsEnabled, isTrue);
   });
 
   test('V2BookmarkCollection, ItemState, and PostRevision parse OpenAPI payloads', () {
@@ -419,7 +419,10 @@ void main() {
         child: const MaterialApp(
           locale: Locale('en'),
           localizationsDelegates: [AppLocalizationsDelegate()],
-          home: AccountPostsScreen(kind: AccountPostsKind.bookmarks),
+          home: AccountPostsScreen(
+            kind: AccountPostsKind.bookmarks,
+            b21EnabledOverride: false,
+          ),
         ),
       ),
     );
@@ -466,7 +469,7 @@ void main() {
         child: const MaterialApp(
           locale: Locale('en'),
           localizationsDelegates: [AppLocalizationsDelegate()],
-          home: PostDetailScreen(postId: 1),
+          home: PostDetailScreen(postId: 1, b21EnabledOverride: false),
         ),
       ),
     );

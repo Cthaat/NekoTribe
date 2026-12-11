@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nekotribe/features/notifications/data/unread_summary.dart';
+import 'package:nekotribe/features/notifications/presentation/unread_summary_controller.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nekotribe/core/auth/token_store.dart';
 import 'package:nekotribe/core/config/app_config.dart';
@@ -65,6 +67,7 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
+        overrides: _shellConfigOverrides,
         child: MaterialApp.router(
           routerConfig: router,
           localizationsDelegates: const [AppLocalizationsDelegate()],
@@ -90,6 +93,7 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
+        overrides: _shellConfigOverrides,
         child: MaterialApp.router(
           routerConfig: router,
           localizationsDelegates: const [AppLocalizationsDelegate()],
@@ -123,6 +127,7 @@ void main() {
         addTearDown(router.dispose);
         await tester.pumpWidget(
           ProviderScope(
+            overrides: _shellConfigOverrides,
             child: MaterialApp.router(
               routerConfig: router,
               localizationsDelegates: const [AppLocalizationsDelegate()],
@@ -177,6 +182,7 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
+        overrides: _shellConfigOverrides,
         child: MaterialApp.router(
           routerConfig: router,
           localizationsDelegates: const [AppLocalizationsDelegate()],
@@ -208,9 +214,8 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          notificationsUnreadProvider.overrideWith(
-            (ref) => NotificationsUnreadController(ref)..set(3),
-          ),
+          ..._shellConfigOverrides,
+          summaryNotificationCount.overrideWithValue(3),
         ],
         child: MaterialApp.router(
           routerConfig: router,
@@ -240,11 +245,22 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          ..._shellConfigOverrides,
           tokenStoreProvider.overrideWithValue(store),
           realtimeServiceProvider.overrideWith(
             (ref) => ref.watch(selectedSocket),
           ),
           notificationsApiProvider.overrideWithValue(api),
+          unreadSummaryProvider.overrideWith(
+            (ref) => UnreadSummaryController(
+              store: store,
+              service: ref.watch(realtimeServiceProvider),
+              authenticated: ref.watch(
+                authSessionProvider.select((s) => s.isAuthenticated),
+              ),
+              fetch: () async => _badgeUnreadSummary(await api.unreadCount()),
+            ),
+          ),
         ],
         child: MaterialApp.router(routerConfig: router),
       ),
@@ -255,41 +271,50 @@ void main() {
     expect(api.reads, 1);
 
     api.count = 7;
-    socket.emit('notification_created');
-    socket.emit('notification_restored');
-    socket.recovered.add(1);
+    socket.emitHint();
     await tester.pump(const Duration(milliseconds: 150));
     await tester.pumpAndSettle();
     expect(find.text('7'), findsOneWidget);
     expect(api.reads, 2);
 
+    api.count = 8;
+    socket.ready.add((
+      generation: socket.connectionGeneration,
+      transport: false,
+    ));
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pumpAndSettle();
+    expect(find.text('8'), findsOneWidget);
+    expect(api.reads, 3);
+
     final switching = Completer<void>();
     final transition = store.runSessionChange((_) => switching.future);
-    socket.emit('notification_deleted');
+    socket.emitHint();
     await tester.pump(const Duration(milliseconds: 150));
-    expect(find.text('7'), findsNothing);
-    expect(api.reads, 2);
+    expect(find.text('8'), findsNothing);
+    expect(api.reads, 3);
     api.count = 9;
     switching.complete();
     await transition;
     await tester.pump(const Duration(milliseconds: 150));
     await tester.pumpAndSettle();
     expect(find.text('9'), findsOneWidget);
-    expect(api.reads, 3);
+    expect(api.reads, 4);
 
     final container = ProviderScope.containerOf(
       tester.element(find.byType(AppShell)),
     );
+    api.count = 11;
     container.read(selectedSocket.notifier).state = alternate;
-    socket.emit('notification_created');
     await tester.pump();
     expect(find.text('9'), findsNothing);
+    socket.emitHint();
 
-    api.count = 11;
     await tester.pump(const Duration(milliseconds: 150));
     await tester.pumpAndSettle();
     expect(find.text('11'), findsOneWidget);
-    expect(api.reads, 4);
+    expect(api.reads, 5);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('mobile bottom nav shows groups destination', (tester) async {
@@ -304,6 +329,7 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
+        overrides: _shellConfigOverrides,
         child: MaterialApp.router(
           locale: const Locale('zh'),
           routerConfig: router,
@@ -359,6 +385,7 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
+        overrides: _shellConfigOverrides,
         child: MaterialApp.router(
           locale: const Locale('zh'),
           routerConfig: router,
@@ -384,6 +411,29 @@ const _badgeConfig = AppConfig(
   wsBaseUrl: 'ws://example.test',
   storageBaseUrl: 'http://example.test',
 );
+
+final _shellConfigOverrides = [
+  appConfigBundleProvider.overrideWithValue(
+    const AppConfigBundle(defaults: _badgeConfig, presets: []),
+  ),
+  appConfigInitialProvider.overrideWithValue(_badgeConfig),
+];
+
+UnreadSummary _badgeUnreadSummary(int notificationsUnread) =>
+    UnreadSummary.fromEnvelope({
+      'code': 200,
+      'message': 'OK',
+      'meta': null,
+      'data': {
+        'notifications_unread': notificationsUnread,
+        'dm_unread': 0,
+        'channel_unread': 0,
+        'mentions_unread': 0,
+        'group_invites_pending': 0,
+        'moderation_pending': 0,
+        'updated_at': '2099-01-01T00:00:00.000Z',
+      },
+    });
 
 class _BadgeSession extends TokenStore {
   @override
@@ -413,10 +463,14 @@ class _BadgeRealtime extends RealtimeService {
     : super(config: _badgeConfig, tokenStore: store);
 
   final recovered = StreamController<int>.broadcast(sync: true);
+  final ready = StreamController<SubscriptionReady>.broadcast(sync: true);
   final listeners = <RealtimeListener>{};
 
   @override
   Stream<int> get recovery => recovered.stream;
+
+  @override
+  Stream<SubscriptionReady> get subscriptionReady => ready.stream;
 
   @override
   Future<void> connect() async {}
@@ -427,14 +481,19 @@ class _BadgeRealtime extends RealtimeService {
   @override
   void removeListener(RealtimeListener listener) => listeners.remove(listener);
 
-  void emit(String type) {
+  void emitHint() {
     for (final listener in listeners.toList()) {
-      listener({'type': type});
+      listener({
+        'type': 'unread_summary_invalidated',
+        'timestamp': 1,
+        'data': {'server_id': 'a'},
+      });
     }
   }
 
   @override
   Future<void> dispose() async {
+    await ready.close();
     await recovered.close();
     await super.dispose();
   }

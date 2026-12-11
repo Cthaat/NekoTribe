@@ -1,6 +1,9 @@
 import '../../../core/network/api_client.dart';
 
-const unreadSummaryEnabled = bool.fromEnvironment('NEKOTRIBE_UNREAD_SUMMARY');
+const unreadSummaryEnabled = bool.fromEnvironment(
+  'NEKOTRIBE_UNREAD_SUMMARY',
+  defaultValue: true,
+);
 
 enum UnreadCategory {
   notifications('notifications_unread', 'tab.notifications'),
