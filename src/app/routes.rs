@@ -34,9 +34,11 @@ pub fn build_router(config: AppConfig) -> Router {
         let repository = Arc::new(OracleSessions {
             executor: pool.clone(),
         });
-        return native_router(config, repository, pool).unwrap_or_else(|_| {
-            Router::new().fallback(|| async { ApiError::server_error("服务器内部错误") })
-        });
+        return native_router(config, repository, pool)
+            .map(|(router, _)| router)
+            .unwrap_or_else(|_| {
+                Router::new().fallback(|| async { ApiError::server_error("服务器内部错误") })
+            });
     }
     let state = AppState::new(config.clone());
 
@@ -75,21 +77,29 @@ pub async fn prepare_router(
     let cleanup = config.native.as_ref()
         .filter(|_| crate::media::preview::enabled())
         .map(|n| (n.local_storage.clone(), n.storage_urls.clone()));
-    let router = native_router(config, repository, pool.clone())?;
+    let hints_enabled = crate::unread_summary::enabled();
+    let (router, realtime) = native_router(config, repository.clone(), pool.clone())?;
     let sweep = tokio::spawn(async move {
-        if let Some((storage, policy)) = cleanup {
-            let s3 = storage.s3.clone();
-            tokio::join!(
-                crate::moderation::ban_expiry::run_sweep(pool.clone()),
-                crate::media::delete_outbox::sweep(pool.clone(), storage, policy),
-                async {
-                    if let Some(s3) = s3 {
-                        crate::media::reconcile::sweep(pool.clone(), s3).await;
+        let work = async move {
+            if let Some((storage, policy)) = cleanup {
+                let s3 = storage.s3.clone();
+                tokio::join!(
+                    crate::moderation::ban_expiry::run_sweep(pool.clone()),
+                    crate::media::delete_outbox::sweep(pool.clone(), storage, policy),
+                    async {
+                        if let Some(s3) = s3 {
+                            crate::media::reconcile::sweep(pool.clone(), s3).await;
+                        }
                     }
-                }
-            );
+                );
+            } else {
+                crate::moderation::ban_expiry::run_sweep(pool).await;
+            }
+        };
+        if hints_enabled {
+            crate::unread_events::background(realtime, repository, work).await;
         } else {
-            crate::moderation::ban_expiry::run_sweep(pool).await;
+            work.await;
         }
     });
     Ok((router, Some(sweep)))
@@ -98,7 +108,7 @@ fn native_router(
     config: AppConfig,
     repository: Arc<dyn SessionRepository>,
     pool: OraclePool,
-) -> Result<Router, SessionStoreError> {
+) -> Result<(Router, Arc<crate::local_presence::LocalPresenceEvents>), SessionStoreError> {
     let options = config.native.as_ref().ok_or(SessionStoreError)?;
     let codec = options.keys.codec().map_err(|_| SessionStoreError)?;
     let source = Arc::new(
@@ -113,11 +123,21 @@ fn native_router(
         crate::auth::otp_send_limit::RedisOtpSendLimiter::new(&config.redis)
             .map_err(|_| SessionStoreError)?,
     );
-    let ai_quota = crate::ai::model_quota::AiModelQuota::from_redis(
-        &config.redis, &|key| std::env::var(key).ok(),
-    ).map_err(|_| SessionStoreError)?;
-    let redis = redis::Client::open(config.redis.connection_url()).map_err(|_| SessionStoreError)?;
+    let ai_quota = crate::ai::model_quota::AiModelQuota::from_redis(&config.redis, &|key| {
+        std::env::var(key).ok()
+    })
+    .map_err(|_| SessionStoreError)?;
+    let redis =
+        redis::Client::open(config.redis.connection_url()).map_err(|_| SessionStoreError)?;
     let admission = crate::middleware::rate_limit::Admission::new(redis.clone())?;
+    let search = crate::search::http::router(
+        options.search_cursor.clone(),
+        pool.clone(),
+        redis.clone(),
+        &options.keys,
+        repository.clone(),
+        options.cors.clone(),
+    )?;
     let readiness = super::readiness::native_route(pool.clone(), redis);
     let mut storage=options.local_storage.clone();
     if let Some(s3)=&mut storage.s3 {s3.bind(pool.clone());}
@@ -125,7 +145,7 @@ fn native_router(
         crate::local_presence::LocalPresenceEvents::new(Some(source), Some(publisher))
             .map_err(|_| SessionStoreError)?,
     );
-    Ok(sessions::build_native_router_with_realtime_and_publisher(
+    let router = sessions::build_native_router_with_realtime_and_publisher(
         codec,
         repository,
         options.cors.clone(),
@@ -134,11 +154,14 @@ fn native_router(
         options.storage_urls.clone(),
         Arc::new(options.smtp.clone()),
         Some(realtime.clone()),
-        Some(realtime),
+        Some(realtime.clone()),
     )
+    .merge(search)
+    .merge(crate::b32::router(options.cors.clone()))
     .merge(crate::observability::router(options.metrics_access.clone()))
     .merge(readiness.layer(axum_middleware::from_fn_with_state(
-        options.cors.clone(), sessions::cors_middleware,
+        options.cors.clone(),
+        sessions::cors_middleware,
     )))
     .merge(
         crate::storage::local_http::router(storage.clone()).layer(
@@ -147,8 +170,12 @@ fn native_router(
     )
     .layer(axum::Extension(pool.clone()))
     .layer(axum::Extension(storage))
-    .layer(axum::Extension(crate::auth::otp_send_limit::OtpSendLimit(otp_limiter.clone())))
-    .layer(axum::Extension(crate::auth::otp_attempt_limit::OtpAttemptLimit(otp_limiter)))
+    .layer(axum::Extension(crate::auth::otp_send_limit::OtpSendLimit(
+        otp_limiter.clone(),
+    )))
+    .layer(axum::Extension(
+        crate::auth::otp_attempt_limit::OtpAttemptLimit(otp_limiter),
+    ))
     .layer(axum::Extension(admission))
     .layer(axum::Extension(ai_quota))
     .layer(axum::Extension(options.ai_moderation.clone()))
@@ -163,7 +190,8 @@ fn native_router(
         security_headers::security_headers,
     ))
     .layer(axum_middleware::from_fn(logging::observe_request))
-    .layer(axum_middleware::from_fn(request_id::request_id)))
+    .layer(axum_middleware::from_fn(request_id::request_id));
+    Ok((router, realtime))
 }
 
 async fn health() -> Json<HealthResponse> {

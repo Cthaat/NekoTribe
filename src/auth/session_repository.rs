@@ -905,10 +905,26 @@ impl<E: SessionExecutor> OracleSessions<E> {
             ),
         ]);
         self.executor.execute("INSERT INTO n_notifications (notification_id,user_id,actor_id,type,title,message,resource_type,resource_id,priority,metadata_json) VALUES (:notification_id,:user_id,:actor_id,:type,:title,:message,:resource_type,:resource_id,:priority,:metadata_json)",binds).await?;
+        crate::unread_events::owner_changed(n.user_id);
         Ok(Some(StoredNotification { id, push_enabled }))
     }
 }
 impl<E: SessionExecutor> SessionRepository for OracleSessions<E> {
+    fn summary_recipients(
+        &self,
+        audience: crate::unread_events::Audience,
+        after: u64,
+    ) -> StoreFuture<'_, Vec<u64>> {
+        Box::pin(crate::unread_events::recipients(
+            &self.executor,
+            audience,
+            after,
+        ))
+    }
+    fn unread_summary(&self, viewer: u64, accounts: String) -> StoreFuture<'_, Option<serde_json::Value>> {
+        Box::pin(crate::unread_summary::snapshot(&self.executor, viewer, accounts))
+    }
+
     fn github_oauth(
         &self,
         operation: crate::auth::github_oauth::Operation,
@@ -2278,6 +2294,7 @@ impl<E: SessionExecutor> SessionRepository for OracleSessions<E> {
             if self.executor.execute(sql, binds.clone()).await? == 0 {
                 return Ok(None);
             }
+            crate::unread_events::owner_changed(user as u64);
             if restore {
                 return Ok(Some(None));
             }
@@ -2300,10 +2317,14 @@ impl<E: SessionExecutor> SessionRepository for OracleSessions<E> {
             let user = i64::try_from(user).map_err(|_| SessionStoreError)?;
             let flag = i64::from(read);
             if ids.is_empty() {
-                return self.executor.execute(
+                let changed = self.executor.execute(
                     "UPDATE n_notifications SET is_read=:is_read,read_at=CASE WHEN :is_read=1 THEN CURRENT_TIMESTAMP ELSE NULL END WHERE user_id=:user_id AND deleted_at IS NULL",
                     BindMap::from([("user_id".into(), DbValue::I64(user)), ("is_read".into(), DbValue::I64(flag))]),
-                ).await;
+                ).await?;
+                if changed > 0 {
+                    crate::unread_events::owner_changed(user as u64);
+                }
+                return Ok(changed);
             }
             let mut total = 0_u64;
             for &id in ids {
@@ -2312,6 +2333,9 @@ impl<E: SessionExecutor> SessionRepository for OracleSessions<E> {
                     "UPDATE n_notifications SET is_read=:is_read,read_at=CASE WHEN :is_read=1 THEN CURRENT_TIMESTAMP ELSE NULL END WHERE user_id=:user_id AND notification_id=:notification_id",
                     BindMap::from([("user_id".into(), DbValue::I64(user)), ("is_read".into(), DbValue::I64(flag)), ("notification_id".into(), DbValue::I64(id))]),
                 ).await?;
+                if count > 0 {
+                    crate::unread_events::owner_changed(user as u64);
+                }
                 total = total.checked_add(count).ok_or(SessionStoreError)?;
             }
             Ok(total)
@@ -2335,6 +2359,7 @@ impl<E: SessionExecutor> SessionRepository for OracleSessions<E> {
             if changed == 0 {
                 return Ok(None);
             }
+            crate::unread_events::owner_changed(user as u64);
             let rows=self.executor.query("SELECT notification_id,is_read,read_at FROM n_notifications WHERE notification_id=:notification_id AND user_id=:user_id",BindMap::from([("user_id".into(),DbValue::I64(user)),("notification_id".into(),DbValue::I64(id_i64))])).await?;
             let Some(row) = rows.first() else {
                 return Ok(None);
@@ -3398,11 +3423,11 @@ impl SessionExecutor for OraclePool {
     fn restore_expired_ban(&self, user: u64) -> StoreFuture<'_, ()> {
         Box::pin(async move {
             let user = i64::try_from(user).map_err(|_| SessionStoreError)?;
-            self.run_blocking(move |connection| {
+            let changed = self.run_blocking(move |connection| {
                 crate::moderation::ban_expiry::restore(connection, user)
-            })
-            .await
-            .map_err(|_| SessionStoreError)
+            }).await.map_err(|_| SessionStoreError)?;
+            if changed { crate::unread_events::profile_changed(user as u64); }
+            Ok(())
         })
     }
     fn insert_post_comment(
@@ -3929,13 +3954,19 @@ impl SessionExecutor for OraclePool {
     ) -> StoreFuture<'a, crate::chat_message_history::History> {
         let storage = storage.clone();
         Box::pin(async move {
-            self.run_blocking(move |connection| {
+            let committed = self.run_blocking(move |connection| {
                 crate::chat_message_history::execute(
                     connection, user, channel, page, &search, &storage,
                 )
             })
             .await
-            .map_err(|_| SessionStoreError)
+            .map_err(|_| SessionStoreError)?;
+            Ok(committed.map(|history| {
+                if history.cursor_advanced {
+                    crate::unread_events::owner_changed(user);
+                }
+                history.page
+            }))
         })
     }
     fn set_chat_channel_status(
@@ -3959,11 +3990,15 @@ impl SessionExecutor for OraclePool {
         change: crate::chat_channel_write::Change,
     ) -> StoreFuture<'_, Option<serde_json::Value>> {
         Box::pin(async move {
-            self.run_blocking(move |connection| {
+            let result = self.run_blocking(move |connection| {
                 crate::chat_channel_write::execute(connection, user, id, change)
-            })
-            .await
-            .map_err(|_| SessionStoreError)
+            }).await.map_err(|_| SessionStoreError)?;
+            Ok(result.map(|(data, audience)| {
+                if let Some(audience) = audience {
+                    crate::unread_events::audience_changed(audience);
+                }
+                data
+            }))
         })
     }
     fn list_chat_groups(
