@@ -7,7 +7,7 @@ const { authenticate, bindSearchRequest, v2WithConnection } = await searchModule
   export {bindSearchRequest} from './server/utils/global-search-context';
   export {v2WithConnection} from './server/utils/v2';
 `, {
-  h3: `export const createError=d=>Object.assign(Error(),d),defineEventHandler=f=>f,getCookie=e=>e.cookie,
+  h3: `export const createError=d=>Object.assign(Error(),d),isError=e=>Number.isInteger(e?.statusCode),defineEventHandler=f=>f,getCookie=e=>e.cookie,
     getHeader=e=>e.header,getRequestURL=e=>new URL(e.path,'http://localhost'),
     getResponseHeader=(e,k)=>e.headers[k],setResponseHeader=(e,k,v)=>{e.headers[k]=v},
     removeResponseHeader=(e,k)=>{delete e.headers[k]},getQuery=()=>({}),getRouterParam=()=>null,readBody=()=>null;`,
