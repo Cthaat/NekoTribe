@@ -39,9 +39,12 @@ async function compileComponent(path) {
           '@/composables/useRealtimeSocket': `export const useRealtimeSocket = () => ${fixture}.realtime;`,
           '@/composables/useChatTyping': `export const useChatTyping = () => ({ stop() {}, edit() {}, receive() {}, reset() {} });`,
           '@/composables/useDirectMessageViewport': `export const useDirectMessageViewport = () => {};`,
-          '@/composables/useWebRtcCalls': `export const useWebRtcCalls = () => ({});`
+          '@/composables/useWebRtcCalls': `export const useWebRtcCalls = () => ({});`,
+          '@/composables/useB13MediaUpload': `export const useB13MediaUpload = () => ({ isEnabled: { value: false }, activeProgress: { value: null }, uploadMediaFile: async () => ({}), resetProgress: () => {} });`
         };
         const custom = {
+          isB22ChatDiscoveryEnabled: '() => false',
+          isB23AiReadingEnabled: '() => false',
           v2UploadMedia: `(form, signal) => ${fixture}.upload(form, signal)`,
           v2CreateChatMessage: `(channel, payload) => ${fixture}.send(channel, payload)`,
           v2CreateDirectMessage: `(conversation, payload) => ${fixture}.send(conversation, payload)`,
@@ -50,8 +53,14 @@ async function compileComponent(path) {
           mergeDirectMessages: '(messages, updates) => [...messages, ...updates]',
           replaceChatMessage: '(messages, message) => [...messages, message]'
         };
-        const names = imports.find(match => match[2] === path)?.[1].split(',')
-          .map(name => name.trim().split(/\s+as\s+/)[0]).filter(Boolean) ?? [];
+        const names = [...new Set(
+          imports
+            .filter(match => match[2] === path)
+            .flatMap(match => match[1].split(','))
+            .map(name => name.trim())
+            .filter(name => name && !/^type\s+/.test(name))
+            .map(name => name.split(/\s+as\s+/)[0].trim())
+        )];
         return {
           contents: stubs[path] ?? (path.endsWith('.vue') ? 'export default {};' :
             names.map(name => `export const ${name} = ${custom[name] ?? '{}'};`).join('\n'))
@@ -160,6 +169,7 @@ function channelFixture(t) {
     realtime: { serverReady: ref(false), ownerRevision: ref(0), recoveryRevision: ref(0) }
   };
   globalThis.__privateChatFixture = fixture;
+  globalThis.useRuntimeConfig = () => ({ public: {} });
   globalThis.definePageMeta = () => {};
   globalThis.useAppLocale = () => ({ t: key => key });
   globalThis.useLocalePath = () => value => value;

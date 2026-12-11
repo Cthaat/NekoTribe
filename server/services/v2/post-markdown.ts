@@ -30,15 +30,19 @@ export async function updatePostMarkdown(connection: Connection, postId: number,
   if (!updated) await attachPostMarkdown(connection, 'post', postId, markdown);
 }
 
+export async function readInstalledPostMarkdown(connection: Connection, scope: MarkdownScope, id: number): Promise<string | undefined> {
+  const result = await connection.execute<{ MARKDOWN_BODY: string }>(sql.read, {
+    post_id: id, is_group: scope === 'group' ? 1 : 0,
+  }, {
+    outFormat: oracledb.OUT_FORMAT_OBJECT,
+    fetchTypeHandler: metadata => metadata.name === 'MARKDOWN_BODY' ? { type: oracledb.STRING } : undefined,
+  });
+  return result.rows?.[0]?.MARKDOWN_BODY;
+}
+
 export async function readPostMarkdown(connection: Connection, scope: MarkdownScope, id: number): Promise<string | undefined> {
   try {
-    const result = await connection.execute<{ MARKDOWN_BODY: string }>(sql.read, {
-      post_id: id, is_group: scope === 'group' ? 1 : 0,
-    }, {
-      outFormat: oracledb.OUT_FORMAT_OBJECT,
-      fetchTypeHandler: metadata => metadata.name === 'MARKDOWN_BODY' ? { type: oracledb.STRING } : undefined,
-    });
-    return result.rows?.[0]?.MARKDOWN_BODY;
+    return await readInstalledPostMarkdown(connection, scope, id);
   } catch (error) {
     if (!isMissingDirectExtras(error)) throw error;
     if (await hasNoDirectExtrasTable(connection, sql.present)) return;

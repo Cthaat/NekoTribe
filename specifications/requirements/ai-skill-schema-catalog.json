@@ -9,7 +9,7 @@
     },
     {
       "path": "server/database/schema.mjs",
-      "sha256": "749a0215f6e2191918733248f631eb9c8be533a7910f5e0fe69dc5bdd1998e04"
+      "sha256": "9335ded9fb0293c43e44976d36be79b266851e7082f64939666f95e480c7bd3a"
     }
   ],
   "ledger": {

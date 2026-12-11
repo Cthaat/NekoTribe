@@ -5,4 +5,6 @@ interface B23Authority {
   assertSchemaReady(adapter: SchemaAdapter): Promise<void>;
 }
 
+export const legacyMigrationStepIds: ReadonlySet<string>;
 export function configuredB23Authority(): Promise<B23Authority | null>;
+export function verifiedB23SchemaAuthority(): Promise<B23Authority | null>;

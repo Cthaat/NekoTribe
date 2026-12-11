@@ -1,0 +1,70 @@
+{
+  "id": "B3-1-SCENARIOS",
+  "revision": 1,
+  "limits": {
+    "maxPushSubscriptionsPerUser": 10,
+    "maxThreadPosts": 25,
+    "maxListsPerUser": 20,
+    "maxMembersPerList": 200,
+    "maxActiveExportsPerUser": 1,
+    "exportTtlSeconds": 86400
+  },
+  "quietHoursCases": [
+    {
+      "id": "overnight-inside-evening-shanghai",
+      "utc": "2026-12-01T15:30:00Z",
+      "timezone": "Asia/Shanghai",
+      "quietHoursEnabled": true,
+      "quietStart": "22:00",
+      "quietEnd": "07:00",
+      "expected": true
+    },
+    {
+      "id": "overnight-inside-early-morning-shanghai",
+      "utc": "2026-12-01T22:59:00Z",
+      "timezone": "Asia/Shanghai",
+      "quietHoursEnabled": true,
+      "quietStart": "22:00",
+      "quietEnd": "07:00",
+      "expected": true
+    },
+    {
+      "id": "overnight-boundary-end-exclusive",
+      "utc": "2026-12-01T23:00:00Z",
+      "timezone": "Asia/Shanghai",
+      "quietHoursEnabled": true,
+      "quietStart": "22:00",
+      "quietEnd": "07:00",
+      "expected": false
+    },
+    {
+      "id": "daytime-window-inside-utc",
+      "utc": "2026-12-01T13:30:00Z",
+      "timezone": "UTC",
+      "quietHoursEnabled": true,
+      "quietStart": "13:00",
+      "quietEnd": "14:00",
+      "expected": true
+    },
+    {
+      "id": "disabled-always-false",
+      "utc": "2026-12-01T15:30:00Z",
+      "timezone": "UTC",
+      "quietHoursEnabled": false,
+      "quietStart": "00:00",
+      "quietEnd": "23:59",
+      "expected": false
+    }
+  ],
+  "invariants": [
+    { "id": "push-max-10", "rule": "11th unique valid subscription returns code 42201" },
+    { "id": "push-delete-owner-only", "rule": "non-owner DELETE returns 40401" },
+    { "id": "thread-max-25", "rule": "0 or 26 items in POST /api/v2/posts/threads returns 42201" },
+    { "id": "list-max-20", "rule": "21st list returns 42201" },
+    { "id": "list-max-200-members", "rule": "201st member returns 42201" },
+    { "id": "list-private-anti-enumeration", "rule": "non-owner read on private list returns 40401" },
+    { "id": "list-bidirectional-block", "rule": "blocked member either direction returns 42201" },
+    { "id": "export-concurrency-1", "rule": "second active export while pending/running returns 40901" },
+    { "id": "export-24h-ttl", "rule": "download at/after createdAt + 86400s cleans artifact and returns 41001" }
+  ]
+}

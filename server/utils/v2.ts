@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3';
+import { searchRequestKey, searchUnavailable } from './global-search-context';
 import {
   createError,
   defineEventHandler,
@@ -63,6 +64,8 @@ export function defineV2Handler<T>(
       const context = getRequestLogContext(event);
       const startAt = Date.now();
       const auth = v2OptionalAuth(event);
+      const searchRequest = Boolean(searchRequestKey(event));
+      const path = context?.path ?? (searchRequest ? event.path.split('?', 1)[0] : event.path);
 
       logInfo('v2:handler:start', {
         requestId: context?.requestId ?? 'unknown',
@@ -70,8 +73,8 @@ export function defineV2Handler<T>(
           context?.method ||
           event.node.req.method ||
           'UNKNOWN',
-        path: context?.path ?? event.path,
-        query: context?.query ?? {},
+        path,
+        query: searchRequest ? {} : context?.query ?? {},
         authUserId: auth?.userId ?? null
       });
 
@@ -82,7 +85,7 @@ export function defineV2Handler<T>(
         if (cached.status === 'hit') {
           logInfo('v2:handler:cache_hit', {
             requestId: context?.requestId ?? 'unknown',
-            path: context?.path ?? event.path,
+            path,
             cacheId: cached.context.cacheId,
             tags: cached.context.tags,
             durationMs: Date.now() - startAt
@@ -114,17 +117,17 @@ export function defineV2Handler<T>(
         }
         logInfo('v2:handler:success', {
           requestId: context?.requestId ?? 'unknown',
-          path: context?.path ?? event.path,
+          path,
           code: response.code,
           message: response.message,
-          meta: response.meta,
+          meta: searchRequest ? undefined : response.meta,
           durationMs: Date.now() - startAt
         });
         return response;
       } catch (error) {
         logError('v2:handler:error', {
           requestId: context?.requestId ?? 'unknown',
-          path: context?.path ?? event.path,
+          path,
           durationMs: Date.now() - startAt,
           error: serializeLogError(error)
         });
@@ -225,6 +228,11 @@ export async function v2Connection(
   return await context.getOracleConnection();
 }
 
+function connectionFailure(event: H3Event): never {
+  if (searchRequestKey(event)) throw searchUnavailable();
+  return v2ServerError();
+}
+
 export async function v2WithConnection<T>(
   event: H3Event,
   handler: (
@@ -235,7 +243,7 @@ export async function v2WithConnection<T>(
   const cookiesBeforeHandler = Array.isArray(existingCookies) ? [...existingCookies] : existingCookies;
   let connection: oracledb.Connection;
   try { connection = await v2Connection(event); }
-  catch { v2ServerError(); }
+  catch { connectionFailure(event); }
   try {
     return await handler(connection);
   } finally {
@@ -245,7 +253,7 @@ export async function v2WithConnection<T>(
       // publishing additional client cookie state with the error response.
       if (cookiesBeforeHandler === undefined) removeResponseHeader(event, 'set-cookie');
       else setResponseHeader(event, 'set-cookie', cookiesBeforeHandler);
-      v2ServerError();
+      connectionFailure(event);
     }
   }
 }

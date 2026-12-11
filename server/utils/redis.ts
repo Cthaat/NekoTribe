@@ -308,6 +308,7 @@ export interface WSMessage {
     | 'notifications_read_status_updated'
     | 'notification_deleted'
     | 'notification_restored'
+    | 'unread_summary_invalidated'
     | 'presence_update'
     | 'pong'
     | 'error'

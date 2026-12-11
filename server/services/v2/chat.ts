@@ -1,3 +1,4 @@
+import { hintUser, hintAudience } from './unread-hints';
 import { requirePublishAccess } from './moderation-publish-policy';
 import { requireFeatureSchema } from '~/server/database/readiness';
 import directRealtimeAccess from '../../../specifications/requirements/direct-realtime-access.json';
@@ -67,6 +68,14 @@ import { v2MapMedia, v2MapPublicUser } from '~/server/models/v2';
 import { v2DeliverStoredNotification, v2StoreNotification } from './notifications';
 import { canBindMedia } from './private-media-binding';
 import { chatMessageSearch } from './chat-message-search';
+import { readActiveSession, type AccessSessionClaims } from '../../utils/auth-session';
+import { channelReadVisibility, storedThreadRootGuard, type ChannelReadVisibility } from './chat-thread-visibility';
+import {
+  assertChannelThreadReferences, lockChannelThreadReferences, parseChannelMessageBody, threadRootFromBody
+} from './chat-thread-write';
+import { requireRecordedChatThreads } from './chat-discovery-read';
+import { v2ServiceUnavailable } from '~/server/utils/auth-entry-errors';
+import { channelManagementRoles, channelMemberEligibility, channelMemberFrom } from './chat-channel-visibility';
 import { attachDirectMessageExtras, directMessageEmoji, directMessageExtras, directMessageIds, directMessageInput,
   hydrateDirectMessageExtras, lockDirectAttachments } from './direct-message-extras';
 
@@ -327,8 +336,9 @@ async function v2RequireChatChannelAccess(
   connection: oracledb.Connection,
   userId: number,
   channelId: number,
-  lockMembership = false
-): Promise<ChatChannelAccess> {
+  lockMembership = false,
+  forThread = false
+): Promise<ChatChannelAccess & { joinedAt?: string }> {
   const row = await v2One(
     connection,
     `
@@ -338,31 +348,27 @@ async function v2RequireChatChannelAccess(
       c.channel_type,
       c.is_private,
       gm.role,
-      gm.status,
+      gm.status,${forThread ? "\n      TO_CHAR(gm.joined_at, 'YYYY-MM-DD HH24:MI:SS.FF6') AS joined_at," : ''}
       CASE
-        WHEN gm.role IN ('owner', 'admin', 'moderator') THEN 1
+        WHEN gm.role IN (${channelManagementRoles}) THEN 1
         ELSE 0
-      END AS can_manage
-    FROM n_chat_channels c
-    JOIN n_groups g ON g.group_id = c.group_id
-    JOIN n_group_members gm
-      ON gm.group_id = c.group_id
-     AND gm.user_id = :user_id
+      END AS can_manage${channelMemberFrom}
     WHERE c.channel_id = :channel_id
-      AND c.is_deleted = 0
-      AND g.is_active = 1
-      AND g.is_deleted = 0
-      AND gm.status IN ('active', 'muted')
+      AND ${channelMemberEligibility}
     ${lockMembership ? 'FOR UPDATE OF gm.role' : ''}
     `,
     { user_id: userId, channel_id: channelId }
   );
-  if (!row) v2Forbidden('无权访问该聊天频道');
+  if (!row) {
+    if (forThread) v2NotFound('话题不存在');
+    v2Forbidden('无权访问该聊天频道');
+  }
 
   const role = v2String(row.ROLE, 'member') as V2GroupRole;
   const canManage = v2Boolean(row.CAN_MANAGE);
   const isPrivate = v2Boolean(row.IS_PRIVATE);
   if (isPrivate && !canManage) {
+    if (forThread) v2NotFound('话题不存在');
     v2Forbidden('无权访问私密频道');
   }
 
@@ -375,8 +381,15 @@ async function v2RequireChatChannelAccess(
     channelType: v2NormalizeChatChannelType(
       v2String(row.CHANNEL_TYPE)
     ),
-    isPrivate
+    isPrivate,
+    ...(forThread ? { joinedAt: v2String(row.JOINED_AT) } : {})
   };
+}
+
+export async function v2ChatThreadAccess(connection: oracledb.Connection, userId: number, channelId: number) {
+  const access = await v2RequireChatChannelAccess(connection, userId, channelId, false, true);
+  if (!access.joinedAt) v2ServerError();
+  return { ...access, joinedAt: access.joinedAt };
 }
 
 function v2AssertCanManage(access: ChatMembership): void {
@@ -603,6 +616,7 @@ export async function v2DeleteDirectMessage(
     await connection.rollback();
     throw error;
   }
+  hintUser(recipient);
   try { await v2PublishDirectEvent([userId, recipient], 'direct_message_deleted', message); }
   catch { console.warn('[chat] direct deletion delivery unavailable'); }
   return v2Ok(null, 'direct message deleted');
@@ -751,6 +765,7 @@ async function queryDirectReadStatus(connection: oracledb.Connection, userId: nu
 }
 
 async function publishDirectRead(conversationId: number, readerId: number, peerId: number, messageId: number) {
+  hintUser(readerId);
   try {
     await v2PublishDirectEvent([readerId, peerId], 'direct_read_updated', {
       conversation_id: conversationId, reader_id: readerId, last_read_message_id: messageId,
@@ -988,7 +1003,11 @@ async function v2MapChatMessages(
       created_at: v2DateString(row.CREATED_AT) || '',
       updated_at: v2DateString(row.UPDATED_AT) || '',
       edited_at: v2DateString(row.EDITED_AT),
-      deleted_at: v2DateString(row.DELETED_AT)
+      deleted_at: v2DateString(row.DELETED_AT),
+      ...(typeof row.THREAD_REPLY_COUNT === 'number' ? {
+        thread_root_id: v2Number(row.THREAD_ROOT_ID) || null,
+        thread_reply_count: row.THREAD_REPLY_COUNT
+      } : {})
     };
   });
 }
@@ -997,7 +1016,9 @@ async function v2GetChatMessageRows(
   connection: oracledb.Connection,
   viewerId: number,
   whereClause: string,
-  binds: Record<string, number | string | null>
+  binds: Record<string, number | string | null>,
+  allowedQuoteClause = '',
+  visibility?: ChannelReadVisibility | null
 ): Promise<V2DbRecord[]> {
   return await v2Rows(
     connection,
@@ -1029,34 +1050,51 @@ async function v2GetChatMessageRows(
       u.likes_count,
       fn_get_user_relationship(:viewer_id, u.user_id) AS relation,
       rm.content AS reply_content,
-      COALESCE(ru.display_name, ru.username) AS reply_author_name
+      COALESCE(ru.display_name, ru.username) AS reply_author_name ${visibility?.project('m') ?? ''}
     FROM n_chat_messages m
     JOIN v_user_profile_public u ON u.user_id = m.author_id
     LEFT JOIN n_chat_messages rm
       ON rm.message_id = m.reply_to_message_id
-     AND rm.channel_id = m.channel_id AND rm.is_deleted = 0
+     AND rm.channel_id = m.channel_id AND rm.is_deleted = 0 ${visibility?.quotePredicate('rm') ?? ''}${allowedQuoteClause ? "\n     " + allowedQuoteClause : ''}
     LEFT JOIN n_users ru ON ru.user_id = rm.author_id
-    WHERE ${whereClause}
+    WHERE ${whereClause} ${visibility?.predicate('m') ?? ''}
     ORDER BY m.created_at ASC, m.message_id ASC
     `,
     {
       ...binds,
+      ...visibility?.binds,
       viewer_id: viewerId
     }
   );
+}
+
+export async function v2HydrateChatThreadMessages(
+  connection: oracledb.Connection, viewerId: number, access: ChatChannelAccess,
+  messageIds: number[], quoteIds: number[]
+): Promise<Map<number, V2ChatMessage>> {
+  const binds: Record<string, number | string> = { channel_id: access.channelId };
+  const messages = v2InPlaceholders('thread_message', messageIds, binds);
+  const allowedQuotes = quoteIds.length
+    ? `AND rm.message_id IN (${v2InPlaceholders('thread_quote', quoteIds, binds)})`
+    : 'AND 1 = 0';
+  const rows = await v2GetChatMessageRows(connection, viewerId,
+    `m.channel_id = :channel_id AND m.message_id IN (${messages})`, binds, allowedQuotes);
+  const mapped = await v2MapChatMessages(connection, viewerId, rows, new Map([[access.channelId, access]]));
+  return new Map(mapped.map(message => [message.message_id, message]));
 }
 
 async function v2GetChatMessage(
   connection: oracledb.Connection,
   viewerId: number,
   messageId: number,
-  access?: ChatChannelAccess
+  access?: ChatChannelAccess,
+  visibility?: ChannelReadVisibility | null
 ): Promise<V2ChatMessage> {
   const rows = await v2GetChatMessageRows(
     connection,
     viewerId,
     'm.message_id = :message_id',
-    { message_id: messageId }
+    { message_id: messageId }, '', visibility
   );
   const row = rows[0];
   if (!row) v2NotFound('聊天消息不存在');
@@ -1080,23 +1118,26 @@ async function v2MarkChannelRead(
   userId: number,
   channelId: number,
   lastReadMessageId: number | null,
-  alreadyLocked = false
+  alreadyLocked = false,
+  knownVisibility?: ChannelReadVisibility | null
 ): Promise<V2ChatReadStatusData> {
   if (!alreadyLocked) await v2LockChatChannelStatus(connection, userId, channelId);
+  const visibility = knownVisibility === undefined ? await channelReadVisibility(connection, userId) : knownVisibility;
   let targetMessageId: number | null = null;
   if (lastReadMessageId !== null) {
     const row = await v2One(
       connection,
       `
       SELECT message_id
-      FROM n_chat_messages
-      WHERE channel_id = :channel_id
-        AND message_id = :message_id
-        AND is_deleted = 0
+      FROM n_chat_messages m
+      WHERE m.channel_id = :channel_id
+        AND m.message_id = :message_id
+        AND m.is_deleted = 0 ${visibility?.predicate('m') ?? ''}
       `,
       {
         channel_id: channelId,
-        message_id: lastReadMessageId
+        message_id: lastReadMessageId,
+        ...visibility?.binds
       }
     );
     if (!row) {
@@ -1108,11 +1149,11 @@ async function v2MarkChannelRead(
       connection,
       `
       SELECT MAX(message_id) AS message_id
-      FROM n_chat_messages
-      WHERE channel_id = :channel_id
-        AND is_deleted = 0
+      FROM n_chat_messages m
+      WHERE m.channel_id = :channel_id
+        AND m.is_deleted = 0 ${visibility?.predicate('m') ?? ''}
       `,
-      { channel_id: channelId }
+      { channel_id: channelId, ...visibility?.binds }
     );
     targetMessageId = v2Number(row?.MESSAGE_ID) || null;
   }
@@ -1162,20 +1203,24 @@ async function v2MarkChannelRead(
   const row = await v2One(
     connection,
     `
-    SELECT r.last_read_message_id,
+    SELECT ${visibility ? `(SELECT marker.message_id FROM n_chat_messages marker
+      WHERE marker.message_id=r.last_read_message_id AND marker.channel_id=r.channel_id
+      AND marker.is_deleted=0 ${visibility.predicate('marker')})` : 'r.last_read_message_id'} AS last_read_message_id,
       (SELECT COUNT(*) FROM n_chat_messages m
-       WHERE m.channel_id = r.channel_id AND m.is_deleted = 0
+       WHERE m.channel_id = r.channel_id AND m.is_deleted = 0 ${visibility?.predicate('m') ?? ''}
          AND m.message_id > NVL(r.last_read_message_id, 0)) AS unread_count
     FROM n_chat_channel_reads r
     WHERE r.channel_id = :channel_id AND r.user_id = :user_id
     `,
     {
       channel_id: channelId,
-      user_id: userId
+      user_id: userId,
+      ...visibility?.binds
     }
   );
   if (!row) v2ServerError();
   await connection.commit();
+  hintUser(userId);
 
   return {
     channel_id: channelId,
@@ -1207,6 +1252,7 @@ export async function v2ListChatGroups(
 ): Promise<V2Response<V2ChatGroup[]>> {
   const auth = v2Auth(event);
   const page = v2Page(event);
+  const visibility = await channelReadVisibility(connection, auth.userId);
   const rows = await v2Rows(
     connection,
     `
@@ -1251,7 +1297,7 @@ export async function v2ListChatGroups(
           WHERE c.group_id = r.group_id
             AND c.is_deleted = 0
             AND (c.is_private = 0 OR r.role IN ('owner', 'admin', 'moderator'))
-            AND m.is_deleted = 0
+            AND m.is_deleted = 0 ${visibility?.predicate('m') ?? ''}
             AND m.message_id > NVL(cr.last_read_message_id, 0)
         ) AS unread_count
     FROM (SELECT COUNT(*) AS total FROM ranked) t
@@ -1261,7 +1307,8 @@ export async function v2ListChatGroups(
     {
       user_id: auth.userId,
       start_row: page.start,
-      end_row: page.end
+      end_row: page.end,
+      ...visibility?.binds
     }
   );
 
@@ -1292,8 +1339,10 @@ async function v2ReadChatChannels(
   connection: oracledb.Connection,
   userId: number,
   groupId: number,
-  channelId?: number
+  channelId?: number,
+  knownVisibility?: ChannelReadVisibility | null
 ): Promise<V2ChatChannel[]> {
+  const visibility = knownVisibility === undefined ? await channelReadVisibility(connection, userId) : knownVisibility;
   const rows = await v2Rows(
     connection,
     `
@@ -1316,7 +1365,7 @@ async function v2ReadChatChannels(
           ON r.channel_id = c.channel_id
          AND r.user_id = :user_id
         WHERE m.channel_id = c.channel_id
-          AND m.is_deleted = 0
+          AND m.is_deleted = 0 ${visibility?.predicate('m') ?? ''}
           AND m.message_id > NVL(r.last_read_message_id, 0)
       ) AS unread_count,
       lm.message_id AS last_message_id,
@@ -1332,7 +1381,9 @@ async function v2ReadChatChannels(
       ON cm.channel_id = c.channel_id
      AND cm.user_id = :user_id
     LEFT JOIN n_chat_messages lm
-      ON lm.message_id = c.last_message_id
+      ON lm.message_id = ${visibility ? `(SELECT MAX(s.message_id) KEEP (DENSE_RANK LAST ORDER BY s.created_at, s.message_id)
+        FROM n_chat_messages s WHERE s.channel_id=c.channel_id AND s.group_id=c.group_id
+          AND s.is_deleted=0 ${visibility.predicate('s')})` : 'c.last_message_id'}
      AND lm.channel_id = c.channel_id
      AND lm.is_deleted = 0
     LEFT JOIN n_users lu ON lu.user_id = lm.author_id
@@ -1349,7 +1400,8 @@ async function v2ReadChatChannels(
     {
       user_id: userId,
       group_id: groupId,
-      ...(channelId === undefined ? {} : { channel_id: channelId })
+      ...(channelId === undefined ? {} : { channel_id: channelId }),
+      ...visibility?.binds
     }
   );
 
@@ -1363,8 +1415,9 @@ export async function v2ListChatChannels(
 ): Promise<V2Response<V2ChatChannel[]>> {
   const { userId } = v2Auth(event);
   await v2ChatMembership(connection, userId, groupId);
+  const visibility = await channelReadVisibility(connection, userId);
   await v2EnsureDefaultChatChannels(connection, groupId, userId);
-  const channels = await v2ReadChatChannels(connection, userId, groupId);
+  const channels = await v2ReadChatChannels(connection, userId, groupId, undefined, visibility);
   if (channels.length === 0) await v2ChatMembership(connection, userId, groupId);
   return v2Ok(channels);
 }
@@ -1385,13 +1438,15 @@ async function v2LockChatChannelManagement(
   v2AssertCanManage(await v2ChatMembership(connection, userId, groupId, true));
 }
 
-async function v2ChatChannelBody(event: H3Event, optional = false): Promise<Record<string, unknown>> {
+async function v2ChatChannelBody(
+  event: H3Event, optional = false, parse: (raw: string) => unknown = JSON.parse
+): Promise<Record<string, unknown>> {
   const raw = await readRawBody(event);
   if (raw && Buffer.byteLength(raw, 'utf8') > 1024 * 1024) v2BadRequest('请求体格式错误');
   if (optional && !raw?.trim()) return {};
   if (!raw) v2BadRequest('请求体格式错误');
   let body: unknown;
-  try { body = JSON.parse(raw); }
+  try { body = parse(raw); }
   catch { v2BadRequest('请求体格式错误'); }
   if (optional && body === null) return {};
   if (!body || typeof body !== 'object' || Array.isArray(body)) v2BadRequest('请求体格式错误');
@@ -1508,7 +1563,10 @@ export async function v2UpdateChatChannel(
     );
     if (written !== 1) v2ServerError();
   }
-  return v2Ok(await v2CommitChatChannel(connection, userId, access.groupId, channelId), 'chat channel updated');
+  const updated = await v2CommitChatChannel(connection, userId, access.groupId, channelId);
+  if (Object.hasOwn(body, 'is_private') && Boolean(binds.is_private) !== access.isPrivate)
+    hintAudience('channelTransition', channelId);
+  return v2Ok(updated, 'chat channel updated');
 }
 
 export async function v2DeleteChatChannel(
@@ -1527,6 +1585,7 @@ export async function v2DeleteChatChannel(
   );
   if (written !== 1) v2ServerError();
   await connection.commit();
+  hintAudience('channel', channelId);
   return v2Null('chat channel deleted');
 }
 
@@ -1561,13 +1620,29 @@ export async function v2ListChatMessages(
   connection: oracledb.Connection,
   channelId: number
 ): Promise<V2Response<V2ChatMessage[]>> {
-  const auth = v2Auth(event);
+  const { userId } = v2Auth(event);
   const search = chatMessageSearch(getQuery(event), 'channel');
+  if (!search.active) return listChannelMessages(event, connection, channelId, userId, search);
+
+  await connection.execute('SET TRANSACTION READ ONLY');
+  try {
+    return await listChannelMessages(event, connection, channelId, userId, search);
+  } catch (error) {
+    try { await connection.rollback(); } catch { /* Preserve the read failure. */ }
+    throw error;
+  }
+}
+
+async function listChannelMessages(
+  event: H3Event, connection: oracledb.Connection, channelId: number, userId: number,
+  search: ReturnType<typeof chatMessageSearch>
+): Promise<V2Response<V2ChatMessage[]>> {
   const access = search.active
-    ? await v2RequireChatChannelAccess(connection, auth.userId, channelId)
-    : await v2LockChatChannelStatus(connection, auth.userId, channelId);
+    ? await v2RequireChatChannelAccess(connection, userId, channelId)
+    : await v2LockChatChannelStatus(connection, userId, channelId);
   const page = v2Page(event);
-  const binds = { channel_id: channelId, ...search.binds };
+  const visibility = await channelReadVisibility(connection, userId);
+  const binds = { channel_id: channelId, ...search.binds, ...visibility?.binds };
 
   const total = await v2Count(
     connection,
@@ -1576,7 +1651,7 @@ export async function v2ListChatMessages(
     FROM n_chat_messages m
     JOIN v_user_profile_public u ON u.user_id = m.author_id
     WHERE m.channel_id = :channel_id
-      AND m.is_deleted = 0
+      AND m.is_deleted = 0 ${visibility?.predicate('m') ?? ''}
       ${search.where}
     `,
     binds
@@ -1620,15 +1695,15 @@ export async function v2ListChatMessages(
           u.likes_count,
           fn_get_user_relationship(:viewer_id, u.user_id) AS relation,
           rm.content AS reply_content,
-          COALESCE(ru.display_name, ru.username) AS reply_author_name
+          COALESCE(ru.display_name, ru.username) AS reply_author_name ${visibility?.project('m') ?? ''}
         FROM n_chat_messages m
         JOIN v_user_profile_public u ON u.user_id = m.author_id
         LEFT JOIN n_chat_messages rm
           ON rm.message_id = m.reply_to_message_id
-         AND rm.channel_id = m.channel_id AND rm.is_deleted = 0
+         AND rm.channel_id = m.channel_id AND rm.is_deleted = 0 ${visibility?.quotePredicate('rm') ?? ''}
         LEFT JOIN n_users ru ON ru.user_id = rm.author_id
         WHERE m.channel_id = :channel_id
-          AND m.is_deleted = 0
+          AND m.is_deleted = 0 ${visibility?.predicate('m') ?? ''}
           ${search.where}
       ) inner_rows
     )
@@ -1637,7 +1712,7 @@ export async function v2ListChatMessages(
     `,
     {
       ...binds,
-      viewer_id: auth.userId,
+      viewer_id: userId,
       start_row: page.start,
       end_row: page.end
     }
@@ -1647,7 +1722,7 @@ export async function v2ListChatMessages(
   ]);
   const messages = await v2MapChatMessages(
     connection,
-    auth.userId,
+    userId,
     rows,
     accessMap
   );
@@ -1655,10 +1730,10 @@ export async function v2ListChatMessages(
   if (!search.active && page.page === 1 && messages.length > 0) {
     await v2MarkChannelRead(
       connection,
-      auth.userId,
+      userId,
       channelId,
       messages[messages.length - 1]?.message_id ?? null,
-      true
+      true, visibility
     );
   } else {
     await connection.commit();
@@ -1677,7 +1752,8 @@ export async function v2CreateChatMessage(
   channelId: number
 ): Promise<V2Response<V2ChatMessage>> {
   const auth = v2Auth(event);
-  const body = await v2ChatChannelBody(event);
+  const body = await v2ChatChannelBody(event, false, parseChannelMessageBody);
+  const threadRootId = threadRootFromBody(body);
   if (body.content != null && typeof body.content !== 'string') v2BadRequest('content 参数错误');
   const content = typeof body.content === 'string' ? body.content.trim() : '';
   if (Buffer.byteLength(content, 'utf8') > 4000) v2BadRequest('content 超过最大长度');
@@ -1694,20 +1770,29 @@ export async function v2CreateChatMessage(
   if (replyToMessageId !== null && !isId(replyToMessageId)) v2BadRequest('reply_to_message_id 参数错误');
   let messageId: number;
   let message: V2ChatMessage;
+  let visibility: ChannelReadVisibility | null = null;
   try {
-    const access = await v2LockChatChannelStatus(connection, auth.userId, channelId);
+    const access = await v2LockChatChannelStatus(connection, auth.userId, channelId, threadRootId !== null);
     v2AssertCanSend(access);
+    visibility = await channelReadVisibility(connection, auth.userId);
+    if (threadRootId !== null) {
+      if (!visibility?.grantProven) v2ServiceUnavailable();
+      await requireRecordedChatThreads(connection).catch(() => v2ServiceUnavailable());
+    }
     await requirePublishAccess(connection, auth.userId);
-    if (replyToMessageId !== null) {
+    if (visibility) {
+      await lockChannelThreadReferences(connection, channelId, access.groupId, threadRootId, replyToMessageId);
+      await assertChannelThreadReferences(connection, channelId, access.groupId, threadRootId, replyToMessageId, visibility);
+    } else if (replyToMessageId !== null) {
       const reply = await v2One(
         connection,
         `
-        SELECT message_id
-        FROM n_chat_messages
-        WHERE message_id = :message_id
-          AND channel_id = :channel_id
-          AND is_deleted = 0
-        FOR UPDATE
+        SELECT m.message_id
+        FROM n_chat_messages m
+        WHERE m.message_id = :message_id
+          AND m.channel_id = :channel_id
+          AND m.is_deleted = 0
+        FOR UPDATE OF m.is_deleted
         `,
         {
           message_id: replyToMessageId,
@@ -1730,6 +1815,9 @@ export async function v2CreateChatMessage(
       }
     }
 
+    if (visibility) {
+      await assertChannelThreadReferences(connection, channelId, access.groupId, threadRootId, replyToMessageId, visibility);
+    }
     messageId = await v2NextId(
       connection,
       'seq_chat_message_id'
@@ -1745,7 +1833,7 @@ export async function v2CreateChatMessage(
         author_id,
         message_type,
         content,
-        reply_to_message_id
+        reply_to_message_id${threadRootId !== null ? ', thread_root_id' : ''}
       ) VALUES (
         :message_id,
         :channel_id,
@@ -1753,7 +1841,7 @@ export async function v2CreateChatMessage(
         :author_id,
         'text',
         :content,
-        :reply_to_message_id
+        :reply_to_message_id${threadRootId !== null ? ', :thread_root_id' : ''}
       )
       `,
       {
@@ -1762,7 +1850,8 @@ export async function v2CreateChatMessage(
         group_id: access.groupId,
         author_id: auth.userId,
         content,
-        reply_to_message_id: replyToMessageId
+        reply_to_message_id: replyToMessageId,
+        ...(threadRootId !== null ? { thread_root_id: threadRootId } : {})
       },
       false
     );
@@ -1816,14 +1905,19 @@ export async function v2CreateChatMessage(
       false
     );
     if (updated !== 1) v2ServerError();
-    message = await v2GetChatMessage(connection, auth.userId, messageId, access);
+    message = await v2GetChatMessage(connection, auth.userId, messageId, access, visibility);
+    if (visibility) {
+      await assertChannelThreadReferences(connection, channelId, access.groupId, threadRootId, replyToMessageId, visibility);
+      if ((message.reply_to?.message_id ?? null) !== replyToMessageId) v2NotFound('聊天消息不存在');
+    }
     await connection.commit();
   } catch (error) {
-    await connection.rollback();
+    try { await connection.rollback(); } catch { /* Preserve the rejection. */ }
     throw error;
   }
 
-  await v2PublishMessageMutation(channelId, 'chat_message', messageId, message);
+  hintAudience('channel', channelId);
+  await v2PublishMessageMutation(channelId, 'chat_message', messageId, message, !!visibility);
   return v2Ok(message, 'chat message created');
 }
 
@@ -1833,26 +1927,68 @@ type ChatMessageChange =
   | { kind: 'pin'; pinned: boolean }
   | { kind: 'reaction'; emoji: string; add: boolean };
 
+function neutralChannelMessage(message: V2ChatMessage) {
+  return {
+    viewer_neutral: true,
+    message: {
+      ...message, can_delete: false, can_pin: false,
+      reactions: message.reactions.map(reaction => ({ ...reaction, reacted_by_me: false })),
+      author: {
+        ...message.author,
+        relationship: { relation: 'none', is_self: false, is_following: false, is_blocked: false, is_blocking: false }
+      }
+    }
+  };
+}
+
+export async function v2ProjectChannelMessageEvent(
+  connection: oracledb.Connection, claims: AccessSessionClaims, channelId: number,
+  messageId: number | null, deleted: boolean
+): Promise<false | Record<string, unknown>> {
+  try {
+    await connection.execute('SET TRANSACTION READ ONLY');
+    const { userId } = claims;
+    if (!await readActiveSession(connection, claims) || !await v2CanAccessChatChannel(connection, userId, channelId)) {
+      await connection.commit();
+      return false;
+    }
+    const visibility = await channelReadVisibility(connection, userId);
+    let projection: false | Record<string, unknown> = messageId === null ? {} : false;
+    if (messageId !== null) {
+      if (deleted) {
+        const row = await v2One(connection, `
+          SELECT 1 FROM n_chat_messages m WHERE m.channel_id=:channel_id AND m.message_id=:message_id
+            AND m.is_deleted=1 ${visibility?.predicate('m') ?? ''}
+        `, { channel_id: channelId, message_id: messageId, ...visibility?.binds });
+        if (row) projection = { message_id: messageId };
+      } else {
+        const rows = await v2GetChatMessageRows(connection, userId,
+          'm.channel_id=:channel_id AND m.message_id=:message_id AND m.is_deleted=0',
+          { channel_id: channelId, message_id: messageId }, '', visibility);
+        if (rows.length) {
+          const [message] = await v2MapChatMessages(connection, userId, rows);
+          if (message) projection = neutralChannelMessage(message);
+        }
+      }
+    }
+    await connection.commit();
+    return projection;
+  } catch {
+    try { await connection.rollback(); } catch { /* Caller discards the frame. */ }
+    return false;
+  }
+}
+
 async function v2PublishMessageMutation(
   channelId: number,
   type: 'chat_message' | 'chat_message_updated' | 'chat_message_deleted' | 'chat_reaction_updated',
   messageId: number,
-  message: V2ChatMessage | null
+  message: V2ChatMessage | null,
+  projectOnDelivery = false
 ): Promise<void> {
   try {
-    await v2PublishChatEvent(channelId, type, message ? {
-      viewer_neutral: true,
-      message: {
-        ...message,
-        can_delete: false,
-        can_pin: false,
-        reactions: message.reactions.map(reaction => ({ ...reaction, reacted_by_me: false })),
-        author: {
-          ...message.author,
-          relationship: { relation: 'none', is_self: false, is_following: false, is_blocked: false, is_blocking: false }
-        }
-      }
-    } : { message_id: messageId });
+    await v2PublishChatEvent(channelId, type, message && !projectOnDelivery
+      ? neutralChannelMessage(message) : { message_id: messageId });
   } catch {
     console.warn('chat message delivery unavailable');
   }
@@ -1873,11 +2009,12 @@ async function v2MutateChatMessage(
   const channelId = v2Number(row.CHANNEL_ID);
   try {
     const access = await v2LockChatChannelStatus(connection, userId, channelId);
+    const visibility = await channelReadVisibility(connection, userId);
     const target = await v2One(
       connection,
-      `SELECT author_id, message_type FROM n_chat_messages WHERE message_id = :message_id
-       AND channel_id = :channel_id AND is_deleted = 0 FOR UPDATE`,
-      { message_id: messageId, channel_id: channelId }
+      `SELECT m.author_id, m.message_type FROM n_chat_messages m WHERE m.message_id=:message_id
+       AND m.channel_id=:channel_id AND m.is_deleted=0 ${visibility?.predicate('m') ?? ''} FOR UPDATE OF m.is_deleted`,
+      { message_id: messageId, channel_id: channelId, ...visibility?.binds }
     );
     if (!target) v2NotFound('聊天消息不存在');
     if (change.kind === 'reaction') {
@@ -1891,9 +2028,9 @@ WHEN NOT MATCHED THEN INSERT (message_id,user_id,emoji) VALUES (src.message_id,s
         { message_id: messageId, user_id: userId, emoji: change.emoji },
         false
       );
-      const message = await v2GetChatMessage(connection, userId, messageId, access);
+      const message = await v2GetChatMessage(connection, userId, messageId, access, visibility);
       await connection.commit();
-      await v2PublishMessageMutation(channelId, 'chat_reaction_updated', messageId, message);
+      await v2PublishMessageMutation(channelId, 'chat_reaction_updated', messageId, message, !!visibility);
       return message;
     }
     const authorId = v2Number(target.AUTHOR_ID);
@@ -1929,8 +2066,17 @@ WHEN NOT MATCHED THEN INSERT (message_id,user_id,emoji) VALUES (src.message_id,s
 
     let message: V2ChatMessage | null = null;
     if (change.kind === 'delete') {
+      const structuralGuard = storedThreadRootGuard('m');
       const updated = await v2Execute(
         connection,
+        visibility ? `UPDATE n_chat_channels c SET
+          message_count=(SELECT COUNT(*) FROM n_chat_messages m WHERE m.channel_id=c.channel_id
+            AND m.group_id=c.group_id AND m.is_deleted=0 ${structuralGuard}),
+          (last_message_id,last_message_at)=(SELECT
+            MAX(m.message_id) KEEP (DENSE_RANK LAST ORDER BY m.created_at,m.message_id),MAX(m.created_at)
+            FROM n_chat_messages m WHERE m.channel_id=c.channel_id AND m.group_id=c.group_id
+              AND m.is_deleted=0 ${structuralGuard}),
+          updated_at=CURRENT_TIMESTAMP WHERE c.channel_id=:channel_id AND c.is_deleted=0` :
         `UPDATE n_chat_channels c
          SET message_count = GREATEST(c.message_count - 1, 0),
              last_message_id = CASE WHEN c.last_message_id = :message_id THEN
@@ -1942,16 +2088,17 @@ WHEN NOT MATCHED THEN INSERT (message_id,user_id,emoji) VALUES (src.message_id,s
                ELSE c.last_message_at END,
              updated_at = CURRENT_TIMESTAMP
          WHERE c.channel_id = :channel_id AND c.is_deleted = 0`,
-        { message_id: messageId, channel_id: channelId },
+        visibility ? { channel_id: channelId } : { message_id: messageId, channel_id: channelId },
         false
       );
       if (updated !== 1) v2ServerError();
     } else {
-      message = await v2GetChatMessage(connection, userId, messageId, access);
+      message = await v2GetChatMessage(connection, userId, messageId, access, visibility);
     }
     await connection.commit();
+    if (change.kind === 'delete') hintAudience('channel', channelId);
     await v2PublishMessageMutation(channelId, change.kind === 'delete'
-      ? 'chat_message_deleted' : 'chat_message_updated', messageId, message);
+      ? 'chat_message_deleted' : 'chat_message_updated', messageId, message, !!visibility);
     return message;
   } catch (error) {
     await connection.rollback();
@@ -2096,17 +2243,26 @@ export async function v2SetChatChannelMuteStatus(
 async function v2LockChatChannelStatus(
   connection: oracledb.Connection,
   userId: number,
-  channelId: number
+  channelId: number,
+  forThread = false
 ): Promise<ChatChannelAccess> {
-  const { groupId } = await v2RequireChatChannelAccess(connection, userId, channelId);
+  const { groupId } = await v2RequireChatChannelAccess(connection, userId, channelId, false, forThread);
   const group = await v2One(
     connection,
     `SELECT group_id FROM n_groups WHERE group_id = :group_id
      AND is_active = 1 AND is_deleted = 0 FOR UPDATE`,
     { group_id: groupId }
   );
-  if (!group) v2Forbidden('无权访问该聊天频道');
-  return v2RequireChatChannelAccess(connection, userId, channelId, true);
+  if (!group) {
+    if (forThread) v2NotFound('话题不存在');
+    v2Forbidden('无权访问该聊天频道');
+  }
+  const locked = await v2RequireChatChannelAccess(connection, userId, channelId, true, forThread);
+  if (locked.groupId !== groupId) {
+    if (forThread) v2NotFound('话题不存在');
+    v2Forbidden('无权访问该聊天频道');
+  }
+  return locked;
 }
 
 export async function v2ListDirectConversations(
@@ -2478,6 +2634,7 @@ export async function v2CreateDirectMessage(
     throw error;
   }
 
+  hintUser(access.participantUserId);
   const delivery = await Promise.allSettled([
     v2PublishDirectEvent([auth.userId, access.participantUserId], 'direct_message', {
       conversation_id: conversationId, direct_message: message

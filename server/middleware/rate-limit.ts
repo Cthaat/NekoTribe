@@ -25,7 +25,8 @@ function tierFor(method: string, path: string): Tier {
       path === '/ai/media/describe' || path === '/users/me/ai-provider/test')) return 'ai';
   if ((method === 'GET' && path === '/users/me/export') ||
       (method === 'PUT' && path === '/users/me/avatar') ||
-      (method === 'POST' && (path === '/media' || path === '/media/private'))) return 'transfer';
+      (method === 'POST' && (path === '/media' || path === '/media/private' ||
+        (process.env.NEKO_MEDIA_DRAFT_COMPILED === '1' && /^\/media\/uploads\/(?:init|[^/]+\/complete)$/.test(path))))) return 'transfer';
   return method === 'GET' || method === 'HEAD' ? 'read' : 'write';
 }
 

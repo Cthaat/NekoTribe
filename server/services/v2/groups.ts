@@ -1,4 +1,5 @@
 import { groupMembershipLockSql, groupMembershipReadSql } from './group-membership-lock';
+import { hintUser, hintAudience } from './unread-hints';
 import { requirePublishAccess } from './moderation-publish-policy';
 import { attachPostPoll, readPollCreation, readPostPoll } from './post-polls';
 import { attachPostMarkdown, readPostMarkdown, readPostMarkdownInput } from './post-markdown';
@@ -681,10 +682,18 @@ async function v2LockGroupMediaUrls(
         continue;
       }
     }
+    // Resolve a generated preview alias to its owner before locking the media row.
+    if (key && process.env.NEKO_MEDIA_DRAFT_COMPILED === '1') {
+      const owner = variantOwner(key);
+      if (key.startsWith('private/') || key.startsWith('temp/') ||
+          (key.startsWith('posts/b13/') && !multipartPublicKey(key))) v2BadRequest(missingMessage);
+      if (multipartPublicKey(key) || groupImageKey.test(owner)) { targets.set(index,key); continue; }
+    }
     if (key && groupImageKey.test(key)) targets.set(index, key);
   }
 
-  const keys = [...new Set(targets.values())];
+  const enabled = process.env.NEKO_MEDIA_DRAFT_COMPILED === '1';
+  const keys = [...new Set([...targets.values()].map(key => enabled ? variantOwner(key) : key))];
   const assets: { id: number; key: string }[] = [];
   for (let i = 0; i < keys.length; i += 2) {
     const rows = await v2Rows(connection, mediaReferences.lookupGroupImages, {
@@ -702,10 +711,21 @@ async function v2LockGroupMediaUrls(
   const lockedUrls = new Map<string, string>();
   assets.sort((a, b) => a.id - b.id);
   for (const { id, key } of assets) {
-    const locked = await v2One(connection, mediaReferences.lockGroupImage, { media_id: id, storage_key: key });
+    const locked = await v2One(connection, enabled
+      ? 'SELECT * FROM n_media_assets WHERE media_id=:media_id AND storage_key=:storage_key FOR UPDATE'
+      : mediaReferences.lockGroupImage, { media_id: id, storage_key: key });
     const url = v2StringOrNull(locked?.PUBLIC_URL);
     if (!url) v2BadRequest(missingMessage);
     lockedUrls.set(key, url);
+    if (enabled) {
+      if ((locked?.ACCESS_SCOPE && locked.ACCESS_SCOPE !== 'public') || locked?.STATUS !== 'ready') v2BadRequest(missingMessage);
+      const derivatives = ownedPreviewKeys(key);
+      if (derivatives && locked.MEDIUM_STORAGE_KEY === derivatives.medium && locked.THUMBNAIL_URL &&
+          managedPublicUrlToStorageKey(String(locked.THUMBNAIL_URL)) === derivatives.thumb) {
+        lockedUrls.set(derivatives.thumb,url);
+        lockedUrls.set(derivatives.medium,url);
+      }
+    }
   }
   return urls.map((url, index) => {
     const key = targets.get(index);
@@ -777,6 +797,7 @@ export async function v2DeleteGroup(
     await connection.rollback();
     throw error;
   }
+  hintAudience('group', groupId);
   return v2Null('group deleted');
 }
 
@@ -934,6 +955,7 @@ AND (max_uses IS NULL OR used_count<max_uses) AND (expires_at IS NULL OR expires
 VALUES (:member_id,:group_id,:user_id,'member',:status,:invited_by)`,
       { ...binds, member_id: memberId, status, invited_by: invitedBy }, false) !== 1) v2ServerError();
     await connection.commit();
+    hintUser(userId);
     return v2Ok({ member_id: memberId, group_id: groupId, user_id: userId, role: 'member', status },
       status === 'active' ? 'joined' : 'pending approval');
   } catch (error) {
@@ -958,6 +980,7 @@ export async function v2LeaveGroup(
     if (member.STATUS === 'banned') v2Unprocessable('被封禁的成员不能退出群组');
     if (await v2Execute(connection, `DELETE FROM n_group_members WHERE group_id=:group_id AND user_id=:user_id AND role<>'owner' AND status<>'banned'`, binds, false) !== 1) v2ServerError();
     await connection.commit();
+    hintUser(userId);
     return v2Null('left group');
   } catch (error) {
     await connection.rollback();
@@ -1140,6 +1163,7 @@ async function changeGroupAdmission(
       ...groupBind, actor_id: viewer, target_user_id: userId, action: action.kind, details
     }, false) !== 1) v2ServerError();
     await connection.commit();
+    hintUser(userId);
     return expiry;
   } catch (error) {
     await connection.rollback();
@@ -1272,6 +1296,8 @@ export async function v2TransferOwnership(
     await connection.rollback();
     throw error;
   }
+  hintUser(actor);
+  hintUser(target);
   return v2Ok({ group_id: groupId, owner_id: target }, 'ownership transferred');
 }
 
@@ -2174,6 +2200,7 @@ export async function v2CreateGroupInvite(
     await connection.rollback();
     throw error;
   }
+  if (target !== null) hintUser(target);
   if (notification) {
     try { await v2DeliverStoredNotification(connection, notification); }
     catch { console.warn('group invitation realtime delivery unavailable'); }
@@ -2400,6 +2427,7 @@ VALUES (:member_id,:group_id,:user_id,'member','active',:invited_by)`, {
       }, false) !== 1) v2ServerError();
     }
     await connection.commit();
+    hintUser(userId);
     return v2Ok({ invite_id: inviteId, group_id: groupId, status }, `invite ${status}`);
   } catch (error) {
     await connection.rollback();
@@ -2464,3 +2492,4 @@ export async function v2AuditLogs(
   })));
   return v2Ok(logs, 'success', v2PageMeta(page.page, page.page_size, v2Number(rows[0]?.TOTAL)));
 }
+import { multipartPublicKey, variantOwner, ownedPreviewKeys } from '../../storage/variant-keys';

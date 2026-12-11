@@ -1,0 +1,37 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "NekoTribe B3.2 Public OG Meta & Strong ETag Draft Contract",
+    "version": "2.0.0-draft-b32"
+  },
+  "x-review-state": "draft",
+  "x-feature-flag": "NUXT_B32_ENABLE / GO_B32_ENABLE / RUST_B32_ENABLE",
+  "paths": {
+    "/api/v2/public/og-meta": {
+      "get": {
+        "operationId": "b32GetPublicOgMeta",
+        "summary": "Read sanitized public OpenGraph metadata with backend-isolated strong ETag",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string", "enum": ["post", "user", "group", "tag"] }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1, "maxLength": 128 }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Sanitized public OG metadata with ETag and Cache-Control" },
+          "304": { "description": "Not Modified (strong same-backend ETag match without auth headers)" },
+          "404": { "description": "Target missing or private/restricted (40401 anti-enumeration)" },
+          "422": { "description": "Invalid query type or id (42201)" }
+        }
+      }
+    }
+  }
+}
