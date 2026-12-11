@@ -83,7 +83,7 @@ pub(crate) async fn lookup(
         .run_blocking(move |connection| {
             connection.execute("SET TRANSACTION READ ONLY", &[])?;
             let tx = OracleTx::new(connection);
-            let result = (|| {
+            let result: Result<_, DbError> = (|| {
                 let visibility = Visibility::load(connection).map_err(|_| DbError::SchemaNotReady)?;
                 read_asset(
                     &tx,
@@ -192,7 +192,17 @@ pub(crate) async fn read(
             Ok(Lookup::Permitted {
                 storage_key,
                 access_scope,
-            }) => PrivateKey::new(&storage_key, &access_scope).ok_or_else(missing)?,
+            }) => {
+                let key = PrivateKey::new(&storage_key, &access_scope).ok_or_else(missing)?;
+                if crate::media::reconcile::direct_key(key.as_str()) {
+                    let id = media_id.to_string();
+                    if key.as_str() != storage_key || !key.as_str().ends_with("/original")
+                        || key.as_str().rsplit('/').nth(2) != Some(id.as_str()) {
+                        return Err(unavailable());
+                    }
+                }
+                key
+            },
             Ok(Lookup::Missing) => return Err(missing()),
             Ok(Lookup::SchemaUnavailable) => return Err(unavailable()),
             Err(_) => return Err(ApiError::server_error("服务器内部错误")),
@@ -223,10 +233,9 @@ pub(crate) async fn read(
             }
             StatusCode::OK | StatusCode::PARTIAL_CONTENT => {
                 let headers = response.headers_mut();
-                headers.insert(
-                    header::CONTENT_TYPE,
-                    HeaderValue::from_static("application/octet-stream"),
-                );
+                if !key.as_str().contains("/b13/v1/") || !key.as_str().ends_with("/original") {
+                    headers.insert(header::CONTENT_TYPE,HeaderValue::from_static("application/octet-stream"));
+                }
                 headers.insert(
                     header::CONTENT_DISPOSITION,
                     HeaderValue::from_static("attachment"),

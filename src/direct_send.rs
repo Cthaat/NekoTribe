@@ -448,6 +448,7 @@ async fn send_inner(
             return Err(ApiError::bad_request("reply_to_message_id 参数错误"));
         }
     };
+    crate::unread_events::owner_changed(recipient);
     if let Some(publisher) = &state.notification_publisher {
         if publisher
             .publish_direct(sender, recipient, &message)
