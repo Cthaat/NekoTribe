@@ -39,12 +39,23 @@ func NewHandlerWithConfig(codec *auth.TokenManager, repository SessionRepository
 
 func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors CorsPolicy, refresh RefreshConfig) http.Handler {
 	refresh = refresh.defaults()
+	if refresh.unreadSummary && refresh.unreadCacheEnabled {
+		refresh.unreadSamples = newUnreadSampleCache(repository, refresh.Admission)
+	}
 	if refresh.linkPreview == nil {
 		refresh.linkPreview = newLinkPreviewService(refresh.NotificationPublisher)
 	}
+	b31RT := newB31Runtime()
+	b31Social := newB31SocialState()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if refresh.bookmarkCatalog != nil {
 			r = r.WithContext(context.WithValue(r.Context(), bookmarkCatalogContext{}, refresh.bookmarkCatalog))
+		}
+		if refresh.LocalStorage.mediaDraft {
+			r = r.WithContext(context.WithValue(r.Context(), mediaDraftContext{}, refresh.LocalStorage))
+		}
+		if refresh.unreadSummary {
+			r = r.WithContext(withUnreadPublisher(r.Context(), refresh))
 		}
 		if refresh.postRevisions.enabled || refresh.postRevisions.catalog != nil {
 			r = r.WithContext(context.WithValue(r.Context(), postRevisionsContext{}, refresh.postRevisions))
@@ -61,6 +72,9 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			return
 		}
 		if handleRetiredSentiment(w, r) {
+			return
+		}
+		if b32OgMetaRoute(w, r) {
 			return
 		}
 		if path, ok := strings.CutPrefix(r.URL.EscapedPath(), "/api/v2/"); ok {
@@ -85,11 +99,15 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			}
 			return
 		}
+		if refresh.unreadSummary && r.Method == http.MethodGet && r.URL.EscapedPath() == "/api/v2/sync/unread-summary" {
+			getUnreadSummary(w, r, codec, repository, refresh)
+			return
+		}
 		if r.URL.EscapedPath() == "/api/v2" {
 			w.Header().Set("Cache-Control", "private, no-store")
 		}
 		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.HasPrefix(r.URL.Path, "/storage/") {
-			serveLocalStorage(w, r, refresh.LocalStorage)
+			serveLocalStorageWithRepo(w, r, refresh.LocalStorage, repository)
 			return
 		}
 		if retiredStorageRoute(w, r) {
@@ -99,10 +117,11 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			respond(w, 200, 200, "ok", map[string]string{"status": "ok", "service": "nekotribe-go"})
 			return
 		}
-		if userProviderRoute(w, r, codec, repository, refresh.userProvider) || aiMediaVisionRoute(w, r, codec, repository, refresh) || aiConversationRoute(w, r, codec, repository, refresh) {
+		if userProviderRoute(w, r, codec, repository, refresh.userProvider) || aiMediaVisionRoute(w, r, codec, repository, refresh) || aiConversationRoute(w, r, codec, repository, refresh) || b31PushPrefsRoute(w, r, codec, repository, b31RT) || b31Social.handleListsThreadsRoute(w, r, codec, repository) || b31Social.handleExportsRoute(w, r, codec, repository) {
 			return
 		}
-		if directConversationsRoute(w, r, codec, repository, refresh) ||
+		if globalSearchRoute(w, r, codec, repository, refresh) ||
+			directConversationsRoute(w, r, codec, repository, refresh) ||
 			webRTCIceRoute(w, r, codec, repository, refresh) ||
 			linkPreviewRoute(w, r, codec, repository, refresh.linkPreview) ||
 			passkeyRoute(w, r, codec, repository, refresh) ||
@@ -158,6 +177,14 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 		}
 		if r.URL.EscapedPath() == "/api/v2/auth/registration" && r.Method == http.MethodPost {
 			register(w, r, repository, refresh)
+			return
+		}
+		if refresh.LocalStorage.mediaDraft && r.Method == http.MethodPost && r.URL.EscapedPath() == "/api/v2/media/uploads/init" {
+			initMultipart(w, r, codec, repository, refresh)
+			return
+		}
+		if id, ok := completeUploadID(r.URL.EscapedPath()); ok && refresh.LocalStorage.mediaDraft && r.Method == http.MethodPost {
+			completeMultipart(w, r, codec, repository, refresh, id)
 			return
 		}
 		if privateUpload := r.URL.EscapedPath() == "/api/v2/media/private"; privateUpload ||
