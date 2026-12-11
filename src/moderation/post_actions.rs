@@ -290,7 +290,7 @@ async fn handle(
     private(
         async {
             let (parts, body) = request.into_parts();
-            let viewer = authorized(&state, &parts.headers, policy).await?;
+            let viewer = authorized(&state, &parts.headers, policy.clone()).await?;
             let bytes = to_bytes(body, 1 << 20)
                 .await
                 .map_err(|_| ApiError::bad_request("请求体必须是 JSON 对象"))?;
@@ -306,9 +306,12 @@ async fn handle(
                 .await
                 .map_err(|_| server_error())?
             {
-                Outcome::Applied(data) => Ok(Json(
-                    json!({"code":200,"message":message,"data":data,"meta":null}),
-                )),
+                Outcome::Applied(data) => {
+                    crate::unread_events::moderators_changed(policy.as_ref().map(|p| &p.0));
+                    Ok(Json(
+                        json!({"code":200,"message":message,"data":data,"meta":null}),
+                    ))
+                }
                 Outcome::Missing => Err(ApiError::not_found("帖子不存在")),
                 Outcome::NoteRequired => Err(ApiError::bad_request("请填写审核备注")),
                 Outcome::ClaimDisabled => Err(ApiError::forbidden("审核领取已关闭")),

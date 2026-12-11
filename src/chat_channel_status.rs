@@ -227,6 +227,9 @@ async fn route(
                 return Err(ApiError::bad_request("已读消息不存在或不属于该频道"))
             }
         };
+        if read {
+            crate::unread_events::owner_changed(user);
+        }
         let message = if read {
             "chat read status updated"
         } else {
