@@ -17,8 +17,8 @@ import (
 )
 
 type mediaDeleteRecord struct {
-	Deleted                      bool
-	Key, PublicURL, ThumbnailURL string
+	Deleted                                 bool
+	Key, PublicURL, ThumbnailURL, MediumKey string
 }
 
 var errMediaInUse = errors.New("media in use")
@@ -103,8 +103,21 @@ func deleteMedia(w http.ResponseWriter, r *http.Request, codec *auth.TokenManage
 		respond(w, 404, 40401, "媒体不存在", nil)
 		return
 	}
-	if err = deleteMediaReference(config.LocalStorage, config.Storage, record.Key, record.PublicURL); err == nil {
-		err = deleteMediaReference(config.LocalStorage, config.Storage, "", record.ThumbnailURL)
+	if record.MediumKey != "" && ownedPreviewKey(record.Key, record.MediumKey, "medium") {
+		err = deleteMediaReference(config.LocalStorage, config.Storage, record.MediumKey, "")
+	}
+	if err == nil {
+		err = deleteMediaReference(config.LocalStorage, config.Storage, record.Key, record.PublicURL)
+	}
+	if err == nil {
+		if record.MediumKey != "" {
+			key, _ := mediaManagedKey(config.Storage, record.ThumbnailURL)
+			if ownedPreviewKey(record.Key, key, "thumb") {
+				err = deleteMediaReference(config.LocalStorage, config.Storage, key, "")
+			}
+		} else {
+			err = deleteMediaReference(config.LocalStorage, config.Storage, "", record.ThumbnailURL)
+		}
 	}
 	if err != nil {
 		respond(w, 500, 50001, "服务器内部错误", nil)
@@ -123,7 +136,14 @@ func (s OracleSessions) DeleteMedia(ctx context.Context, user int64, id float64)
 	var key, public, thumbnail sql.NullString
 	mediaID := sql.Named("media_id", id)
 	owner := sql.Named("user_id", user)
-	err = tx.QueryRowContext(ctx, read, mediaID, owner).Scan(&key, &public, &thumbnail)
+	var medium sql.NullString
+	query := read
+	dest := []any{&key, &public, &thumbnail}
+	if mediaDraftEnabled(ctx) {
+		query = strings.Replace(query, "thumbnail_url FROM", "thumbnail_url, medium_storage_key FROM", 1)
+		dest = append(dest, &medium)
+	}
+	err = tx.QueryRowContext(ctx, query, mediaID, owner).Scan(dest...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return mediaDeleteRecord{}, nil
 	}
@@ -131,7 +151,11 @@ func (s OracleSessions) DeleteMedia(ctx context.Context, user int64, id float64)
 		return mediaDeleteRecord{}, errSessionStore
 	}
 	var inUse int
-	err = tx.QueryRowContext(ctx, mediaReferences.CheckReferences, mediaID).Scan(&inUse)
+	refs := mediaReferences.CheckReferences
+	if mediaDraftEnabled(ctx) {
+		refs = strings.Replace(refs, "FROM n_media_assets asset", "FROM (SELECT k.*,k.public_url AS thumbnail_url FROM "+previewAssetKeys+" k UNION ALL SELECT media_id,storage_key,public_url,thumbnail_url FROM n_media_assets) asset", 1)
+	}
+	err = tx.QueryRowContext(ctx, refs, mediaID).Scan(&inUse)
 	if err == nil {
 		return mediaDeleteRecord{}, errMediaInUse
 	}
@@ -156,7 +180,7 @@ func (s OracleSessions) DeleteMedia(ctx context.Context, user int64, id float64)
 	if count != 1 || tx.Commit() != nil {
 		return mediaDeleteRecord{}, errSessionStore
 	}
-	return mediaDeleteRecord{Deleted: true, Key: key.String, PublicURL: public.String, ThumbnailURL: thumbnail.String}, nil
+	return mediaDeleteRecord{Deleted: true, Key: key.String, PublicURL: public.String, ThumbnailURL: thumbnail.String, MediumKey: medium.String}, nil
 }
 
 func mediaManagedKey(policy StorageURLPolicy, reference string) (string, error) {
