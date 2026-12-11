@@ -2227,6 +2227,7 @@ dependencies = [
  "html5ever",
  "http",
  "http-body-util",
+ "icu_normalizer",
  "image",
  "imagesize",
  "infer",

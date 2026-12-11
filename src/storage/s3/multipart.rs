@@ -137,7 +137,7 @@ impl S3Storage {
         let mut req = client()?.request(method, url).header(
             "authorization",
             format!(
-                "AWS4-HMAC-SHA256 Credential={}/{scope},SignedHeaders={signed},Signature={sig}"
+                "AWS4-HMAC-SHA256 Credential={}/{scope},SignedHeaders={signed},Signature={sig}", self.access
             ),
         );
         for (k, v) in headers {
