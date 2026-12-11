@@ -11,6 +11,7 @@ const groupFixture = JSON.parse(await readFile(new URL('../specifications/scenar
 const feedbackFixture = JSON.parse(await readFile(new URL('../specifications/scenarios/ai-moderation-feedback-http.json', import.meta.url)));
 const feedbackSql = JSON.parse(await readFile(new URL('../specifications/requirements/ai-moderation-feedback.json', import.meta.url))).queries;
 const stubs = {
+  './knowledge-doc-approval': `export const canReadKnowledgeDocuments=()=>false;export const requireCurrentKnowledgeActor=async()=>{throw Error('unexpected B2.3 lookup')};export const approvedGroupKnowledgeBinding=async()=>{throw Error('unexpected B2.3 approval')};`,
   'oracledb': `export default { OUT_FORMAT_OBJECT: 4002, STRING: { num: 2001 } };`,
   '~/server/utils/v2': `
     export const v2Auth=e=>{if(!e.userId)throw Object.assign(Error('unauthorized'),{statusCode:401});return {userId:e.userId}};

@@ -3,6 +3,9 @@ import { computed, ref, useId, watch } from 'vue';
 import { useEventListener } from '@vueuse/core';
 import { ArrowUpRight, Search } from 'lucide-vue-next';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { useSelectionRail } from '@/composables/useSelectionRail';
+import LiquidGlassLayer from '@/components/glass/LiquidGlassLayer.vue';
+import { CARD_SHADOW, SURFACE_OPTICS } from '@/lib/liquid-glass/constants';
 import { useCommandChatSearch } from '@/composables/useCommandChatSearch';
 import { authQueueFor } from '@/services/auth-request-queue';
 import { usePreferenceStore } from '@/stores/user';
@@ -22,6 +25,7 @@ const colorMode = useColorMode();
 const preferences = usePreferenceStore();
 const auth = authQueueFor(useNuxtApp());
 const chatSearch = useCommandChatSearch();
+const { list, style: railStyle } = useSelectionRail('[aria-selected="true"]');
 const field = ref<HTMLInputElement>();
 const query = ref('');
 const selected = ref(0);
@@ -129,18 +133,34 @@ function restoreFocus(event: Event) {
   returnFocus?.focus({ preventScroll: true });
   returnFocus = null;
 }
+const paletteGlass = SURFACE_OPTICS.popover;
 </script>
 
 <template>
   <Dialog v-model:open="open">
     <DialogContent
-      class="gap-2 sm:max-w-xl"
+      data-glass-host=""
+      class="glass-command gap-2 !overflow-visible sm:max-w-xl"
       @open-auto-focus.prevent="field?.focus()"
       @close-auto-focus="restoreFocus"
     >
-      <DialogTitle>{{ t('commandPalette.title') }}</DialogTitle>
+      <LiquidGlassLayer
+        :material="paletteGlass.material"
+        :blur="paletteGlass.blur"
+        :tint="paletteGlass.tint"
+        :optics="paletteGlass.optics"
+        :swell="false"
+        :pull="false"
+      />
+      <span
+        aria-hidden="true"
+        data-glass-shadow=""
+        class="pointer-events-none absolute inset-0 rounded-[inherit]"
+        :style="{ zIndex: -2, boxShadow: CARD_SHADOW }"
+      />
+      <DialogTitle class="relative z-10">{{ t('commandPalette.title') }}</DialogTitle>
       <DialogDescription class="sr-only">{{ t('commandPalette.instructions') }}</DialogDescription>
-      <div class="relative">
+      <div class="relative z-10">
         <Search aria-hidden="true" class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <input
           ref="field"
@@ -159,7 +179,7 @@ function restoreFocus(event: Event) {
           @keydown="navigateOptions"
         >
       </div>
-      <ul :id="listId" role="listbox" :aria-label="t('commandPalette.title')" class="max-h-[50dvh] space-y-1 overflow-y-auto">
+      <ul ref="list" :style="railStyle" :id="listId" role="listbox" :aria-label="t('commandPalette.title')" class="selection-rail relative z-10 isolate max-h-[50dvh] space-y-1 overflow-y-auto">
         <li
           v-for="(item, index) in commands"
           :id="optionId(item)"
@@ -167,7 +187,7 @@ function restoreFocus(event: Event) {
           role="option"
           :aria-selected="selected === index"
           class="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm"
-          :class="selected === index ? 'bg-accent text-accent-foreground' : undefined"
+          :class="selected === index ? 'text-accent-foreground' : undefined"
           @mousedown.prevent
           @click="execute(item)"
           @pointermove="selected = index"

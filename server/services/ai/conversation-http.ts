@@ -1,3 +1,5 @@
+import { wireKnowledgeCitation } from './knowledge-citations';
+import { groupDocsDraftEnabled } from '../../utils/translation-draft';
 import { isKnowledgeScope } from './knowledge-scope';
 import { getQuery } from 'h3';
 import type { H3Event } from 'h3';
@@ -93,5 +95,8 @@ export async function list(event: H3Event, connection: oracledb.Connection) {
   if (limit < 1 || (query.before_sequence !== undefined && (before === 0 || query.after_sequence !== undefined))) {
     v2BadRequest('分页参数错误');
   }
-  return v2Ok(await listConversationMessages(event, connection, v2RouterParam(event, 'id'), after, limit, before));
+  if (groupDocsDraftEnabled()) await connection.execute('SET TRANSACTION READ ONLY');
+  const messages = await listConversationMessages(event, connection, v2RouterParam(event, 'id'), after, limit, before);
+  return v2Ok(messages.map(message=>message.citations
+    ? {...message,citations:message.citations.map(wireKnowledgeCitation)} : message));
 }

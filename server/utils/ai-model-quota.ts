@@ -3,6 +3,8 @@ import type Redis from 'ioredis';
 import contract from '../../specifications/requirements/ai-model-quota.json';
 import { v2Throw } from '~/server/utils/v2';
 
+export const aiQuotaExhaustedMessage = 'AI 请求额度已用完，请稍后重试';
+
 export class AiQuotaError extends Error {
   constructor(readonly retryAfter: number | null) {
     super(retryAfter === null ? 'AI quota unavailable' : 'AI quota exhausted');
@@ -73,7 +75,7 @@ export async function requireAiModelQuota(event: H3Event, actor: number, cost: 1
 export function throwAiQuotaResponse(event: H3Event, error: AiQuotaError): never {
   if (error.retryAfter !== null) {
     setResponseHeader(event, 'Retry-After', error.retryAfter);
-    v2Throw(429, 'AI 请求额度已用完，请稍后重试', 42901);
+    v2Throw(429, aiQuotaExhaustedMessage, 42901);
   }
   throw createError({
     statusCode: 503,

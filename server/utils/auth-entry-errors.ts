@@ -61,7 +61,7 @@ publicMessages[400] = new Set([...publicMessages[400]!, '审核反馈参数错�
 publicMessages[400] = new Set([...publicMessages[400]!, 'comment_id 参数错误']);
 publicMessages[429] = new Set([...publicMessages[429]!, 'AI 请求额度已用完，请稍后重试']);
 publicMessages[403] = new Set([...publicMessages[403]!, '权限不足']);
-publicMessages[400] = new Set([...publicMessages[400]!, '图片参数错误', '图片类型或大小不支持', '个人 AI 连接参数错误']);
+publicMessages[400] = new Set([...publicMessages[400]!, '图片参数错误', '图片类型或大小不支持', '个人 AI 连接参数错误', '翻译参数错误']);
 publicMessages[404] = new Set([...publicMessages[404]!, '图片不存在', '个人 AI 连接不存在']);
 publicMessages[409] = new Set([...publicMessages[409]!, '图片已关联', '个人 AI 连接已变更，请重新填写密钥']);
 publicMessages[400] = new Set([...publicMessages[400]!, 'Passkey 参数错误']);
@@ -70,14 +70,15 @@ publicMessages[409] = new Set([...publicMessages[409]!, 'Passkey 已登记', '�
 publicMessages[400] = new Set([...publicMessages[400]!, 'GitHub 授权参数错误']);
 publicMessages[404] = new Set([...publicMessages[404]!, 'GitHub 绑定不存在']);
 publicMessages[409] = new Set([...publicMessages[409]!, 'GitHub 账号已绑定']);
+publicMessages[400] = new Set([...publicMessages[400]!,
+  'post_id 参数错误', 'collection_id 参数错误', 'name 不能为空', 'name 必须是字符串',
+  'name 长度需在 1 至 40 个字符之间且不能包含控制字符', 'description 必须是字符串',
+  'description 长度不能超过 160 个字符', 'icon_key 参数错误', 'sort_order 必须是有效整数',
+  '不支持的收藏夹字段', '至少需要提供一个更新字段']);
+publicMessages[404] = new Set([...publicMessages[404]!, '账号不存在', '收藏夹不存在']);
+publicMessages[409] = new Set([...publicMessages[409]!, '收藏夹名称已存在', '最多只能创建 50 个收藏夹']);
 
-export function v2ServiceUnavailable(): never {
-  throw createError({
-    statusCode: 503,
-    statusMessage: 'Service temporarily unavailable',
-    data: {code:50301,message:'服务暂不可用，请稍后重试。',data:null,meta:null},
-  });
-}
+export { v2ServiceUnavailable } from './v2-service-unavailable';
 
 function sanitizedPublicError(error: unknown): ReturnType<typeof createError> | null {
   if (!isError(error)) return null;

@@ -1,6 +1,6 @@
 import type { Peer } from 'crossws';
 import { v2VerifyAccessToken } from '~/server/services/v2/auth';
-import { v2CanAccessChatChannel, v2CanDeliverDirectMessage, v2CanDeliverDirectRead, v2DirectTypingPeer } from '~/server/services/v2/chat';
+import { v2CanAccessChatChannel, v2CanDeliverDirectMessage, v2CanDeliverDirectRead, v2DirectTypingPeer, v2ProjectChannelMessageEvent } from '~/server/services/v2/chat';
 import {
   v2PublishUserPresence,
   v2TouchAuthSession
@@ -394,6 +394,13 @@ export default defineWebSocketHandler({
         finally { await connection.close(); }
       },
       leave: channel => { extended.realtime?.leaveChat(channel); },
+      projectChannel: async (channel, message, deleted) => {
+        const { userId, sessionId, jti } = initialAuth;
+        if (!sessionId || !jti) return false;
+        const connection = await getOracleConnection();
+        try { return await v2ProjectChannelMessageEvent(connection, { userId, sessionId, jti }, channel, message, deleted); }
+        finally { await connection.close(); }
+      },
       authorizeDirect: async (conversation, message, deleted) => {
         const connection = await getOracleConnection();
         try { return await v2CanDeliverDirectMessage(connection, initialAuth.userId, conversation, message, deleted); }
