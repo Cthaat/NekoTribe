@@ -5,6 +5,7 @@ import type oracledb from 'oracledb';
 import { getRequestURL } from 'h3';
 import { invalidateApiResponseCacheTags } from './api-cache';
 import { cacheProcessEpoch, singleBackendCacheEnabled } from './cache-mode';
+import { isB22ChannelPath, isCallHistoryPath } from './chat-discovery-routes';
 import { readCacheTagVersions, rotateCacheTags } from './cache-tags';
 import { observeCacheRead } from './observability';
 import {
@@ -782,6 +783,10 @@ export function attachOracleQueryCache(
   event: H3Event,
   connection: oracledb.Connection
 ): oracledb.Connection {
+  const path = getRequestURL(event).pathname;
+  // Discovery ACL, readiness and rows must come from the Oracle snapshot.
+  if (isCallHistoryPath(path) || isB22ChannelPath(path)) return connection;
+
   return attachOracleQueryCacheWithSource(
     cacheSourceFromEvent(event),
     connection

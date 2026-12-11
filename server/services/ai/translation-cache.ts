@@ -53,11 +53,11 @@ export function configuredTranslationCacheKey(
     configurationRevision, bindingGeneration });
 }
 
-export async function readTranslationCache(redis: Pick<Redis, 'getrange'>, key: string): Promise<string | null> {
+export async function readTranslationCache(redis: Pick<Redis, 'getrangeBuffer'>, key: string): Promise<string | null> {
   try {
-    const raw = await redis.getrange(key, 0, maxCachedBytes);
-    if (!raw || Buffer.byteLength(raw, 'utf8') > maxCachedBytes) return null;
-    const value: unknown = JSON.parse(raw);
+    const raw = await redis.getrangeBuffer(key, 0, maxCachedBytes);
+    if (!Buffer.isBuffer(raw) || raw.length === 0 || raw.length > maxCachedBytes) return null;
+    const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw));
     if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 2 ||
         !('version' in value) || value.version !== version || !('text' in value) ||
         !boundedTranslationText(value.text, translationOutputBytes)) return null;

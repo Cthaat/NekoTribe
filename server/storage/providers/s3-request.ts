@@ -4,7 +4,7 @@ import { request as httpsRequest } from 'node:https';
 import type { Readable } from 'node:stream';
 import { StorageHttpError } from '../http';
 
-type Method = 'PUT' | 'GET' | 'HEAD' | 'DELETE';
+type Method = 'PUT' | 'GET' | 'HEAD' | 'DELETE' | 'POST';
 type Config = {endpoint: URL; bucket: string; region: string; accessKey: string; secretKey: string; sessionToken?: string};
 export const emptyPayloadHash = createHash('sha256').digest('hex');
 const hmac = (key: string | Buffer, value: string) => createHmac('sha256',key).update(value).digest();
@@ -13,7 +13,7 @@ export function s3Unavailable(): StorageHttpError {
   return new StorageHttpError(503,'媒体存储暂不可用');
 }
 
-function configuration(): Config {
+export function configuration(): Config {
   const env = (key: string) => process.env[`STORAGE_S3_${key}`]?.trim() ?? '';
   const address=env('ENDPOINT'), bucket=env('BUCKET'), region=env('REGION'), accessKey=env('ACCESS_KEY'), secretKey=env('SECRET_KEY');
   const sessionToken=env('SESSION_TOKEN') || undefined;
@@ -35,7 +35,34 @@ function escapeSegment(value: string) {
   return encodeURIComponent(value).replace(/[!'()*]/g,ch=>`%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
-function sign(config: Config, method: Method, path: string, digest: string, extra: Record<string,string>) {
+function signature(config:Config, date:string, scope:string, canonical:string) {
+  const key = hmac(hmac(hmac(hmac(`AWS4${config.secretKey}`,date.slice(0,8)),config.region),'s3'),'aws4_request');
+  const hash = createHash('sha256').update(canonical).digest('hex');
+  return hmac(key,`AWS4-HMAC-SHA256\n${date}\n${scope}\n${hash}`).toString('hex');
+}
+
+function queryString(params: Record<string,string>) {
+  return Object.entries(params).map(([k,v])=>escapeSegment(k)+'='+escapeSegment(v)).sort().join('&');
+}
+
+function objectPath(config:Config,key:string) {
+  return `/${config.bucket}/${key.split('/').map(escapeSegment).join('/')}`;
+}
+
+export function presignPart(config:Config,key:string,uploadId:string,part:number,length:number,date:string,ttl:number) {
+  const scope = date.slice(0,8)+'/'+config.region+'/s3/aws4_request';
+  const query = queryString({
+    'X-Amz-Algorithm':'AWS4-HMAC-SHA256','X-Amz-Credential':config.accessKey+'/'+scope,
+    'X-Amz-Date':date,'X-Amz-Expires':String(ttl),'X-Amz-SignedHeaders':'content-length;host',
+    ...(config.sessionToken ? {'X-Amz-Security-Token':config.sessionToken} : {}),
+    partNumber:String(part),uploadId
+  });
+  const path = objectPath(config,key);
+  const canonical = ['PUT',path,query,`content-length:${length}\nhost:${config.endpoint.host}\n`,'content-length;host','UNSIGNED-PAYLOAD'].join('\n');
+  return config.endpoint.origin+path+'?'+query+'&X-Amz-Signature='+signature(config,date,scope,canonical);
+}
+
+function sign(config: Config, method: Method, path: string, query:string, digest: string, extra: Record<string,string>) {
   const date = new Date().toISOString().replace(/[:-]|\.\d{3}/g,'');
   const day = date.slice(0,8);
   const headers: Record<string,string> = {
@@ -45,21 +72,19 @@ function sign(config: Config, method: Method, path: string, digest: string, extr
   const keys = Object.keys(headers).sort();
   const signed = keys.join(';');
   const canonical = keys.map(key=>`${key}:${headers[key]!.trim().replace(/[ \t]+/g,' ')}\n`).join('');
-  const hash = createHash('sha256').update([method,path,'',canonical,signed,digest].join('\n')).digest('hex');
   const scope = `${day}/${config.region}/s3/aws4_request`;
-  const key = hmac(hmac(hmac(hmac(`AWS4${config.secretKey}`,day),config.region),'s3'),'aws4_request');
-  const signature = hmac(key,`AWS4-HMAC-SHA256\n${date}\n${scope}\n${hash}`).toString('hex');
-  return {...headers,authorization:`AWS4-HMAC-SHA256 Credential=${config.accessKey}/${scope},SignedHeaders=${signed},Signature=${signature}`};
+  const mac = signature(config,date,scope,[method,path,query,canonical,signed,digest].join('\n'));
+  return {...headers,authorization:`AWS4-HMAC-SHA256 Credential=${config.accessKey}/${scope},SignedHeaders=${signed},Signature=${mac}`};
 }
 
-export async function requestS3(method: Method, key: string, {digest=emptyPayloadHash,headers={},body}: {
-  digest?: string; headers?: Record<string,string>; body?: Readable;
+export async function requestS3(method: Method, key: string, {digest=emptyPayloadHash,headers={},body,params={}}: {
+  digest?: string; headers?: Record<string,string>; body?: Readable; params?:Record<string,string>;
 } = {}): Promise<IncomingMessage> {
   const config = configuration();
-  const path = `/${config.bucket}/${key.split('/').map(escapeSegment).join('/')}`;
+  const path = objectPath(config,key), query = queryString(params);
   const transport = config.endpoint.protocol === 'https:' ? httpsRequest : httpRequest;
   return new Promise((resolve,reject)=>{
-    const request = transport(config.endpoint,{method,path,headers:sign(config,method,path,digest,headers)},resolve);
+    const request = transport(config.endpoint,{method,path:path+(query?'?'+query:''),headers:sign(config,method,path,query,digest,headers)},resolve);
     const deadline = setTimeout(()=>request.destroy(s3Unavailable()),300000);
     deadline.unref();
     request.once('close',()=>clearTimeout(deadline));

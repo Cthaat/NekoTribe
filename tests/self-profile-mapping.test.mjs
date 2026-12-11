@@ -12,7 +12,7 @@ const fixture=JSON.parse(readFileSync(new URL('../specifications/scenarios/user-
 const stubs={
   '#imports':'export const useRuntimeConfig=()=>({});',
   '~/server/database/readiness':'export const requireFeatureSchema=async()=>{};',
-  '~/server/storage':'export const normalizeAvatarPublicUrl=v=>v||"/storage/default-avatar.png"; export const normalizeNullableStoragePublicUrl=v=>v; export const normalizeStoragePublicUrl=v=>v;',
+  '~/server/storage':'export const buildPublicUrlForKey=key=>"/storage/"+key; export const managedPublicUrlToStorageKey=url=>url.startsWith("/storage/")?url.slice(9):null; export const normalizeAvatarPublicUrl=v=>v||"/storage/default-avatar.png"; export const normalizeNullableStoragePublicUrl=v=>v; export const normalizeStoragePublicUrl=v=>v;',
   './api-cache':'export const readApiResponseCache=async()=>({status:"bypass"}); export const writeApiResponseCache=async()=>{}; export const invalidateApiResponseCache=async()=>{}; export const shouldInvalidateApiResponseCache=()=>false;',
   './logging':'export const getRequestLogContext=()=>null; export const logError=()=>{}; export const logInfo=()=>{}; export const serializeLogError=()=>({});',
   oracledb:'export default {OUT_FORMAT_OBJECT:4002};'
