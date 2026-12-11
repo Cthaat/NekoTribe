@@ -48,6 +48,9 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 	b31RT := newB31Runtime()
 	b31Social := newB31SocialState()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if refresh.bookmarkCatalog != nil {
+			r = r.WithContext(context.WithValue(r.Context(), bookmarkCatalogContext{}, refresh.bookmarkCatalog))
+		}
 		if refresh.LocalStorage.mediaDraft {
 			r = r.WithContext(context.WithValue(r.Context(), mediaDraftContext{}, refresh.LocalStorage))
 		}
