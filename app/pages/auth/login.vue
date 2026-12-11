@@ -7,6 +7,8 @@ import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import AppButton from '@/components/app/AppButton.vue';
 import ColorModeIcon from '@/components/ColorModeIcon.vue';
 import LanguageTriggerIcon from '@/components/LanguageTriggerIcon.vue';
+import LiquidGlassBadge from '@/components/glass/LiquidGlassBadge.vue';
+import LiquidGlassCard from '@/components/glass/LiquidGlassCard.vue';
 import {
   Card,
   CardContent,
@@ -465,22 +467,23 @@ const onSubmit = form.handleSubmit(onValidSubmit);
       </div>
     </div>
 
-    <!-- Right: Subtle grid quiet brand column -->
+    <!-- Right: Atmospheric tonal Glass showcase column -->
     <div
-      class="relative hidden overflow-hidden bg-secondary/70 bg-subtle-grid p-10 lg:flex lg:items-center lg:justify-center"
+      class="liquid-glass-stage relative hidden overflow-hidden bg-secondary/70 bg-subtle-grid p-10 lg:flex lg:items-center lg:justify-center"
     >
-      <div
-        class="bento-card flex size-40 items-center justify-center"
-      >
-        <div
-          class="flex size-24 items-center justify-center rounded-[20px] bg-[var(--primary-soft)]"
-        >
-          <Cat class="size-12 text-primary" />
-        </div>
+      <div class="relative">
+        <LiquidGlassCard :blur="8" :tint="0.76" class="flex size-44 items-center justify-center">
+          <div
+            class="flex size-24 items-center justify-center rounded-[22px] bg-[var(--primary-soft)] shadow-inner"
+          >
+            <Cat class="size-12 text-primary" />
+          </div>
+        </LiquidGlassCard>
+        <LiquidGlassBadge label="Neko" class="absolute -top-2.5 -right-2.5" />
       </div>
       <!-- Brand mark in corner -->
       <div class="absolute bottom-8 left-8 right-8 z-10">
-        <div class="liquid-glass-popover rounded-[26px] p-6">
+        <LiquidGlassCard :blur="10" :tint="0.82" class="rounded-[26px] p-6">
           <blockquote class="space-y-2">
             <p class="text-[17px] font-medium leading-[1.62] text-foreground/90">
               &ldquo;{{ t('app.brand.tagline') }}&rdquo;
@@ -489,7 +492,7 @@ const onSubmit = form.handleSubmit(onValidSubmit);
               — {{ t('app.brand.name') }}
             </footer>
           </blockquote>
-        </div>
+        </LiquidGlassCard>
       </div>
     </div>
   </div>
