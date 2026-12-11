@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 
 export function b32OgNitroHandlers(baseUrl: string | URL) {
-  if (process.env.NUXT_B32_ENABLE !== '1') return [];
+  if (process.env.NUXT_B32_ENABLE === '0') return [];
   return [
     {
       route: '/api/v2/public/og-meta',

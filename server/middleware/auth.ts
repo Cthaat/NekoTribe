@@ -160,7 +160,7 @@ async function authenticate(event: H3Event, b23: boolean) {
     });
   }
   if (
-    process.env.NUXT_B32_ENABLE === '1' &&
+    process.env.NUXT_B32_ENABLE !== '0' &&
     event.method === 'GET' &&
     pathname === '/api/v2/public/og-meta'
   ) {

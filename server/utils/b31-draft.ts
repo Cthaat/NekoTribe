@@ -4,7 +4,7 @@ import { setResponseHeader } from 'h3';
 import { b31NotFound } from '../services/b31/errors';
 
 export function b31DraftEnabled(): boolean {
-  return process.env.NUXT_B31_ENABLE === '1';
+  return process.env.NUXT_B31_ENABLE !== '0';
 }
 
 export function b31HandlerGate(event: H3Event): void {

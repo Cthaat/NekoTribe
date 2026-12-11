@@ -23,7 +23,7 @@ test('B2.2 runtime flag defaults to false in nuxt.config.ts and helpers', () => 
   assert.equal(isB22ChatDiscoveryEnabled({ b22ChatDiscoveryEnabled: true }), true);
 
   const configSource = fs.readFileSync(path.join(ROOT, 'nuxt.config.ts'), 'utf8');
-  assert.match(configSource, /b22ChatDiscoveryEnabled:\s*false/);
+  assert.match(configSource, /b22ChatDiscoveryEnabled:\s*true/);
 });
 
 test('validateB22GlobalSearchQuery enforces 400-byte q, filters, and all-or-none cursor triplet', () => {

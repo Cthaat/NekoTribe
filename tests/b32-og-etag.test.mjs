@@ -20,10 +20,13 @@ const built = await build({
 });
 const b32 = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`);
 
-test('B3.2 handler defaults off unless NUXT_B32_ENABLE=1', () => {
+test('B3.2 handler defaults on and respects NUXT_B32_ENABLE=0', () => {
   const prev = process.env.NUXT_B32_ENABLE;
   try {
     delete process.env.NUXT_B32_ENABLE;
+    assert.equal(b32.b32Enabled(), true);
+    assert.equal(b32.b32OgNitroHandlers(import.meta.url).length, 1);
+    process.env.NUXT_B32_ENABLE = '0';
     assert.equal(b32.b32Enabled(), false);
     assert.deepEqual(b32.b32OgNitroHandlers(import.meta.url), []);
     process.env.NUXT_B32_ENABLE = '1';

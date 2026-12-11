@@ -465,9 +465,9 @@ test('BlurHash validation, official black vector decoding, and variant selection
   assert.equal(selectB13MediaPreviewUrl({ ...mediaVm, privateFileName: 'secret.png' }, 'medium', true), 'https://cdn.example/storage/a.thumb.jpg');
 });
 
-test('B1.3 opt-in runtimeConfig flag defaults to false and zh/en b13.media keys match', () => {
+test('B1.3 opt-in runtimeConfig flag defaults to true and zh/en b13.media keys match', () => {
   const nuxtConfig = fs.readFileSync(path.join(repoRoot, 'nuxt.config.ts'), 'utf8');
-  assert.match(nuxtConfig, /b13MediaMultipartEnabled:\s*false/);
+  assert.match(nuxtConfig, /b13MediaMultipartEnabled:\s*true/);
 
   const zh = JSON.parse(fs.readFileSync(path.join(repoRoot, 'i18n/locales/zh.json'), 'utf8'));
   const en = JSON.parse(fs.readFileSync(path.join(repoRoot, 'i18n/locales/en.json'), 'utf8'));

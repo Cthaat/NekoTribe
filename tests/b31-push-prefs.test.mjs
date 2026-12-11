@@ -26,10 +26,13 @@ const VALID_KEYS = {
   auth: 'IiIiIiIiIiIiIiIiIiIiIg'
 };
 
-test('B3.1 handlers default off unless NUXT_B31_ENABLE=1', () => {
+test('B3.1 handlers default on and respect NUXT_B31_ENABLE=0', () => {
   const prev = process.env.NUXT_B31_ENABLE;
   try {
     delete process.env.NUXT_B31_ENABLE;
+    assert.equal(b31.b31DraftEnabled(), true);
+    assert.equal(b31.b31PushPrefsNitroHandlers(import.meta.url).length, 5);
+    process.env.NUXT_B31_ENABLE = '0';
     assert.equal(b31.b31DraftEnabled(), false);
     assert.deepEqual(b31.b31PushPrefsNitroHandlers(import.meta.url), []);
     process.env.NUXT_B31_ENABLE = '1';

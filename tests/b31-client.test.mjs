@@ -28,7 +28,7 @@ test('B3.1 runtime flag defaults to false in nuxt.config.ts and helpers', () => 
   assert.equal(isB31ClientEnabled({ b31ClientEnabled: true }), true);
 
   const configSource = fs.readFileSync(path.join(ROOT, 'nuxt.config.ts'), 'utf8');
-  assert.match(configSource, /b31ClientEnabled:\s*false/);
+  assert.match(configSource, /b31ClientEnabled:\s*true/);
 });
 
 test('validateB31PushEndpoint enforces HTTPS SSRF policy strictly', () => {

@@ -34,7 +34,7 @@ test('B2.3 runtime flag defaults to false in nuxt.config.ts and helpers', () => 
   assert.equal(isB23AiReadingEnabled({ b23AiReadingEnabled: true }), true);
 
   const configSource = fs.readFileSync(path.join(ROOT, 'nuxt.config.ts'), 'utf8');
-  assert.match(configSource, /b23AiReadingEnabled:\s*false/);
+  assert.match(configSource, /b23AiReadingEnabled:\s*true/);
 });
 
 test('B2.3 language tags normalize case-insensitively and enforce translate limits', () => {

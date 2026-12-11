@@ -36,7 +36,7 @@ export const B32_PRIVATE_CACHE_CONTROL = 'private, no-store';
 export const B32_VARY = 'Authorization, Cookie, Accept-Encoding';
 
 export function b32Enabled(): boolean {
-  return process.env.NUXT_B32_ENABLE === '1';
+  return process.env.NUXT_B32_ENABLE !== '0';
 }
 
 export function canonicalOgJson(payload: OgMetaPayload): string {

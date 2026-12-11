@@ -85,12 +85,13 @@ test('conversation writes accept bounded UTF-8 JSON objects', async () => {
   }
 });
 test('history validates canonical integer pagination and uses defaults',async()=>{
-  assert.deepEqual((await api.list({...actor,query:{}},{})).data,[{id:'example',after:0,limit:20}]);
-  assert.deepEqual((await api.list({...actor,query:{after_sequence:'12',limit:'50'}},{})).data,[{id:'example',after:12,limit:50}]);
-  assert.deepEqual((await api.list({...actor,query:{before_sequence:'10000000000',limit:'2'}},{})).data,[{id:'example',before:10000000000,after:0,limit:2}]);
+  const roDb = { execute: async () => ({}) };
+  assert.deepEqual((await api.list({...actor,query:{}},roDb)).data,[{id:'example',after:0,limit:20}]);
+  assert.deepEqual((await api.list({...actor,query:{after_sequence:'12',limit:'50'}},roDb)).data,[{id:'example',after:12,limit:50}]);
+  assert.deepEqual((await api.list({...actor,query:{before_sequence:'10000000000',limit:'2'}},roDb)).data,[{id:'example',before:10000000000,after:0,limit:2}]);
   for(const query of [{after_sequence:'-1'},{after_sequence:'1.5'},{after_sequence:['1','2']},{limit:'0'},{limit:'51'},{limit:'1e1'},
     {before_sequence:'0'},{before_sequence:'10000000001'},{before_sequence:['1','2']},{before_sequence:'2',after_sequence:'0'}]){
-    await assert.rejects(()=>api.list({...actor,query},{}),/400/);
+    await assert.rejects(()=>api.list({...actor,query},roDb),/400/);
   }
 });
 
