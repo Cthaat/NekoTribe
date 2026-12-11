@@ -107,6 +107,11 @@ test('private download authorizes before opening storage and filters provider he
         path: args.path.replace(/^\.\.\/\.\.\//, '~/server/'),
         namespace: 'fixture'
       }));
+      builder.onResolve({ filter: /^\.\/v2$/ }, args =>
+        /[\\/]server[\\/]utils$/.test(args.resolveDir)
+          ? { path: '~/server/utils/v2', namespace: 'fixture' }
+          : undefined
+      );
       builder.onResolve({ filter: /^~\/server\// }, args => ({ path: root + args.path.slice(2) + '.ts' }));
       builder.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ contents: args.path.endsWith('/storage')
         ? `
