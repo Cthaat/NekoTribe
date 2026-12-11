@@ -81,7 +81,14 @@ func canonicalClientIP(raw string) string {
 }
 
 func rejectAtAdmission(w http.ResponseWriter, r *http.Request, config RefreshConfig, path string) bool {
-	return applyAdmission(w, r, config, classifyAdmission(r.Method, strings.TrimRight(path, "/")), "")
+	tier := classifyAdmission(r.Method, strings.TrimRight(path, "/"))
+	if config.LocalStorage.mediaDraft && r.Method == "POST" && path == "media/uploads/init" {
+		tier = classifyAdmission("POST", "media")
+	}
+	if _, ok := completeUploadID("/api/v2/" + path); ok && config.LocalStorage.mediaDraft && r.Method == "POST" {
+		tier = classifyAdmission("POST", "media")
+	}
+	return applyAdmission(w, r, config, tier, "")
 }
 
 func applyAdmission(w http.ResponseWriter, r *http.Request, config RefreshConfig, tier admissionTier, failClosedPath string) bool {
