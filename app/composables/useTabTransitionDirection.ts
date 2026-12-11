@@ -1,4 +1,4 @@
-import type { Router } from 'vue-router';
+import type { useRouter } from '#app';
 
 function tabIndex(path: string) {
   const local = path.replace(/^\/(?:en|zh)(?=\/|$)/, '').replace(/\/$/, '');
@@ -15,7 +15,7 @@ export function tabDirection(from: string, to: string) {
   return a < 0 || b < 0 || a === b ? 'fade' : b > a ? 'forward' : 'back';
 }
 
-export function useTabTransitionDirection(router: Router) {
+export function useTabTransitionDirection(router: ReturnType<typeof useRouter>) {
   const before = router.beforeEach(to => {
     if (typeof document.startViewTransition === 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches) {
       to.meta.pageTransition = false;
