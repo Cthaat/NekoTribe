@@ -7,7 +7,7 @@ use crate::{
         sessions::NativeState,
         storage_urls::StorageUrlPolicy,
     },
-    chat_channel_status::{lock_channel_access, MERGE_READ},
+    chat_channel_status::lock_channel_access,
     chat_message_search::{Scope, Search},
     db::{
         oracle::{BindMap, DbError},
@@ -28,6 +28,21 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 
 pub type History = Option<(Vec<Value>, u64)>;
+
+pub(crate) struct CommittedHistory {
+    pub page: (Vec<Value>, u64),
+    pub cursor_advanced: bool,
+}
+
+const ADVANCE_READ: &str = "MERGE INTO n_chat_channel_reads r USING
+(SELECT :channel_id AS channel_id,:user_id AS user_id,:message_id AS message_id FROM dual) src
+ON (r.channel_id=src.channel_id AND r.user_id=src.user_id)
+WHEN MATCHED THEN UPDATE SET r.last_read_message_id=src.message_id,r.last_read_at=CURRENT_TIMESTAMP
+WHERE NVL(r.last_read_message_id,0)<src.message_id
+WHEN NOT MATCHED THEN INSERT (channel_id,user_id,last_read_message_id,last_read_at)
+VALUES (src.channel_id,src.user_id,src.message_id,CURRENT_TIMESTAMP)";
+const TOUCH_READ: &str = "UPDATE n_chat_channel_reads SET last_read_at=CURRENT_TIMESTAMP
+WHERE channel_id=:channel_id AND user_id=:user_id";
 
 const COUNT: &str = "SELECT COUNT(*) AS total FROM n_chat_messages m
 JOIN v_user_profile_public u ON u.user_id=m.author_id
@@ -110,7 +125,10 @@ pub(crate) fn append_details(
         indexes.insert(id, index);
     }
     let keys = keys.join(",");
-    for row in query(conn, &MEDIA.replace("%s", &keys), binds.clone())? {
+    let media_sql=if crate::media::preview::enabled() {
+        format!("SELECT a.message_id,ma.* FROM {}", MEDIA.split_once("FROM ").expect("media query").1)
+    } else { MEDIA.to_owned() };
+    for row in query(conn, &media_sql.replace("%s", &keys), binds.clone())? {
         let index = *indexes
             .get(&row_number(&row, "MESSAGE_ID"))
             .ok_or(DbError::SchemaNotReady)?;
@@ -145,7 +163,7 @@ pub(crate) fn execute(
     page: SessionPage,
     search: &Search,
     storage: &StorageUrlPolicy,
-) -> Result<History, DbError> {
+) -> Result<Option<CommittedHistory>, DbError> {
     let viewer = i64::try_from(viewer).map_err(|_| DbError::SchemaNotReady)?;
     let channel = i64::try_from(channel).map_err(|_| DbError::SchemaNotReady)?;
     let tx = OracleTx::new(conn);
@@ -187,6 +205,7 @@ pub(crate) fn execute(
                 Ok::<_, DbError>(message)
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let mut cursor_advanced = false;
         if let Some(last) = rows.last() {
             append_details(conn, viewer, &rows, &mut messages, storage)?;
             if search.is_empty() && page.page == 1.0 {
@@ -195,10 +214,17 @@ pub(crate) fn execute(
                     "message_id".into(),
                     DbValue::I64(row_number(last, "MESSAGE_ID")),
                 );
-                tx.execute(MERGE_READ, binds)?;
+                cursor_advanced = tx.execute(ADVANCE_READ, binds)?.rows_affected > 0;
+                if !cursor_advanced {
+                    // Repeat reads still refresh the activity timestamp.
+                    tx.execute(TOUCH_READ, actor())?;
+                }
             }
         }
-        Ok(Some((messages, total)))
+        Ok(Some(CommittedHistory {
+            page: (messages, total),
+            cursor_advanced,
+        }))
     })();
     match result {
         Ok(Some(page)) => match tx.commit() {
