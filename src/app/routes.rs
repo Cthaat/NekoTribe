@@ -141,6 +141,7 @@ fn native_router(
         redis::Client::open(config.redis.connection_url()).map_err(|_| SessionStoreError)?;
     let admission = crate::middleware::rate_limit::Admission::new(redis.clone())?;
     let translation = crate::ai::translation::Runtime::from_env(pool.clone(), redis.clone());
+    let summary = crate::ai::post_summary::Runtime::from_env(pool.clone());
     let search = crate::search::http::router(
         options.search_cursor.clone(),
         pool.clone(),
@@ -193,6 +194,7 @@ fn native_router(
     .layer(axum::Extension(admission))
     .layer(axum::Extension(ai_quota))
     .layer(axum::Extension(translation))
+    .layer(axum::Extension(summary))
     .layer(axum::Extension(options.ai_moderation.clone()))
     .layer(axum::Extension(options.ai_writing.clone()))
     .layer(axum::Extension(
