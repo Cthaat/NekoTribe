@@ -1,10 +1,10 @@
 {
-  "version": "v2.2.0",
-  "previous": "v2.1.0",
+  "version": "v2.3.0",
+  "previous": "v2.2.0",
   "sources": {
-    "Nuxt": "24f8cd4c8f2c843897930472ddae0b64cf00d96b",
-    "Go": "9354e246d1db62e83137e2001bccb20aa601d0b9",
-    "Rust": "2cd4d260fd8e495853cb63fd09a44cda39b1c651",
-    "Flutter": "1a2115e291fde1d18c725f08905758426378957e"
+    "Nuxt": "d7ac738a863ef1eff78ab9c0c5f9960fd3f8cb30",
+    "Go": "8843e6910be89ece33f43ccfbcbf9a9c513fef0c",
+    "Rust": "c82fb33468d81a0c0933459d0c248e80855499ea",
+    "Flutter": "e324ff96be2a0fe433a744aa8aa6fe88edffa02b"
   }
 }
