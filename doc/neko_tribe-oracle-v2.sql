@@ -624,6 +624,51 @@ COMMENT ON COLUMN n_post_bookmarks.user_id IS '用户ID';
 COMMENT ON COLUMN n_post_bookmarks.created_at IS '创建时间';
 
 
+CREATE TABLE n_bookmark_collections (
+collection_id NUMBER(19) PRIMARY KEY,
+owner_id NUMBER(10) NOT NULL,
+name VARCHAR2(40 CHAR) NOT NULL,
+description VARCHAR2(160 CHAR),
+icon_key VARCHAR2(24) DEFAULT 'bookmark' NOT NULL,
+sort_order NUMBER(10) DEFAULT 0 NOT NULL,
+created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+CONSTRAINT fk_bm_coll_owner FOREIGN KEY (owner_id) REFERENCES n_users(user_id) ON DELETE CASCADE,
+CONSTRAINT ck_bm_coll_icon CHECK (icon_key IN ('bookmark','sparkles','code','book','heart','folder')),
+CONSTRAINT uk_bm_coll_owner_name UNIQUE (owner_id, name)
+);
+
+CREATE TABLE n_bookmark_collection_items (
+collection_id NUMBER(19) NOT NULL,
+post_id NUMBER(15) NOT NULL,
+owner_id NUMBER(10) NOT NULL,
+added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+CONSTRAINT pk_bm_coll_item PRIMARY KEY (collection_id, post_id),
+CONSTRAINT fk_bm_item_coll FOREIGN KEY (collection_id) REFERENCES n_bookmark_collections(collection_id) ON DELETE CASCADE,
+CONSTRAINT fk_bm_item_post FOREIGN KEY (post_id) REFERENCES n_posts(post_id) ON DELETE CASCADE,
+CONSTRAINT fk_bm_item_owner FOREIGN KEY (owner_id) REFERENCES n_users(user_id) ON DELETE CASCADE
+);
+
+CREATE SEQUENCE seq_bookmark_collection_id START WITH 1 INCREMENT BY 1 NOCACHE NOCYCLE;
+
+CREATE INDEX idx_bm_coll_owner ON n_bookmark_collections (owner_id, sort_order, collection_id);
+
+CREATE INDEX idx_bm_item_owner_post ON n_bookmark_collection_items (owner_id, post_id, collection_id);
+
+ALTER TABLE n_posts ADD (post_revision_seq NUMBER(15) DEFAULT 0 NOT NULL);
+
+CREATE TABLE n_post_revisions (
+post_id NUMBER(15) NOT NULL,
+revision_no NUMBER(15) NOT NULL,
+content CLOB,
+markdown CLOB,
+archived_at TIMESTAMP NOT NULL,
+CONSTRAINT pk_post_revisions PRIMARY KEY (post_id, revision_no),
+CONSTRAINT fk_post_revisions_post FOREIGN KEY (post_id) REFERENCES n_posts(post_id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_post_revisions_expiry ON n_post_revisions (archived_at, post_id, revision_no);
+
 -- 4.14 评论主表
 CREATE TABLE n_comments (
     comment_id             NUMBER(15)      PRIMARY KEY,
@@ -6762,5 +6807,41 @@ SELECT
     '已包含社交主线、通知、设置、账户状态、群组聊天、测试数据、统计信息和物化视图' AS summary
 FROM dual;
 
+-- B2.2 Chat thread and call metadata structures.
+ALTER TABLE n_chat_messages ADD (
+thread_root_id NUMBER(19),
+CONSTRAINT fk_b22_thread_root FOREIGN KEY (thread_root_id) REFERENCES n_chat_messages(message_id) ON DELETE CASCADE,
+CONSTRAINT ck_b22_thread_self CHECK (thread_root_id IS NULL OR thread_root_id <> message_id)
+);
 
+CREATE INDEX idx_b22_thread_roster ON n_chat_messages (thread_root_id, channel_id, created_at, message_id);
 
+CREATE TABLE n_call_history (
+call_id VARCHAR2(36) PRIMARY KEY,
+conversation_id NUMBER(19) NOT NULL,
+caller_id NUMBER(10) NOT NULL,
+callee_id NUMBER(10) NOT NULL,
+mode VARCHAR2(5) NOT NULL,
+outcome VARCHAR2(12) NOT NULL,
+invited_at TIMESTAMP NOT NULL,
+answered_at TIMESTAMP,
+ended_at TIMESTAMP NOT NULL,
+CONSTRAINT fk_b22_call_conversation FOREIGN KEY (conversation_id) REFERENCES n_direct_conversations(conversation_id) ON DELETE CASCADE,
+CONSTRAINT ck_b22_call_pair CHECK (caller_id <> callee_id),
+CONSTRAINT ck_b22_call_mode CHECK (mode IN ('voice','video')),
+CONSTRAINT ck_b22_call_outcome CHECK (outcome IN ('completed','declined','canceled','missed','disconnected')),
+CONSTRAINT ck_b22_call_times CHECK (ended_at >= invited_at AND (answered_at IS NULL OR (answered_at >= invited_at AND answered_at <= ended_at)))
+);
+
+CREATE INDEX idx_b22_call_caller ON n_call_history (caller_id, ended_at, call_id);
+
+CREATE INDEX idx_b22_call_callee ON n_call_history (callee_id, ended_at, call_id);
+
+CREATE INDEX idx_b22_call_expiry ON n_call_history (ended_at, call_id);
+
+CREATE TABLE n_call_replay_suppression (
+call_id VARCHAR2(36) PRIMARY KEY,
+reject_until TIMESTAMP NOT NULL
+);
+
+CREATE INDEX idx_b22_call_replay_expiry ON n_call_replay_suppression (reject_until, call_id);

@@ -457,7 +457,7 @@
     ],
     "openapi": {
       "path": "doc/v2.openapi.json",
-      "sha256": "0718ee71ac52f3635318acd6b97266c016a0f6275c84a70224ec8f804c0c4824"
+      "sha256": "d3e1be141b83ad625c3a7938df10ee1cb51a3f189828c73d02114c019ad283d6"
     },
     "sources": [
       {
@@ -1378,7 +1378,7 @@
       },
       {
         "path": "server/database/schema-definition.mjs",
-        "sha256": "bb9b692653c284e9d2a22e7765d5e39419cb6ccde54e2695bda5fb76c7cdc68a"
+        "sha256": "5becb9b3d08d3322dfd1b56eb36429f7962c7dd949bd05dc534de4f83d653d0b"
       },
       {
         "path": "server/database/schema.d.mts",
@@ -21282,6 +21282,258 @@
           "testFiles": []
         }
       }
+    },
+    {
+      "id": "BOOKMARK-COLLECTIONS",
+      "title": "B2.1 authenticated bookmark collections",
+      "revision": 1,
+      "review": "reviewed",
+      "definition": "specifications/requirements/bookmark-collections.md",
+      "sourceFiles": [
+        "server/database/schema-definition.mjs"
+      ],
+      "operations": [
+        "GET /api/v2/users/me/bookmark-collections",
+        "POST /api/v2/users/me/bookmark-collections",
+        "PATCH /api/v2/users/me/bookmark-collections/{id}",
+        "DELETE /api/v2/users/me/bookmark-collections/{id}",
+        "PUT /api/v2/posts/{id}/bookmark-collections/{collection_id}",
+        "DELETE /api/v2/posts/{id}/bookmark-collections/{collection_id}"
+      ],
+      "scenarios": [
+        {
+          "id": "BOOKMARK-COLLECTIONS",
+          "file": "specifications/scenarios/bookmark-collections.json"
+        }
+      ],
+      "implementations": {
+        "nuxt": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Implement collection ownership, visibility and atomic primary bookmark membership.",
+            "Reuse unfiltered bookmark compatibility and read-only readiness."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        },
+        "rust": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Implement collection ownership, visibility and atomic primary bookmark membership.",
+            "Reuse unfiltered bookmark compatibility and read-only readiness."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        },
+        "go": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Implement collection ownership, visibility and atomic primary bookmark membership.",
+            "Reuse unfiltered bookmark compatibility and read-only readiness."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        }
+      },
+      "sharedDependencies": [
+        "specifications/requirements/bookmark-collections.md",
+        "specifications/scenarios/bookmark-collections.json",
+        "specifications/requirements/bookmark-collections-schema-catalog.json"
+      ],
+      "clientScope": {
+        "state": "required",
+        "reason": "Web and Flutter render collection state and filter the existing bookmarks view."
+      },
+      "clients": {
+        "nuxtWeb": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Adopt collection management and filtering while preserving unfiltered bookmarks."
+          ],
+          "sourceFiles": [],
+          "evidence": [],
+          "testFiles": []
+        },
+        "flutter": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Adopt collection management and filtering while preserving unfiltered bookmarks."
+          ],
+          "sourceFiles": [],
+          "evidence": [],
+          "testFiles": []
+        }
+      }
+    },
+    {
+      "id": "POST-REVISIONS",
+      "title": "B2.1 scoped ordinary post revision history",
+      "revision": 1,
+      "review": "reviewed",
+      "definition": "specifications/requirements/post-revisions.md",
+      "sourceFiles": [
+        "server/database/schema-definition.mjs"
+      ],
+      "operations": [
+        "GET /api/v2/posts/{id}/revisions"
+      ],
+      "scenarios": [
+        {
+          "id": "POST-REVISIONS",
+          "file": "specifications/scenarios/post-revisions.json"
+        }
+      ],
+      "implementations": {
+        "nuxt": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Enforce current visibility and identity, retain complete old body atomically, and verify 90-day retention and erase semantics."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        },
+        "rust": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Enforce current visibility and identity, retain complete old body atomically, and verify 90-day retention and erase semantics."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        },
+        "go": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Enforce current visibility and identity, retain complete old body atomically, and verify 90-day retention and erase semantics."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        }
+      },
+      "sharedDependencies": [
+        "specifications/requirements/post-revisions.md",
+        "specifications/scenarios/post-revisions.json",
+        "specifications/requirements/post-revisions-schema-catalog.json"
+      ],
+      "clientScope": {
+        "state": "required",
+        "reason": "Offer an authorized history view with descending continuation and hide state on revoked access."
+      },
+      "clients": {
+        "nuxtWeb": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Consume protected history without caching content or retaining it after targeted access loss."
+          ],
+          "sourceFiles": [],
+          "evidence": [],
+          "testFiles": []
+        },
+        "flutter": {
+          "state": "not-started",
+          "targetRevision": 1,
+          "tasks": [
+            "Consume protected history without caching content or retaining it after targeted access loss."
+          ],
+          "sourceFiles": [],
+          "evidence": [],
+          "testFiles": []
+        }
+      }
+    },
+    {
+      "id": "B22-CHAT-DISCOVERY",
+      "title": "B2.2 authorized cross-conversation search, channel threads and call history",
+      "revision": 4,
+      "review": "reviewed",
+      "definition": "specifications/requirements/b22-chat-discovery.md",
+      "sourceFiles": [
+        "server/database/schema-definition.mjs"
+      ],
+      "operations": [
+        "GET /api/v2/chat/messages/search",
+        "GET /api/v2/chat/channels/{channel_id}/messages/{message_id}/thread",
+        "GET /api/v2/calls/history"
+      ],
+      "scenarios": [
+        {
+          "id": "B22-CHAT-DISCOVERY",
+          "file": "specifications/scenarios/b22-chat-discovery.json"
+        }
+      ],
+      "sharedDependencies": [
+        "specifications/requirements/b22-chat-discovery.md",
+        "specifications/scenarios/b22-chat-discovery.json",
+        "specifications/requirements/chat-threads-schema-catalog.json",
+        "specifications/requirements/call-history-schema-catalog.json",
+        "specifications/requirements/chat-message-search.json",
+        "specifications/requirements/webrtc-call-state.json",
+        "specifications/requirements/b22-combined-ledger.md",
+        "specifications/requirements/b22-call-redis-wire.md"
+      ],
+      "implementations": {
+        "nuxt": {
+          "state": "not-started",
+          "targetRevision": 4,
+          "tasks": [
+            "Implement native permission-filtered search, scoped threads, and durable metadata-only history."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        },
+        "rust": {
+          "state": "not-started",
+          "targetRevision": 4,
+          "tasks": [
+            "Implement native permission-filtered search, scoped threads, and durable metadata-only history."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        },
+        "go": {
+          "state": "not-started",
+          "targetRevision": 4,
+          "tasks": [
+            "Implement native permission-filtered search, scoped threads, and durable metadata-only history."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        }
+      },
+      "clientScope": {
+        "state": "required",
+        "reason": "Expose explicit new views while honoring v2 opt-in, current scopes and server continuation."
+      },
+      "clients": {
+        "nuxtWeb": {
+          "state": "not-started",
+          "targetRevision": 4,
+          "tasks": [
+            "Support candidate pagination and clear stale private results when permissions or account change."
+          ],
+          "sourceFiles": [],
+          "evidence": [],
+          "testFiles": []
+        },
+        "flutter": {
+          "state": "not-started",
+          "targetRevision": 4,
+          "tasks": [
+            "Support candidate pagination and clear stale private results when permissions or account change."
+          ],
+          "sourceFiles": [],
+          "evidence": [],
+          "testFiles": []
+        }
+      }
     }
   ],
   "sourceAudits": [
@@ -22896,9 +23148,12 @@
       "disposition": "feature",
       "featureIds": [
         "GLOBAL-SEARCH",
-        "MEDIA-MULTIPART"
+        "MEDIA-MULTIPART",
+        "BOOKMARK-COLLECTIONS",
+        "POST-REVISIONS",
+        "B22-CHAT-DISCOVERY"
       ],
-      "reason": "Includes B1.1 explicit history schema and index readiness checks. B1.3 appends nullable preview columns, owner-bound multipart sessions and an expiry index."
+      "reason": "Includes B1.1 explicit history schema, B1.3 multipart sessions and deletion outbox, B2.1 bookmark collections and post revisions, and B2.2 chat threads and call history."
     },
     {
       "id": "SOURCE-server-database-schema.d.mts",
@@ -25157,7 +25412,7 @@
     {
       "source": {
         "path": "specifications/requirements/two-factor-schema-catalog.json",
-        "sha256": "9ef7e6fa6ce67599d665b7f401d497ab95401954fca6fee27d37e8adcc4ccece"
+        "sha256": "7741d179f71f2bef123b6d5aa3f27d2f79097bde949a1d8a0f7c8e38a3539108"
       },
       "copies": {
         "rust": "contracts/requirements/two-factor-schema-catalog.json",
@@ -25426,7 +25681,7 @@
     {
       "source": {
         "path": "specifications/requirements/media-schema-catalog.json",
-        "sha256": "10865a0c51f8ff33215f944a4596676c0c9d13ae5b1f7465d6178f74047a933d"
+        "sha256": "377ff159bca02f9c7baa46561650ba9d37401ed3f5e731d655c117fdef34d8e3"
       },
       "copies": {
         "rust": "contracts/requirements/media-schema-catalog.json",
@@ -25436,7 +25691,7 @@
     {
       "source": {
         "path": "specifications/requirements/user-settings-schema-catalog.json",
-        "sha256": "1d1bc0c52c8d9ddc1629f086e58ec0dfc4d2da51c46f902203c8ad69fb3ce77b"
+        "sha256": "8e45e2c2e55b2dbc3adb8392d9350e67f3ae33ec08142f681c6a498f3de6a2d8"
       },
       "copies": {
         "rust": "contracts/requirements/user-settings-schema-catalog.json",
@@ -25457,7 +25712,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-conversation-schema-catalog.json",
-        "sha256": "0931dde62a322c044644a2e7594398240eab07955f97fd251be99056c6299756"
+        "sha256": "f29a057565ed5fa212640811c2ba28485dbfa9a9d34cb1ca65060f45c43c5fc3"
       },
       "copies": {
         "rust": "contracts/requirements/ai-conversation-schema-catalog.json",
@@ -25467,7 +25722,7 @@
     {
       "source": {
         "path": "specifications/scenarios/ai-conversation-readiness.json",
-        "sha256": "b49d67791318f22a75ba71ae37e122eecce1a6bf5431f9da7cc3a6071fd08b3c"
+        "sha256": "ca2d9a9fc312d45763006d95317937469843e825c3d6f722129f90b28f27093b"
       },
       "copies": {
         "rust": "contracts/scenarios/ai-conversation-readiness.json",
@@ -26150,7 +26405,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-skill-schema-catalog.json",
-        "sha256": "b2ffdc397b512d5e45675cad3c053892dae6e118866432235f6f17541bc9da5c"
+        "sha256": "dcf505c103c44d6a35a4b0874a8b6f0b6f63264b448f135ce1c3c74a5354ad44"
       },
       "copies": {
         "rust": "contracts/requirements/ai-skill-schema-catalog.json",
@@ -28666,7 +28921,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-user-provider-schema-catalog.json",
-        "sha256": "ddb6817de9086fb8db3eb2bae8d9facc8f2d966b7b04fe33c89b3913209139e2"
+        "sha256": "6fe94bc0c4cd6cbe38a4da5d9f76d0a472cb25818d6e31684ae61655561cc52f"
       },
       "copies": {
         "go": "contracts/requirements/ai-user-provider-schema-catalog.json",
@@ -28710,7 +28965,7 @@
     {
       "source": {
         "path": "specifications/requirements/direct-message-extras-schema-catalog.json",
-        "sha256": "6bbdc2f9a864fd0fd019f1e33ae7b6cbecadcc6c42cd54fd16b90b3a728c4607"
+        "sha256": "f25f6ae434cfdaf8882ea3269e2739b86cc2132b7293f90cf8c338727444ebe9"
       },
       "copies": {
         "go": "contracts/requirements/direct-message-extras-schema-catalog.json",
@@ -28864,7 +29119,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-polls-schema-catalog.json",
-        "sha256": "212ca7bfbbe7a8735ae4a3605aeed9b8ddd02e0099732fe246922dcc506ed8df"
+        "sha256": "eb66706750d7f7d1d58076949de27f3f8ccf05af114b7a3d130eb3379183f8df"
       },
       "copies": {
         "go": "contracts/requirements/post-polls-schema-catalog.json",
@@ -28908,7 +29163,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-drafts-schema-catalog.json",
-        "sha256": "f946f56b4f4d520b4ba30aafb80359e64a8ca64a33cdfc067372e6bd3f3df017"
+        "sha256": "b4b9d99586d3c25cf947873dbbcc9b9e9ad627b27dacce4b578ab5a9bffcd8e3"
       },
       "copies": {
         "go": "contracts/requirements/post-drafts-schema-catalog.json",
@@ -28952,7 +29207,7 @@
     {
       "source": {
         "path": "specifications/requirements/profile-pinned-post-schema-catalog.json",
-        "sha256": "16845758add76668e696b41a470c5ca54c92f65c9eecd99cf0e6c598c2d2a1c5"
+        "sha256": "975820ff64e537c6a19a13c1d77f7e066a3cb05790398b4edddb408a7531283f"
       },
       "copies": {
         "go": "contracts/requirements/profile-pinned-post-schema-catalog.json",
@@ -28996,7 +29251,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-markdown-schema-catalog.json",
-        "sha256": "a46272b0781e2b80938d39dd8778633a40befb777bfb85ee9efde46d289ae908"
+        "sha256": "08d43c1d2e0067c5775a33b77c612d63983debd12c426e0ad6bee0fa461741f6"
       },
       "copies": {
         "go": "contracts/requirements/post-markdown-schema-catalog.json",
@@ -29128,7 +29383,7 @@
     {
       "source": {
         "path": "specifications/requirements/passkey-auth-schema-catalog.json",
-        "sha256": "6d9bce355b9d9b2e22bef0d6a2dd5abf5669cbec5912bd902d9b918e0be15aa1"
+        "sha256": "9bd2d587d795251e54e959164c4d96c5c29cc121b02ffacba4b574d89cdd14ab"
       },
       "copies": {
         "go": "contracts/requirements/passkey-auth-schema-catalog.json",
@@ -29172,7 +29427,7 @@
     {
       "source": {
         "path": "specifications/requirements/github-oauth-schema-catalog.json",
-        "sha256": "4cbfea5101ee020460f91269d3839f439fc4f35943a65211507080c664961d84"
+        "sha256": "0e78d31100b76cd605c6d690b35f30ae772bafbf5e93cd2217c419b84c5d5d4f"
       },
       "copies": {
         "go": "contracts/requirements/github-oauth-schema-catalog.json",
@@ -29293,7 +29548,7 @@
     {
       "source": {
         "path": "specifications/requirements/global-search-schema-catalog.json",
-        "sha256": "baa99a9bc3cf4fcbd1d255187487441a369a6c3b2c84b9cd80a2cf970ab6e84f"
+        "sha256": "0c14396e9c9f7f2a0201e315e0f3ab6c39123c2975d67568ab979f20f56ce79d"
       },
       "copies": {
         "go": "contracts/requirements/global-search-schema-catalog.json",
@@ -29326,7 +29581,7 @@
     {
       "source": {
         "path": "specifications/requirements/media-multipart-schema-catalog.json",
-        "sha256": "1b90dbb99f7e57b4a9c0baad20841750ad73927ea212ea2a1a54c8840868005a"
+        "sha256": "9fffb0e7430b1e16fb8d95eda47e314f0a0e81004dc97075f96f913c20821fa4"
       },
       "copies": {
         "go": "contracts/requirements/media-multipart-schema-catalog.json",
@@ -29354,6 +29609,138 @@
         "go": "contracts/scenarios/media-multipart.json",
         "rust": "contracts/scenarios/media-multipart.json",
         "flutter": "contracts/scenarios/media-multipart.json"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/bookmark-collections.md",
+        "sha256": "25dcd1f1a31579d8b4d3e33ae9a46b1ff1e13ba4e677fe220f32626ea433ced1"
+      },
+      "copies": {
+        "go": "contracts/requirements/bookmark-collections.md",
+        "rust": "contracts/requirements/bookmark-collections.md",
+        "flutter": "contracts/requirements/bookmark-collections.md"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/scenarios/bookmark-collections.json",
+        "sha256": "fda416f0e74c1bd53f99eefb487854fb2f79e577b641e98cf4e16adf6495452e"
+      },
+      "copies": {
+        "go": "contracts/scenarios/bookmark-collections.json",
+        "rust": "contracts/scenarios/bookmark-collections.json",
+        "flutter": "contracts/scenarios/bookmark-collections.json"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/bookmark-collections-schema-catalog.json",
+        "sha256": "9e70aa25e12f513e1bcd4151dcf40eb16c7f15918ff6c3c28d425e78b69083c1"
+      },
+      "copies": {
+        "go": "contracts/requirements/bookmark-collections-schema-catalog.json",
+        "rust": "contracts/requirements/bookmark-collections-schema-catalog.json",
+        "flutter": "contracts/requirements/bookmark-collections-schema-catalog.json"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/post-revisions.md",
+        "sha256": "3acd8986a7ce3bbb21f1e217f20e2809ef3b9742a6af4a25e1360d76d0143635"
+      },
+      "copies": {
+        "go": "contracts/requirements/post-revisions.md",
+        "rust": "contracts/requirements/post-revisions.md",
+        "flutter": "contracts/requirements/post-revisions.md"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/scenarios/post-revisions.json",
+        "sha256": "28e630ff204b371008d12279dcc791bb0c3b2204a6e6d30b3ea7bd5972046869"
+      },
+      "copies": {
+        "go": "contracts/scenarios/post-revisions.json",
+        "rust": "contracts/scenarios/post-revisions.json",
+        "flutter": "contracts/scenarios/post-revisions.json"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/post-revisions-schema-catalog.json",
+        "sha256": "8ac0b2c6b1b004f6028369a37b4b8a3c55660d24bc9a8717d610e7e8dec161f0"
+      },
+      "copies": {
+        "go": "contracts/requirements/post-revisions-schema-catalog.json",
+        "rust": "contracts/requirements/post-revisions-schema-catalog.json",
+        "flutter": "contracts/requirements/post-revisions-schema-catalog.json"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/b22-chat-discovery.md",
+        "sha256": "919b701efa11621abc03e8846444dd1d27542abbdc53ce5aef59ad6f0623895c"
+      },
+      "copies": {
+        "go": "contracts/requirements/b22-chat-discovery.md",
+        "rust": "contracts/requirements/b22-chat-discovery.md",
+        "flutter": "contracts/requirements/b22-chat-discovery.md"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/scenarios/b22-chat-discovery.json",
+        "sha256": "0968806ae6a8b0f9dc166bd6ee57edb6e0d60036f0629f46d40e4729baa62c77"
+      },
+      "copies": {
+        "go": "contracts/scenarios/b22-chat-discovery.json",
+        "rust": "contracts/scenarios/b22-chat-discovery.json",
+        "flutter": "contracts/scenarios/b22-chat-discovery.json"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/chat-threads-schema-catalog.json",
+        "sha256": "afe77163ff3829ca1a4f625df472b600cb29f49c35a0a9d8d94e27a9917afd5b"
+      },
+      "copies": {
+        "go": "contracts/requirements/chat-threads-schema-catalog.json",
+        "rust": "contracts/requirements/chat-threads-schema-catalog.json",
+        "flutter": "contracts/requirements/chat-threads-schema-catalog.json"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/call-history-schema-catalog.json",
+        "sha256": "2a144d183c64f6e540688dc775fc33dab21902ca7715966ba9e76c7669f1f214"
+      },
+      "copies": {
+        "go": "contracts/requirements/call-history-schema-catalog.json",
+        "rust": "contracts/requirements/call-history-schema-catalog.json",
+        "flutter": "contracts/requirements/call-history-schema-catalog.json"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/b22-combined-ledger.md",
+        "sha256": "8b4e833840596d9ee721332140064a39111abc2389052bf39b5c0e9147048c48"
+      },
+      "copies": {
+        "go": "contracts/requirements/b22-combined-ledger.md",
+        "rust": "contracts/requirements/b22-combined-ledger.md",
+        "flutter": "contracts/requirements/b22-combined-ledger.md"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/b22-call-redis-wire.md",
+        "sha256": "d9abc07512f961903442d6d2301cedb74d25449f26d0b5c868b7e0b9bf6a463c"
+      },
+      "copies": {
+        "go": "contracts/requirements/b22-call-redis-wire.md",
+        "rust": "contracts/requirements/b22-call-redis-wire.md",
+        "flutter": "contracts/requirements/b22-call-redis-wire.md"
       }
     }
   ],

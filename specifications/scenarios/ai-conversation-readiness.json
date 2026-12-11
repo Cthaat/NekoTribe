@@ -347,7 +347,6 @@
       "IDX_AI_CONV_OWNER": {
         "INDEX_NAME": "IDX_AI_CONV_OWNER",
         "TABLE_NAME": "N_AI_CONVERSATIONS",
-        "UNIQUENESS": "NONUNIQUE",
         "STATUS": "VALID",
         "columns": [
           {
@@ -358,7 +357,8 @@
             "COLUMN_NAME": "UPDATED_AT",
             "DESCEND": "ASC"
           }
-        ]
+        ],
+        "UNIQUENESS": "NONUNIQUE"
       }
     }
   },
