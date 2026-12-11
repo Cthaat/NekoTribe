@@ -167,6 +167,10 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			register(w, r, repository, refresh)
 			return
 		}
+		if refresh.LocalStorage.mediaDraft && r.Method == http.MethodPost && r.URL.EscapedPath() == "/api/v2/media/uploads/init" {
+			initMultipart(w, r, codec, repository, refresh)
+			return
+		}
 		if privateUpload := r.URL.EscapedPath() == "/api/v2/media/private"; privateUpload ||
 			(r.URL.EscapedPath() == "/api/v2/media" && r.Method == http.MethodPost) {
 			if r.Method != http.MethodPost {
