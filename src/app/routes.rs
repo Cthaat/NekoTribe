@@ -78,23 +78,31 @@ pub async fn prepare_router(
         .filter(|_| crate::media::preview::enabled())
         .map(|n| (n.local_storage.clone(), n.storage_urls.clone()));
     let hints_enabled = crate::unread_summary::enabled();
+    let revisions_enabled = crate::posts::post_revisions::enabled();
     let (router, realtime) = native_router(config, repository.clone(), pool.clone())?;
     let sweep = tokio::spawn(async move {
         let work = async move {
-            if let Some((storage, policy)) = cleanup {
-                let s3 = storage.s3.clone();
-                tokio::join!(
-                    crate::moderation::ban_expiry::run_sweep(pool.clone()),
-                    crate::media::delete_outbox::sweep(pool.clone(), storage, policy),
-                    async {
-                        if let Some(s3) = s3 {
-                            crate::media::reconcile::sweep(pool.clone(), s3).await;
-                        }
+            tokio::join!(
+                crate::moderation::ban_expiry::run_sweep(pool.clone()),
+                async {
+                    if let Some((storage, policy)) = cleanup {
+                        let s3 = storage.s3.clone();
+                        tokio::join!(
+                            crate::media::delete_outbox::sweep(pool.clone(), storage, policy),
+                            async {
+                                if let Some(s3) = s3 {
+                                    crate::media::reconcile::sweep(pool.clone(), s3).await;
+                                }
+                            }
+                        );
                     }
-                );
-            } else {
-                crate::moderation::ban_expiry::run_sweep(pool).await;
-            }
+                },
+                async {
+                    if revisions_enabled {
+                        crate::posts::post_revision_lifecycle::sweep(pool.clone()).await;
+                    }
+                }
+            );
         };
         if hints_enabled {
             crate::unread_events::background(realtime, repository, work).await;

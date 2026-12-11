@@ -27,3 +27,4 @@ pub mod update_request;
 pub mod update_transaction;
 
 pub(crate) mod post_revisions;
+pub mod post_revision_lifecycle;
