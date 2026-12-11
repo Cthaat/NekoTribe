@@ -1578,7 +1578,7 @@
       },
       {
         "path": "server/plugins/02-oracle.ts",
-        "sha256": "dca8ea1e3ac5ba2180e01c8cc545636f8ed68ea5e6de22805a8a0734e1ee3021"
+        "sha256": "4d3af264bcb65a4dd86555c4dd501e9540b394cd8d8de7afa6beeec115e12614"
       },
       {
         "path": "server/plugins/03-log.ts",
@@ -1845,6 +1845,10 @@
         "sha256": "3904694ce3afa44bb69204fa1c9816c3ed92314cb5be11c3c3e6f2e0f9a05e76"
       },
       {
+        "path": "server/services/v2/call-history-persistence.ts",
+        "sha256": "9809d5912c34a0660887a86e67e010cc84bdd93ec26a5743f57dc578ea53a4e0"
+      },
+      {
         "path": "server/services/v2/call-history-read.ts",
         "sha256": "e9b88df51a6c2a821f2e58811cfc8f94a496fbae711c76f847470f5582f782f5"
       },
@@ -1855,6 +1859,18 @@
       {
         "path": "server/services/v2/call-history-values.ts",
         "sha256": "f75d8f16c21af2db553a04af6d735a8925dcbc5bb51ed064fa6ce5b14bd71822"
+      },
+      {
+        "path": "server/services/v2/call-history-worker.ts",
+        "sha256": "247a3c9b3a0ea497aab6f3f3b81d08ee39891bd763304f668673b2c8532158e8"
+      },
+      {
+        "path": "server/services/v2/call-redis-wire.ts",
+        "sha256": "9c2ee5e409815a49460e8d7f747699ab1b75e41929edc3f2d63e0ea699d1cc2f"
+      },
+      {
+        "path": "server/services/v2/call-terminal-fact.ts",
+        "sha256": "f4b19b0504de24ffc4ba4096f9fb5b1b5e39df5d853ba9901a3a8a17b35415d1"
       },
       {
         "path": "server/services/v2/chat-channel-visibility.ts",
@@ -2094,7 +2110,7 @@
       },
       {
         "path": "server/services/v2/webrtc-socket.ts",
-        "sha256": "122459336ff5dcb06e5b733785d16b54848923afb370b1021769717a6bf9a1e4"
+        "sha256": "782bd946dc1924fb0d1d7df8df544b3710b4057e372fa78aafe63de207b83cee"
       },
       {
         "path": "server/storage/config.ts",
@@ -21417,6 +21433,13 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-services-v2-call-history-persistence.ts",
+      "source": "server/services/v2/call-history-persistence.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-services-v2-call-history-read.ts",
       "source": "server/services/v2/call-history-read.ts",
       "disposition": "unreviewed",
@@ -21433,6 +21456,27 @@
     {
       "id": "SOURCE-server-services-v2-call-history-values.ts",
       "source": "server/services/v2/call-history-values.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-call-history-worker.ts",
+      "source": "server/services/v2/call-history-worker.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-call-redis-wire.ts",
+      "source": "server/services/v2/call-redis-wire.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-call-terminal-fact.ts",
+      "source": "server/services/v2/call-terminal-fact.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""

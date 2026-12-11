@@ -43,6 +43,10 @@ if (process.env.NEKO_NUXT_MEDIA_DRAFT === '1') {
 const chatThreadsDraft = process.env.NEKO_NUXT_CHAT_THREADS_DRAFT === '1';
 const chatSearchDraft = process.env.NEKO_NUXT_CHAT_SEARCH_DRAFT === '1';
 const callHistoryDraft = process.env.NEKO_NUXT_CALL_HISTORY_DRAFT === '1';
+const callPersistenceDraft = process.env.NEKO_NUXT_CALL_PERSISTENCE_DRAFT === '1';
+if (callPersistenceDraft && !callHistoryDraft) {
+  throw new Error('The isolated Nuxt call persistence candidate requires call history');
+}
 if (chatThreadsDraft || chatSearchDraft || callHistoryDraft) {
   const source = readFileSync(new URL('./server/database/schema-definition.mjs', import.meta.url));
   const blob = createHash('sha1').update(`blob ${source.length}\0`).update(source).digest('hex');
