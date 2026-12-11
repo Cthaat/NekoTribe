@@ -1457,6 +1457,22 @@
         "sha256": "5631bb73ac30bba8e29fc1737ea6ee89a28a2884a4778f347817dd9759e2000a"
       },
       {
+        "path": "server/handlers/bookmark-collections/create.post.ts",
+        "sha256": "631250176973159353d64d89bc7c4b0059f9d64c6770f8ac941c927bb9a3d1b2"
+      },
+      {
+        "path": "server/handlers/bookmark-collections/delete.delete.ts",
+        "sha256": "5575a71dc370ca46da7cb24afb62de4fd30c5691312f329fc8bc3f92af41120e"
+      },
+      {
+        "path": "server/handlers/bookmark-collections/list.get.ts",
+        "sha256": "a0e180d7cb6eb93aaa76b267243fc2f6adade67fbd72b7bf645b940334481319"
+      },
+      {
+        "path": "server/handlers/bookmark-collections/update.patch.ts",
+        "sha256": "c1d1578a76cfba4441e58d89cb309daef3266379f100feca48cd066fb9e74e09"
+      },
+      {
         "path": "server/handlers/global-search/delete-history.ts",
         "sha256": "9a6a9cdfc2b77f0f9551971692b6d8c0c1f99e35950daf2c6267abfa612c43ec"
       },
@@ -1785,6 +1801,14 @@
         "sha256": "d45baa9ce4e589c4969803dc9a7b76f6a1e9f855c86b046f460329baf25deaec"
       },
       {
+        "path": "server/services/v2/bookmark-collection-sql.ts",
+        "sha256": "c03a71a29d5f0de6e790da58e8aff4596fb8cbf9561d021c5aff0c07f0a59af2"
+      },
+      {
+        "path": "server/services/v2/bookmark-collections.ts",
+        "sha256": "3904694ce3afa44bb69204fa1c9816c3ed92314cb5be11c3c3e6f2e0f9a05e76"
+      },
+      {
         "path": "server/services/v2/chat-message-search.ts",
         "sha256": "7c5d856d2917fe8ecfa77b10dc5b8cd5be72329c5a03cd3342d516f935a4282b"
       },
@@ -2078,11 +2102,11 @@
       },
       {
         "path": "server/utils/api-cache.ts",
-        "sha256": "6a44859ead362a73e7fc729070c4530c3b1519ab1f152e10f379a4448557cd42"
+        "sha256": "7d7fec3c7a7704e232570422811a7a57909b916664d1450b692fc14f157ce1ea"
       },
       {
         "path": "server/utils/auth-entry-errors.ts",
-        "sha256": "bdbd85dd78f48d43d2fa6118f679221a967062cf642d043bdf47d3505f00d622"
+        "sha256": "0a356e7b15c8b4243f1800f1aa681814629a4aee24fc41f63d0bdffd0081b6e8"
       },
       {
         "path": "server/utils/auth-refresh-request.ts",
@@ -20963,6 +20987,34 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-handlers-bookmark-collections-create.post.ts",
+      "source": "server/handlers/bookmark-collections/create.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-bookmark-collections-delete.delete.ts",
+      "source": "server/handlers/bookmark-collections/delete.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-bookmark-collections-list.get.ts",
+      "source": "server/handlers/bookmark-collections/list.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-bookmark-collections-update.patch.ts",
+      "source": "server/handlers/bookmark-collections/update.patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-handlers-global-search-delete-history.ts",
       "source": "server/handlers/global-search/delete-history.ts",
       "disposition": "unreviewed",
@@ -21202,6 +21254,20 @@
         "B0.1-RATE-LIMIT-LOGIN-ALERT"
       ],
       "reason": "B0.1 covers the common admission or post-login alert boundary."
+    },
+    {
+      "id": "SOURCE-server-services-v2-bookmark-collection-sql.ts",
+      "source": "server/services/v2/bookmark-collection-sql.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-bookmark-collections.ts",
+      "source": "server/services/v2/bookmark-collections.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
     },
     {
       "id": "SOURCE-server-services-v2-chat.ts",

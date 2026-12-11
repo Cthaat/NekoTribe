@@ -9,6 +9,21 @@ import { b31NitroHandlers } from './server/utils/b31-draft';
 import { b32OgNitroHandlers } from './server/utils/b32-draft';
 import { parseTermsCatalog } from './server/services/ai/public-terms-source';
 
+const bookmarkCollectionsDraft = process.env.NEKO_NUXT_BOOKMARK_COLLECTIONS_DRAFT === '1';
+if (bookmarkCollectionsDraft) {
+  // The isolated draft build must use #184's authority-owned schema, without
+  // altering the default build or embedding a second migration definition.
+  for (const [name,sha] of Object.entries({
+    'schema-definition.mjs':'883d80ef93bf3bf738ea37f8894e709fd29bcf9cf2f68ccaab8b05294f2a23fc',
+    'schema.mjs':'9335ded9fb0293c43e44976d36be79b266851e7082f64939666f95e480c7bd3a',
+  })) {
+    const source = readFileSync(new URL('./server/database/'+name,import.meta.url),'utf8');
+    if (createHash('sha256').update(source.replace(/\r\n/g,'\n')).digest('hex') !== sha) {
+      throw new Error('The isolated bookmark collections build requires the frozen #184 schema modules');
+    }
+  }
+}
+
 // The opt-in integration build uses the two runtime sources listed in the
 // frozen R3 catalog. A migrated Oracle alone cannot register a Nuxt feature.
 if (process.env.NEKO_NUXT_MEDIA_DRAFT === '1') {
@@ -173,7 +188,8 @@ export default defineNuxtConfig({
     }),
     replace: {
       'process.env.NEKO_UNREAD_DRAFT_COMPILED': JSON.stringify(process.env.NEKO_NUXT_UNREAD_DRAFT === '1' ? '1' : '0'),
-      'process.env.NEKO_MEDIA_DRAFT_COMPILED': JSON.stringify(process.env.NEKO_NUXT_MEDIA_DRAFT === '1' ? '1' : '0')
+      'process.env.NEKO_MEDIA_DRAFT_COMPILED': JSON.stringify(process.env.NEKO_NUXT_MEDIA_DRAFT === '1' ? '1' : '0'),
+      'process.env.NEKO_BOOKMARK_COLLECTIONS_COMPILED': JSON.stringify(bookmarkCollectionsDraft ? '1' : '0')
     },
     ...((handlers => (handlers.length ? { handlers } : {}))([
       ...b31NitroHandlers(import.meta.url),
@@ -195,6 +211,18 @@ export default defineNuxtConfig({
               handler: fileURLToPath(new URL('./server/handlers/media-init.post.ts', import.meta.url)) },
             { route: '/api/v2/media/uploads/:upload_id/complete', method: 'post' as const,
               handler: fileURLToPath(new URL('./server/handlers/media-complete.post.ts', import.meta.url)) }
+          ]
+        : []),
+      ...(bookmarkCollectionsDraft
+        ? [
+            { route: '/api/v2/users/me/bookmark-collections', method: 'get' as const,
+              handler: fileURLToPath(new URL('./server/handlers/bookmark-collections/list.get.ts', import.meta.url)) },
+            { route: '/api/v2/users/me/bookmark-collections', method: 'post' as const,
+              handler: fileURLToPath(new URL('./server/handlers/bookmark-collections/create.post.ts', import.meta.url)) },
+            { route: '/api/v2/users/me/bookmark-collections/:id', method: 'patch' as const,
+              handler: fileURLToPath(new URL('./server/handlers/bookmark-collections/update.patch.ts', import.meta.url)) },
+            { route: '/api/v2/users/me/bookmark-collections/:id', method: 'delete' as const,
+              handler: fileURLToPath(new URL('./server/handlers/bookmark-collections/delete.delete.ts', import.meta.url)) }
           ]
         : [])
     ])),
