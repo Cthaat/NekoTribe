@@ -11,7 +11,7 @@ import {
 } from 'h3';
 import { useRuntimeConfig } from '#imports';
 import { touchActiveSession } from '../utils/auth-session';
-import { chatSearchDraftEnabled, isChatSearchPath, isChatThreadPath } from '../utils/chat-discovery-routes';
+import { callHistoryDraftEnabled, chatSearchDraftEnabled, isCallHistoryPath, isChatSearchPath, isChatThreadPath } from '../utils/chat-discovery-routes';
 import { verifyV2SessionToken } from '../utils/auth-session-token';
 import { authorizeMediaSession } from '../utils/media-session';
 
@@ -221,7 +221,8 @@ export default defineEventHandler(async event => {
 
   const strictDiscoveryAuth = (event.method === 'GET' || event.method === 'HEAD') && (
     (process.env.NEKO_NUXT_CHAT_THREADS_DRAFT === '1' && isChatThreadPath(pathname)) ||
-    (chatSearchDraftEnabled() && isChatSearchPath(pathname))
+    (chatSearchDraftEnabled() && isChatSearchPath(pathname)) ||
+    (callHistoryDraftEnabled() && isCallHistoryPath(pathname))
   );
   const context = event.context as unknown as AuthEventContext;
   let validatingSession = false;

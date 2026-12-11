@@ -1489,6 +1489,10 @@
         "sha256": "c1d1578a76cfba4441e58d89cb309daef3266379f100feca48cd066fb9e74e09"
       },
       {
+        "path": "server/handlers/call-history/history.get.ts",
+        "sha256": "1b3dd02d4789754edcbe4590546e5bd41d8f37bc786fd71b1736d6976b50408c"
+      },
+      {
         "path": "server/handlers/chat-search/search.get.ts",
         "sha256": "7d342a79b96c14f3440e78872a081894709a80fcb6976ab13b711ad7b2e6999e"
       },
@@ -1554,7 +1558,7 @@
       },
       {
         "path": "server/middleware/auth.ts",
-        "sha256": "996cf09028d5ee67544c3add1a1d1cd70b120c55c25baf02ba596aed35b63f8d"
+        "sha256": "2e2ddd63ad67c04c414f9d2e2d0875580f58199a008a2a689573006c9f52dda9"
       },
       {
         "path": "server/middleware/rate-limit.ts",
@@ -1841,8 +1845,24 @@
         "sha256": "3904694ce3afa44bb69204fa1c9816c3ed92314cb5be11c3c3e6f2e0f9a05e76"
       },
       {
+        "path": "server/services/v2/call-history-read.ts",
+        "sha256": "e9b88df51a6c2a821f2e58811cfc8f94a496fbae711c76f847470f5582f782f5"
+      },
+      {
+        "path": "server/services/v2/call-history-schema.ts",
+        "sha256": "99a4ffa48da51071a255366f7f9afc53429665ba037be8451f4285139ec5ce84"
+      },
+      {
+        "path": "server/services/v2/call-history-values.ts",
+        "sha256": "f75d8f16c21af2db553a04af6d735a8925dcbc5bb51ed064fa6ce5b14bd71822"
+      },
+      {
         "path": "server/services/v2/chat-channel-visibility.ts",
         "sha256": "419486d416db559e8b33930cd9821633172904626dacb40e04edfb58e697fdb6"
+      },
+      {
+        "path": "server/services/v2/chat-direct-visibility.ts",
+        "sha256": "d665b8152e548b3058cbc48a70c680e432ef08320cf505f022d8fee1b8479884"
       },
       {
         "path": "server/services/v2/chat-discovery-read.ts",
@@ -1850,7 +1870,7 @@
       },
       {
         "path": "server/services/v2/chat-global-search.ts",
-        "sha256": "ff6a2ccad1402d5b0dfe4d705b842ee4b2d4eae3a03ac8b9ed9d9d4f1ed2bc66"
+        "sha256": "e92f415e18ebc689a5ba03a686039b56690c02d2bc3bb832aaa6c10123deafe4"
       },
       {
         "path": "server/services/v2/chat-message-search.ts",
@@ -2162,7 +2182,7 @@
       },
       {
         "path": "server/utils/api-cache.ts",
-        "sha256": "2287825c687f51bd3db05b55dd44c5d1629421fe27ce7859c59a6700b42cbb85"
+        "sha256": "637e220d75e36317a8223807f0bccf61aefed3ce58862346266658295cada2ae"
       },
       {
         "path": "server/utils/auth-entry-errors.ts",
@@ -2226,7 +2246,7 @@
       },
       {
         "path": "server/utils/chat-discovery-routes.ts",
-        "sha256": "d902d59879317c14c6ad65e3b9acadac6b54691d8c788a80cc611f0d3eaee447"
+        "sha256": "6898f561fe08fddde02a7d82e14fc6b166f4e8e88d74c25159e6d71dd9e418d3"
       },
       {
         "path": "server/utils/chat-realtime-details.ts",
@@ -2274,7 +2294,7 @@
       },
       {
         "path": "server/utils/oracle-query-cache.ts",
-        "sha256": "50dedf55339fecda6209926b938b674caebb485ee16cf91f608fab5e2d43ae86"
+        "sha256": "842f008ccb97fefaf5a46653632cbedccaa419d78ae121643980c7f6023bd246"
       },
       {
         "path": "server/utils/oracle.ts",
@@ -21107,6 +21127,13 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-handlers-call-history-history.get.ts",
+      "source": "server/handlers/call-history/history.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-handlers-chat-search-search.get.ts",
       "source": "server/handlers/chat-search/search.get.ts",
       "disposition": "unreviewed",
@@ -21390,8 +21417,36 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-services-v2-call-history-read.ts",
+      "source": "server/services/v2/call-history-read.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-call-history-schema.ts",
+      "source": "server/services/v2/call-history-schema.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-call-history-values.ts",
+      "source": "server/services/v2/call-history-values.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-services-v2-chat-channel-visibility.ts",
       "source": "server/services/v2/chat-channel-visibility.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-chat-direct-visibility.ts",
+      "source": "server/services/v2/chat-direct-visibility.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
