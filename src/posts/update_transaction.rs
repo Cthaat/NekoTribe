@@ -25,6 +25,7 @@ pub enum PostUpdate {
     Invalid,
     PublishForbidden,
     MarkdownUnavailable,
+    RevisionsUnavailable,
     MarkdownNotAllowed,
 }
 pub fn run<T: PostCreateTransaction>(
@@ -33,10 +34,20 @@ pub fn run<T: PostCreateTransaction>(
     id: u64,
     input: &PostUpdateInput,
 ) -> Result<PostUpdate, DbError> {
+    run_with_history(tx, actor, id, input, None)
+}
+
+fn run_with_history<T: PostCreateTransaction>(
+    tx: &T,
+    actor: u64,
+    id: u64,
+    input: &PostUpdateInput,
+    history: Option<&oracle::Connection>,
+) -> Result<PostUpdate, DbError> {
     if !(1..=9_007_199_254_740_991).contains(&actor) || !(1..=9_007_199_254_740_991).contains(&id) {
         return Ok(PostUpdate::Invalid);
     }
-    match write(tx, actor, id, input) {
+    match write(tx, actor, id, input, history) {
         Ok(PostUpdate::Updated) => {
             if let Err(error) = tx.commit() {
                 let _ = tx.rollback();
@@ -59,8 +70,10 @@ fn write<T: PostCreateTransaction>(
     actor: u64,
     id: u64,
     input: &PostUpdateInput,
+    history: Option<&oracle::Connection>,
 ) -> Result<PostUpdate, DbError> {
-    if !crate::moderation::publish_policy::allowed(actor as i64,|sql,binds|tx.query(sql,binds))? {
+    if !crate::moderation::publish_policy::allowed(actor as i64, |sql, binds| tx.query(sql, binds))?
+    {
         return Ok(PostUpdate::PublishForbidden);
     }
     let post_bind = BindMap::from([("post_id".into(), DbValue::I64(id as i64))]);
@@ -83,6 +96,7 @@ fn write<T: PostCreateTransaction>(
         .get("POST_TYPE")
         .and_then(DbValue::as_str)
         .unwrap_or_default();
+    let history = history.filter(|_| kind == "post");
     if input.markdown.is_some() {
         if kind != "post" {
             return Ok(PostUpdate::MarkdownNotAllowed);
@@ -119,6 +133,12 @@ fn write<T: PostCreateTransaction>(
     if kind != "repost" && js_trim(content).is_empty() && media_count == 0 {
         return Ok(PostUpdate::ContentEmpty);
     }
+    if let Some(db) = history {
+        if super::post_revision_lifecycle::archive(db, tx, id as i64, input).is_err() {
+            return Ok(PostUpdate::RevisionsUnavailable);
+        }
+    }
+    let mut full_content = None;
     let mut fields = Vec::new();
     let mut binds = post_bind.clone();
     binds.insert("user_id".into(), DbValue::I64(actor as i64));
@@ -130,7 +150,11 @@ fn write<T: PostCreateTransaction>(
     ] {
         if let Some(value) = value {
             fields.push(format!("{name}=:{name}"));
-            binds.insert(name.into(), nullable_string(value));
+            if history.is_some() && name == "content" && !value.is_empty() {
+                full_content = Some(value.as_str());
+            } else {
+                binds.insert(name.into(), nullable_string(value));
+            }
         }
     }
     if !fields.is_empty()
@@ -140,7 +164,15 @@ fn write<T: PostCreateTransaction>(
         || input.markdown.is_some()
     {
         fields.push("updated_at=CURRENT_TIMESTAMP".into());
-        let changed=tx.execute(&format!("UPDATE n_posts SET {} WHERE post_id=:post_id AND author_id=:user_id AND is_deleted=0",fields.join(",")),binds)?;
+        let sql = format!(
+            "UPDATE n_posts SET {} WHERE post_id=:post_id AND author_id=:user_id AND is_deleted=0",
+            fields.join(",")
+        );
+        let changed = if let Some(content) = full_content {
+            tx.execute_clob(&sql, binds, "content", content)?
+        } else {
+            tx.execute(&sql, binds)?
+        };
         if changed == 0 {
             return Ok(PostUpdate::Missing);
         };
@@ -151,7 +183,9 @@ fn write<T: PostCreateTransaction>(
     if let Some(media) = &input.media_ids {
         let media = unique_ids(media, 4);
         let visibility = input.visibility.as_deref().unwrap_or_else(|| {
-            row.get("VISIBILITY").and_then(DbValue::as_str).unwrap_or_default()
+            row.get("VISIBILITY")
+                .and_then(DbValue::as_str)
+                .unwrap_or_default()
         });
         if !lock_post_media(tx, actor, &media, Target::post(id as i64, visibility))? {
             return Ok(PostUpdate::MediaUnavailable);
@@ -220,5 +254,6 @@ pub fn execute(
     id: u64,
     input: &PostUpdateInput,
 ) -> Result<PostUpdate, DbError> {
-    run(&OracleTx::new(connection), actor, id, input)
+    let history = super::post_revisions::enabled().then_some(connection);
+    run_with_history(&OracleTx::new(connection), actor, id, input, history)
 }
