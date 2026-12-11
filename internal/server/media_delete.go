@@ -17,7 +17,7 @@ import (
 )
 
 type mediaDeleteRecord struct {
-	Deleted                                 bool
+	Deleted, Queued                         bool
 	Key, PublicURL, ThumbnailURL, MediumKey string
 }
 
@@ -111,6 +111,10 @@ func deleteMedia(w http.ResponseWriter, r *http.Request, codec *auth.TokenManage
 		respond(w, 404, 40401, "媒体不存在", nil)
 		return
 	}
+	if record.Queued {
+		respond(w, 200, 200, "media deleted", nil)
+		return
+	}
 	err = deleteMediaReference(config.LocalStorage, config.Storage, record.Key, record.PublicURL)
 	if record.MediumKey != "" {
 		// Attempt each owned sibling even when a preceding removal failed.
@@ -153,6 +157,9 @@ func (s OracleSessions) DeleteMedia(ctx context.Context, user int64, id float64)
 		return mediaDeleteRecord{}, nil
 	}
 	if err != nil {
+		if mediaDraftEnabled(ctx) && privateMediaSchemaMissing(err) {
+			return mediaDeleteRecord{}, errMediaSchema
+		}
 		return mediaDeleteRecord{}, errSessionStore
 	}
 	if reservedMediaKey(key.String) {
@@ -173,7 +180,7 @@ func (s OracleSessions) DeleteMedia(ctx context.Context, user int64, id float64)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return mediaDeleteRecord{}, errSessionStore
 	}
-	if policy, ok := ctx.Value(mediaDeleteURLContext{}).(StorageURLPolicy); ok && medium.Valid {
+	if policy, ok := ctx.Value(mediaDeleteURLContext{}).(StorageURLPolicy); ok && reservedMediaKey(key.String) {
 		if err := checkPublishedURLs(ctx, tx, policy, int64(id), key.String, medium.String, thumbnail.String); err != nil {
 			return mediaDeleteRecord{}, err
 		}
@@ -184,6 +191,17 @@ func (s OracleSessions) DeleteMedia(ctx context.Context, user int64, id float64)
 	}
 	if linked {
 		return mediaDeleteRecord{}, errMediaInUse
+	}
+	cfg, enabled := ctx.Value(mediaDraftContext{}).(LocalStorageConfig)
+	queued := enabled && !reservedMediaKey(key.String)
+	if queued {
+		policy, ok := ctx.Value(mediaDeleteURLContext{}).(StorageURLPolicy)
+		if !ok || checkDeleteOutbox(ctx, tx, cfg.mediaCatalog) != nil {
+			return mediaDeleteRecord{}, errMediaSchema
+		}
+		if err := enqueueMediaDelete(ctx, tx, cfg, policy, int64(id), user, key.String, public.String, thumbnail.String, medium.String); err != nil {
+			return mediaDeleteRecord{}, err
+		}
 	}
 	const remove = `DELETE FROM n_media_assets WHERE media_id=:media_id AND owner_user_id=:user_id`
 	count, err := postTxExecute(ctx, tx, remove, mediaID, owner)
@@ -196,7 +214,7 @@ func (s OracleSessions) DeleteMedia(ctx context.Context, user int64, id float64)
 	if count != 1 || tx.Commit() != nil {
 		return mediaDeleteRecord{}, errSessionStore
 	}
-	return mediaDeleteRecord{Deleted: true, Key: key.String, PublicURL: public.String, ThumbnailURL: thumbnail.String, MediumKey: medium.String}, nil
+	return mediaDeleteRecord{Deleted: true, Queued: queued, Key: key.String, PublicURL: public.String, ThumbnailURL: thumbnail.String, MediumKey: medium.String}, nil
 }
 
 func mediaManagedKey(policy StorageURLPolicy, reference string) (string, error) {
