@@ -675,7 +675,8 @@ export async function v2InsertPost(
 export async function v2UpdatePost(
   event: H3Event,
   connection: oracledb.Connection,
-  postId: number
+  postId: number,
+  stageRevision?: import('./post-revision-write').StagePostRevision
 ): Promise<V2Response<V2Post>> {
   const auth = v2Auth(event);
   const payload = await v2ReadUpdatePostPayload(event);
@@ -711,7 +712,9 @@ export async function v2UpdatePost(
       v2BadRequest('附件不存在或无权使用');
     }
 
-    const currentContent = v2String(row.CONTENT);
+    const currentContent = stageRevision && v2String(row.POST_TYPE) === 'post'
+      ? await stageRevision(connection, postId, payload) ?? ''
+      : v2String(row.CONTENT);
     const nextContent =
       payload.content !== undefined
         ? payload.content
