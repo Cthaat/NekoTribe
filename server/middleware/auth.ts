@@ -11,6 +11,7 @@ import {
 } from 'h3';
 import { useRuntimeConfig } from '#imports';
 import { touchActiveSession } from '../utils/auth-session';
+import { isChatThreadPath } from '../utils/chat-thread-route';
 import { verifyV2SessionToken } from '../utils/auth-session-token';
 import { authorizeMediaSession } from '../utils/media-session';
 
@@ -69,7 +70,7 @@ const AUTH_POLICIES: AuthVersionPolicy[] = [
     ],
     async updateSession(connection, payload) {
       if (payload.type !== 'access' || !payload.sessionId || !payload.jti) {
-        throw new Error('Invalid access session payload');
+        throw new InactiveAccessSession('Invalid access session payload');
       }
       const active = await touchActiveSession(connection, {
         userId: payload.userId, sessionId: payload.sessionId, jti: payload.jti
@@ -129,6 +130,14 @@ function authError(
       data: null,
       meta: null
     }
+  });
+}
+
+function threadAuthUnavailable(): never {
+  throw createError({
+    statusCode: 503,
+    statusMessage: 'Service temporarily unavailable',
+    data: { code: 50301, message: '服务暂不可用，请稍后重试。', data: null, meta: null }
   });
 }
 
@@ -210,13 +219,19 @@ export default defineEventHandler(async event => {
   }
   if (!payload) throw authError(policy, 'Token无效或已过期');
 
+  const strictThreadAuth = process.env.NEKO_NUXT_CHAT_THREADS_DRAFT === '1' &&
+    (event.method === 'GET' || event.method === 'HEAD') && isChatThreadPath(pathname);
   const context = event.context as unknown as AuthEventContext;
+  let validatingSession = false;
+  let verifiedPayload: CommonAuthPayload | null = null;
   let inactive = false;
   let connection: oracledb.Connection | null = null;
   try {
+    validatingSession = true;
     connection = await context.getOracleConnection();
     try {
       await policy.updateSession(connection, payload, token);
+      verifiedPayload = payload;
     } catch (error) {
       if (searchRequest && error instanceof InactiveAccessSession) {
         const found = await connection.execute(
@@ -237,6 +252,7 @@ export default defineEventHandler(async event => {
     inactive = error instanceof InactiveAccessSession;
     if (summary && !inactive) v2ServiceUnavailable();
     if (searchRequest && !inactive) throw searchUnavailable();
+    if (strictThreadAuth && validatingSession && !inactive) threadAuthUnavailable();
     throw authError(policy, 'Token无效或已过期');
   } finally {
     if (connection) {
@@ -244,6 +260,7 @@ export default defineEventHandler(async event => {
       catch {
         if (summary && !inactive) v2ServiceUnavailable();
         if (searchRequest) throw searchUnavailable();
+        if (strictThreadAuth && verifiedPayload) threadAuthUnavailable();
         throw authError(policy, 'Token无效或已过期');
       }
     }

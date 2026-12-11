@@ -4,6 +4,7 @@ import type Redis from 'ioredis';
 import type { H3Event } from 'h3';
 import { getRequestURL } from 'h3';
 import { cacheProcessEpoch, singleBackendCacheEnabled } from './cache-mode';
+import { isChatThreadPath } from './chat-thread-route';
 import { readCacheTagVersions, rotateCacheTags } from './cache-tags';
 import { observeCacheRead } from './observability';
 import {
@@ -420,6 +421,7 @@ function cacheCandidate(event: H3Event) {
       (segments.length === 2 || (segments.length === 4 && ['channels', 'members'].includes(segments[3] ?? '')))) return null;
   if (segments[0] === 'chat' && segments[1] === 'channels' &&
       segments.length === 4 && segments[3] === 'messages') return null;
+  if (isChatThreadPath(url.pathname)) return null;
   // Private history checks membership and advances the read marker on page one.
   if (segments[0] === 'chat' && segments[1] === 'direct-conversations' &&
       (segments.length === 2 || (segments.length === 4 && segments[3] === 'messages'))) return null;
