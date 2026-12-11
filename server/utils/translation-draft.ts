@@ -5,19 +5,19 @@ export const groupDocsDraftPath = '/api/v2/groups/{id}/knowledge-docs';
 export const groupDocDraftPath = '/api/v2/groups/{id}/knowledge-docs/{doc_id}';
 
 export function groupDocsDraftEnabled(): boolean {
-  return process.env.NEKO_NUXT_B23_GROUP_DOCS_DRAFT === '1';
+  return process.env.NEKO_NUXT_B23_GROUP_DOCS_DRAFT !== '0';
 }
 
 export function channelDigestDraftEnabled(): boolean {
-  return process.env.NEKO_NUXT_B23_CHANNEL_DIGEST_DRAFT === '1';
+  return process.env.NEKO_NUXT_B23_CHANNEL_DIGEST_DRAFT !== '0';
 }
 
 export function postSummaryDraftEnabled(): boolean {
-  return process.env.NEKO_NUXT_B23_POST_SUMMARY_DRAFT === '1';
+  return process.env.NEKO_NUXT_B23_POST_SUMMARY_DRAFT !== '0';
 }
 
 export function translationDraftEnabled(): boolean {
-  return process.env.NEKO_NUXT_B23_TRANSLATION_DRAFT === '1';
+  return process.env.NEKO_NUXT_B23_TRANSLATION_DRAFT !== '0';
 }
 
 export function b23RequestTemplate(method: string, pathname: string): string | null {

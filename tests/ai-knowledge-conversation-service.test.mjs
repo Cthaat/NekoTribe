@@ -15,7 +15,7 @@ const stubs={
 const built=await build({stdin:{contents:`export * from './server/services/ai/knowledge-conversation-service.ts'`,resolveDir:root,loader:'ts'},bundle:true,write:false,platform:'node',format:'esm',plugins:[{name:'boundaries',setup(b){b.onResolve({filter:/.*/},a=>{if(Object.hasOwn(stubs,a.path))return {path:a.path,namespace:'stub'}});b.onLoad({filter:/.*/,namespace:'stub'},a=>({contents:stubs[a.path],loader:'js'}))}}]});
 const {generateKnowledgeConversation}=await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`);
 globalThis.__aiKnowledgeAudit=[];
-function event(){return {user:true,purpose:'knowledge',generation:7,messages:[{sequence_no:1,role:'user',content:'猫'}],reply:{answer:'answer',sources:[ref],modelId:'profile',configRevision:3},events:[],async open(){this.events.push('open');return {close:async()=>this.events.push('close')}}};}
+function event(){return {user:true,purpose:'knowledge',generation:7,messages:[{sequence_no:1,role:'user',content:'猫'}],reply:{answer:'answer',sources:[ref],modelId:'profile',configRevision:3},events:[],async open(){this.events.push('open');return {execute:async()=>({}),close:async()=>this.events.push('close')}}};}
 test('generates after closing the read connection and writes with the selected snapshot and expected sequence',async()=>{
  const e=event(), {signal}=new AbortController();const result=await generateKnowledgeConversation(e,'id','{}',signal);
  assert.equal(result.sequence_no,2);assert.equal(e.query,'猫');assert.deepEqual(e.events,['open','read','history','skill','close','generate','open','append','close']);

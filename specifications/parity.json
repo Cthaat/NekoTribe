@@ -1566,7 +1566,7 @@
       },
       {
         "path": "server/middleware/auth.ts",
-        "sha256": "cc69af066d2368393aa0166e8e0eb9a5d7e1049e08193ccb7540ea134b2476f3"
+        "sha256": "1e6be133c48cc96651f35f7a5789373dbd0a7dd49c75e96acabbd3d483ee2874"
       },
       {
         "path": "server/middleware/rate-limit.ts",
@@ -1858,7 +1858,7 @@
       },
       {
         "path": "server/services/b32/og-etag.ts",
-        "sha256": "811435217d72297f1306571032105417ba5da18a400b55da8e12d19bcdded52a"
+        "sha256": "4bbb219b15f769f52a31cb93e51c4c155f8becb74f177f0419ee4077cdfabbc1"
       },
       {
         "path": "server/services/v2/account-resources.ts",
@@ -2290,11 +2290,11 @@
       },
       {
         "path": "server/utils/b31-draft.ts",
-        "sha256": "a03c10cb5ab593b924344ca58a01cace096b5aee4b2ece010557b5c7348b34cc"
+        "sha256": "2dbe735609353a0c89c0a4a94fa1055c2320a254d8899b414462e3ab5df73e8a"
       },
       {
         "path": "server/utils/b32-draft.ts",
-        "sha256": "57b9faf955336979dec4c037c47196bcf1419318a1f428b83fe212f927057501"
+        "sha256": "3162b58c44aac87c564e90848740644411bb7804fa2030f7372c74aad03d62a2"
       },
       {
         "path": "server/utils/bounded-body.ts",
@@ -2410,7 +2410,7 @@
       },
       {
         "path": "server/utils/translation-draft.ts",
-        "sha256": "1b05346648ddf66f7d5607f6667c563cf68c1728a36bff5a5949ec87620b0442"
+        "sha256": "655ccb55c011b58d6823869152977479ed4c63a7260ccabd0cf010198af9fcff"
       },
       {
         "path": "server/utils/type.d.ts",

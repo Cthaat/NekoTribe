@@ -22,10 +22,12 @@ const built = await build({
 });
 const b31 = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`);
 
-test('B3.1 PR B registers all 18 handlers only when NUXT_B31_ENABLE=1', () => {
+test('B3.1 PR B registers all 18 handlers by default and disables when NUXT_B31_ENABLE=0', () => {
   const prev = process.env.NUXT_B31_ENABLE;
   try {
     delete process.env.NUXT_B31_ENABLE;
+    assert.equal(b31.b31NitroHandlers(import.meta.url).length, 18);
+    process.env.NUXT_B31_ENABLE = '0';
     assert.deepEqual(b31.b31NitroHandlers(import.meta.url), []);
     process.env.NUXT_B31_ENABLE = '1';
     assert.equal(b31.b31NitroHandlers(import.meta.url).length, 18);

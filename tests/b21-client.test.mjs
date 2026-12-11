@@ -42,9 +42,9 @@ test('isB21BookmarksRevisionsEnabled defaults off and enables only on explicit o
   assert.equal(isB21BookmarksRevisionsEnabled(1), true);
 });
 
-test('nuxt.config.ts defaults runtimeConfig.public.b21BookmarksRevisionsEnabled to false', () => {
+test('nuxt.config.ts defaults runtimeConfig.public.b21BookmarksRevisionsEnabled to true', () => {
   const configText = fs.readFileSync(path.join(repoRoot, 'nuxt.config.ts'), 'utf8');
-  assert.match(configText, /b21BookmarksRevisionsEnabled:\s*false\b/);
+  assert.match(configText, /b21BookmarksRevisionsEnabled:\s*true\b/);
 });
 
 test('validateBookmarkCollectionInput enforces OpenAPI limits and normalization rules', () => {
