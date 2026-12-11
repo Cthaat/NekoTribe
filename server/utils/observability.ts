@@ -1,12 +1,12 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import contract from '../../specifications/requirements/observability.json';
-import { translationDraftEnabled } from './translation-draft';
+import { postSummaryDraftEnabled, translationDraftEnabled } from './translation-draft';
 
 const requestIdPattern = new RegExp(contract.requestIdPattern);
 const methods = new Set(contract.httpMethods);
 const buckets = contract.bucketsSeconds;
 
-export type AiOperation = 'knowledge_answer' | 'writing_draft' | 'group_draft' | 'moderation_advice' | 'image_description' | 'translation';
+export type AiOperation = 'knowledge_answer' | 'writing_draft' | 'group_draft' | 'moderation_advice' | 'image_description' | 'translation' | 'post_summary';
 type AiResult = 'success' | 'failure' | 'cancelled';
 type CacheResult = 'hit' | 'miss' | 'degraded';
 
@@ -55,7 +55,9 @@ function histogramLines(name: string, labels: string, series: Histogram): string
 const httpSeries = new Map<string, HttpSeries>();
 const redisReads: Record<CacheResult, number> = { hit: 0, miss: 0, degraded: 0 };
 // The separate draft can be exercised before its operation enters the shared contract.
-const aiOperations = new Set([...contract.aiOperations, ...(translationDraftEnabled() ? ['translation'] : [])]);
+const aiOperations = new Set(contract.aiOperations);
+if (translationDraftEnabled()) aiOperations.add('translation');
+if (postSummaryDraftEnabled()) aiOperations.add('post_summary');
 const aiSeries = new Map([...aiOperations].map(operation => [operation, {
   duration: newHistogram(), results: { success: 0, failure: 0, cancelled: 0 }, quotaRejections: 0
 }]));

@@ -1389,6 +1389,10 @@
         "sha256": "9335ded9fb0293c43e44976d36be79b266851e7082f64939666f95e480c7bd3a"
       },
       {
+        "path": "server/handlers/ai-post-summary/summarize.post.ts",
+        "sha256": "ea8ba0027be0b64da1d899857057971abf4b44950a40e9360a4be429b9726145"
+      },
+      {
         "path": "server/handlers/ai-translation/translate.post.ts",
         "sha256": "c486c4f7664227064dc0e2dc329bc7928325aeb01ac551f49a6bd900119213e4"
       },
@@ -1590,7 +1594,7 @@
       },
       {
         "path": "server/plugins/04-global-hooks.ts",
-        "sha256": "56879a3060e53a2acf1e0eeb38a26cc91fc257f5bab73696fa090d0d168f7d44"
+        "sha256": "1b13f5bea339b13bdc4038f7d89feeea05054439910edfdf5114a8baadecb5ea"
       },
       {
         "path": "server/plugins/05-security-headers.ts",
@@ -1723,6 +1727,18 @@
       {
         "path": "server/services/ai/operations.ts",
         "sha256": "1f1cd87eda079c9718b6bb306111db310b709d7342faba637bc9e18c3b0482e3"
+      },
+      {
+        "path": "server/services/ai/post-summary-binding.ts",
+        "sha256": "b8edc33bf237f3a0ccf16a6e05e09cda1031b8d6dbee6b44384aa9555e60ec98"
+      },
+      {
+        "path": "server/services/ai/post-summary-evidence.ts",
+        "sha256": "452af079a9a59b15a877e5b901d38bfe0459b32e8f29a9f886cbf00a338837bd"
+      },
+      {
+        "path": "server/services/ai/post-summary.ts",
+        "sha256": "dfc9840ed841ea3b424400a6103ab001e82340afc3a103f5f20b73394398fbd1"
       },
       {
         "path": "server/services/ai/private-http.ts",
@@ -2342,7 +2358,7 @@
       },
       {
         "path": "server/utils/observability.ts",
-        "sha256": "ef49c9f6fcb64734995551784731a389f711ee7738c5f1560f466640ae9373aa"
+        "sha256": "e87b732d3431e285334810c29708f9c30d31882035755bc4bcee36bfa9702f5f"
       },
       {
         "path": "server/utils/oracle-query-cache.ts",
@@ -2394,7 +2410,7 @@
       },
       {
         "path": "server/utils/translation-draft.ts",
-        "sha256": "e1335d6bedd6225d2aa6545550e12001e1493be9d98df72c04aac1b29dcd49c7"
+        "sha256": "7bc94c80139d65f17efab23a35671a5078813279c9fd2ffe9304461da4b426be"
       },
       {
         "path": "server/utils/type.d.ts",
@@ -20943,8 +20959,715 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-api-ready.get.ts",
+      "source": "server/api/ready.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-api-v2-[...path].ts",
       "source": "server/api/v2/[...path].ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-ai-availability.get.ts",
+      "source": "server/api/v2/ai/availability.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-ai-conversations-[id].delete.ts",
+      "source": "server/api/v2/ai/conversations/[id].delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-ai-conversations-[id].get.ts",
+      "source": "server/api/v2/ai/conversations/[id].get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-ai-conversations-[id]-generate.post.ts",
+      "source": "server/api/v2/ai/conversations/[id]/generate.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-ai-conversations-[id]-group-generate.post.ts",
+      "source": "server/api/v2/ai/conversations/[id]/group-generate.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-ai-conversations-[id]-knowledge-generate.post.ts",
+      "source": "server/api/v2/ai/conversations/[id]/knowledge-generate.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-ai-conversations-[id]-messages-[message_id]-moderation-feedback.put.ts",
+      "source": "server/api/v2/ai/conversations/[id]/messages/[message_id]/moderation-feedback.put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-ai-conversations-[id]-messages-index.get.ts",
+      "source": "server/api/v2/ai/conversations/[id]/messages/index.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-ai-conversations-[id]-messages-index.post.ts",
+      "source": "server/api/v2/ai/conversations/[id]/messages/index.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-ai-conversations-[id]-moderation-generate.post.ts",
+      "source": "server/api/v2/ai/conversations/[id]/moderation-generate.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-ai-conversations-index.get.ts",
+      "source": "server/api/v2/ai/conversations/index.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-ai-conversations-index.post.ts",
+      "source": "server/api/v2/ai/conversations/index.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-ai-media-describe.post.ts",
+      "source": "server/api/v2/ai/media/describe.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-auth-oauth-github-callback.get.ts",
+      "source": "server/api/v2/auth/oauth/github/callback.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-auth-oauth-github-login-flows.post.ts",
+      "source": "server/api/v2/auth/oauth/github/login/flows.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-auth-oauth-github-login-flows-[flow_id]-complete.post.ts",
+      "source": "server/api/v2/auth/oauth/github/login/flows/[flow_id]/complete.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-auth-otp.post.ts",
+      "source": "server/api/v2/auth/otp.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-auth-otp-verification.post.ts",
+      "source": "server/api/v2/auth/otp/verification.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-auth-passkeys-authentication-options.post.ts",
+      "source": "server/api/v2/auth/passkeys/authentication/options.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-auth-passkeys-authentication-verification.post.ts",
+      "source": "server/api/v2/auth/passkeys/authentication/verification.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-auth-passkeys-registration-options.post.ts",
+      "source": "server/api/v2/auth/passkeys/registration/options.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-auth-passkeys-registration-verification.post.ts",
+      "source": "server/api/v2/auth/passkeys/registration/verification.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-auth-password-reset.post.ts",
+      "source": "server/api/v2/auth/password-reset.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-auth-registration.post.ts",
+      "source": "server/api/v2/auth/registration.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-auth-sessions-[id].delete.ts",
+      "source": "server/api/v2/auth/sessions/[id].delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-auth-sessions-index.get.ts",
+      "source": "server/api/v2/auth/sessions/index.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-auth-sessions-others.delete.ts",
+      "source": "server/api/v2/auth/sessions/others.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-auth-tokens.post.ts",
+      "source": "server/api/v2/auth/tokens.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-auth-tokens-current.delete.ts",
+      "source": "server/api/v2/auth/tokens/current.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-auth-tokens-current.patch.ts",
+      "source": "server/api/v2/auth/tokens/current.patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-auth-two-factor-challenges.post.ts",
+      "source": "server/api/v2/auth/two-factor/challenges.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-auth-two-factor-challenges-[id].post.ts",
+      "source": "server/api/v2/auth/two-factor/challenges/[id].post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-calls-ice-servers.get.ts",
+      "source": "server/api/v2/calls/ice-servers.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-channels-[channel_id].delete.ts",
+      "source": "server/api/v2/chat/channels/[channel_id].delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-channels-[channel_id].patch.ts",
+      "source": "server/api/v2/chat/channels/[channel_id].patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-channels-[channel_id]-messages.get.ts",
+      "source": "server/api/v2/chat/channels/[channel_id]/messages.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-channels-[channel_id]-messages.post.ts",
+      "source": "server/api/v2/chat/channels/[channel_id]/messages.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-channels-[channel_id]-mute-status.put.ts",
+      "source": "server/api/v2/chat/channels/[channel_id]/mute-status.put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-channels-[channel_id]-read-status.put.ts",
+      "source": "server/api/v2/chat/channels/[channel_id]/read-status.put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-direct-conversations.get.ts",
+      "source": "server/api/v2/chat/direct-conversations.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-direct-conversations.post.ts",
+      "source": "server/api/v2/chat/direct-conversations.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-direct-conversations-[conversation_id]-messages.get.ts",
+      "source": "server/api/v2/chat/direct-conversations/[conversation_id]/messages.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-direct-conversations-[conversation_id]-messages.post.ts",
+      "source": "server/api/v2/chat/direct-conversations/[conversation_id]/messages.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-direct-conversations-[conversation_id]-messages-[message_id].delete.ts",
+      "source": "server/api/v2/chat/direct-conversations/[conversation_id]/messages/[message_id].delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-direct-conversations-[conversation_id]-messages-[message_id].get.ts",
+      "source": "server/api/v2/chat/direct-conversations/[conversation_id]/messages/[message_id].get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-direct-conversations-[conversation_id]-messages-[message_id]-reactions.delete.ts",
+      "source": "server/api/v2/chat/direct-conversations/[conversation_id]/messages/[message_id]/reactions.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-direct-conversations-[conversation_id]-messages-[message_id]-reactions.post.ts",
+      "source": "server/api/v2/chat/direct-conversations/[conversation_id]/messages/[message_id]/reactions.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-direct-conversations-[conversation_id]-read-status.get.ts",
+      "source": "server/api/v2/chat/direct-conversations/[conversation_id]/read-status.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-direct-conversations-[conversation_id]-read-status.put.ts",
+      "source": "server/api/v2/chat/direct-conversations/[conversation_id]/read-status.put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-groups.get.ts",
+      "source": "server/api/v2/chat/groups.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-groups-[id]-channels.get.ts",
+      "source": "server/api/v2/chat/groups/[id]/channels.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-groups-[id]-channels.post.ts",
+      "source": "server/api/v2/chat/groups/[id]/channels.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-groups-[id]-members.get.ts",
+      "source": "server/api/v2/chat/groups/[id]/members.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-messages-[message_id].delete.ts",
+      "source": "server/api/v2/chat/messages/[message_id].delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-messages-[message_id].patch.ts",
+      "source": "server/api/v2/chat/messages/[message_id].patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-messages-[message_id]-pin-status.put.ts",
+      "source": "server/api/v2/chat/messages/[message_id]/pin-status.put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-messages-[message_id]-reactions.delete.ts",
+      "source": "server/api/v2/chat/messages/[message_id]/reactions.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-chat-messages-[message_id]-reactions.post.ts",
+      "source": "server/api/v2/chat/messages/[message_id]/reactions.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-comments-[id].delete.ts",
+      "source": "server/api/v2/comments/[id].delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-comments-[id]-likes.delete.ts",
+      "source": "server/api/v2/comments/[id]/likes.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-comments-[id]-likes.post.ts",
+      "source": "server/api/v2/comments/[id]/likes.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-feed-groups.get.ts",
+      "source": "server/api/v2/feed/groups.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id].delete.ts",
+      "source": "server/api/v2/groups/[id].delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id].get.ts",
+      "source": "server/api/v2/groups/[id].get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id].patch.ts",
+      "source": "server/api/v2/groups/[id].patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-audit-logs.get.ts",
+      "source": "server/api/v2/groups/[id]/audit-logs.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-invites.get.ts",
+      "source": "server/api/v2/groups/[id]/invites.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-invites.post.ts",
+      "source": "server/api/v2/groups/[id]/invites.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-members-[user_id].delete.ts",
+      "source": "server/api/v2/groups/[id]/members/[user_id].delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-members-[user_id]-approval-status.put.ts",
+      "source": "server/api/v2/groups/[id]/members/[user_id]/approval-status.put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-members-[user_id]-mute-status.delete.ts",
+      "source": "server/api/v2/groups/[id]/members/[user_id]/mute-status.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-members-[user_id]-mute-status.put.ts",
+      "source": "server/api/v2/groups/[id]/members/[user_id]/mute-status.put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-members-[user_id]-role.patch.ts",
+      "source": "server/api/v2/groups/[id]/members/[user_id]/role.patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-members-[user_id]-roles-index.patch.ts",
+      "source": "server/api/v2/groups/[id]/members/[user_id]/roles/index.patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-members-current.delete.ts",
+      "source": "server/api/v2/groups/[id]/members/current.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-members-current.post.ts",
+      "source": "server/api/v2/groups/[id]/members/current.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-members-index.get.ts",
+      "source": "server/api/v2/groups/[id]/members/index.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-notification-preference.get.ts",
+      "source": "server/api/v2/groups/[id]/notification-preference.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-notification-preference.put.ts",
+      "source": "server/api/v2/groups/[id]/notification-preference.put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-ownership.put.ts",
+      "source": "server/api/v2/groups/[id]/ownership.put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-posts-[post_id].delete.ts",
+      "source": "server/api/v2/groups/[id]/posts/[post_id].delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-posts-[post_id].get.ts",
+      "source": "server/api/v2/groups/[id]/posts/[post_id].get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-posts-[post_id]-comments-[comment_id].delete.ts",
+      "source": "server/api/v2/groups/[id]/posts/[post_id]/comments/[comment_id].delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-posts-[post_id]-comments-[comment_id]-likes.delete.ts",
+      "source": "server/api/v2/groups/[id]/posts/[post_id]/comments/[comment_id]/likes.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-posts-[post_id]-comments-[comment_id]-likes.post.ts",
+      "source": "server/api/v2/groups/[id]/posts/[post_id]/comments/[comment_id]/likes.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-posts-[post_id]-comments-index.get.ts",
+      "source": "server/api/v2/groups/[id]/posts/[post_id]/comments/index.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-posts-[post_id]-comments-index.post.ts",
+      "source": "server/api/v2/groups/[id]/posts/[post_id]/comments/index.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-posts-[post_id]-likes.delete.ts",
+      "source": "server/api/v2/groups/[id]/posts/[post_id]/likes.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-posts-[post_id]-likes.post.ts",
+      "source": "server/api/v2/groups/[id]/posts/[post_id]/likes.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-posts-[post_id]-pin-status.put.ts",
+      "source": "server/api/v2/groups/[id]/posts/[post_id]/pin-status.put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-posts-[post_id]-poll.get.ts",
+      "source": "server/api/v2/groups/[id]/posts/[post_id]/poll.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-posts-[post_id]-poll-vote.post.ts",
+      "source": "server/api/v2/groups/[id]/posts/[post_id]/poll/vote.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-posts-index.get.ts",
+      "source": "server/api/v2/groups/[id]/posts/index.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-[id]-posts-index.post.ts",
+      "source": "server/api/v2/groups/[id]/posts/index.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-by-slug-[slug].get.ts",
+      "source": "server/api/v2/groups/by-slug/[slug].get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-index.get.ts",
+      "source": "server/api/v2/groups/index.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-index.post.ts",
+      "source": "server/api/v2/groups/index.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-invite-codes-[code].get.ts",
+      "source": "server/api/v2/groups/invite-codes/[code].get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-invites-[invite_id]-responses.post.ts",
+      "source": "server/api/v2/groups/invites/[invite_id]/responses.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-groups-popular.get.ts",
+      "source": "server/api/v2/groups/popular.get.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
@@ -20957,6 +21680,853 @@
         "SENTIMENT-RETIREMENT"
       ],
       "reason": "Rejects undeclared operations in the retired namespace."
+    },
+    {
+      "id": "SOURCE-server-api-v2-integrations-sentiment-flow-admin-users.get.ts",
+      "source": "server/api/v2/integrations/sentiment-flow/admin/users.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-integrations-sentiment-flow-auth-login.post.ts",
+      "source": "server/api/v2/integrations/sentiment-flow/auth/login.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-integrations-sentiment-flow-config.get.ts",
+      "source": "server/api/v2/integrations/sentiment-flow/config.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-integrations-sentiment-flow-models.get.ts",
+      "source": "server/api/v2/integrations/sentiment-flow/models.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-integrations-sentiment-flow-models-[modelId].delete.ts",
+      "source": "server/api/v2/integrations/sentiment-flow/models/[modelId].delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-integrations-sentiment-flow-models-active.get.ts",
+      "source": "server/api/v2/integrations/sentiment-flow/models/active.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-integrations-sentiment-flow-models-active.put.ts",
+      "source": "server/api/v2/integrations/sentiment-flow/models/active.put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-integrations-sentiment-flow-predict.post.ts",
+      "source": "server/api/v2/integrations/sentiment-flow/predict.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-integrations-sentiment-flow-stats-overview.get.ts",
+      "source": "server/api/v2/integrations/sentiment-flow/stats/overview.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-integrations-sentiment-flow-training-cancel-[jobId].post.ts",
+      "source": "server/api/v2/integrations/sentiment-flow/training/cancel/[jobId].post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-integrations-sentiment-flow-training-jobs.get.ts",
+      "source": "server/api/v2/integrations/sentiment-flow/training/jobs.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-integrations-sentiment-flow-training-start.post.ts",
+      "source": "server/api/v2/integrations/sentiment-flow/training/start.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-integrations-sentiment-flow-training-status-[jobId].get.ts",
+      "source": "server/api/v2/integrations/sentiment-flow/training/status/[jobId].get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-links-preview.get.ts",
+      "source": "server/api/v2/links/preview.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-media-[id].delete.ts",
+      "source": "server/api/v2/media/[id].delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-media-[id].patch.ts",
+      "source": "server/api/v2/media/[id].patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-media-[id]-content.get.ts",
+      "source": "server/api/v2/media/[id]/content.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-media-[id]-content.head.ts",
+      "source": "server/api/v2/media/[id]/content.head.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-media-index.post.ts",
+      "source": "server/api/v2/media/index.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-media-private.post.ts",
+      "source": "server/api/v2/media/private.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-moderation-ai-operations.get.ts",
+      "source": "server/api/v2/moderation/ai/operations.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-moderation-appeals-[appeal_id].patch.ts",
+      "source": "server/api/v2/moderation/appeals/[appeal_id].patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-moderation-appeals-index.get.ts",
+      "source": "server/api/v2/moderation/appeals/index.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-moderation-content-[post_id]-actions.post.ts",
+      "source": "server/api/v2/moderation/content/[post_id]/actions.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-moderation-content-bulk-actions.post.ts",
+      "source": "server/api/v2/moderation/content/bulk-actions.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-moderation-content-index.get.ts",
+      "source": "server/api/v2/moderation/content/index.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-moderation-reports-[report_id].patch.ts",
+      "source": "server/api/v2/moderation/reports/[report_id].patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-moderation-reports-index.get.ts",
+      "source": "server/api/v2/moderation/reports/index.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-moderation-settings-index.get.ts",
+      "source": "server/api/v2/moderation/settings/index.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-moderation-settings-index.patch.ts",
+      "source": "server/api/v2/moderation/settings/index.patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-moderation-stats.get.ts",
+      "source": "server/api/v2/moderation/stats.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-moderation-users-[user_id]-actions.post.ts",
+      "source": "server/api/v2/moderation/users/[user_id]/actions.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-moderation-users-index.get.ts",
+      "source": "server/api/v2/moderation/users/index.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-notifications-[id].delete.ts",
+      "source": "server/api/v2/notifications/[id].delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-notifications-[id]-read-status.put.ts",
+      "source": "server/api/v2/notifications/[id]/read-status.put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-notifications-[id]-restore-status.put.ts",
+      "source": "server/api/v2/notifications/[id]/restore-status.put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-notifications-index.get.ts",
+      "source": "server/api/v2/notifications/index.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-notifications-read-status.put.ts",
+      "source": "server/api/v2/notifications/read-status.put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-posts-[id].delete.ts",
+      "source": "server/api/v2/posts/[id].delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-posts-[id].get.ts",
+      "source": "server/api/v2/posts/[id].get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-posts-[id].patch.ts",
+      "source": "server/api/v2/posts/[id].patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-posts-[id].put.ts",
+      "source": "server/api/v2/posts/[id].put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-posts-[id]-analytics.get.ts",
+      "source": "server/api/v2/posts/[id]/analytics.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-posts-[id]-bookmarks.delete.ts",
+      "source": "server/api/v2/posts/[id]/bookmarks.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-posts-[id]-bookmarks.post.ts",
+      "source": "server/api/v2/posts/[id]/bookmarks.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-posts-[id]-comments.get.ts",
+      "source": "server/api/v2/posts/[id]/comments.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-posts-[id]-comments.post.ts",
+      "source": "server/api/v2/posts/[id]/comments.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-posts-[id]-likes.delete.ts",
+      "source": "server/api/v2/posts/[id]/likes.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-posts-[id]-likes.get.ts",
+      "source": "server/api/v2/posts/[id]/likes.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-posts-[id]-likes.post.ts",
+      "source": "server/api/v2/posts/[id]/likes.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-posts-[id]-poll.get.ts",
+      "source": "server/api/v2/posts/[id]/poll.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-posts-[id]-poll-vote.post.ts",
+      "source": "server/api/v2/posts/[id]/poll/vote.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-posts-[id]-replies.get.ts",
+      "source": "server/api/v2/posts/[id]/replies.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-posts-[id]-retweets.get.ts",
+      "source": "server/api/v2/posts/[id]/retweets.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-posts-[id]-retweets.post.ts",
+      "source": "server/api/v2/posts/[id]/retweets.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-posts-index.get.ts",
+      "source": "server/api/v2/posts/index.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-posts-index.post.ts",
+      "source": "server/api/v2/posts/index.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-posts-trending.get.ts",
+      "source": "server/api/v2/posts/trending.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-recommendations-feedback.post.ts",
+      "source": "server/api/v2/recommendations/feedback.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-reports-index.post.ts",
+      "source": "server/api/v2/reports/index.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-tags-[name]-analytics.get.ts",
+      "source": "server/api/v2/tags/[name]/analytics.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-tags-[name]-posts.get.ts",
+      "source": "server/api/v2/tags/[name]/posts.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-tags-index.get.ts",
+      "source": "server/api/v2/tags/index.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-tags-trending.get.ts",
+      "source": "server/api/v2/tags/trending.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-[id].get.ts",
+      "source": "server/api/v2/users/[id].get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-[id]-analytics.get.ts",
+      "source": "server/api/v2/users/[id]/analytics.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-[id]-analytics-daily.get.ts",
+      "source": "server/api/v2/users/[id]/analytics/daily.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-[id]-followers.delete.ts",
+      "source": "server/api/v2/users/[id]/followers.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-[id]-followers.get.ts",
+      "source": "server/api/v2/users/[id]/followers.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-[id]-followers.post.ts",
+      "source": "server/api/v2/users/[id]/followers.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-[id]-following.get.ts",
+      "source": "server/api/v2/users/[id]/following.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-[id]-mutual-following.get.ts",
+      "source": "server/api/v2/users/[id]/mutual-following.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-[id]-pinned-post.get.ts",
+      "source": "server/api/v2/users/[id]/pinned-post.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-[id]-posts.get.ts",
+      "source": "server/api/v2/users/[id]/posts.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-index.get.ts",
+      "source": "server/api/v2/users/index.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me.delete.ts",
+      "source": "server/api/v2/users/me.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me.get.ts",
+      "source": "server/api/v2/users/me.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me.patch.ts",
+      "source": "server/api/v2/users/me.patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-account-statements-[id].patch.ts",
+      "source": "server/api/v2/users/me/account-statements/[id].patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-account-statements-[id]-appeals.post.ts",
+      "source": "server/api/v2/users/me/account-statements/[id]/appeals.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-account-statements-index.get.ts",
+      "source": "server/api/v2/users/me/account-statements/index.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-ai-provider-index.delete.ts",
+      "source": "server/api/v2/users/me/ai-provider/index.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-ai-provider-index.get.ts",
+      "source": "server/api/v2/users/me/ai-provider/index.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-ai-provider-index.put.ts",
+      "source": "server/api/v2/users/me/ai-provider/index.put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-ai-provider-test.post.ts",
+      "source": "server/api/v2/users/me/ai-provider/test.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-avatar.put.ts",
+      "source": "server/api/v2/users/me/avatar.put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-blocks.get.ts",
+      "source": "server/api/v2/users/me/blocks.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-blocks-[target_id].delete.ts",
+      "source": "server/api/v2/users/me/blocks/[target_id].delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-blocks-[target_id].post.ts",
+      "source": "server/api/v2/users/me/blocks/[target_id].post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-bookmarks.get.ts",
+      "source": "server/api/v2/users/me/bookmarks.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-drafts-[id].delete.ts",
+      "source": "server/api/v2/users/me/drafts/[id].delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-drafts-[id].put.ts",
+      "source": "server/api/v2/users/me/drafts/[id].put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-drafts-[id]-publish.post.ts",
+      "source": "server/api/v2/users/me/drafts/[id]/publish.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-drafts-[id]-schedule.delete.ts",
+      "source": "server/api/v2/users/me/drafts/[id]/schedule.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-drafts-[id]-schedule.put.ts",
+      "source": "server/api/v2/users/me/drafts/[id]/schedule.put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-drafts-index.get.ts",
+      "source": "server/api/v2/users/me/drafts/index.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-drafts-index.post.ts",
+      "source": "server/api/v2/users/me/drafts/index.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-email.patch.ts",
+      "source": "server/api/v2/users/me/email.patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-export.get.ts",
+      "source": "server/api/v2/users/me/export.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-group-invites.get.ts",
+      "source": "server/api/v2/users/me/group-invites.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-groups.get.ts",
+      "source": "server/api/v2/users/me/groups.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-likes.get.ts",
+      "source": "server/api/v2/users/me/likes.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-mutes.get.ts",
+      "source": "server/api/v2/users/me/mutes.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-mutes-[target_id].delete.ts",
+      "source": "server/api/v2/users/me/mutes/[target_id].delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-mutes-[target_id].post.ts",
+      "source": "server/api/v2/users/me/mutes/[target_id].post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-oauth-github.delete.ts",
+      "source": "server/api/v2/users/me/oauth/github.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-oauth-github.get.ts",
+      "source": "server/api/v2/users/me/oauth/github.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-oauth-github-flows.post.ts",
+      "source": "server/api/v2/users/me/oauth/github/flows.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-oauth-github-flows-[flow_id]-complete.post.ts",
+      "source": "server/api/v2/users/me/oauth/github/flows/[flow_id]/complete.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-passkeys.get.ts",
+      "source": "server/api/v2/users/me/passkeys.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-passkeys-[credential_id].delete.ts",
+      "source": "server/api/v2/users/me/passkeys/[credential_id].delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-pinned-post.delete.ts",
+      "source": "server/api/v2/users/me/pinned-post.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-pinned-post.put.ts",
+      "source": "server/api/v2/users/me/pinned-post.put.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-posts.get.ts",
+      "source": "server/api/v2/users/me/posts.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-settings.get.ts",
+      "source": "server/api/v2/users/me/settings.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-settings.patch.ts",
+      "source": "server/api/v2/users/me/settings.patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-two-factor.delete.ts",
+      "source": "server/api/v2/users/me/two-factor.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-two-factor-confirm.post.ts",
+      "source": "server/api/v2/users/me/two-factor/confirm.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-two-factor-setup.post.ts",
+      "source": "server/api/v2/users/me/two-factor/setup.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-me-usage.get.ts",
+      "source": "server/api/v2/users/me/usage.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-api-v2-users-recommendations.get.ts",
+      "source": "server/api/v2/users/recommendations.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
     },
     {
       "id": "SOURCE-server-database-post-revision-markdown.d.mts",
@@ -21003,6 +22573,13 @@
     {
       "id": "SOURCE-server-database-schema.mjs",
       "source": "server/database/schema.mjs",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-ai-post-summary-summarize.post.ts",
+      "source": "server/handlers/ai-post-summary/summarize.post.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
@@ -21302,6 +22879,13 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-middleware-01-v2-admission.ts",
+      "source": "server/middleware/01-v2-admission.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-middleware-auth.ts",
       "source": "server/middleware/auth.ts",
       "disposition": "unreviewed",
@@ -21376,8 +22960,22 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-routes-metrics.get.ts",
+      "source": "server/routes/metrics.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-routes-storage-[...segments].get.ts",
       "source": "server/routes/storage/[...segments].get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-routes-storage-[...segments].head.ts",
+      "source": "server/routes/storage/[...segments].head.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
@@ -21392,6 +22990,13 @@
       "reason": "Retired public upload URL with a shared 410 response."
     },
     {
+      "id": "SOURCE-server-routes-upload-[...segments].head.ts",
+      "source": "server/routes/upload/[...segments].head.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-routes-uploads-[...segments].get.ts",
       "source": "server/routes/uploads/[...segments].get.ts",
       "disposition": "alias",
@@ -21399,6 +23004,279 @@
         "STORAGE-LOCAL-FILES"
       ],
       "reason": "Retired public upload URL with a shared 410 response."
+    },
+    {
+      "id": "SOURCE-server-routes-uploads-[...segments].head.ts",
+      "source": "server/routes/uploads/[...segments].head.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-availability.ts",
+      "source": "server/services/ai/availability.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-conversation-access.ts",
+      "source": "server/services/ai/conversation-access.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-conversation-http.ts",
+      "source": "server/services/ai/conversation-http.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-conversation-store.ts",
+      "source": "server/services/ai/conversation-store.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-group-draft-record.ts",
+      "source": "server/services/ai/group-draft-record.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-group-draft.ts",
+      "source": "server/services/ai/group-draft.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-group-evidence.ts",
+      "source": "server/services/ai/group-evidence.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-inference-transport.ts",
+      "source": "server/services/ai/inference-transport.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-knowledge-citations.ts",
+      "source": "server/services/ai/knowledge-citations.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-knowledge-context.ts",
+      "source": "server/services/ai/knowledge-context.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-knowledge-conversation-service.ts",
+      "source": "server/services/ai/knowledge-conversation-service.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-knowledge-history.ts",
+      "source": "server/services/ai/knowledge-history.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-knowledge-index.ts",
+      "source": "server/services/ai/knowledge-index.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-knowledge-scope.ts",
+      "source": "server/services/ai/knowledge-scope.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-knowledge-search-body.ts",
+      "source": "server/services/ai/knowledge-search-body.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-knowledge-service.ts",
+      "source": "server/services/ai/knowledge-service.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-knowledge-source.ts",
+      "source": "server/services/ai/knowledge-source.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-knowledge-turn.ts",
+      "source": "server/services/ai/knowledge-turn.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-model-configuration.ts",
+      "source": "server/services/ai/model-configuration.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-model-source.ts",
+      "source": "server/services/ai/model-source.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-moderation-advice-record.ts",
+      "source": "server/services/ai/moderation-advice-record.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-moderation-advice.ts",
+      "source": "server/services/ai/moderation-advice.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-moderation-feedback.ts",
+      "source": "server/services/ai/moderation-feedback.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-operations.ts",
+      "source": "server/services/ai/operations.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-post-summary-binding.ts",
+      "source": "server/services/ai/post-summary-binding.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-post-summary-evidence.ts",
+      "source": "server/services/ai/post-summary-evidence.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-post-summary.ts",
+      "source": "server/services/ai/post-summary.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-private-http.ts",
+      "source": "server/services/ai/private-http.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-public-terms-authority.ts",
+      "source": "server/services/ai/public-terms-authority.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-public-terms-publication.ts",
+      "source": "server/services/ai/public-terms-publication.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-public-terms-source.ts",
+      "source": "server/services/ai/public-terms-source.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-run-audit.ts",
+      "source": "server/services/ai/run-audit.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-sentiment-flow.ts",
+      "source": "server/services/ai/sentiment-flow.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-skill-config-publication.ts",
+      "source": "server/services/ai/skill-config-publication.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-skill-config-store.ts",
+      "source": "server/services/ai/skill-config-store.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-skill-conversation.ts",
+      "source": "server/services/ai/skill-conversation.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-skill-selection.ts",
+      "source": "server/services/ai/skill-selection.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-stream-response.ts",
+      "source": "server/services/ai/stream-response.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
     },
     {
       "id": "SOURCE-server-services-ai-translation-binding.ts",
@@ -21431,6 +23309,55 @@
     {
       "id": "SOURCE-server-services-ai-translation.ts",
       "source": "server/services/ai/translation.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-user-provider-crypto.ts",
+      "source": "server/services/ai/user-provider-crypto.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-user-provider.ts",
+      "source": "server/services/ai/user-provider.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-vision-image-record.ts",
+      "source": "server/services/ai/vision-image-record.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-vision-images.ts",
+      "source": "server/services/ai/vision-images.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-vision-media.ts",
+      "source": "server/services/ai/vision-media.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-writing-service.ts",
+      "source": "server/services/ai/writing-service.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-writing-turn.ts",
+      "source": "server/services/ai/writing-turn.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
@@ -21480,6 +23407,20 @@
     {
       "id": "SOURCE-server-services-b32-og-etag.ts",
       "source": "server/services/b32/og-etag.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-account-resources.ts",
+      "source": "server/services/v2/account-resources.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-account-statements.ts",
+      "source": "server/services/v2/account-statements.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
@@ -21592,6 +23533,13 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-services-v2-chat-message-search.ts",
+      "source": "server/services/v2/chat-message-search.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-services-v2-chat-thread-read.ts",
       "source": "server/services/v2/chat-thread-read.ts",
       "disposition": "unreviewed",
@@ -21615,6 +23563,41 @@
     {
       "id": "SOURCE-server-services-v2-chat.ts",
       "source": "server/services/v2/chat.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-content-analytics.ts",
+      "source": "server/services/v2/content-analytics.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-direct-media-links.ts",
+      "source": "server/services/v2/direct-media-links.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-direct-message-extras.ts",
+      "source": "server/services/v2/direct-message-extras.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-github-oauth-provider.ts",
+      "source": "server/services/v2/github-oauth-provider.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-github-oauth.ts",
+      "source": "server/services/v2/github-oauth.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
@@ -21669,6 +23652,13 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-services-v2-link-preview.ts",
+      "source": "server/services/v2/link-preview.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-services-v2-media-delete-outbox.ts",
       "source": "server/services/v2/media-delete-outbox.ts",
       "disposition": "unreviewed",
@@ -21678,6 +23668,62 @@
     {
       "id": "SOURCE-server-services-v2-media.ts",
       "source": "server/services/v2/media.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-moderation-appeals.ts",
+      "source": "server/services/v2/moderation-appeals.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-moderation-ban-expiry.ts",
+      "source": "server/services/v2/moderation-ban-expiry.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-moderation-dashboard.ts",
+      "source": "server/services/v2/moderation-dashboard.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-moderation-post-actions.ts",
+      "source": "server/services/v2/moderation-post-actions.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-moderation-publish-policy.ts",
+      "source": "server/services/v2/moderation-publish-policy.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-moderation-reports.ts",
+      "source": "server/services/v2/moderation-reports.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-moderation-user-actions.ts",
+      "source": "server/services/v2/moderation-user-actions.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-moderation-user-queue.ts",
+      "source": "server/services/v2/moderation-user-queue.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
@@ -21718,8 +23764,57 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-services-v2-passkey-auth.ts",
+      "source": "server/services/v2/passkey-auth.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-passkey-webauthn.ts",
+      "source": "server/services/v2/passkey-webauthn.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-post-drafts.ts",
+      "source": "server/services/v2/post-drafts.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-services-v2-post-interaction-access.ts",
       "source": "server/services/v2/post-interaction-access.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-post-likers.ts",
+      "source": "server/services/v2/post-likers.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-post-markdown.ts",
+      "source": "server/services/v2/post-markdown.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-post-poll-http.ts",
+      "source": "server/services/v2/post-poll-http.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-post-polls.ts",
+      "source": "server/services/v2/post-polls.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
@@ -21753,6 +23848,34 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-services-v2-private-media-binding.ts",
+      "source": "server/services/v2/private-media-binding.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-private-media.ts",
+      "source": "server/services/v2/private-media.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-profile-pinned-post.ts",
+      "source": "server/services/v2/profile-pinned-post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-recommendation-feedback.ts",
+      "source": "server/services/v2/recommendation-feedback.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-services-v2-unread-cache.ts",
       "source": "server/services/v2/unread-cache.ts",
       "disposition": "unreviewed",
@@ -21781,8 +23904,36 @@
       "reason": "B1.2 reads viewer eligibility and six counts in one Oracle statement and compares invite expiry at database wall-clock precision. Oracle and cross-backend acceptance are pending."
     },
     {
+      "id": "SOURCE-server-services-v2-user-avatar.ts",
+      "source": "server/services/v2/user-avatar.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-user-visibility.ts",
+      "source": "server/services/v2/user-visibility.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-services-v2-users.ts",
       "source": "server/services/v2/users.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-webrtc-calls.ts",
+      "source": "server/services/v2/webrtc-calls.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-webrtc-socket.ts",
+      "source": "server/services/v2/webrtc-socket.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
@@ -21828,6 +23979,13 @@
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": "Draft public JPEG derivatives and BlurHash for B1.3. Image output, failure recovery and physical cleanup await acceptance."
+    },
+    {
+      "id": "SOURCE-server-storage-media-probe.ts",
+      "source": "server/storage/media-probe.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
     },
     {
       "id": "SOURCE-server-storage-multipart-inventory.ts",
@@ -21879,6 +24037,13 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-storage-providers-s3-request.ts",
+      "source": "server/storage/providers/s3-request.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-storage-providers-s3.ts",
       "source": "server/storage/providers/s3.ts",
       "disposition": "unreviewed",
@@ -21914,8 +24079,22 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-utils-ai-model-quota.ts",
+      "source": "server/utils/ai-model-quota.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-utils-api-cache.ts",
       "source": "server/utils/api-cache.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-utils-auth-entry-errors.ts",
+      "source": "server/utils/auth-entry-errors.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
@@ -22006,8 +24185,43 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-utils-bounded-body.ts",
+      "source": "server/utils/bounded-body.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-utils-bounded-json.ts",
+      "source": "server/utils/bounded-json.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-utils-cache-mode.ts",
+      "source": "server/utils/cache-mode.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-utils-cache-tags.ts",
+      "source": "server/utils/cache-tags.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-utils-chat-discovery-routes.ts",
       "source": "server/utils/chat-discovery-routes.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-utils-chat-realtime-details.ts",
+      "source": "server/utils/chat-realtime-details.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
@@ -22057,6 +24271,13 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-utils-login-region.ts",
+      "source": "server/utils/login-region.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-utils-media-session.ts",
       "source": "server/utils/media-session.ts",
       "disposition": "unreviewed",
@@ -22071,6 +24292,13 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-utils-observability.ts",
+      "source": "server/utils/observability.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-utils-oracle-query-cache.ts",
       "source": "server/utils/oracle-query-cache.ts",
       "disposition": "unreviewed",
@@ -22080,6 +24308,20 @@
     {
       "id": "SOURCE-server-utils-oracle.ts",
       "source": "server/utils/oracle.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-utils-otp-attempt-limit.ts",
+      "source": "server/utils/otp-attempt-limit.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-utils-otp-send-limit.ts",
+      "source": "server/utils/otp-send-limit.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
@@ -22112,6 +24354,20 @@
     {
       "id": "SOURCE-server-utils-redis.ts",
       "source": "server/utils/redis.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-utils-router-id.ts",
+      "source": "server/utils/router-id.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-utils-sentiment-retirement.ts",
+      "source": "server/utils/sentiment-retirement.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
@@ -22168,6 +24424,13 @@
     {
       "id": "SOURCE-server-utils-v2.ts",
       "source": "server/utils/v2.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-utils-webrtc-signaling.ts",
+      "source": "server/utils/webrtc-signaling.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
