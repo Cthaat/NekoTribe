@@ -457,7 +457,7 @@
     ],
     "openapi": {
       "path": "doc/v2.openapi.json",
-      "sha256": "547f05c11a14f0a4bdce4985f20672a84e591db469ac44b3da21a98faabb37ac"
+      "sha256": "0718ee71ac52f3635318acd6b97266c016a0f6275c84a70224ec8f804c0c4824"
     },
     "sources": [
       {
@@ -1378,7 +1378,7 @@
       },
       {
         "path": "server/database/schema-definition.mjs",
-        "sha256": "6529488bbe9daf2cd25219680c3192ac6dc0a61c8decb0db25e9811af38c5d02"
+        "sha256": "bb9b692653c284e9d2a22e7765d5e39419cb6ccde54e2695bda5fb76c7cdc68a"
       },
       {
         "path": "server/database/schema.d.mts",
@@ -2382,7 +2382,7 @@
       },
       {
         "path": "server/utils/realtime-subscription.ts",
-        "sha256": "dff95e63b1866b27b4520d17b68c1ecc6d294c73e881065a1d6143eb5396ff1a"
+        "sha256": "445c100d958bab9925ed34de8d37b3a85be188a376c64635f725f73c5b528fe7"
       },
       {
         "path": "server/utils/redis-config.ts",
@@ -17320,7 +17320,7 @@
     {
       "id": "NOTIFICATION-EVENT-PUBLISH",
       "title": "通知实时事件发布",
-      "revision": 2,
+      "revision": 3,
       "review": "reviewed",
       "definition": "specifications/requirements/notification-events.md",
       "sourceFiles": [
@@ -17338,9 +17338,10 @@
       "implementations": {
         "nuxt": {
           "state": "in-progress",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
-            "Verify post-commit notification event delivery, user isolation and both client refresh paths with real Oracle and Redis."
+            "Verify post-commit notification event delivery, user isolation and both client refresh paths with real Oracle and Redis.",
+            "Publish the owner-only unread summary hint after actual commits."
           ],
           "sourceFiles": [
             "server/services/v2/notifications.ts",
@@ -17351,9 +17352,10 @@
         },
         "rust": {
           "state": "in-progress",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
-            "Verify post-commit notification event delivery, user isolation and both client refresh paths with real Oracle and Redis."
+            "Verify post-commit notification event delivery, user isolation and both client refresh paths with real Oracle and Redis.",
+            "Publish the owner-only unread summary hint after actual commits."
           ],
           "sourceFiles": [
             "src/notification_events.rs",
@@ -17366,9 +17368,10 @@
         },
         "go": {
           "state": "in-progress",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
-            "Verify post-commit notification event delivery, user isolation and both client refresh paths with real Oracle and Redis."
+            "Verify post-commit notification event delivery, user isolation and both client refresh paths with real Oracle and Redis.",
+            "Publish the owner-only unread summary hint after actual commits."
           ],
           "sourceFiles": [
             "internal/server/notification_events.go",
@@ -17390,9 +17393,10 @@
       "clients": {
         "nuxtWeb": {
           "state": "in-progress",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
-            "Verify create, read, delete, restore and recovery refreshes after account and endpoint changes with each backend."
+            "Verify create, read, delete, restore and recovery refreshes after account and endpoint changes with each backend.",
+            "Reconcile unread counts over HTTP after hints and missed delivery."
           ],
           "sourceFiles": [
             "app/composables/useNotificationMailbox.ts",
@@ -17405,10 +17409,11 @@
           "evidence": []
         },
         "flutter": {
-          "state": "implemented",
-          "targetRevision": 2,
+          "state": "in-progress",
+          "targetRevision": 3,
           "tasks": [
-            "Verify create, read, delete, restore and recovery refreshes after account and endpoint changes with each backend."
+            "Verify create, read, delete, restore and recovery refreshes after account and endpoint changes with each backend.",
+            "Reconcile unread counts over HTTP after hints and missed delivery."
           ],
           "sourceFiles": [
             "lib/shared/routing/app_shell.dart",
@@ -17423,12 +17428,15 @@
           ],
           "evidence": []
         }
-      }
+      },
+      "sharedDependencies": [
+        "specifications/scenarios/unread-summary.json"
+      ]
     },
     {
       "id": "NOTIFICATION-WEBSOCKET",
       "title": "通知、在线状态与订阅降级 WebSocket",
-      "revision": 12,
+      "revision": 13,
       "review": "reviewed",
       "definition": "specifications/requirements/notification-websocket.md",
       "sourceFiles": [
@@ -17454,11 +17462,12 @@
       "implementations": {
         "nuxt": {
           "state": "in-progress",
-          "targetRevision": 12,
+          "targetRevision": 13,
           "tasks": [
             "Validate notification delivery, origin, heartbeat, Redis failure and session revocation with real isolated services; implement subscription cleanup and reconnect behavior.",
             "Maintain canonical presence/privacy/event vectors and best-effort publication; verify real driver/Redis/WS and client combinations before acceptance.",
-            "Maintain connection-owned transport and bounded authenticated queues covered by tests/realtime-route-lifecycle.test.mjs, tests/notification-ws-route.test.mjs and tests/notification-session-delivery.test.mjs. Validate real Oracle/Redis and proxy behavior before acceptance."
+            "Maintain connection-owned transport and bounded authenticated queues covered by tests/realtime-route-lifecycle.test.mjs, tests/notification-ws-route.test.mjs and tests/notification-session-delivery.test.mjs. Validate real Oracle/Redis and proxy behavior before acceptance.",
+            "Validate the unread-summary broker frame, target and live session before delivery."
           ],
           "sourceFiles": [
             "server/routes/_ws.ts",
@@ -17473,12 +17482,13 @@
         },
         "rust": {
           "state": "in-progress",
-          "targetRevision": 12,
+          "targetRevision": 13,
           "tasks": [
             "Validate Redis credentials, ACL, TLS, session revocation, shutdown, slow consumers and cross-client isolation on real isolated services.",
             "Maintain native channel authorization, room subscription and user-scoped direct-message reception. Implement native chat and direct-message HTTP operations and publish after commit.",
             "Maintain canonical presence/privacy/event vectors and best-effort publication; verify real driver/Redis/WS and client combinations before acceptance.",
-            "Maintain the isolated-tested instance-local presence hub, canonical identity/echo filtering and explicit remote status; verify real Redis disconnect/recovery, lifecycle and both clients before acceptance."
+            "Maintain the isolated-tested instance-local presence hub, canonical identity/echo filtering and explicit remote status; verify real Redis disconnect/recovery, lifecycle and both clients before acceptance.",
+            "Validate the unread-summary broker frame, target and live session before delivery."
           ],
           "sourceFiles": [
             "src/notification_websocket.rs",
@@ -17497,12 +17507,13 @@
         },
         "go": {
           "state": "in-progress",
-          "targetRevision": 12,
+          "targetRevision": 13,
           "tasks": [
             "Validate Redis credentials, ACL, TLS, session revocation, shutdown, slow consumers and cross-client isolation on real isolated services.",
             "Maintain native channel authorization, room subscription and user-scoped direct-message delivery. Implement native chat and direct-message HTTP operations and publish after commit.",
             "Maintain canonical presence/privacy/event vectors and best-effort publication; verify real driver/Redis/WS and client combinations before acceptance.",
-            "Maintain the isolated-tested instance-local presence hub, canonical identity/echo filtering and explicit remote status; verify real Redis disconnect/recovery, lifecycle and both clients before acceptance."
+            "Maintain the isolated-tested instance-local presence hub, canonical identity/echo filtering and explicit remote status; verify real Redis disconnect/recovery, lifecycle and both clients before acceptance.",
+            "Validate the unread-summary broker frame, target and live session before delivery."
           ],
           "sourceFiles": [
             "internal/server/notification_ws.go",
@@ -17527,16 +17538,18 @@
         "specifications/requirements/user-settings-presence.md",
         "specifications/scenarios/user-settings-presence.json",
         "specifications/requirements/local-presence.md",
-        "specifications/requirements/direct-realtime-access.json"
+        "specifications/requirements/direct-realtime-access.json",
+        "specifications/scenarios/unread-summary.json"
       ],
       "clients": {
         "nuxtWeb": {
           "state": "in-progress",
-          "targetRevision": 12,
+          "targetRevision": 13,
           "tasks": [
             "Maintain strict realtime_status decoding and app-local socket ownership with session/endpoint invalidation and reconnect recovery.",
             "Verify localized outage feedback and mailbox recovery in a real browser against all backends.",
-            "Validate chat page channel joins, recovery reads and owner changes using the shared socket in a real browser."
+            "Validate chat page channel joins, recovery reads and owner changes using the shared socket in a real browser.",
+            "Discard hints and HTTP completions from obsolete sessions and connections."
           ],
           "sourceFiles": [
             "app/composables/useRealtimeSocket.ts",
@@ -17554,11 +17567,12 @@
         },
         "flutter": {
           "state": "in-progress",
-          "targetRevision": 12,
+          "targetRevision": 13,
           "tasks": [
             "Maintain handshake readiness, strict realtime_status decoding, and session/endpoint ownership.",
             "Verify localized notification status and recovery reads on Flutter Web and devices against all backends.",
-            "Validate channel and direct-message route rebinding with real endpoints and device lifecycle."
+            "Validate channel and direct-message route rebinding with real endpoints and device lifecycle.",
+            "Discard hints and HTTP completions from obsolete sessions and connections."
           ],
           "sourceFiles": [
             "lib/features/realtime/data/realtime_service.dart",
@@ -21096,6 +21110,178 @@
           "testFiles": []
         }
       }
+    },
+    {
+      "id": "UNREAD-SUMMARY",
+      "title": "B1.2 authenticated unread and pending summary",
+      "revision": 3,
+      "review": "reviewed",
+      "definition": "specifications/requirements/unread-summary.md",
+      "sourceFiles": [],
+      "operations": [
+        "GET /api/v2/sync/unread-summary"
+      ],
+      "scenarios": [
+        {
+          "id": "UNREAD-SUMMARY-V2",
+          "file": "specifications/scenarios/unread-summary.json"
+        }
+      ],
+      "implementations": {
+        "nuxt": {
+          "state": "not-started",
+          "targetRevision": 3,
+          "tasks": [
+            "Provide the authorized snapshot and post-commit user invalidation defined by the shared vectors."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        },
+        "go": {
+          "state": "not-started",
+          "targetRevision": 3,
+          "tasks": [
+            "Provide the authorized snapshot and post-commit user invalidation defined by the shared vectors."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        },
+        "rust": {
+          "state": "not-started",
+          "targetRevision": 3,
+          "tasks": [
+            "Provide the authorized snapshot and post-commit user invalidation defined by the shared vectors."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        }
+      },
+      "sharedDependencies": [
+        "specifications/requirements/unread-summary.md",
+        "specifications/scenarios/unread-summary.json",
+        "specifications/requirements/notification-events.md",
+        "specifications/requirements/notification-websocket.md",
+        "specifications/scenarios/notification-websocket.json"
+      ],
+      "clientScope": {
+        "state": "required",
+        "reason": "Web and Flutter reconcile personal badges on identity changes, invalidation and reconnect."
+      },
+      "clients": {
+        "nuxtWeb": {
+          "state": "not-started",
+          "targetRevision": 3,
+          "tasks": [
+            "Replace all counts on HTTP reconciliation and discard responses from obsolete identities and backends."
+          ],
+          "sourceFiles": [],
+          "evidence": [],
+          "testFiles": []
+        },
+        "flutter": {
+          "state": "not-started",
+          "targetRevision": 3,
+          "tasks": [
+            "Replace all counts on HTTP reconciliation and discard responses from obsolete identities and backends."
+          ],
+          "sourceFiles": [],
+          "evidence": [],
+          "testFiles": []
+        }
+      }
+    },
+    {
+      "id": "MEDIA-MULTIPART",
+      "title": "B1.3 authenticated multipart media and public preview variants",
+      "revision": 3,
+      "review": "reviewed",
+      "definition": "specifications/requirements/media-multipart.md",
+      "sourceFiles": [
+        "server/database/schema-definition.mjs"
+      ],
+      "operations": [
+        "POST /api/v2/media/uploads/init",
+        "POST /api/v2/media/uploads/{upload_id}/complete"
+      ],
+      "scenarios": [
+        {
+          "id": "MEDIA-MULTIPART-V1",
+          "file": "specifications/scenarios/media-multipart.json"
+        }
+      ],
+      "implementations": {
+        "nuxt": {
+          "state": "not-started",
+          "targetRevision": 3,
+          "tasks": [
+            "Implement safe public previews and legacy reads.",
+            "Implement local plans and SigV4 UploadPart URLs.",
+            "Verify quarantined bytes; fence completion, compensated cleanup and replay.",
+            "Persist ordinary upload deletion intents and safely replay only proven objects on the same storage binding."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        },
+        "go": {
+          "state": "not-started",
+          "targetRevision": 3,
+          "tasks": [
+            "Implement safe public previews and legacy reads.",
+            "Implement local plans and SigV4 UploadPart URLs.",
+            "Verify quarantined bytes; fence completion, compensated cleanup and replay.",
+            "Persist ordinary upload deletion intents and safely replay only proven objects on the same storage binding."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        },
+        "rust": {
+          "state": "not-started",
+          "targetRevision": 3,
+          "tasks": [
+            "Implement safe public previews and legacy reads.",
+            "Implement local plans and SigV4 UploadPart URLs.",
+            "Verify quarantined bytes; fence completion, compensated cleanup and replay.",
+            "Persist ordinary upload deletion intents and safely replay only proven objects on the same storage binding."
+          ],
+          "sourceFiles": [],
+          "evidence": []
+        }
+      },
+      "sharedDependencies": [
+        "specifications/requirements/media-multipart.md",
+        "specifications/scenarios/media-multipart.json",
+        "specifications/requirements/media-multipart-schema-catalog.json",
+        "specifications/requirements/media-upload.md",
+        "specifications/scenarios/media-container-samples.json",
+        "specifications/scenarios/media-content-signatures.json",
+        "specifications/scenarios/media-type-selection.json"
+      ],
+      "clientScope": {
+        "state": "required",
+        "reason": "Web and Flutter select upload mode, preserve scope, collect opaque ETags and render optional previews."
+      },
+      "clients": {
+        "nuxtWeb": {
+          "state": "not-started",
+          "targetRevision": 3,
+          "tasks": [
+            "Preserve scope and authenticated reads on local fallback; upload exact part bytes and handle completion replay and optional previews."
+          ],
+          "sourceFiles": [],
+          "evidence": [],
+          "testFiles": []
+        },
+        "flutter": {
+          "state": "not-started",
+          "targetRevision": 3,
+          "tasks": [
+            "Preserve scope and authenticated reads on local fallback; upload exact part bytes and handle completion replay and optional previews."
+          ],
+          "sourceFiles": [],
+          "evidence": [],
+          "testFiles": []
+        }
+      }
     }
   ],
   "sourceAudits": [
@@ -22709,9 +22895,10 @@
       "source": "server/database/schema-definition.mjs",
       "disposition": "feature",
       "featureIds": [
-        "GLOBAL-SEARCH"
+        "GLOBAL-SEARCH",
+        "MEDIA-MULTIPART"
       ],
-      "reason": "Includes B1.1 explicit history schema and index readiness checks."
+      "reason": "Includes B1.1 explicit history schema and index readiness checks. B1.3 appends nullable preview columns, owner-bound multipart sessions and an expiry index."
     },
     {
       "id": "SOURCE-server-database-schema.d.mts",
@@ -24970,7 +25157,7 @@
     {
       "source": {
         "path": "specifications/requirements/two-factor-schema-catalog.json",
-        "sha256": "bced3089699943a7bc4831393f27c84d873abbd0096f9b3f40e4aa4a4646903a"
+        "sha256": "9ef7e6fa6ce67599d665b7f401d497ab95401954fca6fee27d37e8adcc4ccece"
       },
       "copies": {
         "rust": "contracts/requirements/two-factor-schema-catalog.json",
@@ -25239,7 +25426,7 @@
     {
       "source": {
         "path": "specifications/requirements/media-schema-catalog.json",
-        "sha256": "490e568856acb9f3964d6637d949f66a6c627c20ac03a02085afeb9029fab76d"
+        "sha256": "10865a0c51f8ff33215f944a4596676c0c9d13ae5b1f7465d6178f74047a933d"
       },
       "copies": {
         "rust": "contracts/requirements/media-schema-catalog.json",
@@ -25249,7 +25436,7 @@
     {
       "source": {
         "path": "specifications/requirements/user-settings-schema-catalog.json",
-        "sha256": "56594bffdb538654fdadf678385bb373b8d36d6b7af6b6d6787797d4dcf9cb1a"
+        "sha256": "1d1bc0c52c8d9ddc1629f086e58ec0dfc4d2da51c46f902203c8ad69fb3ce77b"
       },
       "copies": {
         "rust": "contracts/requirements/user-settings-schema-catalog.json",
@@ -25270,7 +25457,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-conversation-schema-catalog.json",
-        "sha256": "9d94e02043f9085b4d13ed09993bc9434b755c70b41d8828c19d86e0b0f8a4d9"
+        "sha256": "0931dde62a322c044644a2e7594398240eab07955f97fd251be99056c6299756"
       },
       "copies": {
         "rust": "contracts/requirements/ai-conversation-schema-catalog.json",
@@ -25321,7 +25508,7 @@
     {
       "source": {
         "path": "specifications/scenarios/media-readiness.json",
-        "sha256": "7a36109bcba248fdd6e29ec0846de463979d48b70156674fdb7ee0fff54e2dad"
+        "sha256": "c706eaea0196fb68d541a83219b3a48a6d1028a95485d487d72169388cdb6a93"
       },
       "copies": {
         "rust": "contracts/scenarios/media-readiness.json",
@@ -25479,7 +25666,7 @@
     {
       "source": {
         "path": "specifications/requirements/notification-events.md",
-        "sha256": "997dece534d987d6f6e04ccd094c2d51550491c246d8299bf3f8d2429668a7bf"
+        "sha256": "9762d604cf7e9e2317ebde358a7122014c1659b2860927432734f1572547c355"
       },
       "copies": {
         "rust": "contracts/requirements/notification-events.md",
@@ -25500,7 +25687,7 @@
     {
       "source": {
         "path": "specifications/requirements/notification-websocket.md",
-        "sha256": "e4932abb7c2982242ee2bcfc12134b0800b8e4dc43a94cc215dfef16990306a6"
+        "sha256": "af27ed352f5386c90b60cb7540bd41850b2ff79eff03d6c351892ba15992138f"
       },
       "copies": {
         "rust": "contracts/requirements/notification-websocket.md",
@@ -25511,7 +25698,7 @@
     {
       "source": {
         "path": "specifications/scenarios/notification-websocket.json",
-        "sha256": "3a76fbc6b54ed29a724487166707f28ab4085425a9e707703f0587d9af5a740e"
+        "sha256": "656c16937a19ea900f44ab9129a7b4cf28b637e625496830f7eae9ba6492f7bf"
       },
       "copies": {
         "rust": "contracts/scenarios/notification-websocket.json",
@@ -25963,7 +26150,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-skill-schema-catalog.json",
-        "sha256": "2e51390d43c23e3451220727853def6c4dde07f0c516834927619163e2ee9894"
+        "sha256": "b2ffdc397b512d5e45675cad3c053892dae6e118866432235f6f17541bc9da5c"
       },
       "copies": {
         "rust": "contracts/requirements/ai-skill-schema-catalog.json",
@@ -28479,7 +28666,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-user-provider-schema-catalog.json",
-        "sha256": "8b00f8c12d5b9243b0f0578f7a7bd187f6b3c3cba47ec26bcbc426daa102a118"
+        "sha256": "ddb6817de9086fb8db3eb2bae8d9facc8f2d966b7b04fe33c89b3913209139e2"
       },
       "copies": {
         "go": "contracts/requirements/ai-user-provider-schema-catalog.json",
@@ -28523,7 +28710,7 @@
     {
       "source": {
         "path": "specifications/requirements/direct-message-extras-schema-catalog.json",
-        "sha256": "93e69447d913f886bad96a095bc5f08b9339ab488b8f86120b51e046800473e4"
+        "sha256": "6bbdc2f9a864fd0fd019f1e33ae7b6cbecadcc6c42cd54fd16b90b3a728c4607"
       },
       "copies": {
         "go": "contracts/requirements/direct-message-extras-schema-catalog.json",
@@ -28677,7 +28864,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-polls-schema-catalog.json",
-        "sha256": "856dd981bdc8b40ead4341190eecdfd6b62de5320b327c115949d4bd700f9427"
+        "sha256": "212ca7bfbbe7a8735ae4a3605aeed9b8ddd02e0099732fe246922dcc506ed8df"
       },
       "copies": {
         "go": "contracts/requirements/post-polls-schema-catalog.json",
@@ -28721,7 +28908,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-drafts-schema-catalog.json",
-        "sha256": "84f4de6882da83f7841ec54b920b85899b4d3d56db609e22a35b3bd5e744709d"
+        "sha256": "f946f56b4f4d520b4ba30aafb80359e64a8ca64a33cdfc067372e6bd3f3df017"
       },
       "copies": {
         "go": "contracts/requirements/post-drafts-schema-catalog.json",
@@ -28765,7 +28952,7 @@
     {
       "source": {
         "path": "specifications/requirements/profile-pinned-post-schema-catalog.json",
-        "sha256": "d14320cce2141e43a5f5b0c9b3a4c56f76d9b9c59f1934a1461a496098366c76"
+        "sha256": "16845758add76668e696b41a470c5ca54c92f65c9eecd99cf0e6c598c2d2a1c5"
       },
       "copies": {
         "go": "contracts/requirements/profile-pinned-post-schema-catalog.json",
@@ -28809,7 +28996,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-markdown-schema-catalog.json",
-        "sha256": "79616c5234529b563303858b9eaacee0d5f70a72e8d3639a663dd1cfbd54aef3"
+        "sha256": "a46272b0781e2b80938d39dd8778633a40befb777bfb85ee9efde46d289ae908"
       },
       "copies": {
         "go": "contracts/requirements/post-markdown-schema-catalog.json",
@@ -28941,7 +29128,7 @@
     {
       "source": {
         "path": "specifications/requirements/passkey-auth-schema-catalog.json",
-        "sha256": "d238b5acd47be46149ad17130e94376b5ae26e90301cd6363b078438de9dc046"
+        "sha256": "6d9bce355b9d9b2e22bef0d6a2dd5abf5669cbec5912bd902d9b918e0be15aa1"
       },
       "copies": {
         "go": "contracts/requirements/passkey-auth-schema-catalog.json",
@@ -28985,7 +29172,7 @@
     {
       "source": {
         "path": "specifications/requirements/github-oauth-schema-catalog.json",
-        "sha256": "72beb29a78ab8962fe7704503ca7f807a9f141e1e227c26488aeb87da656455a"
+        "sha256": "4cbfea5101ee020460f91269d3839f439fc4f35943a65211507080c664961d84"
       },
       "copies": {
         "go": "contracts/requirements/github-oauth-schema-catalog.json",
@@ -29106,12 +29293,67 @@
     {
       "source": {
         "path": "specifications/requirements/global-search-schema-catalog.json",
-        "sha256": "db3a24a97ecc193a4cc05fd18bd63cecc5032ec31f59e5977dc2268da8db684c"
+        "sha256": "baa99a9bc3cf4fcbd1d255187487441a369a6c3b2c84b9cd80a2cf970ab6e84f"
       },
       "copies": {
         "go": "contracts/requirements/global-search-schema-catalog.json",
         "rust": "contracts/requirements/global-search-schema-catalog.json",
         "flutter": "contracts/requirements/global-search-schema-catalog.json"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/unread-summary.md",
+        "sha256": "28a6c6b6b4b3c8dae8b1402df4e284a7fd98a52d4919cc6170af11179a57ae8b"
+      },
+      "copies": {
+        "go": "contracts/requirements/unread-summary.md",
+        "rust": "contracts/requirements/unread-summary.md",
+        "flutter": "contracts/requirements/unread-summary.md"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/scenarios/unread-summary.json",
+        "sha256": "3a1cdfee5f1386d60b0793aebeef2f229ae4fe4061954bb5af5b455f824b8d85"
+      },
+      "copies": {
+        "go": "contracts/scenarios/unread-summary.json",
+        "rust": "contracts/scenarios/unread-summary.json",
+        "flutter": "contracts/scenarios/unread-summary.json"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/media-multipart-schema-catalog.json",
+        "sha256": "1b90dbb99f7e57b4a9c0baad20841750ad73927ea212ea2a1a54c8840868005a"
+      },
+      "copies": {
+        "go": "contracts/requirements/media-multipart-schema-catalog.json",
+        "rust": "contracts/requirements/media-multipart-schema-catalog.json",
+        "flutter": "contracts/requirements/media-multipart-schema-catalog.json"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/media-multipart.md",
+        "sha256": "be4a3224aa1e4934bf4aedddb48c6379e397545ea1d8307b08a22c258881e260"
+      },
+      "copies": {
+        "go": "contracts/requirements/media-multipart.md",
+        "rust": "contracts/requirements/media-multipart.md",
+        "flutter": "contracts/requirements/media-multipart.md"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/scenarios/media-multipart.json",
+        "sha256": "e29cff974023f9d9e34456fb32598419c285a2e72b2462a96a063319f0a5d404"
+      },
+      "copies": {
+        "go": "contracts/scenarios/media-multipart.json",
+        "rust": "contracts/scenarios/media-multipart.json",
+        "flutter": "contracts/scenarios/media-multipart.json"
       }
     }
   ],

@@ -480,6 +480,8 @@ CREATE TABLE n_media_assets (
     width                  NUMBER(6),
     height                 NUMBER(6),
     duration               NUMBER(10),
+    blurhash VARCHAR2(28),
+    medium_storage_key VARCHAR2(500),
     thumbnail_url          VARCHAR2(500),
     alt_text               VARCHAR2(500),
     description            VARCHAR2(1000),
@@ -515,6 +517,53 @@ COMMENT ON COLUMN n_media_assets.status IS '媒体处理状态（uploaded/proces
 COMMENT ON COLUMN n_media_assets.created_at IS '创建时间';
 COMMENT ON COLUMN n_media_assets.updated_at IS '更新时间';
 
+
+CREATE TABLE n_media_upload_sessions (
+upload_id VARCHAR2(36) PRIMARY KEY,
+owner_id NUMBER(10) NOT NULL,
+access_scope VARCHAR2(16) NOT NULL,
+file_name VARCHAR2(255) NOT NULL,
+mime_type VARCHAR2(100) NOT NULL,
+expected_size NUMBER(15) NOT NULL,
+expected_sha256 VARCHAR2(64) NOT NULL,
+alt_text VARCHAR2(500),
+description VARCHAR2(1000),
+store_id VARCHAR2(255) NOT NULL,
+staging_key VARCHAR2(500) NOT NULL,
+provider_upload_id VARCHAR2(2048) NOT NULL,
+state VARCHAR2(16) NOT NULL,
+receipt_sha256 VARCHAR2(64),
+media_id NUMBER(15) NOT NULL,
+expires_at TIMESTAMP NOT NULL,
+lease_until TIMESTAMP,
+lease_epoch NUMBER(15) DEFAULT 0 NOT NULL,
+CONSTRAINT fk_upload_session_owner FOREIGN KEY (owner_id) REFERENCES n_users(user_id) ON DELETE CASCADE,
+CONSTRAINT uk_upload_session_media UNIQUE (media_id),
+CONSTRAINT ck_upload_session_state CHECK (state IN ('open','verifying','complete','rejected','expired')),
+CONSTRAINT ck_upload_session_scope CHECK (access_scope IN ('public','post','chat'))
+);
+CREATE INDEX idx_upload_session_expiry ON n_media_upload_sessions (state, expires_at);
+
+CREATE TABLE n_media_delete_outbox (
+media_id NUMBER(15) NOT NULL,
+object_role VARCHAR2(16) NOT NULL,
+owner_id NUMBER(10) NOT NULL,
+store_kind VARCHAR2(8) NOT NULL,
+store_id VARCHAR2(64) NOT NULL,
+object_key VARCHAR2(500) NOT NULL,
+identity_kind VARCHAR2(16) NOT NULL,
+identity_value VARCHAR2(1024) NOT NULL,
+state VARCHAR2(16) DEFAULT 'pending' NOT NULL,
+lease_epoch NUMBER(15) DEFAULT 0 NOT NULL,
+next_attempt_at TIMESTAMP NOT NULL,
+lease_until TIMESTAMP,
+CONSTRAINT pk_media_delete_outbox PRIMARY KEY (media_id, object_role),
+CONSTRAINT ck_mdo_role CHECK (object_role IN ('original','thumb','medium')),
+CONSTRAINT ck_mdo_store CHECK (store_kind IN ('local','s3')),
+CONSTRAINT ck_mdo_identity CHECK (identity_kind IN ('s3-version','fenced-sha256')),
+CONSTRAINT ck_mdo_state CHECK (state IN ('pending','claimed','held','done'))
+);
+CREATE INDEX idx_media_delete_retry ON n_media_delete_outbox (state, next_attempt_at);
 
 -- 4.11 帖子媒体关联表
 CREATE TABLE n_post_media (

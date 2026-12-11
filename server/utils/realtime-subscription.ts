@@ -50,7 +50,7 @@ export function allowRealtimeFrame(
   if (event.type === 'system_notification' &&
       (event.data.code === 'realtime_status' || event.data.code === 'chat_channel_ready')) return false;
   if (event.type === 'unread_summary_invalidated') {
-    return process.env.NEKO_UNREAD_DRAFT_COMPILED === '1' && channel === 'ws:user:' + userId &&
+    return process.env.NEKO_UNREAD_DRAFT_COMPILED !== '0' && channel === 'ws:user:' + userId &&
       Object.keys(event).length === 3 && Object.keys(event.data).length === 1 &&
       typeof event.data.server_id === 'string' && event.data.server_id.trim().length > 0 &&
       event.data.server_id !== serverId;

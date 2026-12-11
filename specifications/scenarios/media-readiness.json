@@ -74,6 +74,24 @@
             "CHAR_LENGTH": 16,
             "NULLABLE": "N",
             "DATA_DEFAULT": "'public'"
+          },
+          {
+            "COLUMN_NAME": "BLURHASH",
+            "DATA_TYPE": "VARCHAR2",
+            "DATA_PRECISION": null,
+            "DATA_SCALE": null,
+            "CHAR_LENGTH": 28,
+            "NULLABLE": "Y",
+            "DATA_DEFAULT": null
+          },
+          {
+            "COLUMN_NAME": "MEDIUM_STORAGE_KEY",
+            "DATA_TYPE": "VARCHAR2",
+            "DATA_PRECISION": null,
+            "DATA_SCALE": null,
+            "CHAR_LENGTH": 500,
+            "NULLABLE": "Y",
+            "DATA_DEFAULT": null
           }
         ],
         "constraints": [
