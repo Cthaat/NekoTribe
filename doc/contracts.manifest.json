@@ -6,8 +6,8 @@
   "normalization": "UTF-8 without BOM; LF. SHA-256 and Git blob identify exact snapshot bytes.",
   "source": {
     "project": "nuxt",
-    "branch": "draft/b13-media-multipart",
-    "commit": "78aca94ce9b057a691be10eeb4a20590e285d73a"
+    "branch": "HEAD",
+    "commit": "adff71da6ff7ccad048226e7f4f2cca46689f036"
   },
   "files": [
     {
@@ -16,7 +16,7 @@
       "sha256": "0718ee71ac52f3635318acd6b97266c016a0f6275c84a70224ec8f804c0c4824",
       "gitBlob": "fd2804bad3b640f3b3a18f2e8b75406be75ce389",
       "committedSource": {
-        "commit": "78aca94ce9b057a691be10eeb4a20590e285d73a",
+        "commit": "adff71da6ff7ccad048226e7f4f2cca46689f036",
         "gitBlob": "fd2804bad3b640f3b3a18f2e8b75406be75ce389",
         "sha256": "0718ee71ac52f3635318acd6b97266c016a0f6275c84a70224ec8f804c0c4824"
       },
@@ -28,7 +28,7 @@
       "sha256": "eee953ed96ddb7db9f36871362b81527dc31456fe5ef7b13ad73b27eacd2aa1f",
       "gitBlob": "b423b7a4c7fb274e888ae4b8f7ac7560259c4f7c",
       "committedSource": {
-        "commit": "78aca94ce9b057a691be10eeb4a20590e285d73a",
+        "commit": "adff71da6ff7ccad048226e7f4f2cca46689f036",
         "gitBlob": "b423b7a4c7fb274e888ae4b8f7ac7560259c4f7c",
         "sha256": "eee953ed96ddb7db9f36871362b81527dc31456fe5ef7b13ad73b27eacd2aa1f"
       },
