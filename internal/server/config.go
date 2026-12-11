@@ -98,6 +98,7 @@ func LoadConfig(lookup func(string) (string, bool)) (Config, error) {
 		c.Refresh.unreadCacheEnabled = get("NEKO_GO_UNREAD_COHERENT_CACHE") == "1"
 	}
 	c.Refresh.AIModelConfig = get("AI_MODEL_CONFIG_JSON")
+	c.Refresh.aiTranslation = configuredAITranslation(get)
 	c.Refresh.sentiment = configuredSentiment(get)
 	c.Refresh.userProvider = configuredUserProvider(get)
 	c.Refresh.webRTCIce = configuredWebRTCIce(get)

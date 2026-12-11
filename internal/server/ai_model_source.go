@@ -46,18 +46,7 @@ func (s *aiModelFile) load() (*ai.ModelRouter, error) {
 }
 
 func readAIModelFile(path string) (*ai.ModelRouter, int64) {
-	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
-		return nil, 0
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, 0
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxAIModelConfigBytes+1))
-	if err != nil || len(data) > maxAIModelConfigBytes || !utf8.Valid(data) {
-		return nil, 0
-	}
+	data := readAIModelConfigBytes(path)
 	router, err := ai.NewModelRouter(data)
 	if err != nil {
 		return nil, 0
@@ -67,4 +56,20 @@ func readAIModelFile(path string) (*ai.ModelRouter, int64) {
 		return nil, 0
 	}
 	return router, selection.ConfigurationRevision
+}
+
+func readAIModelConfigBytes(path string) []byte {
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxAIModelConfigBytes+1))
+	if err != nil || len(data) > maxAIModelConfigBytes || !utf8.Valid(data) {
+		return nil
+	}
+	return data
 }
