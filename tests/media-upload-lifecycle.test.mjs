@@ -12,7 +12,7 @@ import {createError,createEvent} from 'h3';
 
 const root=fileURLToPath(new URL('../',import.meta.url)),require=createRequire(import.meta.url);
 const stubs={
- '~/server/storage': `export const STORAGE_MEDIA_MAX_SIZE=32;
+ '~/server/storage': `export const buildPublicUrlForKey=key=>"/storage/"+key; export const managedPublicUrlToStorageKey=url=>url.startsWith("/storage/")?url.slice(9):null; export const STORAGE_MEDIA_MAX_SIZE=32;
    export const ensureStorageTempDir=()=>globalThis.__mediaUpload.ensureTemp();
    export const storePostMediaFile=(user,file,scope)=>globalThis.__mediaUpload.store(user,file,scope);
    export const deleteStorageReference=input=>globalThis.__mediaUpload.remove(input);`,

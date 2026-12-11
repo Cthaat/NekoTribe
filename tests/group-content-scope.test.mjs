@@ -130,7 +130,7 @@ function fixture({ active = true, visible = true, writeError = false, muted = fa
   deps['./post-polls'] = { readPollCreation: () => undefined, readPostPoll: async () => undefined };
   deps['./post-markdown'] = { readPostMarkdownInput: () => undefined, readPostMarkdown: async () => undefined };
   const exports = {};
-  vm.runInNewContext(outputText, { Buffer, exports, require: name => deps[name] ?? {} });
+  vm.runInNewContext(outputText, { Buffer, process:{env:{}}, exports, require: name => deps[name] ?? {} });
   const connection = {
     commit: async () => { events.push('commit'); },
     rollback: async () => { events.push('rollback'); }

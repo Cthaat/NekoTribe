@@ -24,7 +24,7 @@ const require = createRequire(import.meta.url);
 const secret = 'isolated-posts-access-secret';
 const stubs = {
   '#imports': `export const useRuntimeConfig = () => ({accessSecret: ${JSON.stringify(secret)}});`,
-  '~/server/storage': 'export const normalizeAvatarPublicUrl = value => value; export const normalizeNullableStoragePublicUrl = value => value; export const normalizeStoragePublicUrl = value => value; export const managedPublicUrlToStorageKey = () => { throw new Error("Unexpected group asset lookup"); };',
+  '~/server/storage': 'export const buildPublicUrlForKey=key=>"/storage/"+key; export const normalizeAvatarPublicUrl = value => value; export const normalizeNullableStoragePublicUrl = value => value; export const normalizeStoragePublicUrl = value => value; export const managedPublicUrlToStorageKey = () => { throw new Error("Unexpected group asset lookup"); };',
   './notifications': 'export const v2CreateNotification = async (connection, notification) => { connection.interactions.notifications.push(notification); }; export const v2StoreNotification = v2CreateNotification; export const v2DeliverStoredNotification = async () => {};',
   '~/server/utils/redis': 'export const REDIS_CHANNELS = {USER_MESSAGE:"ws:user:"}; export const publishMessage = async () => {};',
   '~/server/utils/wsSession': 'export const WS_SERVER_ID = "isolated-test"; export const sendWsToUser = () => {}; export const sendWsNotificationToUser = async () => {};',
