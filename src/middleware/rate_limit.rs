@@ -158,6 +158,11 @@ pub(crate) async fn admit(request: Request<Body>, next: Next) -> Response {
         }
         _ => None,
     };
+    let rejection_template = protected_candidate.or(match template {
+        Some(crate::ai::group_docs::COLLECTION) => Some(crate::ai::group_docs::COLLECTION),
+        Some(crate::ai::group_docs::ITEM) => Some(crate::ai::group_docs::ITEM),
+        _ => None,
+    });
     let tier = template.and_then(|path| Tier::classify(request.method(), path));
     let Some((tier, store)) = tier.zip(request.extensions().get::<Admission>()) else {
         if let Some(path) = protected_candidate {
@@ -182,7 +187,7 @@ pub(crate) async fn admit(request: Request<Body>, next: Next) -> Response {
     let mut response = if admitted {
         next.run(request).await
     } else {
-        match protected_candidate {
+        match rejection_template {
             Some(path) => rejection(request.method(), path),
             None => rejection(request.method(), request.uri().path()),
         }
