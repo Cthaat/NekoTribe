@@ -1210,6 +1210,7 @@ pub fn build_native_router_with_realtime_and_publisher(
         .merge(crate::posts::bookmark_membership::router())
         .merge(crate::posts::post_revisions::router())
         .merge(crate::b31::router())
+        .merge(crate::chat_thread::router())
         .route("/api/v2/links/preview", get(crate::link_preview::route))
         .route("/api/v2/feed/groups", get(crate::group_content::activity))
         .route("/api/v2/calls/ice-servers", get(crate::webrtc::ice::get))
