@@ -6,6 +6,7 @@ type V2Json =
   | { [key: string]: V2Json };
 
 interface V2Meta {
+  next_cursor?: string | null;
   page?: number;
   page_size?: number;
   total?: number;
@@ -308,6 +309,8 @@ interface V2StatementAppealData {
 }
 
 interface V2MediaAsset {
+  blurhash?: string;
+  variants?: { thumb:string; medium:string; original:string };
   media_id: number;
   media_type: string;
   file_name: string;

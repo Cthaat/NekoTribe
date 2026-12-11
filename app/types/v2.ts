@@ -339,6 +339,12 @@ export interface V2StatementAppealData {
   appeal_status: string;
 }
 
+export interface V2MediaVariants {
+  thumb: string;
+  medium: string;
+  original: string;
+}
+
 export interface V2MediaAsset {
   media_id: number;
   media_type: string;
@@ -354,6 +360,8 @@ export interface V2MediaAsset {
   description: string | null;
   status: string;
   created_at: string;
+  blurhash?: string;
+  variants?: V2MediaVariants;
 }
 
 export interface V2PostStats {

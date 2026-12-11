@@ -2,8 +2,11 @@
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { searchDraftRoutes } from './config/search-draft';
 import tailwindcss from '@tailwindcss/vite';
 import publicTermsCatalog from './specifications/requirements/ai-public-terms-catalog.json';
+import { b31NitroHandlers } from './server/utils/b31-draft';
+import { b32OgNitroHandlers } from './server/utils/b32-draft';
 import { parseTermsCatalog } from './server/services/ai/public-terms-source';
 
 const bookmarkCollectionsDraft = process.env.NEKO_NUXT_BOOKMARK_COLLECTIONS_DRAFT === '1';
@@ -17,6 +20,20 @@ if (bookmarkCollectionsDraft) {
     const source = readFileSync(new URL('./server/database/'+name,import.meta.url),'utf8');
     if (createHash('sha256').update(source.replace(/\r\n/g,'\n')).digest('hex') !== sha) {
       throw new Error('The isolated bookmark collections build requires the frozen #184 schema modules');
+    }
+  }
+}
+
+// The opt-in integration build uses the two runtime sources listed in the
+// frozen R3 catalog. A migrated Oracle alone cannot register a Nuxt feature.
+if (process.env.NEKO_NUXT_MEDIA_DRAFT === '1') {
+  for (const [source,digest] of Object.entries({
+    'schema-definition.mjs':'bb9b692653c284e9d2a22e7765d5e39419cb6ccde54e2695bda5fb76c7cdc68a',
+    'schema.mjs':'5d5339e77aabf1f90de8b7e7a11c5752496665ba38ba0a6bf9ff121faf119161'
+  })) {
+    const text = readFileSync(new URL('./server/database/'+source,import.meta.url),'utf8');
+    if (createHash('sha256').update(text.replace(/\r\n/g,'\n')).digest('hex') !== digest) {
+      throw new Error('Isolated media build requires the #169 R3 server/database/'+source);
     }
   }
 }
@@ -93,16 +110,6 @@ export default defineNuxtConfig({
   },
 
   modules: [
-    function debugPages(_options, nuxt) {
-      if (nuxt.options.dev && process.env.NUXT_ENABLE_DEBUG_PAGES === '1') return;
-      const debugFiles = new Set(['test.vue', 'test-token-refresh.vue', 'ws/index.vue']);
-      nuxt.hook('pages:extend', pages => {
-        for (let index = pages.length - 1; index >= 0; index--) {
-          const name = pages[index]?.file?.replaceAll('\\', '/').split('/app/pages/').at(-1);
-          if (name && debugFiles.has(name)) pages.splice(index, 1);
-        }
-      });
-    },
     '@nuxt/eslint',
     '@nuxt/fonts',
     '@nuxt/icon',
@@ -139,19 +146,11 @@ export default defineNuxtConfig({
 
   typescript: {
     strict: true,
-    // Typed API responses reference these legacy server declarations.
+    // Typed API responses reference shared declarations.
     tsConfig: {
       compilerOptions: { allowImportingTsExtensions: true },
       files: [
-        '../server/type.d.ts',
-        '../server/api/v1/analytics/type.d.ts',
-        '../server/api/v1/auth/type.d.ts',
-        '../server/api/v1/follow/type.d.ts',
-        '../server/api/v1/hashtags/type.d.ts',
-        '../server/api/v1/interactions/type.d.ts',
-        '../server/api/v1/notifications/type.d.ts',
-        '../server/api/v1/tweets/type.d.ts',
-        '../server/api/v1/users/type.d.ts'
+        '../server/type.d.ts'
       ]
     }
   },
@@ -184,23 +183,68 @@ export default defineNuxtConfig({
   },
 
   nitro: {
-    ...(bookmarkCollectionsDraft && {
-      handlers: [
-        { route:'/api/v2/users/me/bookmark-collections',method:'get',handler:fileURLToPath(new URL('./server/handlers/bookmark-collections/list.get.ts',import.meta.url)) },
-        { route:'/api/v2/users/me/bookmark-collections',method:'post',handler:fileURLToPath(new URL('./server/handlers/bookmark-collections/create.post.ts',import.meta.url)) },
-        { route:'/api/v2/users/me/bookmark-collections/:id',method:'patch',handler:fileURLToPath(new URL('./server/handlers/bookmark-collections/update.patch.ts',import.meta.url)) },
-        { route:'/api/v2/users/me/bookmark-collections/:id',method:'delete',handler:fileURLToPath(new URL('./server/handlers/bookmark-collections/delete.delete.ts',import.meta.url)) },
-        { route:'/api/v2/posts/:id/bookmark-collections/:collection_id',method:'put',handler:fileURLToPath(new URL('./server/handlers/bookmark-collections/item.put.ts',import.meta.url)) },
-        { route:'/api/v2/posts/:id/bookmark-collections/:collection_id',method:'delete',handler:fileURLToPath(new URL('./server/handlers/bookmark-collections/item.delete.ts',import.meta.url)) },
-      ]
+    ...(process.env.NEKO_NUXT_MEDIA_DRAFT === '1' && {
+      tasks: { 'media:reconcile-expired': { handler: fileURLToPath(new URL('./server/handlers/media-maintenance.ts', import.meta.url)) } }
     }),
-    replace: { 'process.env.NEKO_BOOKMARK_COLLECTIONS_COMPILED': JSON.stringify(bookmarkCollectionsDraft ? '1' : '0') },
+    replace: {
+      'process.env.NEKO_UNREAD_DRAFT_COMPILED': JSON.stringify(process.env.NEKO_NUXT_UNREAD_DRAFT === '1' ? '1' : '0'),
+      'process.env.NEKO_MEDIA_DRAFT_COMPILED': JSON.stringify(process.env.NEKO_NUXT_MEDIA_DRAFT === '1' ? '1' : '0'),
+      'process.env.NEKO_BOOKMARK_COLLECTIONS_COMPILED': JSON.stringify(bookmarkCollectionsDraft ? '1' : '0')
+    },
+    ...((handlers => (handlers.length ? { handlers } : {}))([
+      ...b31NitroHandlers(import.meta.url),
+      ...b32OgNitroHandlers(import.meta.url),
+      ...(process.env.NEKO_NUXT_SEARCH_DRAFT === '1'
+        ? searchDraftRoutes.map(({ route, method, entry }) => ({
+            route,
+            method,
+            handler: fileURLToPath(new URL('./server/handlers/global-search/' + entry + '.ts', import.meta.url))
+          }))
+        : []),
+      ...(process.env.NEKO_NUXT_UNREAD_DRAFT === '1'
+        ? [{ route: '/api/v2/sync/unread-summary', method: 'get' as const,
+            handler: fileURLToPath(new URL('./server/handlers/unread-summary.get.ts', import.meta.url)) }]
+        : []),
+      ...(process.env.NEKO_NUXT_MEDIA_DRAFT === '1'
+        ? [
+            { route: '/api/v2/media/uploads/init', method: 'post' as const,
+              handler: fileURLToPath(new URL('./server/handlers/media-init.post.ts', import.meta.url)) },
+            { route: '/api/v2/media/uploads/:upload_id/complete', method: 'post' as const,
+              handler: fileURLToPath(new URL('./server/handlers/media-complete.post.ts', import.meta.url)) }
+          ]
+        : []),
+      ...(bookmarkCollectionsDraft
+        ? [
+            { route: '/api/v2/users/me/bookmark-collections', method: 'get' as const,
+              handler: fileURLToPath(new URL('./server/handlers/bookmark-collections/list.get.ts', import.meta.url)) },
+            { route: '/api/v2/users/me/bookmark-collections', method: 'post' as const,
+              handler: fileURLToPath(new URL('./server/handlers/bookmark-collections/create.post.ts', import.meta.url)) },
+            { route: '/api/v2/users/me/bookmark-collections/:id', method: 'patch' as const,
+              handler: fileURLToPath(new URL('./server/handlers/bookmark-collections/update.patch.ts', import.meta.url)) },
+            { route: '/api/v2/users/me/bookmark-collections/:id', method: 'delete' as const,
+              handler: fileURLToPath(new URL('./server/handlers/bookmark-collections/delete.delete.ts', import.meta.url)) },
+            { route: '/api/v2/posts/:id/bookmark-collections/:collection_id', method: 'put' as const,
+              handler: fileURLToPath(new URL('./server/handlers/bookmark-collections/item.put.ts', import.meta.url)) },
+            { route: '/api/v2/posts/:id/bookmark-collections/:collection_id', method: 'delete' as const,
+              handler: fileURLToPath(new URL('./server/handlers/bookmark-collections/item.delete.ts', import.meta.url)) }
+          ]
+        : [])
+    ])),
+    ...((plugins => (plugins.length ? { plugins } : {}))([
+      ...(process.env.NEKO_NUXT_SEARCH_DRAFT === '1'
+        ? [fileURLToPath(new URL('./server/handlers/global-search/startup.ts', import.meta.url))]
+        : []),
+      ...(process.env.NEKO_NUXT_UNREAD_DRAFT === '1'
+        ? [fileURLToPath(new URL('./server/handlers/unread-delivery.ts', import.meta.url))]
+        : [])
+    ])),
     debug: false,
     typescript: {
       tsConfig: { compilerOptions: { allowImportingTsExtensions: true } }
     },
     experimental: {
-      websocket: true
+      websocket: true,
+      ...(process.env.NEKO_NUXT_MEDIA_DRAFT === '1' && {tasks:true})
     },
     prerender: {
       // 彻底禁用预渲染功能
@@ -239,9 +283,16 @@ export default defineNuxtConfig({
     smtpPass: '',
     nlsLang: '',
     public: {
+      globalSearchEnabled: false,
+      unreadSummaryEnabled: false,
       wsUrl: '',
       apiBase: '',
-      storageBase: ''
+      storageBase: '',
+      b13MediaMultipartEnabled: false,
+      b21BookmarksRevisionsEnabled: false,
+      b22ChatDiscoveryEnabled: false,
+      b23AiReadingEnabled: false,
+      b31ClientEnabled: false
     }
   }
 });

@@ -54,7 +54,6 @@ const compiled = await build({
     export {default as changeEmail} from './server/api/v2/users/me/email.patch';
     export {default as deleteMe} from './server/api/v2/users/me.delete';
     export {default as uploadAvatar} from './server/api/v2/users/me/avatar.put';
-    export {default as legacyUploadAvatar} from './server/api/v1/users/me/avatar.post';
     export {default as statements} from './server/api/v2/users/me/account-statements/index.get';
     export {default as updateStatement} from './server/api/v2/users/me/account-statements/[id].patch';
     export {default as submitAppeal} from './server/api/v2/users/me/account-statements/[id]/appeals.post';
@@ -878,7 +877,6 @@ async function fixture(options) {
   router.get('/api/v2/users/:id/mutual-following', routes.mutualFollowing);
   router.delete('/api/v2/users/me',routes.deleteMe);
   router.put('/api/v2/users/me/avatar', routes.uploadAvatar);
-  router.post('/api/v1/users/me/avatar', routes.legacyUploadAvatar);
   router.get('/api/v2/users/me/account-statements', routes.statements);
   router.patch('/api/v2/users/me/account-statements/:id', routes.updateStatement);
   router.post('/api/v2/users/me/account-statements/:id/appeals', routes.submitAppeal);
@@ -1268,12 +1266,25 @@ test('shared statement scenarios exercise scoped records, repeat appeals and rol
   } finally { await f.close(); }
 });
 
-for (const version of ['v2', 'v1']) test(`avatar ${version} route preserves old objects and cleans temporary uploads`, async () => {
+test('legacy /api/v1/* endpoints unconditionally return HTTP 410 even when ENABLE_V1_API is set', async () => {
+  const f = await fixture();
+  const previousLegacyFlag = process.env.ENABLE_V1_API;
+  process.env.ENABLE_V1_API = 'true';
+  try {
+    const response = await f.requestRaw('/api/v1/users/me', 'GET');
+    assert.equal(response.status, 410);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  } finally {
+    if (previousLegacyFlag === undefined) delete process.env.ENABLE_V1_API;
+    else process.env.ENABLE_V1_API = previousLegacyFlag;
+    await f.close();
+  }
+});
+
+test('avatar v2 route preserves old objects and cleans temporary uploads', async () => {
   const f = await fixture();
   const temp = await mkdtemp(path.join(tmpdir(), 'neko-avatar-'));
-  const legacy = version === 'v1';
-  const previousLegacyFlag = process.env.ENABLE_V1_API;
-  if (legacy) process.env.ENABLE_V1_API = 'true';
+  const legacy = false;
   try {
     const {cases} = JSON.parse(readFileSync(path.join(root,'specifications/scenarios/user-avatar.json'),'utf8'));
     const token = jwt.sign({userId:42,userName:'me',sessionId:'avatar',jti:'avatar-jti',type:'access'},runtime.accessSecret,{expiresIn:900});
@@ -1316,7 +1327,7 @@ for (const version of ['v2', 'v1']) test(`avatar ${version} route preserves old 
       if (invalidStorage) process.env.STORAGE_S3_ENDPOINT = '';
       const headers = {'content-type':`multipart/form-data; boundary=${boundary}`};
       if (vector.status !== 401) headers.authorization = `Bearer ${token}`;
-      const response = await f.requestRaw(`/api/${version}/users/me/avatar?user_id=99`, legacy ? 'POST' : 'PUT',
+      const response = await f.requestRaw('/api/v2/users/me/avatar?user_id=99', 'PUT',
         Buffer.concat(body), headers).finally(() => {
           for (const [key, value] of Object.entries(env)) {
             if (value === undefined) delete process.env[key];
@@ -1352,10 +1363,6 @@ for (const version of ['v2', 'v1']) test(`avatar ${version} route preserves old 
       assert.deepEqual(await readdir(temp), [], vector.id);
     }
   } finally {
-    if (legacy) {
-      if (previousLegacyFlag === undefined) delete process.env.ENABLE_V1_API;
-      else process.env.ENABLE_V1_API = previousLegacyFlag;
-    }
     delete globalThis.__avatarStorage;
     await f.close();
     await rmdir(temp);

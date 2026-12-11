@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { searchRequestKey } from './global-search-context';
 import type Redis from 'ioredis';
 import type { H3Event } from 'h3';
 import { getRequestURL } from 'h3';
@@ -390,6 +391,7 @@ function isStoredCacheEntry<T>(
 }
 
 function cacheCandidate(event: H3Event) {
+  if (searchRequestKey(event)) return null;
   const method = methodOf(event);
   if (method !== 'GET') return null;
 
@@ -619,6 +621,7 @@ function isCacheNeutralMutation(pathname: string, method: string): boolean {
 }
 
 export function shouldInvalidateApiResponseCache(event: H3Event): boolean {
+  if (searchRequestKey(event)) return false;
   const method = methodOf(event);
   if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return false;
 

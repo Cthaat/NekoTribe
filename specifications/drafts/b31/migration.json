@@ -1,0 +1,58 @@
+{
+  "id": "B3-1-DRAFT-MIGRATION",
+  "state": "draft-only",
+  "note": "Additive Oracle DDL plan for B3.1. Formal 64-step schema-definition.mjs ledger remains untouched until promotion.",
+  "featureId": "b31-push-lists-exports",
+  "steps": [
+    {
+      "id": "b31-push-subscriptions-table",
+      "kind": "table",
+      "name": "N_PUSH_SUBSCRIPTIONS",
+      "sql": "CREATE TABLE n_push_subscriptions (subscription_id VARCHAR2(43) PRIMARY KEY, user_id NUMBER(10) NOT NULL, endpoint VARCHAR2(2048) NOT NULL, p256dh_key VARCHAR2(128) NOT NULL, auth_key VARCHAR2(64) NOT NULL, user_agent VARCHAR2(256), created_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL, updated_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL, CONSTRAINT uk_push_user_endpoint UNIQUE (user_id, endpoint), CONSTRAINT fk_push_sub_user FOREIGN KEY (user_id) REFERENCES n_users(user_id) ON DELETE CASCADE)"
+    },
+    {
+      "id": "b31-notification-preferences-table",
+      "kind": "table",
+      "name": "N_NOTIFICATION_PREFERENCES",
+      "sql": "CREATE TABLE n_notification_preferences (user_id NUMBER(10) PRIMARY KEY, mentions NUMBER(1) DEFAULT 1 NOT NULL, replies NUMBER(1) DEFAULT 1 NOT NULL, likes NUMBER(1) DEFAULT 1 NOT NULL, follows NUMBER(1) DEFAULT 1 NOT NULL, direct_messages NUMBER(1) DEFAULT 1 NOT NULL, group_events NUMBER(1) DEFAULT 1 NOT NULL, push_enabled NUMBER(1) DEFAULT 1 NOT NULL, quiet_hours_enabled NUMBER(1) DEFAULT 0 NOT NULL, quiet_start CHAR(5) DEFAULT '22:00' NOT NULL, quiet_end CHAR(5) DEFAULT '07:00' NOT NULL, timezone VARCHAR2(64) DEFAULT 'UTC' NOT NULL, updated_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL, CONSTRAINT fk_notif_pref_user FOREIGN KEY (user_id) REFERENCES n_users(user_id) ON DELETE CASCADE, CONSTRAINT ck_notif_quiet_bool CHECK (quiet_hours_enabled IN (0, 1) AND push_enabled IN (0, 1)))"
+    },
+    {
+      "id": "b31-post-thread-columns",
+      "kind": "alter",
+      "targetTable": "N_POSTS",
+      "sql": "ALTER TABLE n_posts ADD (thread_id NUMBER(19), thread_position NUMBER(5))"
+    },
+    {
+      "id": "b31-post-thread-index",
+      "kind": "index",
+      "targetTable": "N_POSTS",
+      "name": "IDX_POSTS_THREAD_POS",
+      "sql": "CREATE INDEX idx_posts_thread_pos ON n_posts (thread_id, thread_position)"
+    },
+    {
+      "id": "b31-user-lists-table",
+      "kind": "table",
+      "name": "N_USER_LISTS",
+      "sql": "CREATE TABLE n_user_lists (list_id NUMBER(19) PRIMARY KEY, owner_id NUMBER(10) NOT NULL, name VARCHAR2(64 CHAR) NOT NULL, description VARCHAR2(256 CHAR) DEFAULT '' NOT NULL, visibility VARCHAR2(16) DEFAULT 'private' NOT NULL, created_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL, updated_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL, CONSTRAINT fk_user_list_owner FOREIGN KEY (owner_id) REFERENCES n_users(user_id) ON DELETE CASCADE, CONSTRAINT ck_user_list_visibility CHECK (visibility IN ('public', 'private')))"
+    },
+    {
+      "id": "b31-user-list-members-table",
+      "kind": "table",
+      "name": "N_USER_LIST_MEMBERS",
+      "sql": "CREATE TABLE n_user_list_members (list_id NUMBER(19) NOT NULL, member_id NUMBER(10) NOT NULL, added_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL, CONSTRAINT pk_user_list_members PRIMARY KEY (list_id, member_id), CONSTRAINT fk_ulm_list FOREIGN KEY (list_id) REFERENCES n_user_lists(list_id) ON DELETE CASCADE, CONSTRAINT fk_ulm_member FOREIGN KEY (member_id) REFERENCES n_users(user_id) ON DELETE CASCADE)"
+    },
+    {
+      "id": "b31-account-exports-table",
+      "kind": "table",
+      "name": "N_ACCOUNT_EXPORTS",
+      "sql": "CREATE TABLE n_account_exports (export_id VARCHAR2(43) PRIMARY KEY, user_id NUMBER(10) NOT NULL, format VARCHAR2(16) NOT NULL, status VARCHAR2(16) NOT NULL, artifact_bytes NUMBER(12), created_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL, ready_at TIMESTAMP WITH TIME ZONE, expires_at TIMESTAMP WITH TIME ZONE NOT NULL, CONSTRAINT fk_export_user FOREIGN KEY (user_id) REFERENCES n_users(user_id) ON DELETE CASCADE, CONSTRAINT ck_export_format CHECK (format IN ('json', 'markdown', 'zip')), CONSTRAINT ck_export_status CHECK (status IN ('pending', 'running', 'ready', 'expired', 'failed')))"
+    },
+    {
+      "id": "b31-account-exports-user-idx",
+      "kind": "index",
+      "targetTable": "N_ACCOUNT_EXPORTS",
+      "name": "IDX_ACCOUNT_EXPORTS_USER",
+      "sql": "CREATE INDEX idx_account_exports_user ON n_account_exports (user_id, status, expires_at)"
+    }
+  ]
+}
