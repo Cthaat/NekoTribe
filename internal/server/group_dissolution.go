@@ -53,6 +53,7 @@ func (s OracleSessions) DissolveGroup(ctx context.Context, actor, group int64) e
 		tx.Commit() != nil {
 		return errSessionStore
 	}
+	s.unreadAudience(ctx, unreadDissolvedGroup, gb)
 	return nil
 }
 

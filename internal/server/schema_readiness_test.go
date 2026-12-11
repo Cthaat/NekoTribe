@@ -138,6 +138,9 @@ func (c *schemaFixtureConn) QueryContext(_ context.Context, query string, args [
 	case strings.HasPrefix(upper, "SELECT USER AS"):
 		o := c.snapshot["owner"].(map[string]any)
 		return rows([]string{"USER_NAME", "SCHEMA_NAME"}, []any{map[string]any{"USER_NAME": o["user"], "SCHEMA_NAME": o["schema"]}}), nil
+	case strings.Contains(upper, "FROM USER_OBJECTS"):
+		objects, _ := c.snapshot["optionalObjects"].([]any)
+		return rows([]string{"OBJECT_NAME", "OBJECT_TYPE"}, objects), nil
 	case strings.Contains(upper, "FROM USER_TABLES"):
 		name := value("name")
 		exists := tables[name] != nil && (name != "N_SCHEMA_MIGRATIONS" || c.snapshot["ledgerPresent"].(bool))
@@ -197,7 +200,17 @@ func (c *schemaFixtureConn) QueryContext(_ context.Context, query string, args [
 		}
 		return rows([]string{"COLUMN_NAME", "DESCEND"}, objects), nil
 	case strings.Contains(upper, "FROM N_SCHEMA_MIGRATIONS"):
-		return rows([]string{"STEP_ID", "CHECKSUM"}, c.snapshot["records"].([]any)), nil
+		records := c.snapshot["records"].([]any)
+		if strings.Contains(upper, "STEP_ID LIKE") {
+			var matches []any
+			for _, record := range records {
+				if record.(map[string]any)["STEP_ID"] == value("pattern") {
+					matches = append(matches, record)
+				}
+			}
+			return rows([]string{"STEP_ID"}, matches), nil
+		}
+		return rows([]string{"STEP_ID", "CHECKSUM"}, records), nil
 	default:
 		return nil, errors.New("unexpected fixture query")
 	}
