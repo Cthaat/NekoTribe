@@ -43,12 +43,14 @@ pub struct MediaDelete {
     pub key: Option<String>,
     pub public_url: Option<String>,
     pub thumbnail_url: Option<String>,
+    pub medium_key: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MediaDeleteOutcome {
     Missing,
     InUse,
+    Unavailable,
     Deleted(MediaDelete),
 }
 
@@ -57,6 +59,7 @@ pub(crate) async fn remove(
     OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
     config: Option<Extension<LocalStorageConfig>>,
+    pool: Option<Extension<crate::db::pool::OraclePool>>,
 ) -> Response {
     let result = async {
         let user = crate::posts::bookmark::interaction_actor(&state, &headers).await?;
@@ -66,22 +69,55 @@ pub(crate) async fn remove(
         let id = crate::posts::create_request::string_number(crate::auth::login::js_trim(&decoded))
             .filter(|v| v.is_finite() && *v > 0.0)
             .ok_or_else(|| ApiError::bad_request("id 参数错误"))?;
-        let record = match state
-            .repository
-            .delete_media(user, id)
-            .await
-            .map_err(|_| ApiError::server_error("服务器内部错误"))?
-        {
+        let durable = super::preview::enabled();
+        if durable && config.is_none() {
+            return Err(super::private_read::unavailable());
+        }
+        let config = config.map(|x| x.0)
+            .unwrap_or_else(|| LocalStorageConfig::from_lookup(|_| None));
+        let policy = state.storage_urls.clone();
+        let outcome = if durable {
+            let pool = pool.as_ref().ok_or_else(super::private_read::unavailable)?;
+            let ctx = super::delete_outbox::Context {
+                config: config.clone(),
+                policy: policy.clone(),
+            };
+            let result = pool.run_blocking(move |db| {
+                crate::auth::readiness::check_multipart(db)?;
+                run_with(&crate::db::tx::OracleTx::new(db), user, id, Some(&ctx))
+            }).await;
+            match result {
+                Ok(outcome) => outcome,
+                Err(_) => {
+                    // An Oracle close or commit acknowledgement can fail after the
+                    // business transaction committed. Only a fresh committed intent
+                    // for this owner and an absent row can confirm an ordinary delete.
+                    if super::delete_outbox::confirmed(pool, user, id).await.unwrap_or(false) {
+                        return Ok(Json(V2Response::null("media deleted")).into_response());
+                    }
+                    return Err(super::private_read::unavailable());
+                }
+            }
+        } else {
+            state.repository.delete_media(user, id).await
+                .map_err(|_| ApiError::server_error("服务器内部错误"))?
+        };
+        let record = match outcome {
+            MediaDeleteOutcome::Unavailable => return Err(super::private_read::unavailable()),
             MediaDeleteOutcome::Missing => return Err(ApiError::not_found("媒体不存在")),
             MediaDeleteOutcome::InUse => return Err(ApiError::conflict("媒体正在使用")),
             MediaDeleteOutcome::Deleted(record) => record,
         };
-        let config = config
-            .map(|x| x.0)
-            .unwrap_or_else(|| LocalStorageConfig::from_lookup(|_| None));
-        let policy = state.storage_urls.clone();
-        remove_references(config,policy,record).await
-            .map_err(|_| ApiError::server_error("服务器内部错误"))?;
+        if let Some(key)=record.key.as_deref().filter(|k|super::reconcile::direct_key(k)){
+            let pool=pool.ok_or_else(super::private_read::unavailable)?;
+            let s3=config.s3.as_ref().ok_or_else(super::private_read::unavailable)?;
+            super::reconcile::after_delete(&pool,s3,key).await.map_err(|_|super::private_read::unavailable())?;
+            return Ok(Json(V2Response::null("media deleted")).into_response());
+        }
+        if !durable {
+            remove_references(config,policy,record).await
+                .map_err(|_| ApiError::server_error("服务器内部错误"))?;
+        }
         Ok(Json(V2Response::null("media deleted")).into_response())
     }
     .await;
@@ -94,11 +130,13 @@ pub(crate) async fn remove(
 }
 
 async fn remove_references(config: LocalStorageConfig, policy: crate::auth::storage_urls::StorageUrlPolicy, record: MediaDelete) -> Result<(), ()> {
+    let owned_thumb = record.medium_key.as_ref().and_then(|_| record.key.as_deref()).map(|key| super::preview::variant_keys(key).0);
     if let Some(s3) = config.s3 {
         return tokio::spawn(async move {
             for (key, public_url) in [
                 (record.key.as_deref(), record.public_url.as_deref()),
-                (None, record.thumbnail_url.as_deref()),
+                (owned_thumb.as_deref(), record.thumbnail_url.as_deref()),
+                (record.medium_key.as_deref(),None),
             ] {
                 if let Some(key) = resolve_reference(&policy, key, public_url)? {
                     s3.delete(&key).await.map_err(|_| ())?;
@@ -109,7 +147,8 @@ async fn remove_references(config: LocalStorageConfig, policy: crate::auth::stor
     }
     tokio::task::spawn_blocking(move || {
         remove_reference(&config,&policy,record.key.as_deref(),record.public_url.as_deref())?;
-        remove_reference(&config,&policy,None,record.thumbnail_url.as_deref())
+        remove_reference(&config,&policy,owned_thumb.as_deref(),record.thumbnail_url.as_deref())?;
+        remove_reference(&config,&policy,record.medium_key.as_deref(),None)
     }).await.map_err(|_|())?
 }
 
@@ -118,8 +157,17 @@ pub fn run<T: Transaction>(
     user: u64,
     id: f64,
 ) -> Result<MediaDeleteOutcome, DbError> {
+    run_with(tx, user, id, None)
+}
+
+fn run_with<T: Transaction>(
+    tx: &T,
+    user: u64,
+    id: f64,
+    outbox: Option<&super::delete_outbox::Context>,
+) -> Result<MediaDeleteOutcome, DbError> {
     let user = i64::try_from(user).map_err(|_| DbError::ExpectedNumber("user_id".into()))?;
-    match remove_row(tx, user, id) {
+    match remove_row(tx, user, id, outbox) {
         Ok(MediaDeleteOutcome::Deleted(record)) => {
             if let Err(error) = tx.commit() {
                 let _ = tx.rollback();
@@ -134,14 +182,20 @@ pub fn run<T: Transaction>(
     }
 }
 
-fn remove_row<T: Transaction>(tx: &T, user: i64, id: f64) -> Result<MediaDeleteOutcome, DbError> {
+fn remove_row<T: Transaction>(
+    tx: &T,
+    user: i64,
+    id: f64,
+    outbox: Option<&super::delete_outbox::Context>,
+) -> Result<MediaDeleteOutcome, DbError> {
     let bindings = || {
         BindMap::from([
             ("media_id".into(), DbValue::F64(id)),
             ("user_id".into(), DbValue::I64(user)),
         ])
     };
-    let rows = tx.query("SELECT storage_key, public_url, thumbnail_url FROM n_media_assets WHERE media_id=:media_id AND owner_user_id=:user_id FOR UPDATE", bindings())?;
+    let sql=if super::preview::enabled() {"SELECT * FROM n_media_assets WHERE media_id=:media_id AND owner_user_id=:user_id FOR UPDATE"} else {"SELECT storage_key, public_url, thumbnail_url FROM n_media_assets WHERE media_id=:media_id AND owner_user_id=:user_id FOR UPDATE"};
+    let rows=tx.query(sql,bindings())?;
     let Some(row) = rows.first() else {
         return Ok(MediaDeleteOutcome::Missing);
     };
@@ -163,7 +217,35 @@ fn remove_row<T: Transaction>(tx: &T, user: i64, id: f64) -> Result<MediaDeleteO
         key: value("STORAGE_KEY")?,
         public_url: value("PUBLIC_URL")?,
         thumbnail_url: value("THUMBNAIL_URL")?,
+        medium_key: if super::preview::enabled() && row.contains_key("MEDIUM_STORAGE_KEY"){value("MEDIUM_STORAGE_KEY")?}else{None},
     };
+    if let Some(key)=record.key.as_deref().filter(|k|super::reconcile::direct_key(k)){
+        if !super::preview::enabled(){return Ok(MediaDeleteOutcome::Unavailable)}
+        let rows=tx.query("SELECT s.* FROM n_media_upload_sessions s WHERE media_id=:media_id AND owner_id=:user_id AND state='complete'",bindings())?;
+        let ns=rows.first().and_then(|row|super::reconcile::namespace(row).ok());
+        if !ns.is_some_and(|value|value.original==key){return Ok(MediaDeleteOutcome::Unavailable)}
+    }
+    if super::preview::enabled(){
+        if record.medium_key.is_some() || row.get("BLURHASH").and_then(DbValue::as_str).is_some() {
+            let keys = super::preview::published_variants(row).ok_or(DbError::SchemaNotReady)?;
+            let original = record.key.as_deref().ok_or(DbError::SchemaNotReady)?;
+            let url = record.public_url.as_deref().ok_or(DbError::SchemaNotReady)?;
+            let sql=reference_contract().check_references.replace("asset.storage_key",":variant_key")
+                .replace("asset.public_url",":variant_url");
+            for key in [&keys.0,&keys.1] {
+                let variant_url=url.strip_suffix(original).map(|prefix|format!("{prefix}{key}")).unwrap_or_else(||format!("/storage/{key}"));
+                let refs=tx.query(&sql, BindMap::from([("media_id".into(),DbValue::F64(id)),("variant_key".into(),DbValue::String(key.clone())),("variant_url".into(),DbValue::String(variant_url))]))?;
+                if !refs.is_empty(){return Ok(MediaDeleteOutcome::InUse)}
+            }
+        }
+    }
+    if super::preview::enabled() && !record.key.as_deref().is_some_and(super::reconcile::direct_key) {
+        let ctx = outbox.ok_or(DbError::SchemaNotReady)?;
+        let media = row.get("MEDIA_ID").and_then(DbValue::as_i64).ok_or(DbError::SchemaNotReady)?;
+        if !super::delete_outbox::enqueue(tx, ctx, user, media, &record)? {
+            return Ok(MediaDeleteOutcome::InUse);
+        }
+    }
     match tx
         .execute(
             "DELETE FROM n_media_assets WHERE media_id=:media_id AND owner_user_id=:user_id",
