@@ -37,6 +37,10 @@ func NewHandlerWithConfig(codec *auth.TokenManager, repository SessionRepository
 		t.postSummary = true
 		t.metrics.ai[postSummaryOperation] = &aiRunMetrics{}
 	}
+	t.channelDigest = refresh.channelDigestEnabled
+	if !refresh.channelDigestEnabled {
+		delete(t.metrics.ai, channelDigestOperation)
+	}
 	switch repo := repository.(type) {
 	case OracleSessions:
 		t.oracle = repo.DB
@@ -86,7 +90,8 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 		if handleRetiredSentiment(w, r) {
 			return
 		}
-		if aiTranslationRoute(w, r, codec, repository, refresh) || postSummaryRoute(w, r, codec, repository, refresh) {
+		if aiTranslationRoute(w, r, codec, repository, refresh) || postSummaryRoute(w, r, codec, repository, refresh) ||
+			channelDigestRoute(w, r, codec, repository, refresh) {
 			return
 		}
 		if b32OgMetaRoute(w, r) {
