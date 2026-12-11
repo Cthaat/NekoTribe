@@ -9,6 +9,7 @@ import type {
   StorageReadResult, StorageSaveInput, StorageVisibility, StoredObject
 } from '../types';
 import { requestS3, s3Unavailable } from './s3-request';
+import { multipartPublicKey } from '../variant-keys';
 
 export function managedKey(raw: string): string {
   const key = normalizeLocalStorageKey(raw);
@@ -137,6 +138,14 @@ export class S3StorageProvider implements StorageProvider {
       if (response.statusCode === 404) throw new StorageHttpError(404,'文件不存在');
       if (range && response.statusCode === 416) throw await this.unsatisfiedRange(key, contentRange);
       throw s3Unavailable();
+    }
+    if (multipartPublicKey(key) && key.endsWith('/original')) {
+      const mime=response.headers['content-type'];
+      if (!mime || !/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(mime) ||
+          response.headers['x-amz-meta-b13-role']!=='original') {
+        response.destroy(); throw s3Unavailable();
+      }
+      headers['Content-Type']=mime;
     }
     for (const [source,target] of [['content-length','Content-Length'],['etag','ETag'],['last-modified','Last-Modified']] as const) {
       const value = response.headers[source];

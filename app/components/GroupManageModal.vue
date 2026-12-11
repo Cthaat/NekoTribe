@@ -62,6 +62,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'vue-sonner';
 import GroupAvatarCropDialog from './GroupAvatarCropDialog.vue';
 import GroupDraftPanel from './GroupDraftPanel.vue';
+import GroupKnowledgeDocsPanel from './b23/GroupKnowledgeDocsPanel.vue';
+import { isB23AiReadingEnabled } from '@/utils/b23-ai-reading';
 import { canUseGroupDrafts } from '@/utils/group-draft-access';
 import {
   approveGroupMember,
@@ -117,6 +119,17 @@ watch(canOpenAuditLogs, allowed => {
 const canOpenGroupDrafts = computed(() => canUseGroupDrafts(props.group));
 watch(canOpenGroupDrafts, allowed => {
   if (!allowed && activeTab.value === 'ai') activeTab.value = 'settings';
+});
+const b23AiReadingEnabled = computed(() =>
+  isB23AiReadingEnabled(useRuntimeConfig().public)
+);
+const canOpenKnowledgeDocs = computed(
+  () => b23AiReadingEnabled.value && canTransferOwnership.value
+);
+watch(canOpenKnowledgeDocs, allowed => {
+  if (!allowed && activeTab.value === 'knowledge') {
+    activeTab.value = 'settings';
+  }
 });
 const members = shallowRef<GroupMember[]>([]);
 const memberPage = ref(0);
@@ -955,6 +968,9 @@ onBeforeUnmount(() => {
               <TabsTrigger v-if="canOpenGroupDrafts" value="ai" class="text-xs font-medium">
                 {{ t('aiGroupDraft.title') }}
               </TabsTrigger>
+              <TabsTrigger v-if="canOpenKnowledgeDocs" value="knowledge" class="text-xs font-medium">
+                {{ t('b23.knowledge.tab') }}
+              </TabsTrigger>
               <TabsTrigger v-if="canOpenAuditLogs" value="audit" class="text-xs font-medium">
                 {{ t('groups.audit.title') }}
               </TabsTrigger>
@@ -1666,6 +1682,9 @@ onBeforeUnmount(() => {
 
               <TabsContent v-if="canOpenGroupDrafts" value="ai" class="mt-0">
                 <GroupDraftPanel v-if="open && activeTab === 'ai' && canOpenGroupDrafts" :key="group.id" :group-id="group.id" />
+              </TabsContent>
+              <TabsContent v-if="canOpenKnowledgeDocs" value="knowledge" class="mt-0">
+                <GroupKnowledgeDocsPanel v-if="open && activeTab === 'knowledge' && canOpenKnowledgeDocs" :key="group.id" :group-id="group.id" />
               </TabsContent>
               <TabsContent v-if="canOpenAuditLogs" value="audit" class="mt-0">
                 <GroupAuditLogPanel v-if="open && activeTab === 'audit'" :key="group.id" :group-id="group.id" />
