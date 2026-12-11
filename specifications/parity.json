@@ -1490,7 +1490,7 @@
       },
       {
         "path": "server/handlers/media-maintenance.ts",
-        "sha256": "00f23a91b5b873273d84fd7e05d5294e7a551cd25ccf00d0ebdca196ac24042d"
+        "sha256": "e8269925db7940136d78cb28192fe9a12bf4d892ce29267ddd0291b3ad38fd80"
       },
       {
         "path": "server/handlers/unread-delivery.ts",
@@ -1845,8 +1845,12 @@
         "sha256": "5ffaa6908e4fb6e9fd30550c93744c42be22c1c079f420e1086c936f970c7a3d"
       },
       {
+        "path": "server/services/v2/media-delete-outbox.ts",
+        "sha256": "7e107b7380703533b4a1d2b28aa29a86a58abfdab7276205bd5fc4b391ea5b81"
+      },
+      {
         "path": "server/services/v2/media.ts",
-        "sha256": "7d7e5b66ce54b86e5c7ad8d0636e095b2ce8c8e674e84f4bd0494451535e218b"
+        "sha256": "34949fa149457df4ba5823811a05992f6e7721297af6f6f547170e912774eaca"
       },
       {
         "path": "server/services/v2/moderation-appeals.ts",
@@ -2031,6 +2035,14 @@
       {
         "path": "server/storage/multipart-zip.ts",
         "sha256": "9c69f09bec33fa1690242154fea0343b60cf14008ddcd981415e13bd12e3ebde"
+      },
+      {
+        "path": "server/storage/ordinary-delete-guard.ts",
+        "sha256": "badfc5fa82cfed58a0da7f699eaa8feeeaa034bb8f135a7131199643ecd34d18"
+      },
+      {
+        "path": "server/storage/ordinary-delete-keys.ts",
+        "sha256": "0b3f88cd88d6d3ebf73c56cd7ea908af82a094a4c601c26c01dfd1ada70b3b9c"
       },
       {
         "path": "server/storage/providers/local.ts",
@@ -21248,6 +21260,13 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-services-v2-media-delete-outbox.ts",
+      "source": "server/services/v2/media-delete-outbox.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft R3 transactional deletion intents and epoch-fenced recovery; Oracle and storage replay acceptance pending."
+    },
+    {
       "id": "SOURCE-server-services-v2-media.ts",
       "source": "server/services/v2/media.ts",
       "disposition": "unreviewed",
@@ -21407,6 +21426,20 @@
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": "Draft B1.3 archive type inspection. Cross-stack runtime acceptance pending."
+    },
+    {
+      "id": "SOURCE-server-storage-ordinary-delete-guard.ts",
+      "source": "server/storage/ordinary-delete-guard.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft R3 client for operator-owned storage custody and exclusion; deployed cross-stack proof remains pending."
+    },
+    {
+      "id": "SOURCE-server-storage-ordinary-delete-keys.ts",
+      "source": "server/storage/ordinary-delete-keys.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft R3 managed object key validation for ordinary deletion; historical custody and alias behavior await acceptance."
     },
     {
       "id": "SOURCE-server-storage-providers-local.ts",
