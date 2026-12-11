@@ -15,10 +15,15 @@ import (
 const searchPreviewDigest = "547f05c11a14f0a4bdce4985f20672a84e591db469ac44b3da21a98faabb37ac"
 
 func searchPreviewKey(get func(string) string) ([]byte, error) {
-	if get("NEKO_GO_SEARCH_PREVIEW") == "" {
+	switch get("NEKO_GO_SEARCH_PREVIEW") {
+	case "0", "false":
 		return nil, nil
-	}
-	if get("NEKO_GO_SEARCH_PREVIEW") != searchPreviewDigest {
+	case "":
+		if get("SEARCH_CURSOR_KEY_B64URL") == "" {
+			return nil, nil
+		}
+	case "1", "true", searchPreviewDigest:
+	default:
 		return nil, errConfig
 	}
 	key, ok := searchDecode(get("SEARCH_CURSOR_KEY_B64URL"))

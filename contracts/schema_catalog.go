@@ -214,3 +214,18 @@ var AIModerationFeedback []byte
 
 //go:embed requirements/ai-model-quota.json
 var AIModelQuota []byte
+
+//go:embed requirements/media-multipart-schema-catalog.json
+var MediaMultipartSchemaCatalog []byte
+
+//go:embed requirements/bookmark-collections-schema-catalog.json
+var BookmarkCollectionsSchemaCatalog []byte
+
+//go:embed requirements/post-revisions-schema-catalog.json
+var PostRevisionsSchemaCatalog []byte
+
+//go:embed requirements/chat-threads-schema-catalog.json
+var ChatThreadsSchemaCatalog []byte
+
+//go:embed requirements/call-history-schema-catalog.json
+var CallHistorySchemaCatalog []byte

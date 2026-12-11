@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/Cthaat/NekoTribe/backend-go/contracts"
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
 
@@ -22,9 +23,9 @@ func loadCallHistory(lookup func(string) (string, bool)) callHistoryConfig {
 	record, _ := lookup("NEKOTRIBE_CALL_HISTORY_RECORD")
 	path, _ := lookup("NEKOTRIBE_CALL_HISTORY_CATALOG")
 	basis, _ := lookup("NEKOTRIBE_CALL_HISTORY_SOURCE")
-	cfg := callHistoryConfig{read: read == "1", record: record == "1", recordingBasis: basis}
+	cfg := callHistoryConfig{read: read != "0", record: record != "0", recordingBasis: basis}
 	if cfg.read || cfg.record {
-		cfg.catalog = loadB22Catalog(path, callHistoryCatalogSHA)
+		cfg.catalog = loadB22Catalog(path, contracts.CallHistorySchemaCatalog, callHistoryCatalogSHA, callHistoryCatalogUnifiedSHA)
 	}
 	return cfg
 }

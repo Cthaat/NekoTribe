@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -8,11 +9,14 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+
+	"github.com/Cthaat/NekoTribe/backend-go/contracts"
 )
 
 const (
 	bookmarkCatalogSHA            = "eb37893546e3764d20a1ccc29c653ced45e8670e8a1ee5bdc545b900c241c9cc"
 	bookmarkCatalogWithHistorySHA = "0b10df70aff9054a179a32d675776377d4a5570ab10c4df07cbf144a582be525"
+	bookmarkCatalogUnifiedSHA     = "9e70aa25e12f513e1bcd4151dcf40eb16c7f15918ff6c3c28d425e78b69083c1"
 )
 
 var errBookmarkSchema = errors.New("bookmark collections unavailable")
@@ -20,13 +24,20 @@ var errBookmarkSchema = errors.New("bookmark collections unavailable")
 type bookmarkCatalogContext struct{}
 
 func loadBookmarkCatalog(path string) *schemaCatalog {
+	var raw []byte
 	if path == "" {
-		return nil
+		raw = contracts.BookmarkCollectionsSchemaCatalog
+	} else {
+		var err error
+		raw, err = os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
 	}
-	raw, err := os.ReadFile(path)
+	raw = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
 	sum := sha256.Sum256(raw)
 	digest := hex.EncodeToString(sum[:])
-	if err != nil || (digest != bookmarkCatalogSHA && digest != bookmarkCatalogWithHistorySHA) {
+	if digest != bookmarkCatalogSHA && digest != bookmarkCatalogWithHistorySHA && digest != bookmarkCatalogUnifiedSHA {
 		return nil
 	}
 	var catalog schemaCatalog

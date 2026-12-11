@@ -172,3 +172,66 @@ func TestRefreshTTLRelationAndDurationBoundary(t *testing.T) {
 		t.Fatal("explicitly empty canonical lifetime fell back to the legacy alias")
 	}
 }
+
+func TestDefaultEnabledFlagsAndEmbeddedCatalogs(t *testing.T) {
+	c, err := LoadConfig(func(k string) (string, bool) {
+		v, ok := validEnv()[k]
+		return v, ok
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := c.Refresh
+	if !r.unreadSummary || !r.unreadCacheEnabled || !r.bookmarkCollections ||
+		!r.postRevisions.enabled || !r.LocalStorage.mediaDraft ||
+		!r.chatThread.enabled || !r.chatThread.writeEnabled || !r.chatGlobalSearch.enabled ||
+		!r.callHistory.read || !r.callHistory.record ||
+		r.aiTranslation == nil || !r.postSummaryEnabled || !r.channelDigestEnabled || !r.knowledgeDocsEnabled {
+		t.Fatal("expected all pure feature switches to default enabled")
+	}
+	if r.LocalStorage.mediaCatalog == nil || r.bookmarkCatalog == nil || r.postRevisions.catalog == nil ||
+		r.chatThread.catalog == nil || r.callHistory.catalog == nil {
+		t.Fatal("expected all five embedded unified catalogs to load")
+	}
+	if len(r.searchPreview) != 0 {
+		t.Fatal("expected searchPreview disabled when SEARCH_CURSOR_KEY_B64URL is absent")
+	}
+	envWithKey := validEnv()
+	envWithKey["SEARCH_CURSOR_KEY_B64URL"] = strings.Repeat("A", 43)
+	withKey, err := LoadConfig(func(k string) (string, bool) { v, ok := envWithKey[k]; return v, ok })
+	if err != nil || len(withKey.Refresh.searchPreview) != 32 {
+		t.Fatalf("expected searchPreview enabled with valid key, got len=%d err=%v", len(withKey.Refresh.searchPreview), err)
+	}
+	disabledEnv := validEnv()
+	for _, k := range []string{
+		"NEKO_GO_SEARCH_PREVIEW", "NEKO_GO_UNREAD_SUMMARY", "NEKO_GO_UNREAD_COHERENT_CACHE",
+		"NEKOTRIBE_MEDIA_CONTRACT", "NEKOTRIBE_BOOKMARK_COLLECTIONS", "NEKOTRIBE_POST_REVISIONS",
+		"NEKOTRIBE_CHAT_THREADS", "NEKOTRIBE_CHAT_THREAD_WRITES", "NEKOTRIBE_CHAT_GLOBAL_SEARCH",
+		"NEKOTRIBE_CALL_HISTORY", "NEKOTRIBE_CALL_HISTORY_RECORD",
+		"NEKO_B23_TRANSLATION", "NEKO_B23_POST_SUMMARY", "NEKO_B23_CHANNEL_DIGEST", "NEKO_B23_KNOWLEDGE_DOCS",
+	} {
+		disabledEnv[k] = "0"
+	}
+	disabledEnv["SEARCH_CURSOR_KEY_B64URL"] = strings.Repeat("A", 43)
+	off, err := LoadConfig(func(k string) (string, bool) { v, ok := disabledEnv[k]; return v, ok })
+	if err != nil {
+		t.Fatal(err)
+	}
+	ro := off.Refresh
+	if ro.unreadSummary || ro.unreadCacheEnabled || ro.bookmarkCollections ||
+		ro.postRevisions.enabled || ro.LocalStorage.mediaDraft ||
+		ro.chatThread.enabled || ro.chatThread.writeEnabled || ro.chatGlobalSearch.enabled ||
+		ro.callHistory.read || ro.callHistory.record ||
+		ro.aiTranslation != nil || ro.postSummaryEnabled || ro.channelDigestEnabled || ro.knowledgeDocsEnabled ||
+		len(ro.searchPreview) != 0 {
+		t.Fatal("expected explicit 0 kill-switches to disable every feature")
+	}
+	if !b31Enabled() || !b32Enabled() {
+		t.Fatal("expected B3.1 and B3.2 enabled by default")
+	}
+	t.Setenv("GO_B31_ENABLE", "0")
+	t.Setenv("GO_B32_ENABLE", "0")
+	if b31Enabled() || b32Enabled() {
+		t.Fatal("expected explicit 0 to disable B3.1 and B3.2")
+	}
+}

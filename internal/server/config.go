@@ -45,7 +45,7 @@ func LoadConfig(lookup func(string) (string, bool)) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	c.Refresh.knowledgeDocsEnabled = get("NEKO_B23_KNOWLEDGE_DOCS") == "1"
+	c.Refresh.knowledgeDocsEnabled = get("NEKO_B23_KNOWLEDGE_DOCS") != "0"
 	if c.Port, err = configInt(port, 30006, 1, 65535); err != nil {
 		return Config{}, err
 	}
@@ -89,24 +89,24 @@ func LoadConfig(lookup func(string) (string, bool)) (Config, error) {
 	}
 	c.Refresh.Storage = storageURLConfig(lookup)
 	c.Refresh.bookmarkCatalog = loadBookmarkCatalog(get("NEKOTRIBE_BOOKMARK_CATALOG"))
-	c.Refresh.bookmarkCollections = get("NEKOTRIBE_BOOKMARK_COLLECTIONS") == "1"
+	c.Refresh.bookmarkCollections = get("NEKOTRIBE_BOOKMARK_COLLECTIONS") != "0"
 	c.Refresh.postRevisions = loadPostRevisions(lookup)
 	c.Refresh.LocalStorage = localStorageConfig(lookup)
 	c.Refresh.callHistory = loadCallHistory(lookup)
 	c.Refresh.chatGlobalSearch = loadChatGlobalSearchConfig(lookup)
-	c.Refresh.channelDigestEnabled = get("NEKO_B23_CHANNEL_DIGEST") == "1"
+	c.Refresh.channelDigestEnabled = get("NEKO_B23_CHANNEL_DIGEST") != "0"
 	c.Refresh.channelDigestApprovalFile = get("NEKO_B23_CHANNEL_DIGEST_APPROVAL_FILE")
 	c.Refresh.chatThread = loadChatThreadConfig(lookup, c.Refresh.chatGlobalSearch.enabled || c.Refresh.channelDigestEnabled)
 	c.Refresh.ModerationAllowAll = get("MODERATION_ALLOW_ALL")
 	c.Refresh.ModerationAdminAccounts = get("MODERATION_ADMIN_ACCOUNTS")
-	c.Refresh.unreadSummary = get("NEKO_GO_UNREAD_SUMMARY") == "1"
+	c.Refresh.unreadSummary = get("NEKO_GO_UNREAD_SUMMARY") != "0"
 	if c.Refresh.unreadSummary {
 		c.Refresh.unreadPolicy = unreadPolicyFile(get("NEKO_UNREAD_MODERATION_ACCOUNTS_FILE"), c.Refresh.ModerationAdminAccounts)
-		c.Refresh.unreadCacheEnabled = get("NEKO_GO_UNREAD_COHERENT_CACHE") == "1"
+		c.Refresh.unreadCacheEnabled = get("NEKO_GO_UNREAD_COHERENT_CACHE") != "0"
 	}
 	c.Refresh.AIModelConfig = get("AI_MODEL_CONFIG_JSON")
 	c.Refresh.aiTranslation = configuredAITranslation(get)
-	c.Refresh.postSummaryEnabled = get("NEKO_B23_POST_SUMMARY") == "1"
+	c.Refresh.postSummaryEnabled = get("NEKO_B23_POST_SUMMARY") != "0"
 	c.Refresh.postSummaryApprovalFile = get("NEKO_B23_POST_SUMMARY_APPROVAL_FILE")
 	c.Refresh.sentiment = configuredSentiment(get)
 	c.Refresh.userProvider = configuredUserProvider(get)

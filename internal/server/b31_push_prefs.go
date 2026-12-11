@@ -73,7 +73,7 @@ func newB31Runtime() *b31Runtime {
 }
 
 func b31Enabled() bool {
-	return os.Getenv("GO_B31_ENABLE") == "1"
+	return os.Getenv("GO_B31_ENABLE") != "0"
 }
 
 func b31NewID() string {

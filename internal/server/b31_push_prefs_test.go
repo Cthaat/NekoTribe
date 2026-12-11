@@ -10,7 +10,7 @@ import (
 )
 
 func TestB31PushPrefsDefaultOffGate(t *testing.T) {
-	t.Setenv("GO_B31_ENABLE", "")
+	t.Setenv("GO_B31_ENABLE", "0")
 	codec, tokens := fixture(t)
 	req := httptest.NewRequest("GET", "/api/v2/push/subscriptions", nil)
 	req.Header.Set("Authorization", "Bearer "+tokens["access-hs256"])
