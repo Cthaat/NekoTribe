@@ -12,8 +12,8 @@ const ddl = calls => calls.filter(c => /^(CREATE|ALTER|DROP)\b/.test(c.sql));
 test('default plan does not read dotenv, load a driver or connect', async () => {
   let loaded = false; const output = [];
   const plan = await migrateDatabase({ root: '\0invalid-directory', env: { ORACLE_PASSWORD: 'do-not-print' }, loadDriver: () => { loaded = true; throw Error('connected'); }, output: s => output.push(s) });
-  assert.equal(loaded, false); assert.equal(plan.length, 21); assert(!output.join('').includes('do-not-print'));
-  assert.equal(plan.flatMap(f => f.steps).length, 73);
+  assert.equal(loaded, false); assert.equal(plan.length, 25); assert(!output.join('').includes('do-not-print'));
+  assert.equal(plan.flatMap(f => f.steps).length, 89);
 });
 test('the baseline prepares feedback and media access scope through explicit idempotent migrations', async () => {
   const db = schemaFixture({ baseline: true });
@@ -35,6 +35,8 @@ test('the baseline prepares feedback and media access scope through explicit ide
     ['post-markdown', 'missing'],
     ...Array.from({length:4}, () => ['passkey-auth', 'missing']),
     ...Array.from({length:3}, () => ['github-oauth', 'missing']),
+    ['post-revisions', 'missing'],
+    ['chat-threads', 'missing'],
   ]);
   assert(db.state.calls.every(c => /^SELECT\b/.test(c.sql)));
   await applySchema(db);
@@ -56,6 +58,8 @@ test('the baseline prepares feedback and media access scope through explicit ide
     'CREATE TABLE n_webauthn_challenges', 'CREATE INDEX idx_webauthn_chall_expiry ON n_webauthn_challenges',
     'CREATE TABLE n_github_oauth_links', 'CREATE TABLE n_github_oauth_flows',
     'CREATE INDEX idx_github_oauth_flow_expiry ON n_github_oauth_flows',
+    'ALTER TABLE n_posts ADD',
+    'ALTER TABLE n_chat_messages ADD',
   ]);
   assert((await checkSchema(db, 'recommendation-feedback')).every(item => item.status === 'ready' && item.recorded));
   assert((await checkSchema(db, 'ai-moderation-feedback')).every(item => item.status === 'ready' && item.recorded));
@@ -68,6 +72,10 @@ test('the baseline prepares feedback and media access scope through explicit ide
   assert((await checkSchema(db, 'post-markdown')).every(item => item.status === 'ready' && item.recorded));
   assert((await checkSchema(db, 'passkey-auth')).every(item => item.status === 'ready' && item.recorded));
   assert((await checkSchema(db, 'github-oauth')).every(item => item.status === 'ready' && item.recorded));
+  assert((await checkSchema(db, 'bookmark-collections')).every(item => item.status === 'ready' && item.recorded));
+  assert((await checkSchema(db, 'post-revisions')).every(item => item.status === 'ready' && item.recorded));
+  assert((await checkSchema(db, 'chat-threads')).every(item => item.status === 'ready' && item.recorded));
+  assert((await checkSchema(db, 'call-history')).every(item => item.status === 'ready' && item.recorded));
   const ballots = db.state.tables.get('N_POST_POLL_BALLOTS');
   assert(ballots.constraints.some(item => item.CONSTRAINT_TYPE === 'P' && item.columns.join(',') === 'POLL_ID,USER_ID'));
   const media = db.state.tables.get('N_MEDIA_ASSETS');

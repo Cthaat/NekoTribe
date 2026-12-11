@@ -1,0 +1,56 @@
+{
+  "id": "POST-REVISIONS",
+  "revision": 1,
+  "cases": [
+    {
+      "id": "reader-matrix",
+      "given": "Eligible owner, scoped reviewer, wrong-scope reviewer, unrelated current reader, anonymous and revoked token",
+      "expected": "200, 200, 40401, 40401, 40101, 40101; denied requests expose no history"
+    },
+    {
+      "id": "revoked-next-page",
+      "given": "Revoke body visibility, soft-delete or remove review scope after first successful page",
+      "expected": "Old page boundary returns 40401, no cached result and no read side effects"
+    },
+    {
+      "id": "ordinary-post-scope",
+      "given": "Group-only post with separate identity or nonexistent ordinary post",
+      "expected": "40401, no lookup of group history"
+    },
+    {
+      "id": "descending-continuation",
+      "given": "Request two items from four revisions and append a newer revision before next request",
+      "expected": "Exclusive descending continuation, no repeated row, correct has_next and null terminal boundary"
+    },
+    {
+      "id": "full-lob-and-markdown",
+      "given": "Change CLOB after character 4000, replace Markdown and clear it explicitly",
+      "expected": "Each effective edit archives full prior values and a unique monotonic revision number without actor metadata"
+    },
+    {
+      "id": "no-op-rollback-and-race",
+      "given": "Repeat same body, edit only attachments, abort one real edit and race two committed edits",
+      "expected": "No audit row for first three; two committed edits archive exactly preceding bodies in order"
+    },
+    {
+      "id": "retention-utc-edge",
+      "given": "Revisions just under 90 days, exactly 90 days and just above with different session zones",
+      "expected": "Only strictly younger is readable; purge remains idempotent and subsequent edits never reuse numbers"
+    },
+    {
+      "id": "synchronous-erasure",
+      "given": "Hard-delete or approve erasure while preserving a post; observe success, rollback and concurrent editing",
+      "expected": "Committed deletion clears relevant snapshots synchronously; rollback preserves them; no archival of erased values"
+    },
+    {
+      "id": "readiness-and-rollout",
+      "given": "Disable history on legacy schema, then exercise missing or mismatched table, index or counter under enabled path",
+      "expected": "Legacy routes still work while disabled; authorized enabled request returns 50301 on incomplete schema without writes or request DDL"
+    },
+    {
+      "id": "invalid-query",
+      "given": "Duplicate before_revision_no, unknown parameter, leading zero, unsafe id and limit=51",
+      "expected": "40001 with standard envelope; 429 uses current tier controls and errors use private no-store"
+    }
+  ]
+}
