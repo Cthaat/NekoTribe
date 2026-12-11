@@ -53,6 +53,7 @@ fn managed_image_key(storage: &StorageUrlPolicy, input: &str) -> Option<String> 
     } else {
         storage.managed_key(url.split(['?', '#']).next()?).ok().flatten()?
     };
+    if crate::media::preview::enabled() && (key.starts_with("posts/b13/") || key.starts_with("private/") || key.starts_with("temp/") || key.ends_with(".thumb.jpg") || key.ends_with(".medium.jpg")) {return Some(key)}
     key_pattern.is_match(&key).then_some(key)
 }
 
@@ -86,11 +87,19 @@ pub(crate) fn lock_group_media_urls<T: Transaction>(
     let mut targets = Vec::new();
     let mut keys = Vec::new();
     for (index, url) in urls.iter().enumerate() {
-        if let Some(key) = managed_image_key(storage, url) {
+        if let Some(requested) = managed_image_key(storage, url) {
+            let key=if crate::media::preview::enabled() {
+                if requested.starts_with("temp/") || requested.starts_with("private/"){return Ok(false)}
+                if requested.starts_with("posts/b13/"){
+                    let Some((dir,role))=requested.rsplit_once('/') else{return Ok(false)};
+                    if !matches!(role,"thumb.jpg"|"medium.jpg"|"original"){return Ok(false)}
+                    format!("{dir}/original")
+                }else{requested.strip_suffix(".thumb.jpg").or_else(||requested.strip_suffix(".medium.jpg")).unwrap_or(&requested).to_owned()}
+            }else{requested.clone()};
             if !keys.contains(&key) {
                 keys.push(key.clone());
             }
-            targets.push((index, key));
+            targets.push((index, key, requested));
         }
     }
 
@@ -117,7 +126,10 @@ pub(crate) fn lock_group_media_urls<T: Transaction>(
 
     let mut locked_urls = HashMap::new();
     for (id, key) in assets {
-        let locked = tx.query(&spec.lock_group_image, BindMap::from([
+        let sql=if crate::media::preview::enabled() {
+            "SELECT * FROM n_media_assets WHERE media_id=:media_id AND storage_key=:storage_key AND status='ready' AND storage_key NOT LIKE 'private/%' AND storage_key NOT LIKE 'temp/%' FOR UPDATE"
+        }else{&spec.lock_group_image};
+        let locked = tx.query(sql, BindMap::from([
             ("media_id".into(), DbValue::I64(id)),
             ("storage_key".into(), DbValue::String(key.clone())),
         ]))?;
@@ -125,12 +137,24 @@ pub(crate) fn lock_group_media_urls<T: Transaction>(
             return Ok(false);
         };
         let url = row_text(row, "PUBLIC_URL");
-        if url.is_empty() {
+        if url.is_empty() || (crate::media::preview::enabled() && !crate::media::preview::public_row(row)) {
             return Ok(false);
+        }
+        for (_,_,requested) in targets.iter().filter(|(_,original,_)| original==&key){
+            if requested!=&key {
+                let Some((thumb, medium)) = crate::media::preview::published_variants(row) else {
+                    return Ok(false);
+                };
+                if storage.managed_key(&row_text(row, "THUMBNAIL_URL")).ok().flatten().as_ref() != Some(&thumb)
+                    || storage.managed_key(&url).ok().flatten().as_ref() != Some(&key)
+                    || (requested != &medium && requested != &thumb) {
+                    return Ok(false)
+                }
+            }
         }
         locked_urls.insert(key, url);
     }
-    for (index, key) in targets {
+    for (index, key, _) in targets {
         let Some(url) = locked_urls.get(&key) else {
             return Ok(false);
         };
