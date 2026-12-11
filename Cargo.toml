@@ -55,6 +55,7 @@ zip = { version = "9.8.2", default-features = false, features = ["deflate"] }
 cap-std = "3"
 same-file = "1.0.6"
 imagesize = { version = "0.14", default-features = false, features = ["gif", "heif", "jpeg", "png", "webp"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 [dev-dependencies]
 dotenvy = "0.15"

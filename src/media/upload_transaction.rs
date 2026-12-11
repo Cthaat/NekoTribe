@@ -46,6 +46,7 @@ pub struct MediaUpload {
     pub height: Option<f64>,
     pub duration: Option<f64>,
     pub thumbnail_url: Option<String>,
+    pub preview: Option<super::preview::Preview>,
     pub alt_text: Option<String>,
     pub description: Option<String>,
 }
@@ -97,7 +98,7 @@ fn run<T>(
         MediaAccess::Public(url) => !url.is_empty(),
         MediaAccess::Private(scope) => {
             let prefix = format!("private/{}/", scope.as_str());
-            input.key.starts_with(&prefix) && input.thumbnail_url.is_none()
+            input.key.starts_with(&prefix) && input.thumbnail_url.is_none() && input.preview.is_none()
         }
     };
     if input.user_id <= 0 || input.size <= 0 || input.key.is_empty() || !valid_access {
@@ -170,7 +171,12 @@ impl MediaTransaction for OracleMediaTransaction<'_> {
                 "INSERT INTO n_media_assets (media_id,owner_user_id,media_type,file_name,storage_key,public_url,file_size,mime_type,width,height,duration,thumbnail_url,alt_text,description,status,access_scope) VALUES (:media_id,:owner_user_id,:media_type,:file_name,:storage_key,:public_url,:file_size,:mime_type,:width,:height,:duration,:thumbnail_url,:alt_text,:description,'ready',:access_scope)"
             }
         };
-        match OracleTx::new(self.0).execute(sql, binds) {
+        let tx=OracleTx::new(self.0);
+        let result=tx.execute(sql,binds).map_err(|_|())?;
+        if result.rows_affected!=1{return Err(())}
+        let Some(preview)=&input.preview else{return Ok(())};
+        let binds=BindMap::from([("id".into(),DbValue::I64(id)),("blur".into(),DbValue::String(preview.hash.clone())),("medium".into(),DbValue::String(preview.medium_key.clone()))]);
+        match tx.execute("UPDATE n_media_assets SET blurhash=:blur,medium_storage_key=:medium WHERE media_id=:id", binds) {
             Ok(result) if result.rows_affected == 1 => Ok(()),
             _ => Err(()),
         }
@@ -178,7 +184,8 @@ impl MediaTransaction for OracleMediaTransaction<'_> {
     fn read(&self, id: i64) -> Result<DbRow, ()> {
         let values = bind_values(BindMap::from([("media_id".into(), DbValue::I64(id))]));
         let refs = bind_refs(&values);
-        let mut rows = self.0.query_named("SELECT media_id,media_type,file_name,public_url,file_size,mime_type,width,height,duration,thumbnail_url,alt_text,description,status,created_at FROM n_media_assets WHERE media_id=:media_id", &refs).map_err(|_| ())?;
+        let sql=if super::preview::enabled() {"SELECT * FROM n_media_assets WHERE media_id=:media_id"} else {"SELECT media_id,media_type,file_name,public_url,file_size,mime_type,width,height,duration,thumbnail_url,alt_text,description,status,created_at FROM n_media_assets WHERE media_id=:media_id"};
+        let mut rows = self.0.query_named(sql, &refs).map_err(|_| ())?;
         let row = rows.next().ok_or(())?.map_err(|_| ())?;
         let result = oracle_row_to_db_row(&row).map_err(|_| ())?;
         if rows.next().is_some() {
@@ -217,6 +224,7 @@ impl MediaUpload {
             height: None,
             duration: None,
             thumbnail_url: None,
+            preview: None,
             alt_text: None,
             description: None,
         }

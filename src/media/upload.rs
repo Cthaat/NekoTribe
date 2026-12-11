@@ -81,6 +81,7 @@ async fn upload_inner(
 ) -> Result<Response, ApiError> {
     let (parts, body) = request.into_parts();
     let actor = interaction_actor(&state, &parts.headers).await?;
+
     let content_type = parts
         .headers
         .get(header::CONTENT_TYPE)
@@ -175,6 +176,16 @@ async fn upload_inner(
             .map_err(|_| ApiError::server_error("服务器内部错误"))?;
         (key, MediaAccess::Public(url))
     };
+    let pixels=if super::preview::enabled() && private_scope.is_none() {
+        super::preview::render(&mut media.file,detected.as_ref().map_or("",|d|d.mime.as_str())).await.map_err(|_|private_read::unavailable())?
+    }else{None};
+    let (derivatives,thumbnail_url,preview)=if let Some(pixels)=pixels {
+        // Only a decoded preview needs these additive columns; ordinary uploads keep their schema.
+        let pool=parts.extensions.get::<crate::db::pool::OraclePool>().ok_or_else(private_read::unavailable)?;
+        pool.run_blocking(crate::auth::readiness::check_preview_columns).await.map_err(|_|private_read::unavailable())?;
+        let (objects,url,preview)=super::preview::store(&config,&state.storage_urls,&key,pixels).await.map_err(|_|private_read::unavailable())?;
+        (objects,Some(url),Some(preview))
+    }else{(Vec::new(),None,None)};
     let input = MediaUpload {
         user_id: i64::try_from(actor).map_err(|_| ApiError::server_error("服务器内部错误"))?,
         size: i64::try_from(media.size).map_err(|_| ApiError::server_error("服务器内部错误"))?,
@@ -190,17 +201,20 @@ async fn upload_inner(
             .map(|value| value.1)
             .or_else(|| rich.as_ref().and_then(|value| value.height)),
         duration: rich.and_then(|value| value.duration).or(wav_duration),
-        thumbnail_url: None,
+        thumbnail_url,
+        preview,
         alt_text: Some(media.alt_text),
         description: Some(media.description),
     };
-    let object = publish::publish(config, media.file, media.size, key, &input.mime_type)
-        .await
-        .map_err(|_| ApiError::server_error("服务器内部错误"))?;
+    let object = match publish::publish(config,media.file,media.size,key,&input.mime_type).await {
+        Ok(value)=>value,
+        Err(_)=>{super::preview::discard(derivatives).await;return Err(ApiError::server_error("服务器内部错误"))}
+    };
     let result = state
         .repository
         .create_media_atomic(&input, &state.storage_urls)
         .await;
+    if result.as_ref().is_ok_and(|v|v.cleanup_safe()) {super::preview::discard(derivatives).await;}
     let result = publish::finalize(object, result).await;
     let value = result.map_err(|error| match error {
         FinalizeError::SchemaUnavailable if private_scope.is_some() => private_read::unavailable(),
