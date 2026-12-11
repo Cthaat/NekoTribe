@@ -15,7 +15,9 @@ TLS 在代理终止时，原生后端以配置中的 HTTPS `BASE_URL` 作为允�
 
 共享presence映射和事件编码按user-settings-presence.md：精确可见标志、hidden时间脱敏、固定字段、合法时钟和降级日志。不改变既有鉴权/业务提交规则。本地分发、跨实例回声去重、降级与重连按local-presence.md及LOCAL-PRESENCE场景执行；共同设置HTTP场景不代替本功能的完整验收。实现进度以parity.json和最新审计为准，不在规范中把局部测试写成已验收。
 
-接收 Redis 事件时，毫秒时间戳为 `0` 至 `9007199254740991` 的 JSON 整数数值。用户频道仅接受已登记的通知和 `direct_message`。私信的外层 `data.conversation_id` 与 `data.direct_message.conversation_id` 必须相等，两处会话 ID 与 `message_id` 都必须是正安全整数。群聊事件使用频道订阅，`data.channel_id` 必须与 Redis 频道一致。`room` 省略或为 `null` 时按频道处理，给出时必须精确匹配该聊天房间。有效的通知保留原始 JSON。频道权限和用户会话复核仍由现有投递路径执行。
+接收 Redis 事件时，毫秒时间戳为 `0` 至 `9007199254740991` 的 JSON 整数数值。用户频道接受已登记的通知、既有私信事件，以及服务端的 B1.2 本人提示 unread_summary_invalidated。私信的外层 `data.conversation_id` 与 `data.direct_message.conversation_id` 必须相等，两处会话 ID 与 `message_id` 都必须是正安全整数。群聊事件使用频道订阅，`data.channel_id` 必须与 Redis 频道一致。`room` 省略或为 `null` 时按频道处理，给出时必须精确匹配该聊天房间。有效的通知保留原始 JSON。频道权限和用户会话复核仍由现有投递路径执行。
+
+B1.2 提示只从绑定本连接身份的本人频道转发，发送前复核会话；同用户多设备分别复核。核对 OpenAPI UnreadSummaryInvalidatedEvent 的精确字段与类型。来自其他用户频道、聊天房间或 presence 的同形帧，以及额外顶层或 data 字段，均不转发；客户端同名输入不可触发发布、数据变更或对其他设备的提示。已撤销或过期连接在复核时断开。提示可能丢失，连接降级须如实上报，恢复时按 unread-summary.md 通过 HTTP 对账。
 
 本机和 Redis 的 `direct_message` 在送出前还要通过 `direct-realtime-access.json` 中的同一条 Oracle 查询。以连接已认证的用户、外层会话 ID 和消息 ID 绑定参数。只有会话与消息都未删除，且该用户是会话参与者、消息属于该会话时才送出。查询失败、超时或找不到记录时丢弃该帧，保留连接和已提交消息。重连后通过已有 HTTP 历史接口补读消息。
 
