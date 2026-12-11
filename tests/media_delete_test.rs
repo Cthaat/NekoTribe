@@ -45,6 +45,7 @@ impl SessionRepository for Store {
 
 #[tokio::test]
 async fn native_route_cleans_only_after_confirmed_delete() {
+    std::env::set_var("NEKOTRIBE_B13_MEDIA_MULTIPART", "0");
     let tokens: serde_json::Value =
         serde_json::from_str(include_str!("../contracts/scenarios/auth-tokens.json")).unwrap();
     let token = tokens["cases"]

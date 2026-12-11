@@ -30,11 +30,11 @@ pub(super) fn client_supports_documents(headers: &axum::http::HeaderMap) -> bool
 }
 
 pub(super) fn read_enabled() -> bool {
-    std::env::var("NEKOTRIBE_B23_GROUP_DOC_READ").as_deref() == Ok("1")
+    std::env::var("NEKOTRIBE_B23_GROUP_DOC_READ").as_deref() != Ok("0")
 }
 
 pub(super) fn selection_requested() -> bool {
-    std::env::var("NEKOTRIBE_B23_GROUP_DOC_QA").as_deref() == Ok("1")
+    std::env::var("NEKOTRIBE_B23_GROUP_DOC_QA").as_deref() != Ok("0")
 }
 
 pub(super) fn selection_enabled() -> bool {

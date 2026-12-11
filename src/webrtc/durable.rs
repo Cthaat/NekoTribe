@@ -41,6 +41,10 @@ redis.call('ZREM',KEYS[2],ARGV[1])
 return 1";
 
 pub(crate) fn requested() -> bool {
+    std::env::var("NEKOTRIBE_B22_CALL_RECORD").as_deref() != Ok("0")
+}
+
+fn explicitly_requested() -> bool {
     std::env::var("NEKOTRIBE_B22_CALL_RECORD").as_deref() == Ok("1")
 }
 
@@ -55,7 +59,11 @@ pub(crate) async fn preflight(pool: &OraclePool) -> Result<(), SessionStoreError
         return Ok(());
     }
     if !enabled() {
-        return Err(SessionStoreError);
+        return if explicitly_requested() {
+            Err(SessionStoreError)
+        } else {
+            Ok(())
+        };
     }
     let catalog = history::load_catalog().ok_or(SessionStoreError)?;
     tokio::time::timeout(
@@ -393,7 +401,7 @@ pub(crate) fn start(
     pool: OraclePool,
     publisher: Arc<dyn NotificationPublisher>,
 ) {
-    if !enabled() && std::env::var("NEKOTRIBE_B22_CALL_HISTORY").as_deref() != Ok("1") {
+    if !enabled() && std::env::var("NEKOTRIBE_B22_CALL_HISTORY").as_deref() == Ok("0") {
         return;
     }
     let Some(catalog) = history::load_catalog().map(Arc::new) else {

@@ -193,7 +193,15 @@ impl AppConfig {
             backend_mode: BackendMode::Native,
             native: Some(NativeOptions {
                 search_cursor: match get("GLOBAL_SEARCH_ENABLED").as_deref() {
-                    None | Some("false" | "0") => None,
+                    Some("false" | "0") => None,
+                    None => match get("SEARCH_CURSOR_KEY_B64URL") {
+                        None => None,
+                        Some(raw) if raw.is_empty() => None,
+                        Some(raw) => Some(
+                            crate::search::protocol::CursorKey::parse(&raw)
+                                .ok_or_else(|| ConfigError::new("invalid or missing SEARCH_CURSOR_KEY_B64URL"))?,
+                        ),
+                    },
                     Some("true" | "1") => Some(
                         get("SEARCH_CURSOR_KEY_B64URL")
                             .and_then(|raw| crate::search::protocol::CursorKey::parse(&raw))

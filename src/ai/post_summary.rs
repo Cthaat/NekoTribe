@@ -45,7 +45,7 @@ pub(crate) struct Runtime {
 }
 
 fn enabled() -> bool {
-    std::env::var("NEKOTRIBE_B23_POST_SUMMARY").as_deref() == Ok("1")
+    std::env::var("NEKOTRIBE_B23_POST_SUMMARY").as_deref() != Ok("0")
 }
 
 impl Runtime {

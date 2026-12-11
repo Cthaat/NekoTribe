@@ -99,6 +99,21 @@ fn deployment_key_is_required_only_on_opt_in() {
         .search_cursor
         .is_none());
     let canonical = URL_SAFE_NO_PAD.encode([0; 32]);
+    assert!(config(Some("0"), Some(&canonical))
+        .unwrap()
+        .native
+        .unwrap()
+        .search_cursor
+        .is_none());
+    assert_eq!(
+        config(None, Some(&canonical))
+            .unwrap()
+            .native
+            .unwrap()
+            .search_cursor,
+        CursorKey::parse(&canonical)
+    );
+    assert!(config(None, Some("!")).is_err());
     for bad in [None, Some("!"), Some("AA"), Some(&format!("{canonical}="))] {
         assert!(config(Some("true"), bad).is_err());
     }

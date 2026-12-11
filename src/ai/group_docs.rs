@@ -22,7 +22,7 @@ pub(crate) const COLLECTION: &str = "/api/v2/groups/{id}/knowledge-docs";
 pub(crate) const ITEM: &str = "/api/v2/groups/{id}/knowledge-docs/{doc_id}";
 
 pub(crate) fn router() -> Router<NativeState> {
-    if std::env::var("NEKOTRIBE_B23_KNOWLEDGE_DOCS").as_deref() != Ok("1") {
+    if std::env::var("NEKOTRIBE_B23_KNOWLEDGE_DOCS").as_deref() == Ok("0") {
         return Router::new();
     }
     Router::new()

@@ -24,13 +24,27 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
             9,
         ),
         "media-multipart" => {
-            // The contract owner supplies the frozen catalog until the formal sync lands.
             use sha2::{Digest, Sha256};
-            let path = std::env::var_os("NEKOTRIBE_B13_SCHEMA_CATALOG")
-                .unwrap_or_else(|| "contracts/requirements/media-multipart-schema-catalog.json".into());
-            supplied = std::fs::read_to_string(path).map_err(|_| SessionStoreError)?.replace("\r\n","\n");
-            if hex::encode(Sha256::digest(supplied.as_bytes())) != "1b90dbb99f7e57b4a9c0baad20841750ad73927ea212ea2a1a54c8840868005a" { return Err(SessionStoreError); }
-            (supplied.as_str(),"MEDIA-MULTIPART-SCHEMA-CATALOG",6)
+            if let Some(path) = std::env::var_os("NEKOTRIBE_B13_SCHEMA_CATALOG") {
+                supplied = std::fs::read_to_string(path)
+                    .map_err(|_| SessionStoreError)?
+                    .replace("\r\n", "\n");
+                let digest = hex::encode(Sha256::digest(supplied.as_bytes()));
+                if !matches!(
+                    digest.as_str(),
+                    "1b90dbb99f7e57b4a9c0baad20841750ad73927ea212ea2a1a54c8840868005a"
+                        | "9fffb0e7430b1e16fb8d95eda47e314f0a0e81004dc97075f96f913c20821fa4"
+                ) {
+                    return Err(SessionStoreError);
+                }
+                (supplied.as_str(), "MEDIA-MULTIPART-SCHEMA-CATALOG", 6)
+            } else {
+                (
+                    include_str!("../../contracts/requirements/media-multipart-schema-catalog.json"),
+                    "MEDIA-MULTIPART-SCHEMA-CATALOG",
+                    6,
+                )
+            }
         }
         "media" => (
             include_str!("../../contracts/requirements/media-schema-catalog.json"),
@@ -94,26 +108,52 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
         ),
         "bookmark-collections" => {
             use sha2::{Digest, Sha256};
-            let path = std::env::var_os("NEKOTRIBE_B21_SCHEMA_CATALOG")
-                .unwrap_or_else(|| "contracts/requirements/bookmark-collections-schema-catalog.json".into());
-            supplied = std::fs::read_to_string(path).map_err(|_| SessionStoreError)?.replace("\r\n","\n");
-            let digest = hex::encode(Sha256::digest(supplied.as_bytes()));
-            if !matches!(digest.as_str(),
-                "eb37893546e3764d20a1ccc29c653ced45e8670e8a1ee5bdc545b900c241c9cc" |
-                "0b10df70aff9054a179a32d675776377d4a5570ab10c4df07cbf144a582be525") {
-                return Err(SessionStoreError);
+            if let Some(path) = std::env::var_os("NEKOTRIBE_B21_SCHEMA_CATALOG") {
+                supplied = std::fs::read_to_string(path)
+                    .map_err(|_| SessionStoreError)?
+                    .replace("\r\n", "\n");
+                let digest = hex::encode(Sha256::digest(supplied.as_bytes()));
+                if !matches!(
+                    digest.as_str(),
+                    "eb37893546e3764d20a1ccc29c653ced45e8670e8a1ee5bdc545b900c241c9cc"
+                        | "0b10df70aff9054a179a32d675776377d4a5570ab10c4df07cbf144a582be525"
+                        | "9e70aa25e12f513e1bcd4151dcf40eb16c7f15918ff6c3c28d425e78b69083c1"
+                ) {
+                    return Err(SessionStoreError);
+                }
+                (supplied.as_str(), "BOOKMARK-COLLECTIONS-SCHEMA-CATALOG", 5)
+            } else {
+                (
+                    include_str!(
+                        "../../contracts/requirements/bookmark-collections-schema-catalog.json"
+                    ),
+                    "BOOKMARK-COLLECTIONS-SCHEMA-CATALOG",
+                    5,
+                )
             }
-            (supplied.as_str(), "BOOKMARK-COLLECTIONS-SCHEMA-CATALOG", 5)
         }
         "post-revisions" => {
             use sha2::{Digest, Sha256};
-            let path = std::env::var_os("NEKOTRIBE_B21_REVISION_CATALOG")
-                .unwrap_or_else(|| "contracts/requirements/post-revisions-schema-catalog.json".into());
-            supplied = std::fs::read_to_string(path).map_err(|_| SessionStoreError)?.replace("\r\n","\n");
-            if hex::encode(Sha256::digest(supplied.as_bytes())) != "70c02725476b667e0e8232cbf5966fc40c4657442ddde5486ddef2e433f3e3ad" {
-                return Err(SessionStoreError);
+            if let Some(path) = std::env::var_os("NEKOTRIBE_B21_REVISION_CATALOG") {
+                supplied = std::fs::read_to_string(path)
+                    .map_err(|_| SessionStoreError)?
+                    .replace("\r\n", "\n");
+                let digest = hex::encode(Sha256::digest(supplied.as_bytes()));
+                if !matches!(
+                    digest.as_str(),
+                    "70c02725476b667e0e8232cbf5966fc40c4657442ddde5486ddef2e433f3e3ad"
+                        | "8ac0b2c6b1b004f6028369a37b4b8a3c55660d24bc9a8717d610e7e8dec161f0"
+                ) {
+                    return Err(SessionStoreError);
+                }
+                (supplied.as_str(), "POST-REVISIONS-SCHEMA-CATALOG", 3)
+            } else {
+                (
+                    include_str!("../../contracts/requirements/post-revisions-schema-catalog.json"),
+                    "POST-REVISIONS-SCHEMA-CATALOG",
+                    3,
+                )
             }
-            (supplied.as_str(), "POST-REVISIONS-SCHEMA-CATALOG", 3)
         }
         _ => return Err(SessionStoreError),
     };
@@ -658,7 +698,7 @@ where
     collect_catalog_with(&spec, read)
 }
 
-pub(crate) fn load_b22_catalog(env: &str, digest: &str) -> Option<Value> {
+pub(crate) fn load_b22_catalog(env: &str, digests: &[&str], embedded: &str) -> Option<Value> {
     use sha2::{Digest, Sha256};
     use std::{fs::File, io::Read, path::PathBuf};
 
@@ -676,11 +716,18 @@ pub(crate) fn load_b22_catalog(env: &str, digest: &str) -> Option<Value> {
         (bytes.len() <= LIMIT).then_some(bytes)
     }
 
-    let bytes = load(PathBuf::from(std::env::var_os(env)?))?;
-    if format!("{:x}", Sha256::digest(&bytes)) != digest {
+    let normalized = match std::env::var_os(env) {
+        Some(path) => {
+            let bytes = load(PathBuf::from(path))?;
+            std::str::from_utf8(&bytes).ok()?.replace("\r\n", "\n")
+        }
+        None => embedded.replace("\r\n", "\n"),
+    };
+    let digest = format!("{:x}", Sha256::digest(normalized.as_bytes()));
+    if !digests.contains(&digest.as_str()) {
         return None;
     }
-    let mut spec: Value = serde_json::from_slice(&bytes).ok()?;
+    let mut spec: Value = serde_json::from_str(&normalized).ok()?;
     if let Some(path) = std::env::var_os("NEKOTRIBE_B22_COMBINED_LEDGER") {
         const PIN: &str = "a42ea01611d3ff00c3bc666242b2785999c1b273ff574a4211d5d5541c6705d3";
         let combined: Value = serde_json::from_slice(&load(PathBuf::from(path))?).ok()?;
@@ -885,4 +932,18 @@ where
         }
     }
     Err(DbError::SchemaNotReady)
+}
+
+#[cfg(test)]
+mod unified_catalog_tests {
+    use super::catalog;
+
+    #[test]
+    fn embedded_unified_catalogs_load_and_validate() {
+        assert!(catalog("media-multipart").is_ok());
+        assert!(catalog("bookmark-collections").is_ok());
+        assert!(catalog("post-revisions").is_ok());
+        assert!(crate::chat_thread::load_catalog().is_some());
+        assert!(crate::webrtc::history::load_catalog().is_some());
+    }
 }

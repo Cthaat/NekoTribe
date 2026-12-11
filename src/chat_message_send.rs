@@ -368,7 +368,7 @@ fn same_topic(message: i64, parent: Option<i64>, requested_root: Option<i64>) ->
 }
 
 fn thread_write_enabled() -> bool {
-    std::env::var("NEKOTRIBE_B22_THREAD_WRITE").as_deref() == Ok("1")
+    std::env::var("NEKOTRIBE_B22_THREAD_WRITE").as_deref() != Ok("0")
 }
 
 fn thread_unavailable() -> ApiError {

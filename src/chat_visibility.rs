@@ -190,7 +190,7 @@ pub(crate) fn candidate_enabled() -> bool {
         "NEKOTRIBE_B22_CALL_RECORD",
     ]
     .into_iter()
-    .any(|key| std::env::var(key).as_deref() == Ok("1"))
+    .any(|key| std::env::var(key).as_deref() != Ok("0"))
 }
 
 fn grant_delta() -> Option<i64> {

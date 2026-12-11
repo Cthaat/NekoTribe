@@ -51,6 +51,7 @@ impl SessionRepository for Store {
 }
 #[tokio::test]
 async fn bookmarks_auth_visibility_and_idempotence() {
+    std::env::set_var("NEKOTRIBE_B21_BOOKMARK_COLLECTIONS", "0");
     let tokens: Value =
         serde_json::from_str(include_str!("../contracts/scenarios/auth-tokens.json")).unwrap();
     let valid = tokens["cases"]

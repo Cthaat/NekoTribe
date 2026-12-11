@@ -24,13 +24,18 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 const CATALOG: &str = "b9a43300d428f7003a8458862e1ff643d6e764b807681eeff2bf11ce200e243d";
+const UNIFIED_CATALOG: &str = "2a144d183c64f6e540688dc775fc33dab21902ca7715966ba9e76c7669f1f214";
 
 pub(crate) fn load_catalog() -> Option<Value> {
-    readiness::load_b22_catalog("NEKOTRIBE_B22_CALL_CATALOG", CATALOG)
+    readiness::load_b22_catalog(
+        "NEKOTRIBE_B22_CALL_CATALOG",
+        &[CATALOG, UNIFIED_CATALOG],
+        include_str!("../../contracts/requirements/call-history-schema-catalog.json"),
+    )
 }
 
 pub(crate) fn router() -> Router<NativeState> {
-    if std::env::var("NEKOTRIBE_B22_CALL_HISTORY").as_deref() != Ok("1") {
+    if std::env::var("NEKOTRIBE_B22_CALL_HISTORY").as_deref() == Ok("0") {
         return Router::new();
     }
     Router::new().route(

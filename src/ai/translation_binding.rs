@@ -73,7 +73,7 @@ pub(super) struct Binding {
 }
 
 pub(super) fn enabled() -> bool {
-    std::env::var("NEKOTRIBE_B23_TRANSLATE").as_deref() == Ok("1")
+    std::env::var("NEKOTRIBE_B23_TRANSLATE").as_deref() != Ok("0")
 }
 
 pub(super) fn valid_namespace(value: &str) -> bool {
