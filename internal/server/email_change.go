@@ -98,6 +98,7 @@ func (s OracleSessions) ChangeEmailAtomic(ctx context.Context, user int64, email
 		return emailChangeData{}, 0, errSessionStore
 	}
 	committed = true
+	unreadCommitted(ctx, user)
 	return data, emailCommitted, nil
 }
 

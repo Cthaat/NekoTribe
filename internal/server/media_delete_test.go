@@ -147,6 +147,7 @@ func TestMediaDeleteRouteBoundaries(t *testing.T) {
 		expectFile bool
 	}{
 		{"success", mediaDeleteRecord{Deleted: true, Key: "owned/file.txt"}, nil, 200, false},
+		{"committed intent defers removal", mediaDeleteRecord{Deleted: true, Queued: true, Key: "owned/file.txt"}, nil, 200, true},
 		{"missing", mediaDeleteRecord{}, nil, 404, true},
 		{"in-use", mediaDeleteRecord{}, errMediaInUse, 409, true},
 		{"uncertain commit", mediaDeleteRecord{}, errors.New("private detail"), 500, true},

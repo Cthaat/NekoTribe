@@ -204,6 +204,7 @@ message_count=message_count+1,updated_at=CURRENT_TIMESTAMP WHERE conversation_id
 	if err != nil || tx.Commit() != nil {
 		return directSendResult{}, errSessionStore
 	}
+	unreadCommitted(ctx, actor, result.target)
 	return result, nil
 }
 

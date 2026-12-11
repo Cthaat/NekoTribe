@@ -27,7 +27,10 @@ type notificationStored struct {
 // controls delivery, not storage. A nil result means no notification is due.
 func (s OracleSessions) storeNotification(ctx context.Context, v notificationInput) (*notificationStored, error) {
 	return storeNotificationWith(ctx, s.DB, func(ctx context.Context, query string, args ...any) error {
-		_, err := s.execute(ctx, query, args...)
+		count, err := s.execute(ctx, query, args...)
+		if err == nil && count > 0 {
+			unreadCommitted(ctx, v.UserID)
+		}
 		return err
 	}, v)
 }
