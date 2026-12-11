@@ -12,6 +12,7 @@ interface V2Meta {
   total?: number;
   has_next?: boolean;
   limit?: number;
+  next_before_revision_no?: number | null;
 }
 
 interface V2Response<T> {

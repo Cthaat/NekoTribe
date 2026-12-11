@@ -99,11 +99,21 @@ export async function requireModerationAccess(
   connection: oracledb.Connection
 ): Promise<V2AuthPayload> {
   const auth = v2Auth(event);
-  if (moderationAccessBypassEnabled()) {
-    return auth;
-  }
+  if (moderationAccessBypassEnabled() || await hasPlatformModerationAccess(connection, auth.userId)) return auth;
+  v2Forbidden('需要审核权限');
+}
+
+export async function hasPlatformModerationAccess(
+  connection: oracledb.Connection,
+  userId: number,
+  currentAccounts?: ReadonlySet<string>
+): Promise<boolean> {
   const allowedAccounts = moderationAdminAccounts();
-  if (allowedAccounts.size === 0) v2Forbidden('需要审核权限');
+  if (currentAccounts) {
+    if ([...currentAccounts].some(account => !allowedAccounts.has(account))) return false;
+    if (currentAccounts.size === 0) return false;
+  }
+  if (allowedAccounts.size === 0) return false;
 
   const row = await v2One(
     connection,
@@ -114,18 +124,13 @@ export async function requireModerationAccess(
       AND is_active = 1
       AND status = 'active'
     `,
-    { user_id: auth.userId }
+    { user_id: userId }
   );
   const username = v2String(row?.USERNAME).toLowerCase();
   const email = v2String(row?.EMAIL).toLowerCase();
-  if (
-    allowedAccounts.has(username) ||
-    allowedAccounts.has(email)
-  ) {
-    return auth;
-  }
-
-  v2Forbidden('需要审核权限');
+  return [username, email].some(account =>
+    allowedAccounts.has(account) && (!currentAccounts || currentAccounts.has(account))
+  );
 }
 
 function ensureValue<T extends readonly string[]>(

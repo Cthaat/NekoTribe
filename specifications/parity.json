@@ -1517,6 +1517,10 @@
         "sha256": "e8269925db7940136d78cb28192fe9a12bf4d892ce29267ddd0291b3ad38fd80"
       },
       {
+        "path": "server/handlers/post-revisions/list.get.ts",
+        "sha256": "01325d59fd26b8d4074bbecbe9c3f1a96d378a705d0e3911f07cac5a38062c79"
+      },
+      {
         "path": "server/handlers/unread-delivery.ts",
         "sha256": "b5b47582a3d66e79cb4d4a6c1a964fc5b7678448e8c50a4a405dc5c052500f07"
       },
@@ -1922,7 +1926,7 @@
       },
       {
         "path": "server/services/v2/moderation.ts",
-        "sha256": "9cb9b4130ff77e23d469b9f2fcce2dbae6629ae235471713561c26760ea032cf"
+        "sha256": "798a9dc07e0d411aef669f524377ee4c281bda0dca307024e6ebd95bf81b7c96"
       },
       {
         "path": "server/services/v2/multipart-complete.ts",
@@ -1971,6 +1975,10 @@
       {
         "path": "server/services/v2/post-polls.ts",
         "sha256": "7ff92953e0712a73be99cec5ea59e0c3ddf2bfa218aed5a8d4b440f2453d73d8"
+      },
+      {
+        "path": "server/services/v2/post-revision-read.ts",
+        "sha256": "c42457b5f17a739821471ed3dfaf104180cbfc0483d34a39c5b943fe1f7be3de"
       },
       {
         "path": "server/services/v2/posts.ts",
@@ -2110,7 +2118,7 @@
       },
       {
         "path": "server/types/v2.d.ts",
-        "sha256": "26d1e34b25132ac7d383a265648ef0a40859871cbd25a302d1e51136ba8740b3"
+        "sha256": "6ef8635e7b402a2df721805365e0c44abbe5fe1027130ec0c2c10c6b8e4a8b79"
       },
       {
         "path": "server/utils/ai-model-quota.ts",
@@ -2118,7 +2126,7 @@
       },
       {
         "path": "server/utils/api-cache.ts",
-        "sha256": "7d7fec3c7a7704e232570422811a7a57909b916664d1450b692fc14f157ce1ea"
+        "sha256": "e5a34ca26e967c5e8d9da4f00112d8be83d7060d90a5078572687ce6a35e3f4e"
       },
       {
         "path": "server/utils/auth-entry-errors.ts",
@@ -21108,6 +21116,13 @@
       "reason": "Draft B1.3 expired-session cleanup. Cross-stack runtime acceptance pending."
     },
     {
+      "id": "SOURCE-server-handlers-post-revisions-list.get.ts",
+      "source": "server/handlers/post-revisions/list.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
       "id": "SOURCE-server-handlers-unread-delivery.ts",
       "source": "server/handlers/unread-delivery.ts",
       "disposition": "unreviewed",
@@ -21414,6 +21429,13 @@
     {
       "id": "SOURCE-server-services-v2-post-interaction-access.ts",
       "source": "server/services/v2/post-interaction-access.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-post-revision-read.ts",
+      "source": "server/services/v2/post-revision-read.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
