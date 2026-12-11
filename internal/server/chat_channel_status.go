@@ -107,6 +107,7 @@ func (s OracleSessions) SetChatChannelRead(ctx context.Context, user, channel, t
 	if err := tx.QueryRowContext(ctx, resultSQL, view.binds(resultSQL, channelBind, userBind)...).Scan(&current, &out.Unread); err != nil || tx.Commit() != nil {
 		return out, errSessionStore
 	}
+	unreadCommitted(ctx, user)
 	if current.Valid {
 		out.LastRead = &current.Int64
 	}
