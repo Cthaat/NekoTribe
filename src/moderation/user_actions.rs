@@ -262,13 +262,17 @@ pub(crate) async fn handle(
 ) -> Response {
     private(async{
         let (parts,body)=request.into_parts();
-        let viewer=authorized(&state,&parts.headers,policy).await?;
+        let viewer=authorized(&state,&parts.headers,policy.clone()).await?;
         let id=post_actions::id(&Value::String(raw)).ok_or_else(||ApiError::bad_request("user_id 参数错误"))?;
         if id==viewer as i64{return Err(ApiError::forbidden("不能处罚自己"));}
         let bytes=to_bytes(body,1<<20).await.map_err(|_|ApiError::bad_request("请求体必须是 JSON 对象"))?;
         let input=parse(id,&request_body(&parts.headers,&bytes)?)?;
         match state.repository.moderate_user(viewer,input,state.storage_urls.clone()).await.map_err(|_|server_error())?{
-            Outcome::Applied(data)=>Ok(Json(json!({"code":200,"message":"user moderation action applied","data":data,"meta":null}))),
+            Outcome::Applied(data)=> {
+                    crate::unread_events::moderators_changed(policy.as_ref().map(|p| &p.0));
+                    crate::unread_events::profile_changed(id as u64);
+                    Ok(Json(json!({"code":200,"message":"user moderation action applied","data":data,"meta":null})))
+                },
             Outcome::Missing=>Err(ApiError::not_found("用户不存在")),
             Outcome::InvalidState=>Err(ApiError::conflict("账号状态不允许此处置")),
         }
