@@ -8,6 +8,8 @@ import 'package:window_manager/window_manager.dart';
 
 import 'core/config/app_config.dart';
 import 'features/calls/presentation/call_widgets.dart';
+import 'features/notifications/data/unread_summary.dart';
+import 'features/notifications/presentation/unread_summary_controller.dart';
 import 'shared/i18n/app_localizations.dart';
 import 'shared/providers/providers.dart';
 import 'shared/routing/app_router.dart';
@@ -63,6 +65,7 @@ class NekoTribeApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (unreadSummaryEnabled) ref.watch(unreadSummaryProvider.notifier);
     final router = ref.watch(routerProvider);
     final theme = ref.watch(themeProvider);
     final locale = ref.watch(localeProvider);

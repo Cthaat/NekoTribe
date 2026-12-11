@@ -6,7 +6,9 @@ import '../../../shared/i18n/app_localizations.dart';
 import '../../../shared/providers/providers.dart';
 import '../../../shared/widgets/responsive.dart';
 import '../../../shared/widgets/status_views.dart';
+import '../../posts/data/b21_bookmarks_revisions_api.dart';
 import '../../posts/domain/post_models.dart';
+import '../../posts/presentation/b21_bookmark_collections_bar.dart';
 import '../../posts/presentation/post_card.dart';
 import '../../posts/presentation/report_dialog.dart';
 import '../../../core/network/api_response.dart';
@@ -19,9 +21,14 @@ enum _PostSort { newest, oldest, popular }
 enum _PostVisibilityFilter { all, public, followers, mentioned, private }
 
 class AccountPostsScreen extends ConsumerStatefulWidget {
-  const AccountPostsScreen({super.key, required this.kind});
+  const AccountPostsScreen({
+    super.key,
+    required this.kind,
+    this.b21EnabledOverride,
+  });
 
   final AccountPostsKind kind;
+  final bool? b21EnabledOverride;
 
   @override
   ConsumerState<AccountPostsScreen> createState() => _AccountPostsScreenState();
@@ -41,6 +48,11 @@ class _AccountPostsScreenState extends ConsumerState<AccountPostsScreen> {
   String _query = '';
   late final VoidCallback _stopSessionListener;
   Object? _error;
+  B21BookmarkFilter _collectionFilter = const B21BookmarkFilter.all();
+  int _collectionsRevision = 0;
+
+  bool get _b21Enabled =>
+      widget.b21EnabledOverride ?? b21BookmarksRevisionsEnabled;
 
   String _title(AppLocalizations l10n) {
     switch (widget.kind) {
@@ -61,7 +73,13 @@ class _AccountPostsScreenState extends ConsumerState<AccountPostsScreen> {
         size: 20,
         sort: _sort.name,
       ),
-      AccountPostsKind.bookmarks => api.getMyBookmarks(page: page, size: 20),
+      AccountPostsKind.bookmarks => (_b21Enabled && !_collectionFilter.isAll)
+          ? ref.read(b21BookmarksRevisionsApiProvider).getMyBookmarks(
+                page: page,
+                size: 20,
+                filter: _collectionFilter,
+              )
+          : api.getMyBookmarks(page: page, size: 20),
       AccountPostsKind.posts => api.getMyPosts(
         page: page,
         size: 20,
@@ -93,6 +111,7 @@ class _AccountPostsScreenState extends ConsumerState<AccountPostsScreen> {
     if (oldWidget.kind != widget.kind) {
       _sort = _PostSort.newest;
       _visibility = _PostVisibilityFilter.all;
+      _collectionFilter = const B21BookmarkFilter.all();
       _query = '';
       _search.clear();
       _load();
@@ -317,91 +336,143 @@ class _AccountPostsScreenState extends ConsumerState<AccountPostsScreen> {
                 constraints: const BoxConstraints(
                   maxWidth: AppBreakpoints.contentMaxWidth,
                 ),
-                child: RefreshIndicator(
-                  onRefresh: _load,
-                  child: ListView.builder(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    itemCount:
-                        visible.length +
-                        (hasEmptyRow ? 1 : 0) +
-                        (_hasNext ? 1 : 0),
-                    itemBuilder: (context, i) {
-                      if (hasEmptyRow && i == 0) {
-                        return Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Center(child: Text(emptyMessage)),
-                        );
-                      }
-                      if (i >= visible.length) {
-                        return Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Center(
-                            child: _loadingMore
-                                ? const CircularProgressIndicator()
-                                : OutlinedButton(
-                                    onPressed: _loadMore,
-                                    child: Text(l10n.t('account.posts.more')),
-                                  ),
-                          ),
-                        );
-                      }
-                      final post = visible[i];
-                      return Column(
-                        key: ValueKey(post.postId),
-                        children: [
-                          PostCard(
-                            post: post,
-                            onEdited: (_) {
-                              if (mounted && request == _request) _load();
-                            },
-                            onDeleted: () {
-                              if (mounted && request == _request) _load();
-                            },
-                            onBookmarkChanged: (saved) {
-                              if (mounted &&
-                                  request == _request &&
-                                  !saved &&
-                                  widget.kind == AccountPostsKind.bookmarks) {
-                                _load();
-                              }
-                            },
-                            onChanged: (updated) {
-                              if (!mounted || request != _request) return;
-                              if (widget.kind == AccountPostsKind.likes &&
-                                  !updated.viewerState.isLiked) {
-                                _load();
-                                return;
-                              }
-                              final index = _items.indexWhere(
-                                (item) => item.postId == updated.postId,
+                child: Column(
+                  children: [
+                    if (widget.kind == AccountPostsKind.bookmarks && _b21Enabled)
+                      B21BookmarkCollectionsBar(
+                        key: ValueKey(_collectionsRevision),
+                        selectedFilter: _collectionFilter,
+                        onFilterChanged: (nextFilter) {
+                          if (_collectionFilter == nextFilter) return;
+                          setState(() => _collectionFilter = nextFilter);
+                          _load();
+                        },
+                      ),
+                    Expanded(
+                      child: RefreshIndicator(
+                        onRefresh: _load,
+                        child: ListView.builder(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          itemCount:
+                              visible.length +
+                              (hasEmptyRow ? 1 : 0) +
+                              (_hasNext ? 1 : 0),
+                          itemBuilder: (context, i) {
+                            if (hasEmptyRow && i == 0) {
+                              return Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Center(child: Text(emptyMessage)),
                               );
-                              if (index >= 0) {
-                                setState(() => _items[index] = updated);
-                              }
-                            },
-                            onReport: () => showReportDialog(
-                              context,
-                              ref,
-                              targetType: 'post',
-                              targetId: post.postId,
-                            ),
-                          ),
-                          if (widget.kind == AccountPostsKind.posts &&
-                              post.viewerState.canDelete)
-                            Align(
-                              alignment: AlignmentDirectional.centerEnd,
-                              child: TextButton.icon(
-                                onPressed: () => _openStats(post),
-                                icon: const Icon(Icons.query_stats),
-                                label: Text(l10n.t('account.posts.post_stats')),
-                              ),
-                            ),
-                          if (i < visible.length - 1 || _hasNext)
-                            Divider(height: 1, color: theme.dividerColor),
-                        ],
-                      );
-                    },
-                  ),
+                            }
+                            if (i >= visible.length) {
+                              return Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Center(
+                                  child: _loadingMore
+                                      ? const CircularProgressIndicator()
+                                      : OutlinedButton(
+                                          onPressed: _loadMore,
+                                          child: Text(
+                                            l10n.t('account.posts.more'),
+                                          ),
+                                        ),
+                                ),
+                              );
+                            }
+                            final post = visible[i];
+                            return Column(
+                              key: ValueKey(post.postId),
+                              children: [
+                                PostCard(
+                                  post: post,
+                                  onEdited: (_) {
+                                    if (mounted && request == _request) _load();
+                                  },
+                                  onDeleted: () {
+                                    if (mounted && request == _request) _load();
+                                  },
+                                  onBookmarkChanged: (saved) {
+                                    if (mounted &&
+                                        request == _request &&
+                                        !saved &&
+                                        widget.kind ==
+                                            AccountPostsKind.bookmarks) {
+                                      setState(() => _collectionsRevision++);
+                                      _load();
+                                    }
+                                  },
+                                  onChanged: (updated) {
+                                    if (!mounted || request != _request) return;
+                                    if (widget.kind == AccountPostsKind.likes &&
+                                        !updated.viewerState.isLiked) {
+                                      _load();
+                                      return;
+                                    }
+                                    final index = _items.indexWhere(
+                                      (item) => item.postId == updated.postId,
+                                    );
+                                    if (index >= 0) {
+                                      setState(() => _items[index] = updated);
+                                    }
+                                  },
+                                  onReport: () => showReportDialog(
+                                    context,
+                                    ref,
+                                    targetType: 'post',
+                                    targetId: post.postId,
+                                  ),
+                                ),
+                                if (widget.kind == AccountPostsKind.bookmarks &&
+                                    _b21Enabled)
+                                  Align(
+                                    alignment: AlignmentDirectional.centerEnd,
+                                    child: TextButton.icon(
+                                      key: Key(
+                                        'b21-post-collections-${post.postId}',
+                                      ),
+                                      onPressed: () async {
+                                        await showB21CollectionPickerSheet(
+                                          context: context,
+                                          postId: post.postId,
+                                        );
+                                        if (!mounted || request != _request) {
+                                          return;
+                                        }
+                                        setState(() => _collectionsRevision++);
+                                        _load();
+                                      },
+                                      icon: const Icon(
+                                        Icons.create_new_folder_outlined,
+                                        size: 16,
+                                      ),
+                                      label: Text(
+                                        l10n.t(
+                                          'b21.collections.picker_button',
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                if (widget.kind == AccountPostsKind.posts &&
+                                    post.viewerState.canDelete)
+                                  Align(
+                                    alignment: AlignmentDirectional.centerEnd,
+                                    child: TextButton.icon(
+                                      onPressed: () => _openStats(post),
+                                      icon: const Icon(Icons.query_stats),
+                                      label: Text(
+                                        l10n.t('account.posts.post_stats'),
+                                      ),
+                                    ),
+                                  ),
+                                if (i < visible.length - 1 || _hasNext)
+                                  Divider(height: 1, color: theme.dividerColor),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

@@ -5,7 +5,9 @@ import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/notifications/data/unread_summary.dart';
 import '../../features/notifications/domain/notification_models.dart';
+import '../../features/notifications/presentation/unread_summary_controller.dart';
 import '../../features/realtime/data/realtime_service.dart';
 import '../i18n/app_localizations.dart';
 import '../providers/providers.dart';
@@ -106,6 +108,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 
   void _queueUnreadRefresh(RealtimeService service) {
+    if (unreadSummaryEnabled) return;
     if (!mounted || !identical(_realtime, service) || _unreadRefresh != null) {
       return;
     }
@@ -179,7 +182,9 @@ class _AppShellState extends ConsumerState<AppShell> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !ref.read(authSessionProvider).isAuthenticated) return;
       _bindRealtime(ref.read(realtimeServiceProvider));
-      unawaited(ref.read(notificationsUnreadProvider.notifier).refresh());
+      if (!unreadSummaryEnabled) {
+        unawaited(ref.read(notificationsUnreadProvider.notifier).refresh());
+      }
     });
   }
 
@@ -191,7 +196,9 @@ class _AppShellState extends ConsumerState<AppShell> {
     final isWide = width >= AppBreakpoints.medium;
     final isExpanded = width >= AppBreakpoints.expanded;
     final social = SocialColors.of(context);
-    final unread = ref.watch(notificationsUnreadProvider);
+    final unread = unreadSummaryEnabled
+        ? ref.watch(summaryNotificationCount) ?? 0
+        : ref.watch(notificationsUnreadProvider);
     final isAuthenticated = ref.watch(
       authSessionProvider.select((s) => s.isAuthenticated),
     );

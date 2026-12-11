@@ -17,6 +17,8 @@ import '../../../shared/widgets/status_views.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../../ai/presentation/moderation_advice_dialog.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../notifications/data/unread_summary.dart';
+import '../../notifications/presentation/unread_summary_controller.dart';
 import '../data/moderation_api.dart';
 import '../domain/moderation_models.dart';
 import 'ai_operations_tab.dart';
@@ -73,6 +75,9 @@ class _ModerationScreenState extends ConsumerState<ModerationScreen>
   }
 
   Future<void> _loadStats() async {
+    final permissionChanged = unreadSummaryEnabled
+        ? ref.read(unreadSummaryProvider.notifier).capturePermissionChange()
+        : null;
     setState(() {
       _statsLoading = true;
       _statsError = null;
@@ -85,6 +90,7 @@ class _ModerationScreenState extends ConsumerState<ModerationScreen>
         _statsLoading = false;
       });
     } catch (e) {
+      if (e is ApiException && e.isForbidden) permissionChanged?.call();
       if (!mounted) return;
       setState(() {
         _statsError = e;

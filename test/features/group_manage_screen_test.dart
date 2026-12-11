@@ -15,10 +15,15 @@ import 'package:nekotribe/features/groups/data/groups_api.dart';
 import 'package:nekotribe/features/groups/domain/group_models.dart';
 import 'package:nekotribe/features/groups/presentation/group_manage_screen.dart';
 import 'package:nekotribe/features/media/data/media_api.dart';
+import 'package:nekotribe/features/notifications/data/unread_summary.dart';
+import 'package:nekotribe/features/notifications/presentation/unread_summary_controller.dart';
+import 'package:nekotribe/features/notifications/presentation/unread_summary_sheet.dart';
 import 'package:nekotribe/features/posts/domain/post_models.dart';
 import 'package:nekotribe/features/users/data/users_api.dart';
 import 'package:nekotribe/features/users/domain/user_models.dart';
 import 'package:nekotribe/shared/providers/providers.dart';
+import '../helpers/unread_summary_fixture.dart';
+import 'realtime_session_ownership_test.dart' show Store;
 
 void main() {
   FilePicker? originalFilePicker;
@@ -386,12 +391,21 @@ void main() {
     tester,
   ) async {
     final api = _FakeGroupsApi();
+    final summary = unreadSummaryEnabled ? UnreadSummaryFixture(Store()) : null;
+    final badges = find.descendant(
+      of: find.byType(UnreadSummarySheet),
+      matching: find.byType(Badge),
+    );
+    if (summary != null) api.deleteGate = Completer<void>();
     _useLargeDesktopView(tester);
 
     await tester.pumpWidget(
-      _testApp(api, const GroupManageScreen(slug: 'cats')),
+      _testApp(api, const GroupManageScreen(slug: 'cats'), summary: summary),
     );
+    await tester.pump();
+    summary?.requests.single.complete(previousUnread);
     await tester.pumpAndSettle();
+    if (summary != null) expect(badges, findsNWidgets(6));
 
     await tester.scrollUntilVisible(
       find.byKey(const Key('group-manage-delete-confirm-field')),
@@ -409,10 +423,31 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     await tester.tap(find.byKey(const Key('group-manage-delete-button')));
+    if (summary != null) {
+      await tester.pump();
+      final priorSample = summary.controller.state.requireValue;
+      await summary.service.disconnect();
+      await summary.service.connect();
+      final beforeDeletion = summary.requests.last;
+      final count = summary.requests.length;
+      api.deleteGate!.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(badges, findsNothing);
+      expect(summary.requests, hasLength(count + 1));
+      summary.requests.last.completeError(StateError('503'));
+      beforeDeletion.complete(priorSample);
+    }
     await tester.pumpAndSettle();
 
     expect(api.deletedGroupId, 42);
     expect(find.text('groups-root'), findsOneWidget);
+    if (summary != null) {
+      expect(badges, findsNothing);
+      expect(summary.controller.state.hasError, isTrue);
+      await tester.pumpWidget(const SizedBox());
+      await summary.service.dispose();
+    }
   });
 }
 
@@ -429,6 +464,7 @@ Widget _testApp(
   MediaApi? mediaApi,
   TokenStore? tokenStore,
   UsersApi? usersApi,
+  UnreadSummaryFixture? summary,
 }) {
   final router = GoRouter(
     initialLocation: '/groups/cats/manage',
@@ -443,10 +479,27 @@ Widget _testApp(
       appConfigInitialProvider.overrideWithValue(_testConfig),
       groupsApiProvider.overrideWithValue(api),
       if (tokenStore != null) tokenStoreProvider.overrideWithValue(tokenStore),
+      if (summary != null) ...[
+        tokenStoreProvider.overrideWithValue(summary.store),
+        unreadSummaryProvider.overrideWith((_) => summary.controller),
+      ],
       if (usersApi != null) usersApiProvider.overrideWithValue(usersApi),
       mediaApiProvider.overrideWithValue(mediaApi ?? _FakeMediaApi()),
     ],
-    child: MaterialApp.router(routerConfig: router),
+    child: MaterialApp.router(
+      routerConfig: router,
+      builder: summary == null
+          ? null
+          : (_, child) => Row(
+              children: [
+                Expanded(child: child!),
+                const SizedBox(
+                  width: 270,
+                  child: Material(child: UnreadSummarySheet()),
+                ),
+              ],
+            ),
+    ),
   );
 }
 
@@ -635,9 +688,11 @@ class _FakeGroupsApi extends GroupsApi {
     );
   }
 
+  Completer<void>? deleteGate;
   @override
   Future<void> deleteGroup(int groupId) async {
     deletedGroupId = groupId;
+    await deleteGate?.future;
   }
 
   @override

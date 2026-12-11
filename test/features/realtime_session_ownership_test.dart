@@ -50,7 +50,8 @@ class Channel implements WebSocketChannel {
   Channel({Completer<void>? cancellation, Future<void>? readiness})
     : ready = readiness ?? Future<void>.value(),
       controller = StreamController<dynamic>(
-        onCancel: () => cancellation?.future,
+        // Keep cancellation on the widget test's fake-async microtask queue.
+        onCancel: () => cancellation?.future ?? Future<void>.value(),
       );
   final StreamController<dynamic> controller;
   @override

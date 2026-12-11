@@ -22,7 +22,10 @@ import '../../../shared/widgets/responsive.dart';
 import '../../../shared/widgets/status_views.dart';
 import '../../realtime/data/realtime_service.dart';
 import '../data/notifications_api.dart';
+import '../data/unread_summary.dart';
 import '../domain/notification_models.dart';
+import 'unread_summary_controller.dart';
+import 'unread_summary_sheet.dart';
 
 class NotificationsScreen extends ConsumerStatefulWidget {
   const NotificationsScreen({super.key});
@@ -182,7 +185,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         showDeleted: _showDeleted,
       );
       if (!current()) return;
-      final unreadCount = await api.unreadCount();
+      final unreadCount = unreadSummaryEnabled ? null : await api.unreadCount();
       if (!current()) return;
       setState(() {
         _items = page.items;
@@ -194,7 +197,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         _loadingMore = false;
         _error = null;
       });
-      ref.read(notificationsUnreadProvider.notifier).set(unreadCount);
+      if (unreadCount != null) {
+        ref.read(notificationsUnreadProvider.notifier).set(unreadCount);
+      }
     } catch (e) {
       if (!current()) return;
       setState(() {
@@ -260,6 +265,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     try {
       await change(ref.read(notificationsApiProvider));
       if (!sameOwner()) return;
+      if (unreadSummaryEnabled) {
+        unawaited(ref.read(unreadSummaryProvider.notifier).refresh());
+      }
       if (collapse != null) {
         setState(() => _collapsing.add(collapse));
         final duration = AppMotion.resolve(context, AppMotion.base);
@@ -690,6 +698,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     final social = SocialColors.of(context);
     final locale = Localizations.localeOf(context);
     final visible = _visibleItems;
+    final unread = unreadSummaryEnabled
+        ? ref.watch(summaryNotificationCount)
+        : _unreadCount;
     const tabsHeight = 58.0;
     final topInset =
         kToolbarHeight + tabsHeight + MediaQuery.paddingOf(context).top;
@@ -713,7 +724,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            if ((_unreadCount ?? 0) > 0) ...[
+            if ((unread ?? 0) > 0) ...[
               const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -722,7 +733,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                   borderRadius: const BorderRadius.all(Radius.circular(999)),
                 ),
                 child: Text(
-                  '$_unreadCount',
+                  '$unread',
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: theme.colorScheme.primary,
                     fontWeight: FontWeight.w700,
@@ -733,6 +744,17 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           ],
         ),
         actions: [
+          if (unreadSummaryEnabled &&
+              ref.watch(authSessionProvider).isAuthenticated)
+            IconButton(
+              tooltip: l10n.t('unread.summary'),
+              icon: const Icon(Icons.inbox_outlined),
+              onPressed: () => showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                builder: (_) => const UnreadSummarySheet(),
+              ),
+            ),
           PopupMenuButton<String>(
             tooltip: l10n.t('notification.filter'),
             icon: const Icon(Icons.filter_list),
