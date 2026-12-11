@@ -222,7 +222,11 @@ export default defineNuxtConfig({
             { route: '/api/v2/users/me/bookmark-collections/:id', method: 'patch' as const,
               handler: fileURLToPath(new URL('./server/handlers/bookmark-collections/update.patch.ts', import.meta.url)) },
             { route: '/api/v2/users/me/bookmark-collections/:id', method: 'delete' as const,
-              handler: fileURLToPath(new URL('./server/handlers/bookmark-collections/delete.delete.ts', import.meta.url)) }
+              handler: fileURLToPath(new URL('./server/handlers/bookmark-collections/delete.delete.ts', import.meta.url)) },
+            { route: '/api/v2/posts/:id/bookmark-collections/:collection_id', method: 'put' as const,
+              handler: fileURLToPath(new URL('./server/handlers/bookmark-collections/item.put.ts', import.meta.url)) },
+            { route: '/api/v2/posts/:id/bookmark-collections/:collection_id', method: 'delete' as const,
+              handler: fileURLToPath(new URL('./server/handlers/bookmark-collections/item.delete.ts', import.meta.url)) }
           ]
         : [])
     ])),

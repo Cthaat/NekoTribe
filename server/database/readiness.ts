@@ -1,7 +1,32 @@
 import { createError } from 'h3';
 import oracledb from 'oracledb';
 import { logError } from '~/server/utils/logging';
-import { assertSchemaReady, coalesceReadinessCheck, type SchemaFeature } from './schema.mjs';
+import { assertSchemaReady, checkSchema, coalesceReadinessCheck, type SchemaAdapter, type SchemaFeature } from './schema.mjs';
+
+export function readFeatureSchemaChecks(connection:oracledb.Connection, feature:SchemaFeature) {
+  return checkSchema(readOnlyAdapter(connection),feature);
+}
+
+function readOnlyAdapter(connection:oracledb.Connection): SchemaAdapter {
+  return {
+    async execute(sql, binds = {}) {
+      if (!/^SELECT\b/i.test(sql.trim())) {
+        throw new Error('Schema readiness must be read-only.');
+      }
+      const parameters: Record<string, string | number | null> = {};
+      for (const [key,value] of Object.entries(binds)) {
+        if (value !== null && typeof value !== 'string' && typeof value !== 'number') {
+          throw new Error('Unsupported readiness bind.');
+        }
+        parameters[key]=value;
+      }
+      const result=await connection.execute<Record<string,unknown>>(
+        sql,parameters,{outFormat:oracledb.OUT_FORMAT_OBJECT}
+      );
+      return {rows:result.rows ?? []};
+    }
+  };
+}
 
 export function requireFeatureSchema(
   connection: oracledb.Connection,
@@ -15,25 +40,7 @@ async function checkFeatureSchema(
   feature: SchemaFeature
 ): Promise<void> {
   try {
-    await assertSchemaReady({
-      async execute(sql, binds = {}) {
-        // This adapter is deliberately SELECT-only even if the shared engine changes.
-        if (!/^SELECT\b/i.test(sql.trim())) {
-          throw new Error('Schema readiness must be read-only.');
-        }
-        const parameters: Record<string, string | number | null> = {};
-        for (const [key, value] of Object.entries(binds)) {
-          if (value !== null && typeof value !== 'string' && typeof value !== 'number') {
-            throw new Error('Unsupported readiness bind.');
-          }
-          parameters[key] = value;
-        }
-        const result = await connection.execute<Record<string, unknown>>(
-          sql, parameters, { outFormat: oracledb.OUT_FORMAT_OBJECT }
-        );
-        return { rows: result.rows ?? [] };
-      }
-    }, feature);
+    await assertSchemaReady(readOnlyAdapter(connection),feature);
   } catch {
     logError('database:schema:not-ready', { feature, action: 'Run the explicit schema migration check.' });
     // Do not leak Oracle SQL, identifiers, connection values or driver messages.
