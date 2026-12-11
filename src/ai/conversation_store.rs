@@ -473,6 +473,10 @@ pub fn execute_operation(
     .map_err(|_| Error::Store)
 }
 impl ModerationPolicy {
+    pub(crate) fn explicitly_lists(&self, normalized_account: &str) -> bool {
+        self.accounts.contains(normalized_account)
+    }
+
     pub fn new(allow_all: &str, accounts: &str) -> Self {
         let allow_all = matches!(
             js_trim(allow_all).to_lowercase().as_str(),

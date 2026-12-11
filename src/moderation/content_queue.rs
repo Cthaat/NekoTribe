@@ -7,7 +7,7 @@ use crate::{
         login::js_trim,
         session_list::{SessionPage, session_pagination},
         session_repository::{
-            POST_MEDIA_SQL, media_json, public_profile_json, row_number, row_text,
+            post_media_sql, media_json, public_profile_json, row_number, row_text,
         },
         sessions::{NativeState, SessionRepository},
         storage_urls::StorageUrlPolicy,
@@ -211,7 +211,7 @@ pub(super) fn read(
         };
         let media_rows = query(
             conn,
-            POST_MEDIA_SQL,
+            post_media_sql(),
             BindMap::from([("post_id".into(), DbValue::I64(post_id))]),
         )?;
         let media = media_rows

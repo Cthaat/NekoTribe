@@ -64,6 +64,7 @@ async fn native_route_cleans_only_after_confirmed_delete() {
                 key: Some("owned/a.txt".into()),
                 public_url: None,
                 thumbnail_url: None,
+                medium_key: None,
             })),
             200,
             false,
