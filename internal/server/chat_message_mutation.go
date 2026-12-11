@@ -168,6 +168,9 @@ func (s OracleSessions) MutateChatMessage(ctx context.Context, user, id int64, c
 	if tx.Commit() != nil {
 		return chatMutationResult{}, errSessionStore
 	}
+	if change.kind == "delete" {
+		s.unreadChannelChanged(ctx, out.channel)
+	}
 	return out, nil
 }
 

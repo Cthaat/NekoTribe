@@ -124,9 +124,18 @@ func (s OracleSessions) BatchSetNotificationRead(ctx context.Context, user int64
 	}
 	base := `UPDATE n_notifications SET is_read=:is_read,read_at=CASE WHEN :is_read=1 THEN CURRENT_TIMESTAMP ELSE NULL END WHERE user_id=:user_id`
 	if len(ids) == 0 {
-		return s.execute(ctx, base+` AND deleted_at IS NULL`, sql.Named("is_read", flag), sql.Named("user_id", user))
+		count, err := s.execute(ctx, base+` AND deleted_at IS NULL`, sql.Named("is_read", flag), sql.Named("user_id", user))
+		if err == nil && count > 0 {
+			unreadCommitted(ctx, user)
+		}
+		return count, err
 	}
 	var total int64
+	defer func() {
+		if total > 0 {
+			unreadCommitted(ctx, user)
+		}
+	}()
 	for _, id := range ids {
 		count, err := s.execute(ctx, base+` AND notification_id=:notification_id`, sql.Named("is_read", flag), sql.Named("user_id", user), sql.Named("notification_id", id))
 		if err != nil {

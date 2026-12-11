@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -18,7 +19,7 @@ import (
 type PostListQuery struct {
 	Page                                    SessionPage
 	Mode, Timeline, Sort, Search, TagSearch string
-	TargetID                                int64
+	TargetID, BookmarkCollection            int64
 	TagName                                 string
 }
 type postListStore interface {
@@ -41,6 +42,13 @@ func parsePostListQuery(raw string) PostListQuery {
 	return PostListQuery{Page: sessionPagination(values), Timeline: listQueryString(values, "timeline", "home"), Sort: listQueryString(values, "sort", "newest"), Search: search, TagSearch: tag}
 }
 func listPosts(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repository SessionRepository, config RefreshConfig, mode, rawTarget string) {
+	var collectionFilter []string
+	if mode == "bookmarks" && config.bookmarkCollections {
+		if values, present := parseSessionQuery(r.URL.RawQuery)["collection_id"]; present {
+			w = bookmarkJSONWriter{w, r.URL.EscapedPath()}
+			collectionFilter = values
+		}
+	}
 	token := accessToken(r)
 	var viewer *int64
 	if token == "" && mode != "all" && mode != "trending" {
@@ -61,6 +69,22 @@ func listPosts(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager,
 	}
 	query := parsePostListQuery(r.URL.RawQuery)
 	query.Mode = mode
+	if collectionFilter != nil {
+		if len(collectionFilter) != 1 {
+			respond(w, 400, 40001, "收藏夹筛选参数错误", nil)
+			return
+		}
+		if collectionFilter[0] == "unassigned" {
+			query.BookmarkCollection = -1
+		} else {
+			id, ok := bookmarkID(collectionFilter[0])
+			if !ok {
+				respond(w, 400, 40001, "收藏夹筛选参数错误", nil)
+				return
+			}
+			query.BookmarkCollection = id
+		}
+	}
 	if rawTarget != "" {
 		target, err := url.PathUnescape(rawTarget)
 		if err != nil || !utf8.ValidString(target) || target == "" {
@@ -91,6 +115,10 @@ func listPosts(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager,
 		return
 	}
 	rows, total, err := list.ListVisiblePosts(r.Context(), viewer, query)
+	if err != nil && query.BookmarkCollection != 0 {
+		bookmarkRouteError(w, err)
+		return
+	}
 	if err != nil {
 		respond(w, 500, 50001, "服务器内部错误", nil)
 		return
@@ -129,6 +157,13 @@ func postListSQL(viewer *int64, query PostListQuery, personalize bool) (string, 
 		where += " AND v.author_id=:viewer_id"
 	case "bookmarks":
 		where += " AND EXISTS (SELECT 1 FROM n_post_bookmarks b WHERE b.post_id=v.post_id AND b.user_id=:viewer_id)"
+		switch {
+		case query.BookmarkCollection > 0:
+			where += " AND EXISTS (" + bookmarkMembershipSQL + " AND i.collection_id=:collection_id)"
+			args = append(args, sql.Named("collection_id", query.BookmarkCollection))
+		case query.BookmarkCollection == -1:
+			where += " AND NOT EXISTS (" + bookmarkMembershipSQL + ")"
+		}
 	case "likes":
 		where += " AND EXISTS (SELECT 1 FROM n_post_likes l WHERE l.post_id=v.post_id AND l.user_id=:viewer_id)"
 	case "user":
@@ -178,6 +213,9 @@ func postListSQL(viewer *int64, query PostListQuery, personalize bool) (string, 
 		where += " " + recommendationFeedbackSQL.FeedFilter
 		order = recommendationFeedbackSQL.FeedOrder + ", " + order
 	}
+	if query.BookmarkCollection != 0 {
+		order += ",v.post_id ASC"
+	}
 	const separator = " FROM v_post_feed_item v WHERE "
 	columns, _, found := strings.Cut(postDetailSQL, separator)
 	if !found {
@@ -185,7 +223,7 @@ func postListSQL(viewer *int64, query PostListQuery, personalize bool) (string, 
 	}
 	count := "SELECT COUNT(*) FROM v_post_feed_item v" + where
 	rows := "SELECT * FROM (" + columns + ",ROW_NUMBER() OVER (ORDER BY " + order + ") AS rn FROM v_post_feed_item v" + where + ") WHERE rn BETWEEN :start_row AND :end_row"
-	if recommended {
+	if recommended || query.BookmarkCollection != 0 {
 		rows += " ORDER BY rn"
 	}
 	rowArgs := append(append([]any{}, args...), sql.Named("start_row", query.Page.Start), sql.Named("end_row", query.Page.End))
@@ -202,14 +240,26 @@ func (s OracleSessions) ListVisiblePosts(ctx context.Context, viewer *int64, que
 			return nil, 0, errSessionStore
 		}
 	}
+	if query.BookmarkCollection != 0 {
+		return s.filteredBookmarks(ctx, viewer, query)
+	}
+	return readPostList(ctx, s.DB, viewer, query, personalize)
+}
+
+type postListQueryer interface {
+	schemaQueryer
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func readPostList(ctx context.Context, db postListQueryer, viewer *int64, query PostListQuery, personalize bool) ([]PostDetail, int64, error) {
 	countSQL, listSQL, countArgs, listArgs := postListSQL(viewer, query, personalize)
 	var total int64
-	if err := s.DB.QueryRowContext(ctx, countSQL, countArgs...).Scan(&total); err != nil {
-		return nil, 0, errSessionStore
+	if err := db.QueryRowContext(ctx, countSQL, countArgs...).Scan(&total); err != nil {
+		return nil, 0, bookmarkListError(query, err)
 	}
-	rows, err := s.DB.QueryContext(ctx, listSQL, listArgs...)
+	rows, err := db.QueryContext(ctx, listSQL, listArgs...)
 	if err != nil {
-		return nil, 0, errSessionStore
+		return nil, 0, bookmarkListError(query, err)
 	}
 	items := []PostDetail{}
 	for rows.Next() {
@@ -224,8 +274,8 @@ func (s OracleSessions) ListVisiblePosts(ctx context.Context, viewer *int64, que
 	}
 	readErr := rows.Err()
 	closeErr := rows.Close()
-	if readErr != nil || closeErr != nil {
-		return nil, 0, errSessionStore
+	if err := errors.Join(readErr, closeErr); err != nil {
+		return nil, 0, bookmarkListError(query, err)
 	}
 	return items, total, nil
 }
