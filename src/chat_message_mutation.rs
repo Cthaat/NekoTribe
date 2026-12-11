@@ -12,6 +12,7 @@ use crate::{
         value::DbValue,
     },
     direct_history::query,
+    chat_visibility::Visibility,
     httpx::{errors::ApiError, response::V2Response},
 };
 use axum::{
@@ -44,8 +45,8 @@ USING (SELECT :message_id AS message_id,:user_id AS user_id,:emoji AS emoji FROM
 ON (r.message_id=src.message_id AND r.user_id=src.user_id AND r.emoji=src.emoji)
 WHEN NOT MATCHED THEN INSERT (message_id,user_id,emoji) VALUES (src.message_id,src.user_id,src.emoji)";
 const UNREACT: &str = "DELETE FROM n_chat_message_reactions WHERE message_id=:message_id AND user_id=:user_id AND emoji=:emoji";
-const TARGET: &str = "SELECT author_id,message_type FROM n_chat_messages
-WHERE message_id=:message_id AND channel_id=:channel_id AND is_deleted=0 FOR UPDATE";
+const TARGET: &str = "SELECT m.author_id,m.message_type FROM n_chat_messages m
+WHERE m.message_id=:message_id AND m.channel_id=:channel_id AND m.is_deleted=0/* child:m */ FOR UPDATE OF m.message_id";
 const EDIT: &str = "UPDATE n_chat_messages SET content=:content,edited_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
 WHERE message_id=:message_id AND is_deleted=0";
 const PIN: &str = "UPDATE n_chat_messages SET is_pinned=:is_pinned,updated_at=CURRENT_TIMESTAMP
@@ -62,6 +63,16 @@ last_message_at=CASE WHEN c.last_message_id=:message_id THEN
   WHERE m.channel_id=c.channel_id AND m.is_deleted=0)
  ELSE c.last_message_at END,
 updated_at=CURRENT_TIMESTAMP WHERE c.channel_id=:channel_id AND c.is_deleted=0";
+
+// Rebuild the channel's structural summary under the same group lock as the deletion.
+const THREAD_SUMMARY: &str = "UPDATE n_chat_channels c
+SET (message_count,last_message_id,last_message_at) = (
+ SELECT COUNT(*),MAX(m.message_id),MAX(m.created_at) KEEP (DENSE_RANK LAST ORDER BY m.message_id)
+ FROM n_chat_messages m WHERE m.channel_id=c.channel_id AND m.group_id=c.group_id AND m.is_deleted=0
+ AND (m.thread_root_id IS NULL OR EXISTS (
+   SELECT 1 FROM n_chat_messages r WHERE r.message_id=m.thread_root_id AND r.is_deleted=0
+   AND r.thread_root_id IS NULL AND r.channel_id=m.channel_id AND r.group_id=m.group_id))
+), updated_at=CURRENT_TIMESTAMP WHERE c.channel_id=:channel_id AND c.is_deleted=0";
 
 pub(crate) fn execute(
     conn: &oracle::Connection,
@@ -96,7 +107,8 @@ pub(crate) fn execute(
         let status = row_text(access, "STATUS");
         let mut channel_message = message();
         channel_message.insert("channel_id".into(), DbValue::I64(channel));
-        let rows = query(conn, TARGET, channel_message.clone())?;
+        let visibility = Visibility::load(conn)?;
+        let rows = visibility.query(conn, TARGET, channel_message.clone(), user, Some(channel))?;
         let Some(target) = rows.first() else {
             return Ok(Outcome::Missing);
         };
@@ -150,7 +162,12 @@ pub(crate) fn execute(
             write_one(&tx, sql, binds)?;
         }
         let message = if deleted {
-            write_one(&tx, SUMMARY, channel_message)?;
+            if visibility.installed() {
+                channel_message.remove("message_id");
+                write_one(&tx, THREAD_SUMMARY, channel_message)?;
+            } else {
+                write_one(&tx, SUMMARY, channel_message)?;
+            }
             Value::Null
         } else {
             read_message(conn, user, channel, id, manage, storage)?

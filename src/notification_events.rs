@@ -72,6 +72,50 @@ pub(crate) fn encode_typing(scope: TypingScope, user: u64, kind: &'static str, s
     Ok(frame.to_string().into_bytes())
 }
 
+pub(crate) fn neutral_room_message(message: &mut Value) {
+    message["can_delete"] = false.into();
+    message["can_pin"] = false.into();
+    message["author"]["relationship"] = json!({
+        "relation":"none","is_self":false,"is_following":false,"is_blocked":false,"is_blocking":false
+    });
+    if let Some(reactions) = message["reactions"].as_array_mut() {
+        for reaction in reactions {
+            reaction["reacted_by_me"] = false.into();
+        }
+    }
+}
+
+pub(crate) fn encode_chat_room_event(
+    channel: u64, kind: &str, id: u64, message: &Value, server_id: &str,
+) -> Result<Vec<u8>, EventError> {
+    let max = crate::notification_websocket::MAX_SOCKET_ID;
+    if !(1..=max).contains(&channel) || !(1..=max).contains(&id) {
+        return Err(EventError);
+    }
+    let mut data = json!({"channel_id":channel,"server_id":server_id});
+    match kind {
+        "chat_message_deleted" if message.is_null() => data["message_id"] = id.into(),
+        "chat_message" | "chat_message_updated" | "chat_reaction_updated"
+            if message["channel_id"].as_u64() == Some(channel)
+                && message["message_id"].as_u64() == Some(id) =>
+        {
+            let mut message = message.clone();
+            neutral_room_message(&mut message);
+            data["message"] = message;
+            data["viewer_neutral"] = true.into();
+        }
+        _ => return Err(EventError),
+    }
+    let payload = json!({
+        "type":kind,"room":format!("chat:channel:{channel}"),
+        "timestamp":chrono::Utc::now().timestamp_millis(),"data":data
+    }).to_string().into_bytes();
+    if payload.len() > 262144 {
+        return Err(EventError);
+    }
+    Ok(payload)
+}
+
 pub trait NotificationPublisher: Send + Sync {
     fn publish_summary(&self, user: u64) -> PublishFuture<'_> {
         Box::pin(async move {
@@ -211,40 +255,7 @@ impl NotificationPublisher for RedisNotificationPublisher {
         message: &'a Value,
     ) -> PublishFuture<'a> {
         Box::pin(async move {
-            let max = crate::notification_websocket::MAX_SOCKET_ID;
-            if !(1..=max).contains(&channel) || !(1..=max).contains(&id) {
-                return Err(EventError);
-            }
-            let mut data = serde_json::json!({"channel_id":channel,"server_id":self.server_id});
-            match kind {
-                "chat_message_deleted" if message.is_null() => data["message_id"] = id.into(),
-                "chat_message" | "chat_message_updated" | "chat_reaction_updated"
-                    if message["channel_id"].as_u64() == Some(channel) =>
-                {
-                    let mut message = message.clone();
-                    message["can_delete"] = false.into();
-                    message["can_pin"] = false.into();
-                    message["author"]["relationship"] = serde_json::json!({
-                        "relation":"none","is_self":false,"is_following":false,"is_blocked":false,"is_blocking":false
-                    });
-                    if let Some(reactions) = message["reactions"].as_array_mut() {
-                        for reaction in reactions {
-                            reaction["reacted_by_me"] = false.into();
-                        }
-                    }
-                    data["message"] = message;
-                    data["viewer_neutral"] = true.into();
-                }
-                _ => return Err(EventError),
-            }
-            let payload = serde_json::to_vec(&serde_json::json!({
-                "type":kind,"room":format!("chat:channel:{channel}"),
-                "timestamp":chrono::Utc::now().timestamp_millis(),"data":data
-            }))
-            .map_err(|_| EventError)?;
-            if payload.len() > 262144 {
-                return Err(EventError);
-            }
+            let payload = encode_chat_room_event(channel, kind, id, message, &self.server_id)?;
             tokio::time::timeout(Duration::from_millis(1500), async {
                 let mut conn = self
                     .client

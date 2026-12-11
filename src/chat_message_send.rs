@@ -6,6 +6,7 @@ use crate::{
     },
     chat_channel_status::lock_channel_access,
     chat_message_history::{append_details, message_json, BY_ID},
+    chat_visibility::Visibility,
     db::{
         oracle::{BindMap, DbError},
         tx::{OracleTx, Transaction},
@@ -199,7 +200,21 @@ pub(crate) fn read_message(
     manage: bool,
     storage: &StorageUrlPolicy,
 ) -> Result<Value, DbError> {
-    let rows = query(
+    let visibility = Visibility::load(conn)?;
+    visible_message(conn, &visibility, user, channel, id, manage, storage)?
+        .ok_or(DbError::SchemaNotReady)
+}
+
+pub(crate) fn visible_message(
+    conn: &oracle::Connection,
+    visibility: &Visibility,
+    user: i64,
+    channel: i64,
+    id: i64,
+    manage: bool,
+    storage: &StorageUrlPolicy,
+) -> Result<Option<Value>, DbError> {
+    let rows = visibility.query(
         conn,
         BY_ID,
         BindMap::from([
@@ -207,8 +222,12 @@ pub(crate) fn read_message(
             ("channel_id".into(), DbValue::I64(channel)),
             ("viewer_id".into(), DbValue::I64(user)),
         ]),
+        user,
+        Some(channel),
     )?;
-    let row = rows.first().ok_or(DbError::SchemaNotReady)?;
+    let Some(row) = rows.first() else {
+        return Ok(None);
+    };
     let mut message = message_json(row, user, manage)?;
     normalize_author(&mut message, storage)?;
     append_details(
@@ -218,7 +237,7 @@ pub(crate) fn read_message(
         std::slice::from_mut(&mut message),
         storage,
     )?;
-    Ok(message)
+    Ok(Some(message))
 }
 
 fn parse(raw: &[u8]) -> Result<Input, ApiError> {

@@ -6,6 +6,7 @@ use crate::{
         tx::OracleTx,
         value::DbValue,
     },
+    chat_visibility::Visibility,
     direct_history::query,
     httpx::{errors::ApiError, response::V2Response},
 };
@@ -159,10 +160,13 @@ VALUES (:channel_id,:group_id,:name,:channel_type,:category,
     }
     let mut binds = member_binds();
     binds.insert("channel_id".into(), DbValue::I64(channel_id));
-    let rows = query(
+    let viewer = user.as_i64().ok_or(DbError::SchemaNotReady)?;
+    let rows = Visibility::load(conn)?.query(
         conn,
         &format!("{SELECT} AND c.channel_id=:channel_id"),
         binds,
+        viewer,
+        Some(channel_id),
     )?;
     let row = rows.first().ok_or(DbError::SchemaNotReady)?;
     Ok(Some((channel_json(row)?, audience)))
