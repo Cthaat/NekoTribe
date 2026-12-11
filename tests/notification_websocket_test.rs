@@ -209,6 +209,18 @@ async fn server_with_publisher(
     clock: Arc<AtomicU64>,
     publisher: Option<Arc<dyn NotificationPublisher>>,
 ) -> Harness {
+    static LEGACY_WS_ENV: std::sync::Once = std::sync::Once::new();
+    LEGACY_WS_ENV.call_once(|| {
+        for key in [
+            "NEKOTRIBE_B22_THREAD_READ",
+            "NEKOTRIBE_B22_MESSAGE_SEARCH",
+            "NEKOTRIBE_B22_THREAD_WRITE",
+            "NEKOTRIBE_B22_CALL_HISTORY",
+            "NEKOTRIBE_B22_CALL_RECORD",
+        ] {
+            std::env::set_var(key, "0");
+        }
+    });
     let codec = TokenCodec::new(b"test-access-key", b"test-refresh-key").unwrap();
     let first = token(&codec, 42);
     let second = token(&codec, 9);

@@ -11,7 +11,7 @@ use std::io::{BufReader, Seek, SeekFrom};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 
 pub(crate) fn enabled() -> bool {
-    std::env::var("NEKOTRIBE_B13_MEDIA_MULTIPART").as_deref() == Ok("1")
+    std::env::var("NEKOTRIBE_B13_MEDIA_MULTIPART").as_deref() != Ok("0")
 }
 
 pub struct Pixels {

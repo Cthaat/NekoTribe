@@ -1,4 +1,4 @@
-//! B3.1 opt-in routes (disabled unless RUST_B31_ENABLE=1).
+//! B3.1 routes (enabled by default; set RUST_B31_ENABLE=0 to disable).
 
 pub mod async_exports;
 pub mod lists_threads;
@@ -8,7 +8,7 @@ use crate::auth::sessions::NativeState;
 use axum::Router;
 
 pub fn enabled() -> bool {
-    std::env::var("RUST_B31_ENABLE").as_deref() == Ok("1")
+    std::env::var("RUST_B31_ENABLE").as_deref() != Ok("0")
 }
 
 pub(crate) fn router() -> Router<NativeState> {

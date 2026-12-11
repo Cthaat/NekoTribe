@@ -27,7 +27,7 @@ use crate::{
 use ::oracle::{sql_type::Clob, Connection, Row};
 
 pub(crate) fn enabled() -> bool {
-    std::env::var("NEKOTRIBE_B21_POST_REVISIONS").as_deref() == Ok("1")
+    std::env::var("NEKOTRIBE_B21_POST_REVISIONS").as_deref() != Ok("0")
 }
 
 pub(crate) fn unavailable() -> ApiError {

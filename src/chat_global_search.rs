@@ -257,7 +257,7 @@ impl Settings {
 }
 
 pub(crate) fn router() -> Router<NativeState> {
-    if std::env::var("NEKOTRIBE_B22_MESSAGE_SEARCH").as_deref() != Ok("1") {
+    if std::env::var("NEKOTRIBE_B22_MESSAGE_SEARCH").as_deref() == Ok("0") {
         return Router::new();
     }
     Router::new().route(

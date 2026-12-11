@@ -27,6 +27,8 @@ use std::sync::Arc;
 
 const MAX_ID: i64 = 9_007_199_254_740_991;
 const CATALOG_SHA256: &str = "d9903011e1fe379bd0745c8f6b5feececdff2b90aa2895dad6df62839fe9a368";
+const UNIFIED_CATALOG_SHA256: &str =
+    "afe77163ff3829ca1a4f625df472b600cb29f49c35a0a9d8d94e27a9917afd5b";
 
 pub(crate) struct Settings {
     catalog: Value,
@@ -57,7 +59,11 @@ pub(crate) fn settings() -> Option<Settings> {
 }
 
 pub(crate) fn load_catalog() -> Option<Value> {
-    readiness::load_b22_catalog("NEKOTRIBE_B22_THREAD_CATALOG", CATALOG_SHA256)
+    readiness::load_b22_catalog(
+        "NEKOTRIBE_B22_THREAD_CATALOG",
+        &[CATALOG_SHA256, UNIFIED_CATALOG_SHA256],
+        include_str!("../contracts/requirements/chat-threads-schema-catalog.json"),
+    )
 }
 
 pub(crate) fn effective_join_verified() -> bool {
@@ -84,7 +90,7 @@ pub(crate) fn offset_minutes(raw: &str) -> Option<i64> {
 }
 
 pub(crate) fn router() -> Router<NativeState> {
-    if std::env::var("NEKOTRIBE_B22_THREAD_READ").as_deref() != Ok("1") {
+    if std::env::var("NEKOTRIBE_B22_THREAD_READ").as_deref() == Ok("0") {
         return Router::new();
     }
     Router::new().route(

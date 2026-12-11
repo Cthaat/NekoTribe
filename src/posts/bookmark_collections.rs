@@ -29,7 +29,7 @@ const ICONS: [&str; 6] = ["bookmark", "sparkles", "code", "book", "heart", "fold
 const MAX_COLLECTIONS: i64 = 50;
 
 pub(crate) fn enabled() -> bool {
-    std::env::var("NEKOTRIBE_B21_BOOKMARK_COLLECTIONS").as_deref() == Ok("1")
+    std::env::var("NEKOTRIBE_B21_BOOKMARK_COLLECTIONS").as_deref() != Ok("0")
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CreateInput {

@@ -44,7 +44,7 @@ pub struct OgQuery {
 }
 
 pub fn enabled() -> bool {
-    std::env::var("RUST_B32_ENABLE").as_deref() == Ok("1")
+    std::env::var("RUST_B32_ENABLE").as_deref() != Ok("0")
 }
 
 pub fn canonical_og_json(payload: &OgMetaPayload) -> String {

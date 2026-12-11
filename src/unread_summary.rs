@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 
 pub(crate) const PATH: &str = "/api/v2/sync/unread-summary";
 pub(crate) fn enabled() -> bool {
-    std::env::var("NEKOTRIBE_B12_UNREAD_SUMMARY").as_deref() == Ok("1")
+    std::env::var("NEKOTRIBE_B12_UNREAD_SUMMARY").as_deref() != Ok("0")
 }
 
 pub(crate) fn router() -> Router<NativeState> {
