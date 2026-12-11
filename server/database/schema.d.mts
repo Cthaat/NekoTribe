@@ -11,7 +11,6 @@ export interface SchemaCheck {
   status: 'ready' | 'missing' | 'incompatible' | 'repair';
   recorded: boolean;
 }
-export function verifiedB23SchemaAuthority(): ReturnType<typeof import('./b23-authority.mjs').configuredB23Authority>;
 export class SchemaReadinessError extends Error {}
 export function describeIndex(step: { sql: string }): { table: string; columns: string[] };
 export function planSchema(): { feature: SchemaFeature; steps: { id: string; kind: string; name: string; checksum: string }[] }[];

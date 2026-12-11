@@ -2,6 +2,7 @@ import type { Connection } from 'oracledb';
 import direct from '../../../specifications/requirements/direct-message-extras.json';
 import legacy from '../../../specifications/requirements/media-private-read.json';
 import { v2One } from '~/server/utils/v2';
+import { channelReadVisibility } from './chat-thread-visibility';
 
 export function isMissingDirectExtras(error: unknown) {
   return typeof error === 'object' && error !== null &&
@@ -27,11 +28,23 @@ export async function referencedByDirectMessage(connection: Connection, mediaId:
 }
 
 export async function readPrivateMediaAccess(connection: Connection, viewerId: number, mediaId: number) {
-  const params = {viewer_id:viewerId,media_id:mediaId};
+  const visibility = await channelReadVisibility(connection, viewerId);
+  const params = {viewer_id:viewerId,media_id:mediaId,...visibility?.binds};
+  const channelLink = 'WHERE cm.media_id = a.media_id AND m.is_deleted = 0 AND c.is_deleted = 0';
+  const withChannelVisibility = (sql: string) => {
+    if (!visibility) return sql;
+    const [before, after, extra] = sql.split(channelLink);
+    if (before === undefined || after === undefined || extra !== undefined) {
+      throw new Error('Invalid channel media authorization query');
+    }
+    return before + channelLink + ' ' + visibility.predicate('m') + after;
+  };
   try {
-    return await v2One(connection,direct.sql.private_media_read,params);
+    return await v2One(connection, withChannelVisibility(direct.sql.private_media_read), params);
   } catch (error) {
-    if (await hasNoDirectMediaTable(connection,error)) return v2One(connection,legacy.query,params);
+    if (await hasNoDirectMediaTable(connection,error)) {
+      return v2One(connection, withChannelVisibility(legacy.query), params);
+    }
     throw error;
   }
 }

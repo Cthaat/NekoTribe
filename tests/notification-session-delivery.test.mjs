@@ -41,7 +41,7 @@ test('notification delivery validates each matching session and closes revoked o
 test('local and Redis room delivery drop the room when channel access is revoked', async () => {
   const target = peer();
   const room = 'chat:channel:7';
-  const frame = {type: 'chat_message', room, data: {channel_id: 7}, timestamp: 100};
+  const frame = {type: 'chat_message', room, data: {channel_id: 7, message_id: 23}, timestamp: 100};
   let allowed = true;
   const dropped = [];
   module.sessionManager.addSession('room-auth', target, {userId:42, sessionId:'room-auth', jti:'test', type:'access'},

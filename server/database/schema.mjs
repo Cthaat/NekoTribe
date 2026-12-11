@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { schemaFeatures } from './schema-definition.mjs';
-import { configuredB23Authority } from './b23-authority.mjs';
 
 export class SchemaReadinessError extends Error {
   constructor() { super('Database schema is not ready; run the explicit migration tool.'); }
@@ -209,22 +208,11 @@ async function inspect(adapter, step) {
   return repair ? 'repair' : 'ready';
 }
 
-const legacyChecksums = steps.map(step => [step.id, digest(step)]);
-
-export async function verifiedB23SchemaAuthority() {
-  const authority = await configuredB23Authority();
-  if (authority && legacyChecksums.some(([id, checksum]) => authority.migrationChecksums[id] !== checksum)) {
-    throw new Error('B2.3 authority does not cover the local migration checksums.');
-  }
-  return authority;
-}
-
 async function recorded(adapter) {
-  const authority = await verifiedB23SchemaAuthority();
-  const expected = new Map(authority ? Object.entries(authority.migrationChecksums) : legacyChecksums);
   if (!await exists(adapter, 'table', ledger.table)) return new Map();
   if (await inspect(adapter, ledger) !== 'ready') throw new Error('Migration ledger schema is incompatible.');
   const records = await rows(adapter, 'SELECT step_id, checksum FROM n_schema_migrations');
+  const expected = new Map(steps.map(s => [s.id, digest(s)]));
   for (const row of records) if (!expected.has(row.STEP_ID) || expected.get(row.STEP_ID) !== row.CHECKSUM) throw new Error('Recorded migration checksum drift; operator review required.');
   return new Map(records.map(r => [r.STEP_ID, r.CHECKSUM]));
 }

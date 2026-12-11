@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { planSchema } from './schema.mjs';
 
 // The read-only mount preserves the layout and bytes of #230 at
 // 992eeb84794f0c9667ceb7d5fe6c1c7b33d25725.
@@ -47,4 +48,15 @@ export async function configuredB23Authority() {
     void pending.catch(() => { if (selected?.pending === pending) selected = undefined; });
   }
   return selected.pending;
+}
+
+const legacyChecksums = planSchema().flatMap(group => group.steps.map(step => [step.id, step.checksum]));
+export const legacyMigrationStepIds = new Set(legacyChecksums.map(([id]) => id));
+
+export async function verifiedB23SchemaAuthority() {
+  const authority = await configuredB23Authority();
+  if (authority && legacyChecksums.some(([id, checksum]) => authority.migrationChecksums[id] !== checksum)) {
+    throw new Error('B2.3 authority does not cover the local migration checksums.');
+  }
+  return authority;
 }
