@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -9,7 +10,10 @@ import (
 	"os"
 )
 
-const callHistoryCatalogSHA = "b9a43300d428f7003a8458862e1ff643d6e764b807681eeff2bf11ce200e243d"
+const (
+	callHistoryCatalogSHA        = "b9a43300d428f7003a8458862e1ff643d6e764b807681eeff2bf11ce200e243d"
+	callHistoryCatalogUnifiedSHA = "2a144d183c64f6e540688dc775fc33dab21902ca7715966ba9e76c7669f1f214"
+)
 
 // The exact eight B2.1-only entries of the frozen 80-ID union. The other 72
 // entries come from the hash-pinned B2.2 feature catalog.
@@ -24,22 +28,46 @@ var b21CombinedLedgerSteps = map[string]string{
 	"b21-post-revisions-expiry":        "a509f0c9878132cc0703036585449879fbdb21aa55f25c02844e24c71df860b2",
 }
 
-func loadB22Catalog(path, expected string) *schemaCatalog {
+func loadB22Catalog(path string, embedded []byte, legacySHA, unifiedSHA string) *schemaCatalog {
+	var raw []byte
 	if path == "" {
-		return nil
-	}
-	raw, err := os.ReadFile(path)
-	sum := sha256.Sum256(raw)
-	var catalog schemaCatalog
-	if err != nil || hex.EncodeToString(sum[:]) != expected || json.Unmarshal(raw, &catalog) != nil ||
-		len(catalog.MigrationChecksums) != 72 {
-		return nil
-	}
-	for id, checksum := range b21CombinedLedgerSteps {
-		if _, exists := catalog.MigrationChecksums[id]; exists {
+		raw = embedded
+	} else {
+		var err error
+		raw, err = os.ReadFile(path)
+		if err != nil {
 			return nil
 		}
-		catalog.MigrationChecksums[id] = checksum
+	}
+	raw = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
+	sum := sha256.Sum256(raw)
+	digest := hex.EncodeToString(sum[:])
+	var catalog schemaCatalog
+	if json.Unmarshal(raw, &catalog) != nil {
+		return nil
+	}
+	switch digest {
+	case legacySHA:
+		if len(catalog.MigrationChecksums) != 72 {
+			return nil
+		}
+		for id, checksum := range b21CombinedLedgerSteps {
+			if _, exists := catalog.MigrationChecksums[id]; exists {
+				return nil
+			}
+			catalog.MigrationChecksums[id] = checksum
+		}
+	case unifiedSHA:
+		if len(catalog.MigrationChecksums) != 89 {
+			return nil
+		}
+		for id, checksum := range b21CombinedLedgerSteps {
+			if catalog.MigrationChecksums[id] != checksum {
+				return nil
+			}
+		}
+	default:
+		return nil
 	}
 	return &catalog
 }

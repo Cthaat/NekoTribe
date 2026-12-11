@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -9,6 +10,13 @@ import (
 	"log"
 	"os"
 	"strings"
+
+	"github.com/Cthaat/NekoTribe/backend-go/contracts"
+)
+
+const (
+	mediaCatalogLegacySHA  = "1b90dbb99f7e57b4a9c0baad20841750ad73927ea212ea2a1a54c8840868005a"
+	mediaCatalogUnifiedSHA = "9fffb0e7430b1e16fb8d95eda47e314f0a0e81004dc97075f96f913c20821fa4"
 )
 
 type mediaDraftContext struct{}
@@ -18,8 +26,19 @@ func mediaDraftEnabled(ctx context.Context) bool {
 	return enabled
 }
 func loadMediaCatalog(path string) *schemaCatalog {
-	data, err := os.ReadFile(path)
-	if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != "1b90dbb99f7e57b4a9c0baad20841750ad73927ea212ea2a1a54c8840868005a" {
+	var data []byte
+	if path == "" {
+		data = contracts.MediaMultipartSchemaCatalog
+	} else {
+		var err error
+		data, err = os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+	}
+	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+	digest := fmt.Sprintf("%x", sha256.Sum256(data))
+	if digest != mediaCatalogLegacySHA && digest != mediaCatalogUnifiedSHA {
 		return nil
 	}
 	var c schemaCatalog

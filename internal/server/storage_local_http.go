@@ -36,7 +36,7 @@ func localStorageConfig(lookup func(string) (string, bool)) LocalStorageConfig {
 	if root == "" {
 		root = "./storage"
 	}
-	config := LocalStorageConfig{Root: root, mediaDraft: get("NEKOTRIBE_MEDIA_CONTRACT") == "233"}
+	config := LocalStorageConfig{Root: root, mediaDraft: get("NEKOTRIBE_MEDIA_CONTRACT") != "0"}
 	if config.mediaDraft {
 		config.mediaCatalog = loadMediaCatalog(get("NEKOTRIBE_MEDIA_CATALOG"))
 	}

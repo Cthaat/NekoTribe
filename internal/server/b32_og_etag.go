@@ -80,7 +80,7 @@ var b32DefaultRecords = map[string]b32OgRecord{
 func strPtr(v string) *string { return &v }
 
 func b32Enabled() bool {
-	return os.Getenv("GO_B32_ENABLE") == "1"
+	return os.Getenv("GO_B32_ENABLE") != "0"
 }
 
 func canonicalOgJSONGo(payload b32OgMetaPayload) string {

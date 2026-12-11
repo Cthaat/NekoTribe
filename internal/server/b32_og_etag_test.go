@@ -7,7 +7,7 @@ import (
 )
 
 func TestB32OgMetaDefaultOffGate(t *testing.T) {
-	t.Setenv("GO_B32_ENABLE", "")
+	t.Setenv("GO_B32_ENABLE", "0")
 	codec, _ := fixture(t)
 	req := httptest.NewRequest("GET", "/api/v2/public/og-meta?type=post&id=101", nil)
 	w := httptest.NewRecorder()

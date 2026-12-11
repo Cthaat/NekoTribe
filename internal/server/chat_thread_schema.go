@@ -4,9 +4,14 @@ import (
 	"context"
 	"regexp"
 	"strconv"
+
+	"github.com/Cthaat/NekoTribe/backend-go/contracts"
 )
 
-const chatThreadCatalogSHA = "d9903011e1fe379bd0745c8f6b5feececdff2b90aa2895dad6df62839fe9a368"
+const (
+	chatThreadCatalogSHA        = "d9903011e1fe379bd0745c8f6b5feececdff2b90aa2895dad6df62839fe9a368"
+	chatThreadCatalogUnifiedSHA = "afe77163ff3829ca1a4f625df472b600cb29f49c35a0a9d8d94e27a9917afd5b"
+)
 
 type chatThreadConfig struct {
 	enabled, writeEnabled           bool
@@ -22,10 +27,10 @@ func loadChatThreadConfig(lookup func(string) (string, bool), usedBySearch bool)
 	messageOffset, _ := lookup("NEKOTRIBE_CHAT_THREAD_MESSAGE_OFFSET")
 	membershipOffset, _ := lookup("NEKOTRIBE_CHAT_THREAD_MEMBERSHIP_OFFSET")
 	joinBasis, _ := lookup("NEKOTRIBE_CHAT_THREAD_JOIN_BASIS")
-	cfg := chatThreadConfig{enabled: flag == "1", writeEnabled: write == "1", messageOffset: messageOffset, membershipOffset: membershipOffset,
+	cfg := chatThreadConfig{enabled: flag != "0", writeEnabled: write != "0", messageOffset: messageOffset, membershipOffset: membershipOffset,
 		effectiveJoinVerified: joinBasis == "verified-effective-joined-at"}
 	if cfg.enabled || cfg.writeEnabled || usedBySearch {
-		cfg.catalog = loadB22Catalog(path, chatThreadCatalogSHA)
+		cfg.catalog = loadB22Catalog(path, contracts.ChatThreadsSchemaCatalog, chatThreadCatalogSHA, chatThreadCatalogUnifiedSHA)
 	}
 	return cfg
 }

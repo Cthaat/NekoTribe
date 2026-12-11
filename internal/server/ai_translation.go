@@ -37,7 +37,7 @@ type aiTranslationConfig struct {
 }
 
 func configuredAITranslation(get func(string) string) *aiTranslationConfig {
-	if get("NEKO_B23_TRANSLATION") != "1" {
+	if get("NEKO_B23_TRANSLATION") == "0" {
 		return nil
 	}
 	return &aiTranslationConfig{

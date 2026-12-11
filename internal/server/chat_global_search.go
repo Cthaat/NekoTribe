@@ -25,7 +25,7 @@ type chatGlobalSearchConfig struct {
 
 func loadChatGlobalSearchConfig(lookup func(string) (string, bool)) chatGlobalSearchConfig {
 	flag, _ := lookup("NEKOTRIBE_CHAT_GLOBAL_SEARCH")
-	if flag != "1" {
+	if flag == "0" {
 		return chatGlobalSearchConfig{}
 	}
 	offset, _ := lookup("NEKOTRIBE_CHAT_DIRECT_MESSAGE_OFFSET")
