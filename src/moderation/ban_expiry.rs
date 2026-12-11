@@ -32,7 +32,7 @@ fn contract() -> &'static Contract {
     })
 }
 
-pub(crate) fn restore(connection: &oracle::Connection, user: i64) -> Result<(), DbError> {
+pub(crate) fn restore(connection: &oracle::Connection, user: i64) -> Result<bool, DbError> {
     restore_with_lock(connection, user, &contract().sql["lock"])
 }
 
@@ -40,18 +40,19 @@ fn restore_with_lock(
     connection: &oracle::Connection,
     user: i64,
     lock: &str,
-) -> Result<(), DbError> {
+) -> Result<bool, DbError> {
     let tx = OracleTx::new(connection);
     let sql = &contract().sql;
     let key = || BindMap::from([("user_id".into(), DbValue::I64(user))]);
     let result = (|| {
-        if !query(connection, lock, key())?.is_empty()
-            && tx.execute(&sql["restore"], key())?.rows_affected == 1
-            && tx.execute(&sql["expire"], key())?.rows_affected == 0
+        let changed = !query(connection, lock, key())?.is_empty()
+            && tx.execute(&sql["restore"], key())?.rows_affected == 1;
+        if changed && tx.execute(&sql["expire"], key())?.rows_affected == 0
         {
             return Err(DbError::SchemaNotReady);
         }
-        tx.commit()
+        tx.commit()?;
+        Ok(changed)
     })();
     if result.is_err() {
         tx.rollback()?;
@@ -65,13 +66,26 @@ pub(crate) async fn run_sweep(pool: OraclePool) {
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         ticks.tick().await;
-        if pool.run_blocking(sweep).await.is_err() {
+        let batch = pool
+            .run_blocking(|connection| {
+                let mut restored = Vec::new();
+                let result = sweep(connection, &mut restored);
+                Ok((restored, result))
+            })
+            .await;
+        let result = batch.and_then(|(restored, result)| {
+            for user in restored {
+                crate::unread_events::profile_changed(user);
+            }
+            result
+        });
+        if result.is_err() {
             tracing::warn!("moderation ban expiry sweep incomplete");
         }
     }
 }
 
-fn sweep(connection: &oracle::Connection) -> Result<(), DbError> {
+fn sweep(connection: &oracle::Connection, restored: &mut Vec<u64>) -> Result<(), DbError> {
     connection.set_call_timeout(Some(Duration::from_secs(5)))?;
     let deadline = Instant::now() + Duration::from_secs(25);
     let sql = &contract().sql;
@@ -81,7 +95,10 @@ fn sweep(connection: &oracle::Connection) -> Result<(), DbError> {
         if Instant::now() >= deadline {
             break;
         }
-        restore_with_lock(connection, row_number(&row, "USER_ID"), &lock)?;
+        let user = row_number(&row, "USER_ID");
+        if restore_with_lock(connection, user, &lock)? {
+            restored.push(u64::try_from(user).map_err(|_| DbError::SchemaNotReady)?);
+        }
     }
     Ok(())
 }

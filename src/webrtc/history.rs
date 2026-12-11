@@ -163,7 +163,7 @@ fn history(
 ) -> Result<Value, DbError> {
     db.execute("SET TRANSACTION READ ONLY", &[])?;
     let tx = OracleTx::new(db);
-    let result = (|| {
+    let result: Result<Value, DbError> = (|| {
         readiness::check_b22_catalog(db, catalog)?;
         let (at, id) = page
             .before

@@ -57,6 +57,7 @@ impl Action {
 
 pub enum Outcome {
     Changed,
+    ChangedOwner(u64),
     Unchanged,
     Muted(String),
     GroupMissing,
@@ -204,6 +205,8 @@ pub(crate) fn execute(
                 .filter(|value| !value.is_empty())
                 .ok_or(DbError::SchemaNotReady)?;
             Outcome::Muted(expiry)
+        } else if matches!(action, Action::Role(_) | Action::Remove | Action::Approve) {
+            Outcome::ChangedOwner(u64::try_from(user).map_err(|_| DbError::SchemaNotReady)?)
         } else {
             Outcome::Changed
         };
@@ -221,7 +224,7 @@ pub(crate) fn execute(
         Ok(outcome)
     })();
     match result {
-        Ok(outcome @ (Outcome::Changed | Outcome::Muted(_))) => match tx.commit() {
+        Ok(outcome @ (Outcome::Changed | Outcome::ChangedOwner(_) | Outcome::Muted(_))) => match tx.commit() {
             Ok(()) => Ok(outcome),
             Err(error) => {
                 let _ = tx.rollback();
@@ -312,6 +315,7 @@ async fn route(
         let action = action(request).await?;
         let expiry = match state.repository.manage_group_admission(viewer,group,target,action.clone()).await
             .map_err(|_| ApiError::server_error("服务器内部错误"))? {
+            Outcome::ChangedOwner(user) => { crate::unread_events::owner_changed(user); None }
             Outcome::Changed | Outcome::Unchanged => None,
             Outcome::Muted(expiry) => Some(expiry),
             Outcome::GroupMissing => return Err(ApiError::not_found("群组不存在")),
