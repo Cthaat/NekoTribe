@@ -91,15 +91,15 @@ MAX(CASE WHEN user_id=:viewer_id THEN 1 ELSE 0 END) AS reacted_by_me
 FROM n_chat_message_reactions WHERE message_id IN (%s)
 GROUP BY message_id,emoji ORDER BY message_id,reaction_count DESC,emoji ASC`
 
-func scanChatMessage(row notificationScanner, viewer int64, manage bool) (chatMessage, error) {
+func scanChatMessage(row notificationScanner, viewer int64, manage bool, extra ...any) (chatMessage, error) {
 	message := chatMessage{Media: []PostMedia{}, Reactions: []chatReaction{}, CanPin: manage}
 	var content, username, avatar, display, bio, location, website, relation, replyContent, replyAuthor sql.NullString
 	var pinned, deleted, verified, followers, following, posts, likes, replyID sql.NullInt64
 	var created, updated, edited, removed sql.NullTime
 	author := &message.Author
-	err := row.Scan(&message.ID, &message.ChannelID, &message.GroupID, &author.UserID, &message.Kind, &content,
+	err := row.Scan(append([]any{&message.ID, &message.ChannelID, &message.GroupID, &author.UserID, &message.Kind, &content,
 		&pinned, &deleted, &created, &updated, &edited, &removed, &username, &avatar, &display, &bio, &location, &website,
-		&verified, &followers, &following, &posts, &likes, &relation, &replyID, &replyContent, &replyAuthor)
+		&verified, &followers, &following, &posts, &likes, &relation, &replyID, &replyContent, &replyAuthor}, extra...)...)
 	if err != nil {
 		return chatMessage{}, err
 	}

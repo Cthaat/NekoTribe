@@ -154,6 +154,7 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			chatMembersRoute(w, r, codec, repository, refresh.Storage) ||
 			chatChannelsRoute(w, r, codec, repository) ||
 			chatChannelStatusRoute(w, r, codec, repository) ||
+			chatThreadRoute(w, r, codec, repository, refresh) ||
 			chatMessageRoute(w, r, codec, repository, refresh) ||
 			chatMutationRoute(w, r, codec, repository, refresh) ||
 			chatChannelWriteRoute(w, r, codec, repository) {
@@ -517,9 +518,15 @@ func accessToken(r *http.Request) string {
 	return strings.TrimSpace(bearerPrefix.ReplaceAllString(r.Header.Get("Authorization"), ""))
 }
 func respond(w http.ResponseWriter, status, code int, message string, data interface{}) {
-	if transport, ok := w.(bookmarkJSONWriter); ok && status >= 400 {
-		transport.writeError(status, code, message)
-		return
+	if status >= http.StatusBadRequest {
+		if transport, ok := w.(bookmarkJSONWriter); ok {
+			transport.writeError(status, code, message)
+			return
+		}
+		if v2, ok := w.(interface{ writeV2Error(int, int, string) }); ok {
+			v2.writeV2Error(status, code, message)
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)

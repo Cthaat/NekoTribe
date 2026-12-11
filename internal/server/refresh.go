@@ -33,6 +33,7 @@ type RefreshConfig struct {
 	unreadCacheEnabled            bool
 	unreadSamples                 *unreadSampleCache
 	unreadPolicy                  func() (string, error)
+	chatThread                    chatThreadConfig
 	Admission                     admissionStore
 	loginRegions                  loginRegionMap
 	AccessSeconds, RefreshSeconds int
