@@ -16,12 +16,22 @@ use crate::{
 pub type SchemaSnapshot = Value;
 
 fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
+    let supplied;
     let (content, expected_id, count) = match feature {
         "two-factor" => (
             include_str!("../../contracts/requirements/two-factor-schema-catalog.json"),
             "AUTH-2FA-SCHEMA-CATALOG",
             9,
         ),
+        "media-multipart" => {
+            // The contract owner supplies the frozen catalog until the formal sync lands.
+            use sha2::{Digest, Sha256};
+            let path = std::env::var_os("NEKOTRIBE_B13_SCHEMA_CATALOG")
+                .unwrap_or_else(|| "contracts/requirements/media-multipart-schema-catalog.json".into());
+            supplied = std::fs::read_to_string(path).map_err(|_| SessionStoreError)?.replace("\r\n","\n");
+            if hex::encode(Sha256::digest(supplied.as_bytes())) != "1b90dbb99f7e57b4a9c0baad20841750ad73927ea212ea2a1a54c8840868005a" { return Err(SessionStoreError); }
+            (supplied.as_str(),"MEDIA-MULTIPART-SCHEMA-CATALOG",6)
+        }
         "media" => (
             include_str!("../../contracts/requirements/media-schema-catalog.json"),
             "MEDIA-SCHEMA-CATALOG",
@@ -82,10 +92,33 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
             "GITHUB-OAUTH-SCHEMA-CATALOG",
             3,
         ),
+        "bookmark-collections" => {
+            use sha2::{Digest, Sha256};
+            let path = std::env::var_os("NEKOTRIBE_B21_SCHEMA_CATALOG")
+                .unwrap_or_else(|| "contracts/requirements/bookmark-collections-schema-catalog.json".into());
+            supplied = std::fs::read_to_string(path).map_err(|_| SessionStoreError)?.replace("\r\n","\n");
+            let digest = hex::encode(Sha256::digest(supplied.as_bytes()));
+            if !matches!(digest.as_str(),
+                "eb37893546e3764d20a1ccc29c653ced45e8670e8a1ee5bdc545b900c241c9cc" |
+                "0b10df70aff9054a179a32d675776377d4a5570ab10c4df07cbf144a582be525") {
+                return Err(SessionStoreError);
+            }
+            (supplied.as_str(), "BOOKMARK-COLLECTIONS-SCHEMA-CATALOG", 5)
+        }
+        "post-revisions" => {
+            use sha2::{Digest, Sha256};
+            let path = std::env::var_os("NEKOTRIBE_B21_REVISION_CATALOG")
+                .unwrap_or_else(|| "contracts/requirements/post-revisions-schema-catalog.json".into());
+            supplied = std::fs::read_to_string(path).map_err(|_| SessionStoreError)?.replace("\r\n","\n");
+            if hex::encode(Sha256::digest(supplied.as_bytes())) != "70c02725476b667e0e8232cbf5966fc40c4657442ddde5486ddef2e433f3e3ad" {
+                return Err(SessionStoreError);
+            }
+            (supplied.as_str(), "POST-REVISIONS-SCHEMA-CATALOG", 3)
+        }
         _ => return Err(SessionStoreError),
     };
     let value: Value = serde_json::from_str(content).map_err(|_| SessionStoreError)?;
-    let revision = if feature == "ai-conversations" { 4 } else { 1 };
+    let revision = match feature { "ai-conversations" => 4, "media-multipart" => 2, _ => 1 };
     if value["id"] != expected_id
         || value["revision"] != revision
         || value["feature"]["id"] != feature
@@ -324,7 +357,13 @@ pub fn validate_feature_snapshot(
     snapshot: &SchemaSnapshot,
     feature_name: &str,
 ) -> Result<(), SessionStoreError> {
-    let spec = catalog(feature_name)?;
+    validate_catalog_snapshot(snapshot, &catalog(feature_name)?)
+}
+
+fn validate_catalog_snapshot(
+    snapshot: &SchemaSnapshot,
+    spec: &Value,
+) -> Result<(), SessionStoreError> {
     let owner = snapshot.get("owner").ok_or(SessionStoreError)?;
     let user = text(owner, "user")
         .filter(|s| !s.is_empty())
@@ -432,6 +471,32 @@ fn bind(key: &str, value: &str) -> BindMap {
 pub(crate) fn collect_snapshot(connection: &::oracle::Connection) -> Result<Value, DbError> {
     collect_feature_with("two-factor", |sql, binds| query(connection, sql, binds))
 }
+pub(crate) fn check_preview_columns(conn: &::oracle::Connection) -> Result<(), DbError> {
+    let rows = query(conn, "SELECT column_name, data_type, char_length, nullable, data_default, char_used FROM user_tab_columns WHERE USER=SYS_CONTEXT('USERENV','CURRENT_SCHEMA') AND table_name='N_MEDIA_ASSETS' AND column_name IN ('BLURHASH','MEDIUM_STORAGE_KEY')", BindMap::new())?;
+    let spec = catalog("media-multipart").map_err(|_| DbError::SchemaNotReady)?;
+    for step in array(&spec["feature"], "steps").ok_or(DbError::SchemaNotReady)? {
+        if text(step, "kind") == Some("column") && !matches_table(step, &json!({"columns":rows,"constraints":[]})) {
+            return Err(DbError::SchemaNotReady);
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn check_private_scope(conn: &::oracle::Connection) -> Result<(), DbError> {
+    let columns = query(conn, "SELECT column_name, data_type, char_length, nullable, data_default, char_used FROM user_tab_columns WHERE USER=SYS_CONTEXT('USERENV','CURRENT_SCHEMA') AND table_name='N_MEDIA_ASSETS' AND column_name='ACCESS_SCOPE'", BindMap::new())?;
+    let constraints = query(conn, "SELECT constraint_type, search_condition_vc, status, validated FROM user_constraints WHERE table_name='N_MEDIA_ASSETS' AND constraint_type='C'", BindMap::new())?;
+    let expected = json!({
+        "columns":[{"name":"ACCESS_SCOPE","type":"VARCHAR2(16)","nullable":false,"default":"'public'"}],
+        "constraints":[{"type":"C","expression":"access_scope IN ('public','chat','post')"}]
+    });
+    matches_table(&expected, &json!({"columns":columns,"constraints":constraints}))
+        .then_some(()).ok_or(DbError::SchemaNotReady)
+}
+
+pub(crate) fn check_multipart(conn: &::oracle::Connection) -> Result<(), DbError> {
+    let snapshot=collect_feature_with("media-multipart", |sql, binds| query(conn,sql,binds))?;
+    validate_feature_snapshot(&snapshot,"media-multipart").map_err(|_|DbError::SchemaNotReady)
+}
 pub(crate) fn collect_media_snapshot(connection: &::oracle::Connection) -> Result<Value, DbError> {
     collect_feature_with("media", |sql, binds| query(connection, sql, binds))
 }
@@ -476,6 +541,18 @@ pub(crate) fn github_oauth_ready(connection: &::oracle::Connection) -> bool {
         .is_ok_and(|snapshot| validate_feature_snapshot(&snapshot, "github-oauth").is_ok())
 }
 
+pub(crate) fn check_bookmark_collections(connection: &::oracle::Connection) -> Result<(), DbError> {
+    let snapshot = collect_feature_with("bookmark-collections", |sql, binds| query(connection, sql, binds))
+        .map_err(|_| DbError::SchemaNotReady)?;
+    validate_feature_snapshot(&snapshot, "bookmark-collections").map_err(|_| DbError::SchemaNotReady)
+}
+
+pub(crate) fn check_post_revisions(connection: &::oracle::Connection) -> Result<(), DbError> {
+    let snapshot = collect_feature_with("post-revisions", |sql, binds| query(connection, sql, binds))
+        .map_err(|_| DbError::SchemaNotReady)?;
+    validate_feature_snapshot(&snapshot, "post-revisions").map_err(|_| DbError::SchemaNotReady)
+}
+
 /// Collects an Oracle dictionary snapshot through an injected SELECT executor.
 pub fn collect_with<F>(read: F) -> Result<Value, DbError>
 where
@@ -483,11 +560,91 @@ where
 {
     collect_feature_with("two-factor", read)
 }
-pub fn collect_feature_with<F>(feature: &str, mut read: F) -> Result<Value, DbError>
+pub fn collect_feature_with<F>(feature: &str, read: F) -> Result<Value, DbError>
 where
     F: FnMut(&'static str, BindMap) -> Result<Vec<Value>, DbError>,
 {
     let spec = catalog(feature).map_err(|_| DbError::SchemaNotReady)?;
+    collect_catalog_with(&spec, read)
+}
+
+pub(crate) fn load_b22_catalog(env: &str, digest: &str) -> Option<Value> {
+    use sha2::{Digest, Sha256};
+    use std::{fs::File, io::Read, path::PathBuf};
+
+    fn load(path: PathBuf) -> Option<Vec<u8>> {
+        const LIMIT: usize = 512 * 1024;
+        if !path.is_absolute() {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        File::open(path)
+            .ok()?
+            .take((LIMIT + 1) as u64)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        (bytes.len() <= LIMIT).then_some(bytes)
+    }
+
+    let bytes = load(PathBuf::from(std::env::var_os(env)?))?;
+    if format!("{:x}", Sha256::digest(&bytes)) != digest {
+        return None;
+    }
+    let mut spec: Value = serde_json::from_slice(&bytes).ok()?;
+    if let Some(path) = std::env::var_os("NEKOTRIBE_B22_COMBINED_LEDGER") {
+        const PIN: &str = "a42ea01611d3ff00c3bc666242b2785999c1b273ff574a4211d5d5541c6705d3";
+        let combined: Value = serde_json::from_slice(&load(PathBuf::from(path))?).ok()?;
+        let checksums: BTreeMap<String, String> =
+            serde_json::from_value(combined.get("migrationChecksums")?.clone()).ok()?;
+        let mut hash = Sha256::new();
+        for (id, checksum) in &checksums {
+            hash.update(format!("{id}\t{checksum}\n"));
+        }
+        if checksums.len() != 80 || format!("{:x}", hash.finalize()) != PIN {
+            return None;
+        }
+        if !spec.get("migrationChecksums")?.as_object()?.iter().all(|(id, checksum)| {
+            checksums.get(id).is_some_and(|value| checksum.as_str() == Some(value.as_str()))
+        }) {
+            return None;
+        }
+        spec["migrationChecksums"] = serde_json::to_value(checksums).ok()?;
+    }
+    Some(spec)
+}
+
+pub(crate) fn check_chat_threads(
+    connection: &::oracle::Connection,
+    spec: &Value,
+) -> Result<(), DbError> {
+    check_b22_catalog(connection, spec)
+}
+
+pub(crate) fn check_b22_catalog(
+    connection: &::oracle::Connection,
+    spec: &Value,
+) -> Result<(), DbError> {
+    let snapshot = collect_catalog_with(spec, |sql, binds| query(connection, sql, binds))?;
+    let records = snapshot["records"]
+        .as_array()
+        .ok_or(DbError::SchemaNotReady)?;
+    let steps = spec["feature"]["steps"]
+        .as_array()
+        .ok_or(DbError::SchemaNotReady)?;
+    if snapshot["ledgerPresent"] != true
+        || steps
+            .iter()
+            .any(|step| !records.iter().any(|record| record["STEP_ID"] == step["id"]))
+    {
+        return Err(DbError::SchemaNotReady);
+    }
+    validate_catalog_snapshot(&snapshot, spec).map_err(|_| DbError::SchemaNotReady)
+}
+
+fn collect_catalog_with<F>(spec: &Value, mut read: F) -> Result<Value, DbError>
+where
+    F: FnMut(&'static str, BindMap) -> Result<Vec<Value>, DbError>,
+{
     let steps = spec["feature"]["steps"]
         .as_array()
         .ok_or(DbError::SchemaNotReady)?;

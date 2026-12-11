@@ -44,6 +44,11 @@ fn profile_update_sql(mask: usize) -> &'static str {
 }
 pub const PUBLIC_PROFILE_SQL: &str = "SELECT u.user_id,u.username,u.avatar_url,u.display_name,u.bio,u.location,u.website,u.is_verified,u.followers_count,u.following_count,u.posts_count,u.likes_count,CASE WHEN NVL(us.show_online_status,1)=0 THEN 'hidden' WHEN EXISTS (SELECT 1 FROM n_auth_sessions s WHERE s.user_id=u.user_id AND s.revoked_at IS NULL AND s.last_accessed_at >= CURRENT_TIMESTAMP - NUMTODSINTERVAL(90,'SECOND')) THEN 'online' ELSE 'offline' END AS online_status,CASE WHEN NVL(us.show_online_status,1)=0 THEN NULL ELSE (SELECT MAX(s.last_accessed_at) FROM n_auth_sessions s WHERE s.user_id=u.user_id AND s.revoked_at IS NULL) END AS last_seen_at,fn_get_user_relationship(:viewer_id,u.user_id) AS relation FROM v_user_profile_public u LEFT JOIN n_user_settings us ON us.user_id=u.user_id WHERE u.user_id=:user_id AND u.is_active=1";
 pub const POST_DETAIL_SQL: &str = "SELECT v.post_id,v.author_id,DBMS_LOB.SUBSTR(v.content,4000,1) AS content,v.post_type,v.visibility,v.language,v.location,v.reply_to_post_id,v.repost_of_post_id,v.quoted_post_id,v.likes_count,v.comments_count,v.replies_count,v.retweets_count,v.views_count,v.engagement_score,CASE WHEN EXISTS (SELECT 1 FROM n_post_likes pl WHERE pl.post_id=v.post_id AND pl.user_id=:viewer_id) THEN 1 ELSE 0 END AS is_liked,CASE WHEN EXISTS (SELECT 1 FROM n_post_bookmarks pb WHERE pb.post_id=v.post_id AND pb.user_id=:viewer_id) THEN 1 ELSE 0 END AS is_bookmarked,v.created_at,v.updated_at FROM v_post_feed_item v WHERE fn_can_view_post(:viewer_id,v.post_id)=1 AND v.post_id=:post_id";
+pub(crate) fn post_media_sql() -> &'static str {
+    if crate::media::preview::enabled() {
+        "SELECT ma.* FROM n_post_media pm JOIN n_media_assets ma ON ma.media_id=pm.media_id WHERE pm.post_id=:post_id ORDER BY pm.sort_order"
+    } else {POST_MEDIA_SQL}
+}
 pub const POST_MEDIA_SQL: &str = "SELECT ma.media_id,ma.media_type,ma.file_name,ma.public_url,ma.file_size,ma.mime_type,ma.width,ma.height,ma.duration,ma.thumbnail_url,ma.alt_text,ma.description,ma.status,ma.created_at FROM n_post_media pm JOIN n_media_assets ma ON ma.media_id=pm.media_id WHERE pm.post_id=:post_id ORDER BY pm.sort_order";
 pub const POST_TAGS_SQL: &str = "SELECT t.name FROM n_post_tags pt JOIN n_tags t ON t.tag_id=pt.tag_id WHERE pt.post_id=:post_id ORDER BY t.name";
 pub const POST_MENTIONS_SQL: &str = "SELECT u.user_id,u.username,u.avatar_url,u.display_name,u.bio,u.location,u.website,u.is_verified,u.followers_count,u.following_count,u.posts_count,u.likes_count,fn_get_user_relationship(:viewer_id,u.user_id) AS relation FROM n_post_mentions pm JOIN v_user_profile_public u ON u.user_id=pm.mentioned_user_id WHERE pm.post_id=:post_id ORDER BY u.username";
@@ -92,9 +97,7 @@ fn post_list_sql(
                     if mode == 5 { filter.push_str(" AND EXISTS (SELECT 1 FROM n_post_tags pt JOIN n_tags t ON t.tag_id=pt.tag_id WHERE pt.post_id=v.post_id AND t.name_lower=LOWER(:tag_name))"); }
                     if mode == 6 { filter.push_str(" AND v.reply_to_post_id=:target_post_id"); }
                     if mode == 7 { filter.push_str(" AND v.repost_of_post_id=:target_post_id"); }
-                    if timeline == 1 { filter.push_str(" AND EXISTS (SELECT 1 FROM n_user_follows f WHERE f.follower_id=:viewer_id AND f.following_id=v.author_id AND f.status='active')"); }
-                    if timeline == 2 { filter.push_str(" AND EXISTS (SELECT 1 FROM n_post_mentions pm WHERE pm.post_id=v.post_id AND pm.mentioned_user_id=:viewer_id)"); }
-                    if search == 1 { filter.push_str(" AND (LOWER(DBMS_LOB.SUBSTR(v.content,4000,1)) LIKE :q OR LOWER(NVL(v.location,'')) LIKE :q OR EXISTS (SELECT 1 FROM n_post_tags pt JOIN n_tags t ON t.tag_id=pt.tag_id WHERE pt.post_id=v.post_id AND t.name_lower LIKE :tag_q))"); }
+                    append_post_list_conditions(&mut filter, timeline, search == 1);
                     let order = if mode == 3 && sort != 2 {
                         if sort == 1 { "(SELECT MAX(l.created_at) FROM n_post_likes l WHERE l.post_id=v.post_id AND l.user_id=:viewer_id) ASC" }
                         else { "(SELECT MAX(l.created_at) FROM n_post_likes l WHERE l.post_id=v.post_id AND l.user_id=:viewer_id) DESC" }
@@ -136,6 +139,11 @@ fn post_list_sql(
     (count, page)
 }
 
+pub(crate) fn append_post_list_conditions(filter: &mut String, timeline: usize, search: bool) {
+    if timeline == 1 { filter.push_str(" AND EXISTS (SELECT 1 FROM n_user_follows f WHERE f.follower_id=:viewer_id AND f.following_id=v.author_id AND f.status='active')"); }
+    if timeline == 2 { filter.push_str(" AND EXISTS (SELECT 1 FROM n_post_mentions pm WHERE pm.post_id=v.post_id AND pm.mentioned_user_id=:viewer_id)"); }
+    if search { filter.push_str(" AND (LOWER(DBMS_LOB.SUBSTR(v.content,4000,1)) LIKE :q OR LOWER(NVL(v.location,'')) LIKE :q OR EXISTS (SELECT 1 FROM n_post_tags pt JOIN n_tags t ON t.tag_id=pt.tag_id WHERE pt.post_id=v.post_id AND t.name_lower LIKE :tag_q))"); }
+}
 const POST_LIST_VISIBILITY: &str = " WHERE fn_can_view_post(:viewer_id,v.post_id)=1";
 
 fn post_list_queries(filter: &str, order: &str) -> (String, String) {
@@ -900,10 +908,26 @@ impl<E: SessionExecutor> OracleSessions<E> {
             ),
         ]);
         self.executor.execute("INSERT INTO n_notifications (notification_id,user_id,actor_id,type,title,message,resource_type,resource_id,priority,metadata_json) VALUES (:notification_id,:user_id,:actor_id,:type,:title,:message,:resource_type,:resource_id,:priority,:metadata_json)",binds).await?;
+        crate::unread_events::owner_changed(n.user_id);
         Ok(Some(StoredNotification { id, push_enabled }))
     }
 }
 impl<E: SessionExecutor> SessionRepository for OracleSessions<E> {
+    fn summary_recipients(
+        &self,
+        audience: crate::unread_events::Audience,
+        after: u64,
+    ) -> StoreFuture<'_, Vec<u64>> {
+        Box::pin(crate::unread_events::recipients(
+            &self.executor,
+            audience,
+            after,
+        ))
+    }
+    fn unread_summary(&self, viewer: u64, accounts: String) -> StoreFuture<'_, Option<serde_json::Value>> {
+        Box::pin(crate::unread_summary::snapshot(&self.executor, viewer, accounts))
+    }
+
     fn github_oauth(
         &self,
         operation: crate::auth::github_oauth::Operation,
@@ -2273,6 +2297,7 @@ impl<E: SessionExecutor> SessionRepository for OracleSessions<E> {
             if self.executor.execute(sql, binds.clone()).await? == 0 {
                 return Ok(None);
             }
+            crate::unread_events::owner_changed(user as u64);
             if restore {
                 return Ok(Some(None));
             }
@@ -2295,10 +2320,14 @@ impl<E: SessionExecutor> SessionRepository for OracleSessions<E> {
             let user = i64::try_from(user).map_err(|_| SessionStoreError)?;
             let flag = i64::from(read);
             if ids.is_empty() {
-                return self.executor.execute(
+                let changed = self.executor.execute(
                     "UPDATE n_notifications SET is_read=:is_read,read_at=CASE WHEN :is_read=1 THEN CURRENT_TIMESTAMP ELSE NULL END WHERE user_id=:user_id AND deleted_at IS NULL",
                     BindMap::from([("user_id".into(), DbValue::I64(user)), ("is_read".into(), DbValue::I64(flag))]),
-                ).await;
+                ).await?;
+                if changed > 0 {
+                    crate::unread_events::owner_changed(user as u64);
+                }
+                return Ok(changed);
             }
             let mut total = 0_u64;
             for &id in ids {
@@ -2307,6 +2336,9 @@ impl<E: SessionExecutor> SessionRepository for OracleSessions<E> {
                     "UPDATE n_notifications SET is_read=:is_read,read_at=CASE WHEN :is_read=1 THEN CURRENT_TIMESTAMP ELSE NULL END WHERE user_id=:user_id AND notification_id=:notification_id",
                     BindMap::from([("user_id".into(), DbValue::I64(user)), ("is_read".into(), DbValue::I64(flag)), ("notification_id".into(), DbValue::I64(id))]),
                 ).await?;
+                if count > 0 {
+                    crate::unread_events::owner_changed(user as u64);
+                }
                 total = total.checked_add(count).ok_or(SessionStoreError)?;
             }
             Ok(total)
@@ -2330,6 +2362,7 @@ impl<E: SessionExecutor> SessionRepository for OracleSessions<E> {
             if changed == 0 {
                 return Ok(None);
             }
+            crate::unread_events::owner_changed(user as u64);
             let rows=self.executor.query("SELECT notification_id,is_read,read_at FROM n_notifications WHERE notification_id=:notification_id AND user_id=:user_id",BindMap::from([("user_id".into(),DbValue::I64(user)),("notification_id".into(),DbValue::I64(id_i64))])).await?;
             let Some(row) = rows.first() else {
                 return Ok(None);
@@ -3137,7 +3170,7 @@ impl<E: SessionExecutor> SessionRepository for OracleSessions<E> {
         Box::pin(async move {
             Ok(self
                 .executor
-                .query(POST_MEDIA_SQL, post_id_bind(id))
+                .query(post_media_sql(), post_id_bind(id))
                 .await?
                 .iter()
                 .map(media_json)
@@ -3393,11 +3426,11 @@ impl SessionExecutor for OraclePool {
     fn restore_expired_ban(&self, user: u64) -> StoreFuture<'_, ()> {
         Box::pin(async move {
             let user = i64::try_from(user).map_err(|_| SessionStoreError)?;
-            self.run_blocking(move |connection| {
+            let changed = self.run_blocking(move |connection| {
                 crate::moderation::ban_expiry::restore(connection, user)
-            })
-            .await
-            .map_err(|_| SessionStoreError)
+            }).await.map_err(|_| SessionStoreError)?;
+            if changed { crate::unread_events::profile_changed(user as u64); }
+            Ok(())
         })
     }
     fn insert_post_comment(
@@ -3924,13 +3957,19 @@ impl SessionExecutor for OraclePool {
     ) -> StoreFuture<'a, crate::chat_message_history::History> {
         let storage = storage.clone();
         Box::pin(async move {
-            self.run_blocking(move |connection| {
+            let committed = self.run_blocking(move |connection| {
                 crate::chat_message_history::execute(
                     connection, user, channel, page, &search, &storage,
                 )
             })
             .await
-            .map_err(|_| SessionStoreError)
+            .map_err(|_| SessionStoreError)?;
+            Ok(committed.map(|history| {
+                if history.cursor_advanced {
+                    crate::unread_events::owner_changed(user);
+                }
+                history.page
+            }))
         })
     }
     fn set_chat_channel_status(
@@ -3954,11 +3993,15 @@ impl SessionExecutor for OraclePool {
         change: crate::chat_channel_write::Change,
     ) -> StoreFuture<'_, Option<serde_json::Value>> {
         Box::pin(async move {
-            self.run_blocking(move |connection| {
+            let result = self.run_blocking(move |connection| {
                 crate::chat_channel_write::execute(connection, user, id, change)
-            })
-            .await
-            .map_err(|_| SessionStoreError)
+            }).await.map_err(|_| SessionStoreError)?;
+            Ok(result.map(|(data, audience)| {
+                if let Some(audience) = audience {
+                    crate::unread_events::audience_changed(audience);
+                }
+                data
+            }))
         })
     }
     fn list_chat_groups(
@@ -4474,7 +4517,7 @@ pub(crate) fn nullable_text(row: &DbRow, key: &str) -> Option<String> {
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
 }
-fn post_json(row: &DbRow, viewer: Option<u64>) -> serde_json::Value {
+pub(crate) fn post_json(row: &DbRow, viewer: Option<u64>) -> serde_json::Value {
     let author = row_number(row, "AUTHOR_ID");
     let date = |key| {
         nullable_text(row, key)
@@ -4484,9 +4527,16 @@ fn post_json(row: &DbRow, viewer: Option<u64>) -> serde_json::Value {
     serde_json::json!({"post_id":row_number(row,"POST_ID"),"author":{"user_id":author},"content":row_text(row,"CONTENT"),"post_type":row_text(row,"POST_TYPE"),"visibility":row_text(row,"VISIBILITY"),"language":row_text(row,"LANGUAGE"),"location":row_text(row,"LOCATION"),"reply_to_post_id":nullable_number(row,"REPLY_TO_POST_ID"),"repost_of_post_id":nullable_number(row,"REPOST_OF_POST_ID"),"quoted_post_id":nullable_number(row,"QUOTED_POST_ID"),"media":[],"tags":[],"mentions":[],"stats":{"likes_count":row_float(row,"LIKES_COUNT"),"comments_count":row_float(row,"COMMENTS_COUNT"),"replies_count":row_float(row,"REPLIES_COUNT"),"retweets_count":row_float(row,"RETWEETS_COUNT"),"views_count":row_float(row,"VIEWS_COUNT"),"engagement_score":row_float(row,"ENGAGEMENT_SCORE")},"viewer_state":{"is_liked":row_number(row,"IS_LIKED")==1,"is_bookmarked":row_number(row,"IS_BOOKMARKED")==1,"can_delete":viewer.is_some_and(|v|v as i64==author)},"created_at":date("CREATED_AT"),"updated_at":date("UPDATED_AT")})
 }
 pub(crate) fn media_json(row: &DbRow) -> serde_json::Value {
-    serde_json::json!({"media_id":row_number(row,"MEDIA_ID"),"media_type":row_text(row,"MEDIA_TYPE"),"file_name":row_text(row,"FILE_NAME"),"public_url":row_text(row,"PUBLIC_URL"),"file_size":row_number(row,"FILE_SIZE"),"mime_type":row_text(row,"MIME_TYPE"),"width":nullable_number(row,"WIDTH"),"height":nullable_number(row,"HEIGHT"),"duration":nullable_number(row,"DURATION"),"thumbnail_url":nullable_text(row,"THUMBNAIL_URL"),"alt_text":nullable_text(row,"ALT_TEXT"),"description":nullable_text(row,"DESCRIPTION"),"status":row_text(row,"STATUS"),"created_at":nullable_text(row,"CREATED_AT").map(|x|profile_date(&x)).unwrap_or_default()})
+    let mut item=serde_json::json!({"media_id":row_number(row,"MEDIA_ID"),"media_type":row_text(row,"MEDIA_TYPE"),"file_name":row_text(row,"FILE_NAME"),"public_url":row_text(row,"PUBLIC_URL"),"file_size":row_number(row,"FILE_SIZE"),"mime_type":row_text(row,"MIME_TYPE"),"width":nullable_number(row,"WIDTH"),"height":nullable_number(row,"HEIGHT"),"duration":nullable_number(row,"DURATION"),"thumbnail_url":nullable_text(row,"THUMBNAIL_URL"),"alt_text":nullable_text(row,"ALT_TEXT"),"description":nullable_text(row,"DESCRIPTION"),"status":row_text(row,"STATUS"),"created_at":nullable_text(row,"CREATED_AT").map(|x|profile_date(&x)).unwrap_or_default()});
+    if crate::media::preview::enabled() {
+        if let Some((_, medium)) = crate::media::preview::published_variants(row) {
+            item["blurhash"] = row_text(row, "BLURHASH").into();
+            item["variants"] = serde_json::json!({"thumb":item["thumbnail_url"],"medium":format!("/storage/{medium}"),"original":item["public_url"]});
+        }
+    }
+    item
 }
-fn upload_media_json(
+pub(crate) fn upload_media_json(
     row: &DbRow,
     public_policy: Option<&crate::auth::storage_urls::StorageUrlPolicy>,
 ) -> Result<serde_json::Value, ()> {
@@ -4497,10 +4547,7 @@ fn upload_media_json(
     }
     let mut result = media_json(row);
     if let Some(policy) = public_policy {
-        result["public_url"] = policy.normalize_avatar(&public_url)?.into();
-        if let Some(thumbnail) = nullable_text(row, "THUMBNAIL_URL") {
-            result["thumbnail_url"] = policy.normalize_avatar(&thumbnail)?.into();
-        }
+        crate::media::normalize_attachment_urls(policy,&mut result)?;
     } else {
         if crate::media::private_read::content_url(id).as_deref() != Some(public_url.as_str()) {
             return Err(());

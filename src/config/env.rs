@@ -42,6 +42,7 @@ impl SigningKeys {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeOptions {
+    pub(crate) search_cursor: Option<crate::search::protocol::CursorKey>,
     pub keys: SigningKeys,
     pub cors: crate::auth::sessions::CorsPolicy,
     pub refresh_policy: crate::auth::sessions::RefreshPolicy,
@@ -191,6 +192,15 @@ impl AppConfig {
         Ok(Self {
             backend_mode: BackendMode::Native,
             native: Some(NativeOptions {
+                search_cursor: match get("GLOBAL_SEARCH_ENABLED").as_deref() {
+                    None | Some("false" | "0") => None,
+                    Some("true" | "1") => Some(
+                        get("SEARCH_CURSOR_KEY_B64URL")
+                            .and_then(|raw| crate::search::protocol::CursorKey::parse(&raw))
+                            .ok_or_else(|| ConfigError::new("invalid or missing SEARCH_CURSOR_KEY_B64URL"))?,
+                    ),
+                    _ => return Err(ConfigError::new("invalid GLOBAL_SEARCH_ENABLED")),
+                },
                 keys: SigningKeys {
                     access: required("ACCESS_SECRET")?,
                     refresh: required("REFRESH_SECRET")?,
