@@ -74,17 +74,23 @@ pub async fn prepare_router(
     tokio::time::timeout(std::time::Duration::from_secs(15), repository.preflight())
         .await
         .map_err(|_| SessionStoreError)??;
-    let cleanup = crate::media::preview::enabled()
-        .then(|| config.native.as_ref()?.local_storage.s3.clone())
-        .flatten();
+    let cleanup = config.native.as_ref()
+        .filter(|_| crate::media::preview::enabled())
+        .map(|n| (n.local_storage.clone(), n.storage_urls.clone()));
     let hints_enabled = crate::unread_summary::enabled();
     let (router, realtime) = native_router(config, repository.clone(), pool.clone())?;
     let sweep = tokio::spawn(async move {
         let work = async move {
-            if let Some(s3) = cleanup {
+            if let Some((storage, policy)) = cleanup {
+                let s3 = storage.s3.clone();
                 tokio::join!(
                     crate::moderation::ban_expiry::run_sweep(pool.clone()),
-                    crate::media::reconcile::sweep(pool, s3),
+                    crate::media::delete_outbox::sweep(pool.clone(), storage, policy),
+                    async {
+                        if let Some(s3) = s3 {
+                            crate::media::reconcile::sweep(pool.clone(), s3).await;
+                        }
+                    }
                 );
             } else {
                 crate::moderation::ban_expiry::run_sweep(pool).await;
