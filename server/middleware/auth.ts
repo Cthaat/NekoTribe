@@ -1,5 +1,5 @@
-import jwt from 'jsonwebtoken';
-import type { JwtPayload } from 'jsonwebtoken';
+import { v2ServiceUnavailable } from '../utils/auth-entry-errors';
+import { searchRequestKey, searchUnavailable } from '../utils/global-search-context';
 import type oracledb from 'oracledb';
 import {
   createError,
@@ -13,6 +13,7 @@ import { useRuntimeConfig } from '#imports';
 import { touchActiveSession } from '../utils/auth-session';
 import { chatSearchDraftEnabled, isChatSearchPath, isChatThreadPath } from '../utils/chat-discovery-routes';
 import { verifyV2SessionToken } from '../utils/auth-session-token';
+import { authorizeMediaSession } from '../utils/media-session';
 
 const runtimeConfig = useRuntimeConfig();
 
@@ -26,8 +27,11 @@ interface CommonAuthPayload {
   exp?: number;
 }
 
+class InactiveAccessSession extends Error {}
+class ForbiddenSearchAccount extends Error {}
+
 interface AuthVersionPolicy {
-  version: 'v1' | 'v2';
+  version: 'v2';
   prefix: string;
   publicRoutes: AuthPublicRoute[];
   updateSession: (
@@ -44,29 +48,7 @@ interface AuthEventContext {
 
 type AuthPublicRoute = RegExp | { pattern: RegExp; methods: string[] };
 
-class InvalidAccessSession extends Error {}
-
 const AUTH_POLICIES: AuthVersionPolicy[] = [
-  {
-    version: 'v1',
-    prefix: '/api/v1/',
-    publicRoutes: [/^\/api\/v1\/auth\//],
-    async updateSession(connection, payload, token) {
-      await connection.execute(
-        `
-        UPDATE n_user_sessions
-        SET last_accessed_at = SYSDATE
-        WHERE user_id = :userId
-          AND DBMS_LOB.COMPARE(access_token, :accessToken) = 0
-        `,
-        {
-          userId: payload.userId,
-          accessToken: token
-        },
-        { autoCommit: true }
-      );
-    }
-  },
   {
     version: 'v2',
     prefix: '/api/v2/',
@@ -88,12 +70,12 @@ const AUTH_POLICIES: AuthVersionPolicy[] = [
     ],
     async updateSession(connection, payload) {
       if (payload.type !== 'access' || !payload.sessionId || !payload.jti) {
-        throw new InvalidAccessSession('Invalid access session payload');
+        throw new InactiveAccessSession('Invalid access session payload');
       }
       const active = await touchActiveSession(connection, {
         userId: payload.userId, sessionId: payload.sessionId, jti: payload.jti
       });
-      if (!active) throw new InvalidAccessSession('Access session is no longer active');
+      if (!active) throw new InactiveAccessSession('Access session is no longer active');
     }
   }
 ];
@@ -118,14 +100,6 @@ function getPublicRoute(
     : route.pattern.test(pathname) && route.methods.includes(method));
 }
 
-function isLegacyV1ApiEnabled(): boolean {
-  return ['1', 'true', 'yes', 'on'].includes(
-    String(process.env.ENABLE_V1_API ?? '')
-      .trim()
-      .toLowerCase()
-  );
-}
-
 function extractToken(
   event: Parameters<typeof getCookie>[0]
 ): string | null {
@@ -143,67 +117,19 @@ function extractToken(
   return token || null;
 }
 
-function normalizeAuthPayload(
-  decoded: string | JwtPayload
-): CommonAuthPayload | null {
-  if (typeof decoded !== 'object' || decoded === null)
-    return null;
-  const userId =
-    typeof decoded.userId === 'number'
-      ? decoded.userId
-      : Number(decoded.userId);
-  if (!Number.isFinite(userId) || userId <= 0) return null;
-
-  return {
-    userId,
-    userName:
-      typeof decoded.userName === 'string'
-        ? decoded.userName
-        : undefined,
-    sessionId:
-      typeof decoded.sessionId === 'string'
-        ? decoded.sessionId
-        : undefined,
-    jti:
-      typeof decoded.jti === 'string'
-        ? decoded.jti
-        : undefined,
-    type:
-      typeof decoded.type === 'string'
-        ? decoded.type
-        : undefined,
-    iat:
-      typeof decoded.iat === 'number'
-        ? decoded.iat
-        : undefined,
-    exp:
-      typeof decoded.exp === 'number'
-        ? decoded.exp
-        : undefined
-  };
-}
-
 function authError(
-  policy: AuthVersionPolicy,
+  _policy: AuthVersionPolicy,
   message: string
 ) {
   return createError({
     statusCode: 401,
     statusMessage: message,
-    data:
-      policy.version === 'v2'
-        ? {
-            code: 40101,
-            message,
-            data: null,
-            meta: null
-          }
-        : {
-            success: false,
-            message,
-            code: 401,
-            timestamp: new Date().toISOString()
-          }
+    data: {
+      code: 40101,
+      message,
+      data: null,
+      meta: null
+    }
   });
 }
 
@@ -217,6 +143,26 @@ function discoveryAuthUnavailable(): never {
 
 export default defineEventHandler(async event => {
   const pathname = getRequestURL(event).pathname;
+  if (pathname === '/api/v1' || pathname.startsWith('/api/v1/')) {
+    setResponseHeader(event, 'Cache-Control', 'private, no-store');
+    throw createError({
+      statusCode: 410,
+      statusMessage: 'Legacy API is permanently retired',
+      data: {
+        code: 41001,
+        message: 'Legacy API is permanently retired',
+        data: null,
+        meta: null
+      }
+    });
+  }
+  if (
+    process.env.NUXT_B32_ENABLE === '1' &&
+    event.method === 'GET' &&
+    pathname === '/api/v2/public/og-meta'
+  ) {
+    return;
+  }
   // Browser and proxy caches must not retain API payloads across backend switches.
   if (pathname === '/api/v2' || pathname.startsWith('/api/v2/')) {
     setResponseHeader(event, 'Cache-Control', 'private, no-store');
@@ -224,56 +170,102 @@ export default defineEventHandler(async event => {
   const policy = getAuthPolicy(pathname);
 
   if (!policy) return;
-  if (policy.version === 'v1' && !isLegacyV1ApiEnabled()) {
-    throw createError({
-      statusCode: 410,
-      statusMessage: 'Legacy API is disabled'
-    });
-  }
   const publicRoute = getPublicRoute(policy, pathname, event.method);
   // Login/refresh/logout own credential handling; stale access cookies must not
   // prevent those flows. Public posts authenticate credentials when supplied.
   if (publicRoute instanceof RegExp) return;
 
+  const summary = process.env.NEKO_UNREAD_DRAFT_COMPILED === '1' && event.method === 'GET' &&
+    pathname.replace(/\/+$/, '') === '/api/v2/sync/unread-summary';
+  const searchRequest = Boolean(searchRequestKey(event));
+  if (searchRequest) {
+    const cookie = getCookie(event, 'access_token');
+    const header = getHeader(event, 'authorization');
+    if (cookie === '' || (cookie === undefined && header !== undefined && !/^Bearer\s+\S+$/i.test(header))) {
+      throw authError(policy, 'Token无效或已过期');
+    }
+  }
   const token = extractToken(event);
+  if (summary && !getCookie(event, 'access_token') && token &&
+      !/^Bearer\s+\S+$/i.test(getHeader(event, 'authorization') ?? '')) throw authError(policy, 'Token无效或已过期');
   if (!token) {
-    if (publicRoute) return;
+    if (publicRoute || (searchRequest && event.method === 'GET' && /^\/api\/v2\/search(?:\/|$)/.test(pathname))) return;
     throw authError(policy, '请先登录');
   }
+
+  if (process.env.NEKO_MEDIA_DRAFT_COMPILED === '1' && event.method === 'POST' &&
+      /^\/api\/v2\/media\/uploads\/(?:init|[^/]+\/complete)$/.test(pathname)) {
+    let mediaPayload: ReturnType<typeof verifyV2SessionToken>;
+    try {
+      mediaPayload = verifyV2SessionToken(token, String(runtimeConfig.accessSecret ?? ''), 'access');
+    } catch {
+      throw authError(policy, 'Token无效或已过期');
+    }
+    if (!mediaPayload || (!getCookie(event, 'access_token') && !/^Bearer\s+\S+$/i.test(getHeader(event, 'authorization') ?? ''))) {
+      throw authError(policy, 'Token无效或已过期');
+    }
+    const context = event.context as unknown as AuthEventContext;
+    await authorizeMediaSession(() => context.getOracleConnection(), mediaPayload);
+    context.auth = mediaPayload;
+    return;
+  }
+
+  let payload: CommonAuthPayload | null;
+  try {
+    const secret = String(runtimeConfig.accessSecret ?? '');
+    payload = verifyV2SessionToken(token, secret, 'access');
+  } catch {
+    throw authError(policy, 'Token无效或已过期');
+  }
+  if (!payload) throw authError(policy, 'Token无效或已过期');
 
   const strictDiscoveryAuth = (event.method === 'GET' || event.method === 'HEAD') && (
     (process.env.NEKO_NUXT_CHAT_THREADS_DRAFT === '1' && isChatThreadPath(pathname)) ||
     (chatSearchDraftEnabled() && isChatSearchPath(pathname))
   );
+  const context = event.context as unknown as AuthEventContext;
   let validatingSession = false;
-  let connection: oracledb.Connection | null = null;
   let verifiedPayload: CommonAuthPayload | null = null;
+  let inactive = false;
+  let connection: oracledb.Connection | null = null;
   try {
-    const secret = String(runtimeConfig.accessSecret ?? '');
-    const payload = policy.version === 'v2'
-      ? verifyV2SessionToken(token, secret, 'access')
-      : normalizeAuthPayload(jwt.verify(token, secret));
-    if (!payload) throw authError(policy, 'Token无效或已过期');
-
-    const context =
-      event.context as unknown as AuthEventContext;
     validatingSession = true;
     connection = await context.getOracleConnection();
-    await policy.updateSession(connection, payload, token);
-    verifiedPayload = payload;
+    try {
+      await policy.updateSession(connection, payload, token);
+      verifiedPayload = payload;
+    } catch (error) {
+      if (searchRequest && error instanceof InactiveAccessSession) {
+        const found = await connection.execute(
+          `SELECT 1 FROM n_auth_sessions s JOIN n_users u ON u.user_id=s.user_id
+           WHERE s.user_id=:owner AND s.session_id=:sid AND s.access_jti=:jti
+             AND s.revoked_at IS NULL AND s.access_token_expires_at > CURRENT_TIMESTAMP
+             AND (u.is_active=0 OR u.status <> 'active')`,
+          { owner: payload.userId, sid: payload.sessionId!, jti: payload.jti! });
+        if (found.rows?.length) throw new ForbiddenSearchAccount();
+      }
+      throw error;
+    }
   } catch (error) {
-    if (strictDiscoveryAuth && validatingSession && !(error instanceof InvalidAccessSession)) discoveryAuthUnavailable();
+    if (error instanceof ForbiddenSearchAccount) {
+      const message = '账号不可用';
+      throw createError({ statusCode: 403, message, data: { code: 40301, message, data: null, meta: null } });
+    }
+    inactive = error instanceof InactiveAccessSession;
+    if (summary && !inactive) v2ServiceUnavailable();
+    if (searchRequest && !inactive) throw searchUnavailable();
+    if (strictDiscoveryAuth && validatingSession && !inactive) discoveryAuthUnavailable();
     throw authError(policy, 'Token无效或已过期');
   } finally {
     if (connection) {
       try { await connection.close(); }
       catch {
-        if (!strictDiscoveryAuth) throw authError(policy, 'Token无效或已过期');
-        if (verifiedPayload) discoveryAuthUnavailable();
+        if (summary && !inactive) v2ServiceUnavailable();
+        if (searchRequest) throw searchUnavailable();
+        if (strictDiscoveryAuth && verifiedPayload) discoveryAuthUnavailable();
+        throw authError(policy, 'Token无效或已过期');
       }
     }
   }
-  if (verifiedPayload) {
-    (event.context as unknown as AuthEventContext).auth = verifiedPayload;
-  }
+  context.auth = payload;
 });
