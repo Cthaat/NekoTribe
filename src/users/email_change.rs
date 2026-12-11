@@ -83,7 +83,10 @@ pub(crate) async fn change_email(
         .await
         .map_err(|_| server_error())?
     {
-        EmailChange::Committed(data) => Ok(Json(V2Response::ok(data)).into_response()),
+        EmailChange::Committed(data) => {
+            crate::unread_events::owner_changed(claims.user_id);
+            Ok(Json(V2Response::ok(data)).into_response())
+        }
         EmailChange::Expired => Err(ApiError::bad_request("验证码不存在或已过期")),
         EmailChange::UserMissing => Err(ApiError::not_found("用户不存在")),
         EmailChange::Conflict => Err(ApiError::conflict("邮箱已被使用")),

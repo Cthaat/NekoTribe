@@ -93,7 +93,10 @@ fn central_entries(
     Ok(result)
 }
 
-pub fn inspect(mut file: std::fs::File) -> io::Result<DetectedType> {
+pub fn inspect(file: std::fs::File) -> io::Result<DetectedType> {
+    inspect_container(file,false)
+}
+pub(super) fn inspect_container(mut file: std::fs::File, strict:bool) -> io::Result<DetectedType> {
     let size = file.metadata()?.len();
     if !(22..=500 << 20).contains(&size) {
         return Err(invalid());
@@ -231,6 +234,7 @@ pub fn inspect(mut file: std::fs::File) -> io::Result<DetectedType> {
     if position != dir_offset {
         return Err(invalid());
     }
+    let mut approved=None;
     for entry in &items {
         let name = std::str::from_utf8(&entry.name).map_err(|_| invalid())?;
         if name == "META-INF/mozilla.rsa" {
@@ -279,8 +283,10 @@ pub fn inspect(mut file: std::fs::File) -> io::Result<DetectedType> {
                     ))
                 }
             };
-            return Ok(detected(ext, &mime));
+            if !strict{return Ok(detected(ext,&mime))}
+            if approved.is_some() || (name=="[Content_Types].xml" && text.matches(".main+xml\"").count()!=1){return Err(invalid())}
+            approved=Some(detected(ext,&mime));
         }
     }
-    Ok(detected("zip", "application/zip"))
+    Ok(approved.unwrap_or_else(||detected("zip", "application/zip")))
 }

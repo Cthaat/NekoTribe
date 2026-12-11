@@ -149,6 +149,7 @@ async fn read(
             missing(&key)
         };
     }
+    if crate::media::reconcile::direct_key(&key) && config.s3.is_none(){return error(StatusCode::SERVICE_UNAVAILABLE)}
     if let Some(s3) = config.s3 {
         return s3.read(&key, &headers, head_only).await;
     }
@@ -161,6 +162,7 @@ pub(crate) async fn read_private(
     headers: &HeaderMap,
     head_only: bool,
 ) -> Response<Body> {
+    if crate::media::reconcile::direct_key(key.as_str()) && config.s3.is_none(){return error(StatusCode::SERVICE_UNAVAILABLE)}
     if let Some(s3) = config.s3 {
         return s3.read_private(key, headers, head_only).await;
     }
@@ -168,6 +170,7 @@ pub(crate) async fn read_private(
 }
 
 pub(crate) async fn read_vision_image(config: LocalStorageConfig, key: &str, scope: &str) -> Response<Body> {
+    if crate::media::reconcile::direct_key(key) && config.s3.is_none(){return error(StatusCode::SERVICE_UNAVAILABLE)}
     if config.unsupported {
         return error(StatusCode::SERVICE_UNAVAILABLE);
     }

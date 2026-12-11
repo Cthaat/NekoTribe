@@ -1,3 +1,5 @@
+pub(crate) mod multipart;
+pub(crate) mod xml;
 use axum::{
     body::Body,
     http::{header, HeaderMap, HeaderValue, Response, StatusCode},
@@ -20,8 +22,13 @@ use super::{
     local_policy::{is_private_storage_key, normalize_local_key},
 };
 
+#[derive(Clone)]
+struct BindingPool(std::sync::Arc<crate::db::pool::OraclePool>);
+impl PartialEq for BindingPool {fn eq(&self,rhs:&Self)->bool{std::sync::Arc::ptr_eq(&self.0,&rhs.0)}}
+impl Eq for BindingPool {}
 #[derive(Clone, PartialEq, Eq)]
 pub struct S3Storage {
+    binding_pool: Option<BindingPool>,
     endpoint: Url,
     bucket: String,
     region: String,
@@ -104,6 +111,10 @@ struct Upload<'a> {
 }
 
 impl S3Storage {
+    pub(crate) fn bind(&mut self,pool:crate::db::pool::OraclePool){
+        self.binding_pool=Some(BindingPool(std::sync::Arc::new(pool)));
+    }
+
     pub(super) fn from_lookup(value: impl Fn(&str) -> Option<String>) -> Option<Self> {
         let raw = value("STORAGE_S3_ENDPOINT")?;
         let endpoint = Url::parse(&raw).ok()?;
@@ -128,6 +139,7 @@ impl S3Storage {
             return None;
         }
         Some(Self {
+            binding_pool: None,
             endpoint,
             bucket,
             region,
@@ -146,6 +158,12 @@ impl S3Storage {
         private_read: bool,
     ) -> io::Result<reqwest::Response> {
         let key = normalize_local_key(raw).map_err(|_| unavailable())?;
+        if crate::media::reconcile::direct_key(&key){
+            if !crate::media::preview::enabled(){return Err(unavailable())}
+            let pool=&self.binding_pool.as_ref().ok_or_else(unavailable)?.0;
+            let permitted=crate::media::reconcile::published(pool,&key,method==Method::DELETE).await.map_err(|_|unavailable())?;
+            if !permitted{return Err(unavailable())}
+        }
         let private = is_private_storage_key(&key);
         let private_allowed = private
             && (matches!(method, Method::PUT | Method::DELETE)
@@ -389,7 +407,9 @@ impl S3Storage {
         }
         let mut builder = Response::builder()
             .status(status)
-            .header(header::CONTENT_TYPE, mime(key))
+            .header(header::CONTENT_TYPE, if key.contains("/b13/v1/") && key.ends_with("/original") {
+                headers.get(header::CONTENT_TYPE).and_then(|v|v.to_str().ok()).unwrap_or("application/octet-stream")
+            }else{mime(key)})
             .header(header::ACCEPT_RANGES, "bytes")
             .header(header::CACHE_CONTROL, "public, max-age=31536000, immutable")
             .header("x-content-type-options", "nosniff");
