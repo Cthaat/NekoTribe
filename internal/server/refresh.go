@@ -28,6 +28,11 @@ type RefreshRepository interface {
 }
 
 type RefreshConfig struct {
+	searchPreview                 []byte
+	unreadSummary                 bool
+	unreadCacheEnabled            bool
+	unreadSamples                 *unreadSampleCache
+	unreadPolicy                  func() (string, error)
 	chatGlobalSearch              chatGlobalSearchConfig
 	chatThread                    chatThreadConfig
 	Admission                     admissionStore
@@ -36,6 +41,9 @@ type RefreshConfig struct {
 	CookieSecure                  bool
 	TrustProxy                    bool
 	Storage                       StorageURLPolicy
+	bookmarkCatalog               *schemaCatalog
+	bookmarkCollections           bool
+	postRevisions                 postRevisionsConfig
 	LocalStorage                  LocalStorageConfig
 	NotificationEvents            NotificationEventSource
 	ChatChannelEvents             chatChannelSource
