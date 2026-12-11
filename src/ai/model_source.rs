@@ -67,7 +67,7 @@ fn read_candidate(path: &Path) -> Option<(String, u64)> {
     Some((raw, revision))
 }
 
-fn read_utf8(path: &Path) -> io::Result<String> {
+pub(super) fn read_utf8(path: &Path) -> io::Result<String> {
     if !fs::metadata(path)?.is_file() {
         return Err(io::ErrorKind::InvalidData.into());
     }

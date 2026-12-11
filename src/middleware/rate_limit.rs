@@ -51,6 +51,7 @@ impl Tier {
             (
                 "POST",
                 "ai/media/describe"
+                | "ai/translate"
                 | "users/me/ai-provider/test"
                 | "ai/conversations/{id}/generate"
                 | "ai/conversations/{id}/knowledge-generate"
@@ -143,22 +144,33 @@ impl Admission {
 }
 
 pub(crate) async fn admit(request: Request<Body>, next: Next) -> Response {
-    let tier = request
-        .extensions()
-        .get::<MatchedPath>()
-        .and_then(|p| Tier::classify(request.method(), p.as_str()));
+    let template = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str);
+    let translation = request.method() == Method::POST
+        && template == Some(crate::ai::translation::PATH);
+    let tier = template.and_then(|path| Tier::classify(request.method(), path));
     let Some((tier, store)) = tier.zip(request.extensions().get::<Admission>()) else {
+        if translation {
+            return crate::ai::translation::http_error(crate::ai::translation::unavailable());
+        }
         return next.run(request).await;
     };
     let limit = store.budgets[tier as usize].0;
     let ip = crate::auth::login::client_ip(request.headers(), request.extensions());
     let Some((admitted, remaining, ttl)) = store.reserve(tier, &ip).await else {
+        if translation {
+            return crate::ai::translation::http_error(crate::ai::translation::unavailable());
+        }
         return next.run(request).await;
     };
     let mut response = if admitted {
         next.run(request).await
     } else {
-        rejection(request.method(), request.uri().path())
+        let path = if translation {
+            crate::ai::translation::PATH
+        } else {
+            request.uri().path()
+        };
+        rejection(request.method(), path)
     };
     budget_headers(&mut response, admitted, limit, remaining, ttl);
     response

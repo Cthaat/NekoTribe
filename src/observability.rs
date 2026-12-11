@@ -43,8 +43,12 @@ struct MetricFamily {
 pub(crate) fn contract() -> &'static Contract {
     static CONTRACT: OnceLock<Contract> = OnceLock::new();
     CONTRACT.get_or_init(|| {
-        serde_json::from_str(include_str!("../contracts/requirements/observability.json"))
-            .expect("synchronized observability contract")
+        let bytes = if crate::ai::translation::enabled() {
+            include_str!("../contracts/requirements/observability-b23-translation.json")
+        } else {
+            include_str!("../contracts/requirements/observability.json")
+        };
+        serde_json::from_str(bytes).expect("synchronized observability contract")
     })
 }
 
