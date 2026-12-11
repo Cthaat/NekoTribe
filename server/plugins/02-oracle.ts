@@ -1,4 +1,6 @@
+import { searchRequestKey } from '../utils/global-search-context';
 import { defineNitroPlugin } from '#imports';
+import { startCallHistoryWorker } from '~/server/services/v2/call-history-worker';
 import {
   closeOraclePool,
   getOracleConnection
@@ -13,16 +15,16 @@ export default defineNitroPlugin(nitroApp => {
   nitroApp.hooks.hook('request', event => {
     Object.defineProperty(event.context, 'getOracleConnection', {
       get() {
-        return async () =>
-          attachOracleQueryCache(
-            event,
-            await getOracleConnection()
-          );
+        return async () => {
+          const connection = await getOracleConnection();
+          return searchRequestKey(event) ? connection : attachOracleQueryCache(event, connection);
+        };
       },
       configurable: true
     });
   });
 
+  const stopCallHistoryWorker = startCallHistoryWorker();
   let sweep: Promise<void> | undefined;
   const interval = setInterval(() => {
     if (sweep) return;
@@ -51,7 +53,7 @@ export default defineNitroPlugin(nitroApp => {
   nitroApp.hooks.hook('close', async () => {
     clearInterval(interval);
     clearInterval(draftInterval);
-    await Promise.all([sweep, publication]);
+    await Promise.all([sweep, publication, stopCallHistoryWorker?.()]);
     await closeOraclePool();
   });
 });

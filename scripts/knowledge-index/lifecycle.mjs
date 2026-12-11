@@ -16,7 +16,7 @@ export async function writeJson(path, value) {
   finally { await rm(staged,{force:true}); }
 }
 
-async function withActivationLock(activePath, action) {
+export async function withActivationLock(activePath, action) {
   if (!activePath) throw Error('ACTIVE_PROFILE_REQUIRED');
   const lock = `${activePath}.lock`;
   try { await mkdir(lock); }

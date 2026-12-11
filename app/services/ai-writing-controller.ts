@@ -13,7 +13,9 @@ export function aiMessageBytes(content: string): number {
 }
 
 export interface WritingConversation { conversation_id: string; purpose: string; title: string | null; updated_at: string }
-export interface KnowledgeCitation { kind: 'post' | 'comment' | 'terms' | 'group_post' | 'group_comment'; id: number; version: string; post_id?: number; group_id?: number }
+export type KnowledgeCitation =
+  | { kind: 'post' | 'comment' | 'terms' | 'group_post' | 'group_comment'; id: number; version: string; post_id?: number; group_id?: number }
+  | { kind: 'group_knowledge_doc'; doc_id: number; group_id: number; revision: number; version: string };
 type CitationTarget =
   | {kind:'post';id:number}
   | {kind:'terms';href:string}
@@ -22,7 +24,7 @@ const validCitationId = (id: unknown): id is number =>
   typeof id === 'number' && Number.isSafeInteger(id) && id >= 1 && id <= 999_999_999_999_999;
 
 export function citationTarget(source:KnowledgeCitation):CitationTarget|null {
-  if(!source || !Number.isSafeInteger(source.id) || source.id<1 || source.id>999999999999999 || typeof source.version!=='string' || source.version.length!==64 || !/^[0-9a-f]{64}$/.test(source.version)) return null;
+  if(!source || source.kind === 'group_knowledge_doc' || !Number.isSafeInteger(source.id) || source.id<1 || source.id>999999999999999 || typeof source.version!=='string' || source.version.length!==64 || !/^[0-9a-f]{64}$/.test(source.version)) return null;
   if (source.kind === 'group_post' || source.kind === 'group_comment') {
     if (typeof source.group_id !== 'number' || !Number.isSafeInteger(source.group_id) || source.group_id < 1 || !validCitationId(source.post_id) ||
         (source.kind === 'group_post' && source.post_id !== source.id)) return null;

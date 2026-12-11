@@ -67,6 +67,9 @@ const errorText = computed(() => state.error === 'quota'
   ? t(state.quotaRetry ? 'aiGroupDraft.quotaRetry' : 'aiGroupDraft.quota', {seconds: state.quotaRetry})
   : state.error === 'title-too-long' ? t('aiWriting.conversationTitleTooLong')
   : state.error ? label(`errors.${state.error}`) : '');
+function citationId(source: KnowledgeCitation): number {
+  return source.kind === 'group_knowledge_doc' ? source.doc_id : source.id;
+}
 function citationHref(source: KnowledgeCitation): string | null {
   const target = citationTarget(source);
   if (!target) return null;
@@ -283,9 +286,9 @@ async function submit() {
             <div v-if="message.citations?.length" class="mt-3 pt-2 text-xs">
               <p class="mb-1.5 font-medium text-muted-foreground">{{ label('sources') }}</p>
               <ul class="flex flex-wrap gap-1.5">
-                <li v-for="source in message.citations" :key="`${source.kind}-${source.id}`">
-                  <NuxtLink v-if="citationHref(source)" class="inline-flex rounded-full bg-card px-2.5 py-0.5 text-xs transition-colors hover:bg-accent" :to="citationHref(source) || ''">{{ label(source.kind) }} #{{ source.id }}</NuxtLink>
-                  <span v-else class="inline-flex rounded-full bg-card px-2.5 py-0.5 text-xs text-muted-foreground">{{ label(source.kind) }} #{{ source.id }}</span>
+                <li v-for="source in message.citations" :key="`${source.kind}-${citationId(source)}`">
+                  <NuxtLink v-if="citationHref(source)" class="inline-flex rounded-full bg-card px-2.5 py-0.5 text-xs transition-colors hover:bg-accent" :to="citationHref(source) || ''">{{ label(source.kind) }} #{{ citationId(source) }}</NuxtLink>
+                  <span v-else class="inline-flex rounded-full bg-card px-2.5 py-0.5 text-xs text-muted-foreground">{{ label(source.kind) }} #{{ citationId(source) }}</span>
                 </li>
               </ul>
             </div>

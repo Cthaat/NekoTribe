@@ -1,6 +1,7 @@
 import { getCurrentInstance } from 'vue';
 import type { $Fetch, FetchError, FetchOptions, MappedResponseType } from 'ofetch';
 import { withJsonAccept } from '~/utils/apiHeaders';
+import { captureUnreadAccess } from '../services/unread-access';
 import { authQueueFor } from '../services/auth-request-queue';
 import { resolveApiRequestBase } from '../utils/apiBase';
 
@@ -569,11 +570,6 @@ function normalizeApiPath(path: string): string {
 function isAuthEntryPath(path: string): boolean {
   const normalizedPath = normalizeApiPath(path);
   return (
-    normalizedPath === '/api/v1/auth/login' ||
-    normalizedPath === '/api/v1/auth/register' ||
-    normalizedPath === '/api/v1/auth/get-verification' ||
-    normalizedPath === '/api/v1/auth/check-verification' ||
-    normalizedPath === '/api/v1/auth/reset-password' ||
     normalizedPath === '/api/v2/auth/otp' ||
     normalizedPath === '/api/v2/auth/otp/verification' ||
     normalizedPath === '/api/v2/auth/registration' ||
@@ -621,6 +617,7 @@ export const apiFetch = async <T, R extends 'json' | 'blob' | 'stream' = 'json'>
   const nuxtApp = tryUseNuxtApp();
   const authQueue = nuxtApp ? authQueueFor(nuxtApp) : null;
   const authRevision = authQueue?.revision;
+  const observeAccess = nuxtApp && captureUnreadAccess(nuxtApp, path, options.method ?? 'GET');
   const assertActiveRequest = (): void => {
     if (authQueue && authQueue.revision !== authRevision) {
       throw cancelledRequest('Authentication action superseded');
@@ -682,7 +679,11 @@ export const apiFetch = async <T, R extends 'json' | 'blob' | 'stream' = 'json'>
     }),
     onRequest: context => runGuardedHooks(options.onRequest, context, assertActiveRequest),
     onRequestError: context => runGuardedHooks(options.onRequestError, context, assertActiveRequest),
-    onResponse: context => runGuardedHooks(options.onResponse, context, assertActiveRequest),
+    onResponse: context => {
+      assertActiveRequest();
+      observeAccess?.(context.response.status);
+      return runGuardedHooks(options.onResponse, context, assertActiveRequest);
+    },
     onResponseError: context => runGuardedHooks(options.onResponseError, context, assertActiveRequest)
   };
 

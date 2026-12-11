@@ -10,6 +10,7 @@ const runtimeFiles = [
   'scripts/ai-skill-config-maintenance.mjs',
   'scripts/migrate-db.mjs',
   'server/database/schema.mjs',
+  'server/database/b23-authority.mjs',
   'server/database/schema-definition.mjs',
   'specifications/requirements/ai-public-terms-catalog.json',
 ];

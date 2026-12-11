@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
+import { searchRequestKey } from './global-search-context';
 import type Redis from 'ioredis';
 import type { H3Event } from 'h3';
 import { getRequestURL } from 'h3';
 import { cacheProcessEpoch, singleBackendCacheEnabled } from './cache-mode';
+import { isB22ChannelPath, isCallHistoryPath } from './chat-discovery-routes';
 import { readCacheTagVersions, rotateCacheTags } from './cache-tags';
 import { observeCacheRead } from './observability';
 import {
@@ -390,6 +392,7 @@ function isStoredCacheEntry<T>(
 }
 
 function cacheCandidate(event: H3Event) {
+  if (searchRequestKey(event)) return null;
   const method = methodOf(event);
   if (method !== 'GET') return null;
 
@@ -402,6 +405,11 @@ function cacheCandidate(event: H3Event) {
   // without invalidating this Nuxt response cache.
   if (['/api/v2/auth/sessions', '/api/v2/users', '/api/v2/users/recommendations', '/api/v2/users/me', '/api/v2/users/me/settings'].includes(url.pathname.replace(/\/+$/, ''))) return null;
   const segments = pathSegments(url.pathname);
+  if (segments[0] === 'posts' && segments[2] === 'revisions') return null;
+  if (segments[0] === 'users' && segments[1] === 'me' &&
+      (segments[2] === 'bookmark-collections' ||
+       (process.env.NEKO_BOOKMARK_COLLECTIONS_COMPILED === '1' && segments[2] === 'bookmarks' &&
+        url.searchParams.has('collection_id')))) return null;
   if (segments[0] === 'users' && segments[1] === 'me' && segments[2] === 'oauth' && segments[3] === 'github') return null;
   if (segments[0] === 'feed' && segments[1] === 'groups') return null;
   if (segments[0] === 'groups' && (segments.length <= 2 || segments[2] === 'posts' ||
@@ -413,6 +421,7 @@ function cacheCandidate(event: H3Event) {
       (segments.length === 2 || (segments.length === 4 && ['channels', 'members'].includes(segments[3] ?? '')))) return null;
   if (segments[0] === 'chat' && segments[1] === 'channels' &&
       segments.length === 4 && segments[3] === 'messages') return null;
+  if (isB22ChannelPath(url.pathname) || isCallHistoryPath(url.pathname)) return null;
   // Private history checks membership and advances the read marker on page one.
   if (segments[0] === 'chat' && segments[1] === 'direct-conversations' &&
       (segments.length === 2 || (segments.length === 4 && segments[3] === 'messages'))) return null;
@@ -615,6 +624,7 @@ function isCacheNeutralMutation(pathname: string, method: string): boolean {
 }
 
 export function shouldInvalidateApiResponseCache(event: H3Event): boolean {
+  if (searchRequestKey(event)) return false;
   const method = methodOf(event);
   if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return false;
 

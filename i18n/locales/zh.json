@@ -123,6 +123,11 @@
     "compose": "撰写帖子"
   },
   "globalSearch": {
+    "allResults": "全部搜索结果",
+    "sections": { "posts": "帖子", "users": "用户", "groups": "群组", "tags": "标签" },
+    "noResults": "没有找到匹配的结果",
+    "resultsFailed": "搜索结果加载失败。",
+    "queryLength": "请输入 1 至 100 个字符进行搜索。",
     "recommended": "推荐用户",
     "noRecommendations": "暂无推荐用户。",
     "signIn": "登录后可搜索用户。",
@@ -1391,6 +1396,16 @@
       "backHome": "返回首页"
     }
   },
+  "unreadSummary": {
+    "title": "未读与待办",
+    "notifications_unread": "未读通知",
+    "dm_unread": "未读私信",
+    "channel_unread": "未读频道消息",
+    "mentions_unread": "未读提及",
+    "group_invites_pending": "待处理群组邀请",
+    "moderation_pending": "待审核案件",
+    "stale": "未读数更新失败。"
+  },
   "notifications": {
     "desktop": {
       "setting": "桌面通知",
@@ -2192,7 +2207,17 @@
       "glass": "液态玻璃",
       "glassDescription": "调节悬浮底栏与浮层的折射和通透质感。",
       "glassStandard": "灵动通透",
-      "glassSubtle": "柔和内敛"
+      "glassSubtle": "柔和内敛",
+      "studioEngineWebgl": "WebGL2 物理折射引擎",
+      "studioEngineFallback": "CSS 降级渲染",
+      "studioBadge": "Glass",
+      "studioTabOptics": "光学镜面",
+      "studioTabMotion": "物理弹性",
+      "studioClearAction": "透明折射",
+      "studioTintedAction": "高亮着色",
+      "studioSlideLabel": "右滑触发反馈预览",
+      "studioSlidePending": "触发中",
+      "studioSlideSuccess": "已触发"
     },
     "pro": {
       "badge": "会员中心",
@@ -2983,6 +3008,7 @@
     "comment": "评论",
     "group_post": "群帖子",
     "group_comment": "群评论",
+    "group_knowledge_doc": "群組知識文件",
     "terms": "平台条款"
   },
   "aiModelVersion": "模型版本",
@@ -3049,5 +3075,313 @@
     "zoomOut": "缩小",
     "resetZoom": "还原尺寸",
     "openOriginal": "在新窗口查看原图"
+  },
+  "b13": {
+    "media": {
+      "modeS3": "S3 直传",
+      "modeLocal": "本地上传",
+      "stageHashing": "正在计算文件 SHA-256…",
+      "stageInitializing": "正在申请分片上传计划…",
+      "stageUploadingLocal": "正在通过本地接口上传附件…",
+      "stageUploadingParts": "正在上传分片 {current} / {total}…",
+      "stageCompleting": "正在校验完整性并生成预览图…",
+      "stageCompleted": "媒体上传完成",
+      "stageFailed": "媒体上传中断",
+      "cancelUpload": "取消上传",
+      "retryUpload": "重试上传",
+      "previewBadge": "BlurHash 渐进式预览"
+    }
+  },
+  "b31": {
+    "common": {
+      "unavailable": "当前环境暂未启用此 B3.1 能力。",
+      "refresh": "刷新"
+    },
+    "pushPrefs": {
+      "title": "Web Push 订阅与通知偏好",
+      "channels": {
+        "pushEnabled": "启用 Web Push 推送",
+        "mentions": "提及通知",
+        "replies": "回复通知",
+        "likes": "点赞通知",
+        "follows": "关注通知",
+        "directMessages": "私聊消息",
+        "groupEvents": "群组事件"
+      },
+      "quietHours": "免打扰时段",
+      "quietActive": "免打扰生效中",
+      "quietStandby": "未处于免打扰窗口",
+      "quietStart": "开始时间 (HH:MM)",
+      "quietEnd": "结束时间 (HH:MM)",
+      "timezone": "IANA 时区",
+      "subscriptionsTitle": "已绑定推送端点",
+      "emptySubscriptions": "当前暂无活跃 Web Push 订阅。",
+      "endpointPlaceholder": "https://push.example.com/v2/...",
+      "p256dhPlaceholder": "P-256DH 公钥 (87 字符 Base64URL)",
+      "authPlaceholder": "Auth 密钥 (22 字符 Base64URL)",
+      "registerButton": "添加订阅",
+      "registered": "推送订阅已保存",
+      "deleted": "推送订阅已删除",
+      "saved": "通知偏好已更新",
+      "invalidSubscription": "端点须为公网 HTTPS 域名且密钥须符合 Base64URL 长度。",
+      "validationError": "时间格式需为 HH:MM 且时区需为有效 IANA 标识。",
+      "loadFailed": "加载通知偏好或订阅失败。",
+      "saveFailed": "保存失败，请稍后重试。",
+      "deleteFailed": "删除推送订阅失败。"
+    },
+    "lists": {
+      "title": "自定义关注列表",
+      "namePlaceholder": "列表名称 (1-64 字)",
+      "descriptionPlaceholder": "简介 (可选)",
+      "create": "创建",
+      "empty": "暂无自定义列表。",
+      "membersLabel": "{count} 名成员",
+      "userIdPlaceholder": "用户 ID",
+      "addMember": "添加成员",
+      "emptyTimeline": "该列表时间线暂无可见动态。",
+      "created": "列表已创建",
+      "deleted": "列表已删除",
+      "memberAdded": "已添加列表成员",
+      "memberRemoved": "已移除列表成员",
+      "validationError": "请检查列表名称（1-64 字）或简介长度（<=256 字）。",
+      "invalidUserId": "请输入有效的正整数用户 ID。",
+      "memberBlockedOrLimit": "无法添加：可能超出 200 人上限或存在双向屏蔽关系。",
+      "loadFailed": "加载列表失败。",
+      "saveFailed": "保存列表更改失败。",
+      "timelineFailed": "加载列表时间线失败。",
+      "visibility": {
+        "public": "公开",
+        "private": "私密"
+      }
+    },
+    "thread": {
+      "openCompose": "发布帖子串联",
+      "viewAction": "查看完整串联",
+      "composeTitle": "创建帖子串联",
+      "composeDescription": "按顺序原子发布 1 到 {max} 条串联帖子。",
+      "viewTitle": "帖子串联",
+      "viewDescription": "按顺序查看同一串联中的全部可见帖子。",
+      "addPost": "追加一帖",
+      "itemPlaceholder": "第 {index} 条串联内容...",
+      "publish": "发布串联",
+      "created": "串联已发布",
+      "validationError": "每条串联需非空且不超过 2000 字符（共 1-25 条）。",
+      "createFailed": "发布串联失败。",
+      "loadFailed": "加载帖子串联失败。",
+      "visibility": {
+        "public": "公开",
+        "followers": "仅关注者",
+        "private": "仅自己"
+      }
+    },
+    "exports": {
+      "title": "异步数据导出",
+      "start": "发起导出",
+      "download": "下载归档",
+      "created": "导出任务已创建",
+      "expiresAt": "有效期至 {time}",
+      "activeConflict": "已有进行中的导出任务（409），请先完成或刷新状态。",
+      "notReady": "导出任务尚未就绪，请稍候刷新。",
+      "expired": "导出文件已超过 24 小时有效期并清理（410）。",
+      "createFailed": "创建导出任务失败。",
+      "statusFailed": "查询导出状态失败。",
+      "downloadFailed": "下载导出包失败。",
+      "status": {
+        "pending": "排队中",
+        "running": "生成中",
+        "ready": "已就绪",
+        "expired": "已过期"
+      }
+    }
+  },
+  "b21": {
+    "collections": {
+      "title": "书签收藏夹",
+      "all": "全部收藏",
+      "unassigned": "未分类",
+      "create": "新建收藏夹",
+      "edit": "编辑",
+      "delete": "删除",
+      "createTitle": "创建收藏夹",
+      "editTitle": "编辑收藏夹",
+      "editorDescription": "为已收藏的内容整理专题分组，名称最多 40 个字符。",
+      "nameLabel": "名称",
+      "namePlaceholder": "例如：设计灵感、技术资料",
+      "descriptionLabel": "简介（可选）",
+      "descriptionPlaceholder": "简要说明该收藏夹的用途（最多 160 字）",
+      "iconLabel": "图标",
+      "deleteTitle": "删除收藏夹？",
+      "deleteDescription": "仅会移除该收藏夹分组，不会取消帖子本身的收藏状态。",
+      "created": "收藏夹已创建",
+      "updated": "收藏夹已更新",
+      "deleted": "收藏夹已删除",
+      "conflict": "已存在同名收藏夹或已达 50 个上限。",
+      "unavailable": "书签收藏夹服务暂未就绪。",
+      "loadFailed": "加载收藏夹失败。",
+      "saveFailed": "保存收藏夹失败。",
+      "deleteFailed": "删除收藏夹失败。",
+      "toggleFailed": "更新收藏夹成员失败。",
+      "pickerButton": "收藏夹",
+      "pickerTitle": "加入收藏夹",
+      "pickerDescription": "选择要收录此帖子的收藏夹；移出不会取消主书签。",
+      "quickCreatePlaceholder": "快速新建收藏夹...",
+      "empty": "暂无收藏夹，上方输入名称即可创建。",
+      "validation": {
+        "nameRequired": "请输入收藏夹名称。",
+        "nameTooLong": "收藏夹名称最多 40 个字符。",
+        "descriptionTooLong": "简介最多 160 个字符。",
+        "controlChars": "不能包含控制字符。",
+        "invalid": "请检查收藏夹输入格式。"
+      }
+    },
+    "revisions": {
+      "button": "编辑历史",
+      "title": "帖子编辑历史",
+      "description": "查看帖子近 90 天内归档的历史正文版本（按版本倒序）。",
+      "empty": "该帖子暂无归档的历史版本。",
+      "notFound": "该帖子不存在或当前不可查看。",
+      "unavailable": "编辑历史服务暂未就绪。",
+      "loadFailed": "加载编辑历史失败。",
+      "loadOlder": "加载更早版本",
+      "noText": "（该版本无纯文本内容）",
+      "markdownLabel": "查看 Markdown 原文"
+    }
+  },
+  "b22": {
+    "common": {
+      "unavailable": "当前环境暂未启用此聊天发现能力。",
+      "forbidden": "你无权查看该会话内容。",
+      "loadMore": "加载更多"
+    },
+    "search": {
+      "openAction": "全局消息搜索",
+      "title": "全局消息搜索",
+      "description": "跨频道与私聊按关键词、发送者或时间窗口检索消息。",
+      "placeholder": "输入消息关键词...",
+      "submit": "搜索",
+      "senderIdPlaceholder": "发送者 ID（可选）",
+      "startAtLabel": "开始时间（含）",
+      "endAtLabel": "结束时间（不含）",
+      "initialHint": "输入关键词开始检索频道与私聊消息。",
+      "empty": "未找到匹配的聊天消息。",
+      "nonTextHit": "[非文本消息]",
+      "hitChannel": "频道 #{id}",
+      "hitDirect": "私聊 #{id}",
+      "validationEmpty": "请输入搜索关键词。",
+      "validationTooLong": "搜索关键词长度不能超过 400 字节。",
+      "validationFilter": "请检查发送者 ID 或时间范围格式。",
+      "loadFailed": "搜索失败，请稍后重试。",
+      "jumpNotice": "该会话尚未在当前列表加载。",
+      "scopes": {
+        "all": "全部",
+        "channel": "频道",
+        "direct": "私聊"
+      }
+    },
+    "thread": {
+      "openAction": "查看讨论串",
+      "title": "消息讨论串",
+      "description": "查看该频道消息下的线程回复并继续讨论。",
+      "repliesHeading": "线程回复（{count}）",
+      "emptyReplies": "暂无线程回复。",
+      "replyPlaceholder": "输入讨论串回复...",
+      "sendReply": "发送线程回复",
+      "replySent": "线程回复已发送",
+      "replyFailed": "线程回复发送失败。",
+      "loadFailed": "加载讨论串失败。"
+    },
+    "callHistory": {
+      "openAction": "通话记录",
+      "title": "我的通话记录",
+      "description": "仅展示当前登录账号的语音与视频通话历史。",
+      "empty": "暂无通话记录。",
+      "loadFailed": "加载通话记录失败。",
+      "peerLabel": "对方用户 #{id}",
+      "direction": {
+        "incoming": "呼入",
+        "outgoing": "呼出"
+      },
+      "mode": {
+        "voice": "语音",
+        "video": "视频"
+      },
+      "outcome": {
+        "completed": "已完成",
+        "declined": "已拒接",
+        "canceled": "已取消",
+        "missed": "未接听",
+        "disconnected": "已断开"
+      }
+    }
+  },
+  "b23": {
+    "common": {
+      "unavailable": "当前环境暂未启用此 AI 阅读能力。",
+      "forbidden": "你无权执行该操作。"
+    },
+    "translate": {
+      "button": "AI 翻译",
+      "title": "内容翻译",
+      "description": "将正文翻译为指定目标语言。",
+      "targetLabel": "目标语言",
+      "run": "立即翻译",
+      "emptyInput": "暂无可翻译的文本内容。",
+      "tooLong": "文本超过 8192 UTF-8 字节上限。",
+      "validationError": "请选择有效的目标语言并检查文本。",
+      "failed": "翻译失败，请稍后重试。"
+    },
+    "postSummary": {
+      "button": "结构化摘要",
+      "title": "AI 内容摘要",
+      "description": "基于当前动态及可选评论生成阅读摘要与来源索引。",
+      "includeComments": "同时汇总评论讨论",
+      "empty": "当前没有可用于生成摘要的内容。",
+      "failed": "生成摘要失败，请稍后重试。"
+    },
+    "channelDigest": {
+      "button": "频道摘要",
+      "title": "频道消息摘要",
+      "description": "提炼当前频道最近消息的核心讨论要点。",
+      "descriptionNamed": "提炼 #{channel} 最近消息的核心讨论要点。",
+      "refresh": "刷新",
+      "empty": "该窗口内暂无可用于摘要的文本消息。",
+      "failed": "生成频道摘要失败。"
+    },
+    "sources": {
+      "post": "动态",
+      "comment": "评论"
+    },
+    "knowledge": {
+      "tab": "知识库",
+      "title": "群组知识文档",
+      "newDoc": "新建文档",
+      "empty": "暂无群组知识文档，点击上方按钮创建。",
+      "loadMore": "加载更多",
+      "loadFailed": "加载知识文档失败。",
+      "titleLabel": "文档标题",
+      "contentLabel": "文档正文",
+      "createAction": "创建文档",
+      "created": "知识文档已创建",
+      "updated": "知识文档已更新",
+      "deleted": "知识文档已删除",
+      "saveFailed": "保存知识文档失败。",
+      "deleteFailed": "删除知识文档失败。",
+      "conflict": "检测到文档版本冲突（可能已被他人修改），请刷新最新版本后重试。",
+      "reloadLatest": "加载最新版本"
+    },
+    "languages": {
+      "ar": "阿拉伯语",
+      "de": "德语",
+      "en": "英语",
+      "es": "西班牙语",
+      "fr": "法语",
+      "it": "意大利语",
+      "ja": "日语",
+      "ko": "韩语",
+      "pt": "葡萄牙语",
+      "ru": "俄语",
+      "zh-Hans": "简体中文",
+      "zh-Hant": "繁体中文"
+    }
   }
 }

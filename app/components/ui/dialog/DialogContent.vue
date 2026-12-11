@@ -13,6 +13,8 @@ import {
 import { cn } from '@/lib/utils'
 import DialogOverlay from './DialogOverlay.vue'
 
+defineOptions({ inheritAttrs: false })
+
 const props = defineProps<DialogContentProps & { class?: HTMLAttributes['class'] }>()
 const emits = defineEmits<DialogContentEmits>()
 
@@ -27,7 +29,7 @@ const { t } = useAppLocale()
     <DialogOverlay />
     <DialogContent
       data-slot="dialog-content"
-      v-bind="forwarded"
+      v-bind="{ ...$attrs, ...forwarded }"
       :class="
         cn(
           'liquid-glass-popover text-popover-foreground glass-float fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-[calc(100vw-1rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto overscroll-contain rounded-[26px] border-0 p-4 duration-200 sm:max-h-[calc(100dvh-2rem)] sm:w-full sm:max-w-lg sm:p-6',
