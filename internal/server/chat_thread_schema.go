@@ -20,16 +20,16 @@ type chatThreadConfig struct {
 	effectiveJoinVerified           bool
 }
 
-func loadChatThreadConfig(lookup func(string) (string, bool)) chatThreadConfig {
+func loadChatThreadConfig(lookup func(string) (string, bool), usedBySearch bool) chatThreadConfig {
 	flag, _ := lookup("NEKOTRIBE_CHAT_THREADS")
-	if flag != "1" {
+	if flag != "1" && !usedBySearch {
 		return chatThreadConfig{}
 	}
 	path, _ := lookup("NEKOTRIBE_CHAT_THREADS_CATALOG")
 	messageOffset, _ := lookup("NEKOTRIBE_CHAT_THREAD_MESSAGE_OFFSET")
 	membershipOffset, _ := lookup("NEKOTRIBE_CHAT_THREAD_MEMBERSHIP_OFFSET")
 	joinBasis, _ := lookup("NEKOTRIBE_CHAT_THREAD_JOIN_BASIS")
-	cfg := chatThreadConfig{enabled: true, messageOffset: messageOffset, membershipOffset: membershipOffset,
+	cfg := chatThreadConfig{enabled: flag == "1", messageOffset: messageOffset, membershipOffset: membershipOffset,
 		effectiveJoinVerified: joinBasis == "verified-effective-joined-at"}
 	if path == "" {
 		return cfg

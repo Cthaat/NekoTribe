@@ -154,6 +154,7 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			chatMembersRoute(w, r, codec, repository, refresh.Storage) ||
 			chatChannelsRoute(w, r, codec, repository) ||
 			chatChannelStatusRoute(w, r, codec, repository) ||
+			chatGlobalSearchRoute(w, r, codec, repository, refresh) ||
 			chatThreadRoute(w, r, codec, repository, refresh) ||
 			chatMessageRoute(w, r, codec, repository, refresh) ||
 			chatMutationRoute(w, r, codec, repository, refresh) ||
