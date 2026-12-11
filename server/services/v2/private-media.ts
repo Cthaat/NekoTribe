@@ -18,6 +18,7 @@ async function authorizedStorageKey(event: H3Event, viewerId: number, mediaId: n
   try {
     const connection = await v2Connection(event);
     try {
+      await connection.execute('SET TRANSACTION READ ONLY');
       row = await readPrivateMediaAccess(connection,viewerId,mediaId);
       if (typeof row?.STORAGE_KEY==='string' && /^private\/(?:post|chat)\/b13\/v1\//.test(row.STORAGE_KEY)) {
         const {publishedType}=await import('./multipart-read');
@@ -25,6 +26,10 @@ async function authorizedStorageKey(event: H3Event, viewerId: number, mediaId: n
         if (scope!=='chat' && scope!=='post') throw new StorageHttpError(503,'媒体存储暂不可用');
         mime=await publishedType(connection,row.STORAGE_KEY,{mediaId,scope});
       }
+      await connection.commit();
+    } catch (error) {
+      try { await connection.rollback(); } catch { /* Preserve the authorization failure. */ }
+      throw error;
     } finally {
       await connection.close();
     }
@@ -34,6 +39,7 @@ async function authorizedStorageKey(event: H3Event, viewerId: number, mediaId: n
       v2Throw(503,'媒体存储暂不可用');
     }
     if (typeof error === 'object' && error !== null && (
+      ('statusCode' in error && error.statusCode === 503) ||
       ('errorNum' in error && (error.errorNum === 904 || error.errorNum === 942)) ||
       ('code' in error && (error.code === 'ORA-00904' || error.code === 'ORA-00942'))
     )) {

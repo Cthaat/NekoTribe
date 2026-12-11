@@ -29,7 +29,7 @@ const notifications = new Set([
 ]);
 const chatEvents = new Set([
   'chat_message', 'chat_message_updated', 'chat_message_deleted',
-  'chat_reaction_updated', 'chat_channel_updated', 'room_message'
+  'chat_reaction_updated', 'chat_channel_updated'
 ]);
 const chatPrefix = 'ws:chat:channel:';
 export const MAX_REALTIME_CHAT_CHANNELS = 64;

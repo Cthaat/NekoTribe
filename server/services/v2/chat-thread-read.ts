@@ -36,7 +36,7 @@ export async function v2ReadChatThread(
         SELECT SYS_EXTRACT_UTC(FROM_TZ(TO_TIMESTAMP(:joined_at, 'YYYY-MM-DD HH24:MI:SS.FF6'),
                                :member_offset)) AS joined_utc FROM dual
       ), eligible_channel AS (
-        SELECT m.message_id, m.channel_id, m.thread_root_id, m.reply_to_message_id,
+        SELECT m.message_id, m.channel_id, m.group_id, m.thread_root_id, m.reply_to_message_id,
                ${channelMessageUtc} AS created_utc,
                SYS_EXTRACT_UTC(FROM_TZ(m.updated_at, :channel_offset)) AS updated_utc,
                CASE WHEN m.edited_at IS NOT NULL

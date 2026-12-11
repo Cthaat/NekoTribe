@@ -1594,7 +1594,7 @@
       },
       {
         "path": "server/routes/_ws.ts",
-        "sha256": "3039c3c1f423260dca5cd4a7c2458f84ea9d39cc52456b5ef41a8ebcff4ce208"
+        "sha256": "109bdd45a974906d7562836dc6d74520e3081c2b47409f3ddf6cb65ad1032431"
       },
       {
         "path": "server/routes/metrics.get.ts",
@@ -1874,7 +1874,7 @@
       },
       {
         "path": "server/services/v2/chat-channel-visibility.ts",
-        "sha256": "419486d416db559e8b33930cd9821633172904626dacb40e04edfb58e697fdb6"
+        "sha256": "69f081bf095fdda8ad732f3ed9d58cc89434ae643be3a09f2045a5a9baddfee1"
       },
       {
         "path": "server/services/v2/chat-direct-visibility.ts",
@@ -1882,11 +1882,11 @@
       },
       {
         "path": "server/services/v2/chat-discovery-read.ts",
-        "sha256": "407b1bdd4050c36b5fdf69202d58890e4a12974357ed3ab05e2571ade09ecd48"
+        "sha256": "a39bd8ceb2158d59b4e8b41b4701a4bd13533cb3be1dd915476ee3e369c7a1ce"
       },
       {
         "path": "server/services/v2/chat-global-search.ts",
-        "sha256": "e92f415e18ebc689a5ba03a686039b56690c02d2bc3bb832aaa6c10123deafe4"
+        "sha256": "9d9f61073a463df8656e329f7d2a1cdf334ffa5ed066645dbd9190058c95cefe"
       },
       {
         "path": "server/services/v2/chat-message-search.ts",
@@ -1894,11 +1894,15 @@
       },
       {
         "path": "server/services/v2/chat-thread-read.ts",
-        "sha256": "71b15ab036b45499f9fed56b08f33b1042a2adc5089a9619df3c06b3b9e639b5"
+        "sha256": "86baf4c39b0be1eb6bce66349cbbbbfa4f3bd4a3a6a5fe3143f552bc98885e2c"
+      },
+      {
+        "path": "server/services/v2/chat-thread-visibility.ts",
+        "sha256": "f15fab2859d942463fc74cab2cb8cb78d0db23dafb12394151b4b8b84cb36134"
       },
       {
         "path": "server/services/v2/chat.ts",
-        "sha256": "b6a14683760829eb932756a93d37eee095d35e36306d223624904099228031e4"
+        "sha256": "c35e22f3249321b2af2335f34ef5a39bdbe9e55ebe4b5c6ca08d0a0acf03038b"
       },
       {
         "path": "server/services/v2/content-analytics.ts",
@@ -1906,7 +1910,7 @@
       },
       {
         "path": "server/services/v2/direct-media-links.ts",
-        "sha256": "1fb793354ebddba6bc6d22d5a7b25a9746e4dbdbc3d45c18ee0fd0348a98856f"
+        "sha256": "32611993e0b2d0f2081fbb0a95e8e931b38106a40f0703a23a2b6fe17dfce390"
       },
       {
         "path": "server/services/v2/direct-message-extras.ts",
@@ -2066,7 +2070,7 @@
       },
       {
         "path": "server/services/v2/private-media.ts",
-        "sha256": "c11ecd6372972163e069a720ec788fe49224a48dcdaaa2804dce2d6c34aed254"
+        "sha256": "3f25989c7d3668ef252220612abe21c0142ad36c8a69b1e02c4abbfc4cb3185d"
       },
       {
         "path": "server/services/v2/profile-pinned-post.ts",
@@ -2198,7 +2202,7 @@
       },
       {
         "path": "server/utils/api-cache.ts",
-        "sha256": "637e220d75e36317a8223807f0bccf61aefed3ce58862346266658295cada2ae"
+        "sha256": "277fa033f8fc1f707684be87a404195eceb5ce30a9a5b2dece724847279ecf46"
       },
       {
         "path": "server/utils/auth-entry-errors.ts",
@@ -2214,7 +2218,7 @@
       },
       {
         "path": "server/utils/auth-session.ts",
-        "sha256": "a2926c0ca68b8968c59ab5ae91476695dd4ab861199c1e084218a0bc45205580"
+        "sha256": "31334aa9e508c4046e7d52aadd748c4a1614abd8b26ca1c2c05bce034a565516"
       },
       {
         "path": "server/utils/auth-token-response.test.ts",
@@ -2262,7 +2266,7 @@
       },
       {
         "path": "server/utils/chat-discovery-routes.ts",
-        "sha256": "6898f561fe08fddde02a7d82e14fc6b166f4e8e88d74c25159e6d71dd9e418d3"
+        "sha256": "aff106c99ffca695f5abb1be1e2b0128ecf21f7c2cf01ca16b39976e6a9fa080"
       },
       {
         "path": "server/utils/chat-realtime-details.ts",
@@ -2310,7 +2314,7 @@
       },
       {
         "path": "server/utils/oracle-query-cache.ts",
-        "sha256": "842f008ccb97fefaf5a46653632cbedccaa419d78ae121643980c7f6023bd246"
+        "sha256": "bfd177fd734d8cefacc46c4c0002c195ed8397d8f8732e9540ffa1e6e20abf11"
       },
       {
         "path": "server/utils/oracle.ts",
@@ -2330,7 +2334,7 @@
       },
       {
         "path": "server/utils/realtime-subscription.ts",
-        "sha256": "ec8a1cf5f98d49d9e2888af27abf97d1cc2a066f97b5e14cc290d6baf056bcea"
+        "sha256": "dff95e63b1866b27b4520d17b68c1ecc6d294c73e881065a1d6143eb5396ff1a"
       },
       {
         "path": "server/utils/redis-config.ts",
@@ -2382,7 +2386,7 @@
       },
       {
         "path": "server/utils/wsSession.ts",
-        "sha256": "95788c537833956384f29e0d4c4b45a38f5c6d69853af84b28a241c282b4d3e1"
+        "sha256": "4ce30e37ebb8516f231cfdef8deae37d000349bc0f28cfb9bc2650cf0964f759"
       }
     ]
   },
@@ -21512,6 +21516,13 @@
     {
       "id": "SOURCE-server-services-v2-chat-thread-read.ts",
       "source": "server/services/v2/chat-thread-read.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-chat-thread-visibility.ts",
+      "source": "server/services/v2/chat-thread-visibility.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
