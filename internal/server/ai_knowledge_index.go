@@ -28,6 +28,10 @@ func discoverIndexedKnowledge(ctx context.Context, viewer int64, address, query 
 }
 
 func discoverScopedIndexedKnowledge(ctx context.Context, viewer int64, address, query string, limit int, groupID *int64) ([]knowledgeSource, error) {
+	return requestIndexedKnowledge(ctx, viewer, address, query, limit, groupID, false)
+}
+
+func requestIndexedKnowledge(ctx context.Context, viewer int64, address, query string, limit int, groupID *int64, documents bool) ([]knowledgeSource, error) {
 	if ctx.Err() != nil {
 		return nil, errKnowledgeProvider
 	}
@@ -42,6 +46,14 @@ func discoverScopedIndexedKnowledge(ctx context.Context, viewer int64, address, 
 	}
 	path := "/internal/v1/knowledge/search"
 	expectedFields := 2
+	var viewerID *int64
+	if documents {
+		if groupID == nil || !validKnowledgeID(*groupID) || !validKnowledgeID(viewer) {
+			return nil, errKnowledgeInvalid
+		}
+		viewerID = &viewer
+		expectedFields++
+	}
 	if groupID != nil {
 		path = scopedKnowledgeContract().GroupIndexPath
 		if path == "" || *groupID <= 0 || *groupID > maxKnowledgeGroupID {
@@ -50,10 +62,11 @@ func discoverScopedIndexedKnowledge(ctx context.Context, viewer int64, address, 
 		expectedFields++
 	}
 	payload, err := json.Marshal(struct {
-		Query   string `json:"query"`
-		Limit   int    `json:"limit"`
-		GroupID *int64 `json:"group_id,omitempty"`
-	}{term, limit, groupID})
+		Query    string `json:"query"`
+		Limit    int    `json:"limit"`
+		GroupID  *int64 `json:"group_id,omitempty"`
+		ViewerID *int64 `json:"viewer_id,omitempty"`
+	}{term, limit, groupID, viewerID})
 	if err != nil {
 		return nil, errKnowledgeProvider
 	}
@@ -65,6 +78,9 @@ func discoverScopedIndexedKnowledge(ctx context.Context, viewer int64, address, 
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-Neko-Knowledge-Chunks", "1")
 	request.Header.Set("X-Neko-Knowledge-Group-Sources", "1")
+	if documents {
+		request.Header.Set(knowledgeDocCapabilityHeader, knowledgeDocCapability)
+	}
 	response, err := knowledgeIndexHTTP.Do(request)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -88,6 +104,10 @@ func discoverScopedIndexedKnowledge(ctx context.Context, viewer int64, address, 
 	if err != nil || ctx.Err() != nil || len(body) > maxBody || !utf8.Valid(body) {
 		return nil, errKnowledgeProvider
 	}
+	return decodeIndexedKnowledge(body, viewer, limit, groupID, documents, expectedFields)
+}
+
+func decodeIndexedKnowledge(body []byte, viewer int64, limit int, groupID *int64, documents bool, expectedFields int) ([]knowledgeSource, error) {
 	// Struct decoding accepts case-insensitive aliases. Check wire keys before decoding values.
 	var result map[string]json.RawMessage
 	var version int
@@ -103,23 +123,41 @@ func discoverScopedIndexedKnowledge(ctx context.Context, viewer int64, address, 
 			return nil, errKnowledgeProvider
 		}
 	}
+	if documents {
+		var capability string
+		if json.Unmarshal(result["capability"], &capability) != nil || capability != knowledgeDocCapability ||
+			hasTooManyJSONMembers(body, expectedFields) {
+			return nil, errKnowledgeProvider
+		}
+	}
 	sources := make([]knowledgeSource, 0, len(candidates))
 	for _, raw := range candidates {
 		var fields map[string]json.RawMessage
-		if json.Unmarshal(raw, &fields) != nil || fields["kind"] == nil || fields["id"] == nil || fields["version"] == nil {
+		if json.Unmarshal(raw, &fields) != nil {
 			return nil, errKnowledgeProvider
 		}
 		chunk := fields["chunk"]
-		if (chunk == nil && len(fields) != 3) || (chunk != nil && len(fields) != 4) {
-			return nil, errKnowledgeProvider
-		}
-		var hit knowledgeCandidate
-		if json.Unmarshal(raw, &hit) != nil || (groupID != nil && !isGroupKnowledgeKind(hit.Kind)) {
-			return nil, errKnowledgeProvider
-		}
-		source := knowledgeSource{Kind: hit.Kind, ID: hit.ID, Version: hit.Version, indexed: true}
+		source := knowledgeSource{indexed: true}
 		if chunk != nil {
 			if json.Unmarshal(chunk, &source.Chunk) != nil || source.Chunk == nil || *source.Chunk < 0 || *source.Chunk > 102 {
+				return nil, errKnowledgeProvider
+			}
+		}
+		fieldCount := len(fields)
+		delete(fields, "chunk")
+		if documents {
+			if chunk == nil || len(fields) != 5 || hasTooManyJSONMembers(raw, fieldCount) ||
+				json.Unmarshal(fields["kind"], &source.Kind) != nil || source.Kind != knowledgeDocKind ||
+				json.Unmarshal(fields["group_id"], &source.GroupID) != nil || groupID == nil || source.GroupID != *groupID ||
+				json.Unmarshal(fields["doc_id"], &source.ID) != nil ||
+				json.Unmarshal(fields["revision"], &source.Revision) != nil ||
+				json.Unmarshal(fields["version"], &source.Version) != nil {
+				return nil, errKnowledgeProvider
+			}
+		} else {
+			if len(fields) != 3 || json.Unmarshal(fields["kind"], &source.Kind) != nil || source.Kind == knowledgeDocKind ||
+				json.Unmarshal(fields["id"], &source.ID) != nil || json.Unmarshal(fields["version"], &source.Version) != nil ||
+				(groupID != nil && !isGroupKnowledgeKind(source.Kind)) {
 				return nil, errKnowledgeProvider
 			}
 		}

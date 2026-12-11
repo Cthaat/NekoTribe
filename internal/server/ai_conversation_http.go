@@ -27,11 +27,13 @@ type aiConversationStore interface {
 
 var aiDecimal = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
 
+const aiConversationPrefix = "/api/v2/ai/conversations"
+
 func aiConversationRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repository SessionRepository, config RefreshConfig) bool {
 	if aiAvailabilityRoute(w, r, codec, repository, config) {
 		return true
 	}
-	const prefix = "/api/v2/ai/conversations"
+	const prefix = aiConversationPrefix
 	path := r.URL.EscapedPath()
 	if path != prefix && !strings.HasPrefix(path, prefix+"/") {
 		return false
@@ -105,6 +107,19 @@ func aiConversationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Tok
 	}
 	var result interface{}
 	var err error
+	if (operation == "list" || operation == "knowledge-generate") && knowledgeDocumentRequestEnabled(r) {
+		claims, claimErr := codec.Verify(accessToken(r), auth.Access)
+		sessionStore, ok := repository.(translationSessionStore)
+		if claimErr != nil || claims.UserID != actor {
+			respondTranslationError(w, r, errTranslationSession)
+			return true
+		}
+		if !ok {
+			respondTranslationError(w, r, errTranslationUnavailable)
+			return true
+		}
+		r = r.WithContext(context.WithValue(r.Context(), knowledgeDocumentSessionKey{}, knowledgeDocumentSession{sessionStore, claims}))
+	}
 	switch operation {
 	case "list-owned":
 		query := parseSessionQuery(r.URL.RawQuery)
@@ -313,6 +328,8 @@ func aiConversationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Tok
 			respond(w, 429, 42901, "AI 请求额度已用完，请稍后重试", nil)
 		case errors.Is(err, errAIQuotaUnavailable):
 			respond(w, 503, 50301, "服务暂不可用，请稍后重试。", nil)
+		case errors.Is(err, errTranslationSession), errors.Is(err, errTranslationUnavailable):
+			respondTranslationError(w, r, err)
 		case operation == "moderation-feedback" && errors.Is(err, errConversationInvalid):
 			respond(w, 400, 40001, "审核反馈参数错误", nil)
 		case operation == "moderation-generate" && errors.Is(err, errConversationInvalid):

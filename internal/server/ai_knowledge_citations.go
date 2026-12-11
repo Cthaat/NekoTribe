@@ -46,17 +46,11 @@ func parseKnowledgeCitations(text string, verified []knowledgeCandidate, numbere
 			}
 			candidate = verified[int(reference)-1]
 		} else {
-			item, ok := raw.(map[string]any)
-			if !ok || len(item) != 3 {
+			var valid bool
+			candidate, valid = decodeKnowledgeReference(raw)
+			if !valid {
 				return knowledgeTurnResult{}, errKnowledgeCitations
 			}
-			kind, kindOK := item["kind"].(string)
-			version, versionOK := item["version"].(string)
-			id, idOK := item["id"].(float64)
-			if !kindOK || !versionOK || !idOK || (kind != "post" && kind != "comment" && kind != "terms" && !isGroupKnowledgeKind(kind)) || id < 1 || id > float64(knowledgeMaxID) || (kind == "terms" && id > 8) || math.Trunc(id) != id {
-				return knowledgeTurnResult{}, errKnowledgeCitations
-			}
-			candidate = knowledgeCandidate{Kind: kind, ID: int64(id), Version: version}
 		}
 		if !allowed[candidate] || seen[candidate] {
 			return knowledgeTurnResult{}, errKnowledgeCitations
