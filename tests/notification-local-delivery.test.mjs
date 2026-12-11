@@ -16,7 +16,7 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const require=createRequire(import.meta.url);
 const stubs={
   '#imports':'export const useRuntimeConfig=()=>({});',
-  '~/server/storage':'export const normalizeAvatarPublicUrl=value=>value; export const normalizeNullableStoragePublicUrl=value=>value; export const normalizeStoragePublicUrl=value=>value;',
+  '~/server/storage':'export const buildPublicUrlForKey=key=>"/storage/"+key; export const managedPublicUrlToStorageKey=url=>url.startsWith("/storage/")?url.slice(9):null; export const normalizeAvatarPublicUrl=value=>value; export const normalizeNullableStoragePublicUrl=value=>value; export const normalizeStoragePublicUrl=value=>value;',
   '~/server/utils/redis':'export const REDIS_CHANNELS={USER_MESSAGE:"ws:user:"}; export const publishMessage=async(channel,message)=>globalThis.__localNotification.push({channel,message});',
   './api-cache':'export const readApiResponseCache=async()=>({status:"disabled"}); export const writeApiResponseCache=async()=>{}; export const invalidateApiResponseCache=async()=>{}; export const shouldInvalidateApiResponseCache=()=>false;',
   './logging':'export const getRequestLogContext=()=>null; export const logError=()=>{}; export const logInfo=()=>{}; export const serializeLogError=()=>({});',

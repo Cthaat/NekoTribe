@@ -102,10 +102,17 @@ test('private download authorizes before opening storage and filters provider he
     bundle: true, write: false, format: 'esm', platform: 'node',
     plugins: [{ name: 'private-media-adapters', setup(builder) {
       builder.onResolve({ filter: /^h3$/ }, () => ({ path: import.meta.resolve('h3'), external: true }));
-      builder.onResolve({ filter: /^~\/server\/(storage|utils\/v2)$/ }, args => ({ path: args.path, namespace: 'fixture' }));
+      // Multipart reads reach these same adapters through relative imports.
+      builder.onResolve({ filter: /^(~\/server\/|\.\.\/\.\.\/)(storage|utils\/v2)$/ }, args => ({
+        path: args.path.replace(/^\.\.\/\.\.\//, '~/server/'),
+        namespace: 'fixture'
+      }));
       builder.onResolve({ filter: /^~\/server\// }, args => ({ path: root + args.path.slice(2) + '.ts' }));
       builder.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ contents: args.path.endsWith('/storage')
-        ? 'export const getStorageProvider = () => globalThis.privateMediaFixture.provider;'
+        ? `
+          export const getStorageProvider = () => globalThis.privateMediaFixture.provider;
+          export const managedPublicUrlToStorageKey = () => { throw new Error('Unexpected public storage lookup'); };
+        `
         : `
           import {createError} from 'h3';
           export const v2Throw = (statusCode, message) => { throw createError({statusCode,message}); };

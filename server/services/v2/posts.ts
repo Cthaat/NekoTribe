@@ -1,6 +1,7 @@
 /// <reference path="../../types/v2.d.ts" />
 
 import { requirePublishAccess } from './moderation-publish-policy';
+import { v2RequireInteractionVisibility } from './post-interaction-access';
 import { attachPostPoll, readPollCreation } from './post-polls';
 import { attachPostMarkdown, readPostMarkdownInput, updatePostMarkdown } from './post-markdown';
 import { requireFeatureSchema } from '~/server/database/readiness';
@@ -65,6 +66,7 @@ interface V2PostListOptions {
   user_id?: number;
   post_id?: number;
   tag_name?: string;
+  bookmarkFilter?: { clause: string; binds: Record<string, number> };
 }
 
 interface V2UpdatePostPayload {
@@ -426,6 +428,10 @@ export async function v2ListPosts(
           AND b.user_id = :viewer_id
       )
     `);
+    if (options.bookmarkFilter) {
+      where.push(options.bookmarkFilter.clause);
+      Object.assign(binds, options.bookmarkFilter.binds);
+    }
   }
   if (options.mode === 'likes') {
     where.push(`
@@ -669,7 +675,8 @@ export async function v2InsertPost(
 export async function v2UpdatePost(
   event: H3Event,
   connection: oracledb.Connection,
-  postId: number
+  postId: number,
+  stageRevision?: import('./post-revision-write').StagePostRevision
 ): Promise<V2Response<V2Post>> {
   const auth = v2Auth(event);
   const payload = await v2ReadUpdatePostPayload(event);
@@ -705,7 +712,9 @@ export async function v2UpdatePost(
       v2BadRequest('附件不存在或无权使用');
     }
 
-    const currentContent = v2String(row.CONTENT);
+    const currentContent = stageRevision && v2String(row.POST_TYPE) === 'post'
+      ? await stageRevision(connection, postId, payload) ?? ''
+      : v2String(row.CONTENT);
     const nextContent =
       payload.content !== undefined
         ? payload.content
@@ -1306,15 +1315,6 @@ export async function v2CreateRetweet(
     reply_to_post_id: null,
     quoted_post_id: null
   });
-}
-
-async function v2RequireInteractionVisibility(connection: oracledb.Connection, viewerId: number, postId: number): Promise<void> {
-  const row = await v2One(connection, `
-    SELECT p.post_id FROM n_posts p
-    WHERE p.post_id = :post_id AND p.is_deleted = 0
-      AND fn_can_view_post(:viewer_id, p.post_id) = 1
-  `, {post_id: postId, viewer_id: viewerId});
-  if (!row) v2NotFound('帖子不存在');
 }
 
 export async function v2LikePost(
