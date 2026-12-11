@@ -31,6 +31,7 @@ pub(crate) mod translation;
 mod candidate_session;
 pub(crate) mod group_docs;
 mod group_docs_store;
+mod group_docs_write;
 pub(crate) mod channel_digest;
 mod summary_output;
 mod channel_digest_source;
