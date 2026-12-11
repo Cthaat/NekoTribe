@@ -34,7 +34,7 @@ pub(crate) async fn authorize(
         pool.run_blocking(move |db| {
             db.execute("SET TRANSACTION READ ONLY", &[])?;
             let tx = OracleTx::new(db);
-            let result = (|| {
+            let result: Result<Option<Vec<u8>>, DbError> = (|| {
                 let access = BindMap::from([
                     ("channel_id".into(), DbValue::I64(channel)),
                     ("user_id".into(), DbValue::I64(user)),

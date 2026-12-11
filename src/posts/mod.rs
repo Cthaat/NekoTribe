@@ -1,4 +1,7 @@
 pub(crate) mod bookmark;
+pub(crate) mod bookmark_collections;
+mod bookmark_filter;
+pub(crate) mod bookmark_membership;
 pub(crate) mod likers;
 pub mod comment_create;
 pub mod comment_delete;
@@ -22,3 +25,6 @@ pub(crate) mod poll_http;
 pub(crate) mod update;
 pub mod update_request;
 pub mod update_transaction;
+
+pub(crate) mod post_revisions;
+pub mod post_revision_lifecycle;

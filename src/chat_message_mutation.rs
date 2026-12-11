@@ -271,6 +271,11 @@ async fn route(
             }
             Outcome::Forbidden => return Err(ApiError::forbidden("无权操作该聊天消息")),
         };
+        if matches!(kind, Kind::Delete) {
+            crate::unread_events::audience_changed(crate::unread_events::Audience::ChannelMessage(
+                channel, id,
+            ));
+        }
         let (event, label) = match kind {
             Kind::Delete => ("chat_message_deleted", "chat message deleted"),
             Kind::Edit => ("chat_message_updated", "chat message updated"),

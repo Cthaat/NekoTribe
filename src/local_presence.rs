@@ -169,7 +169,9 @@ fn remote_allowed(body: &[u8], user_channel: &str, server_id: &str) -> bool {
         data["server_id"].as_str() != Some(server_id)
             && event_matches_channel("ws:presence", user_channel, body)
     } else {
-        !(typing_kind(&event.kind).is_some() && same_server(&event, server_id)) && event_matches_channel(user_channel, user_channel, body)
+        !((typing_kind(&event.kind).is_some() || event.kind == crate::unread_events::KIND)
+            && same_server(&event, server_id))
+            && event_matches_channel(user_channel, user_channel, body)
     }
 }
 async fn remote(inner: Arc<Inner>, id: u64, user: u64, output: mpsc::Sender<Vec<u8>>) {
@@ -344,6 +346,25 @@ impl NotificationSource for LocalPresenceEvents {
     }
 }
 impl NotificationPublisher for LocalPresenceEvents {
+    fn publish_summary(&self, user: u64) -> PublishFuture<'_> {
+        Box::pin(async move {
+            let (_, body) = crate::notification_events::encode_notification_event(
+                user,
+                crate::unread_events::KIND,
+                &Map::new(),
+                &self.inner.server_id,
+                chrono::Utc::now().timestamp_millis(),
+            )?;
+            self.enqueue_direct(&[user], body.as_bytes())?;
+            self.inner
+                .publisher
+                .as_ref()
+                .ok_or(EventError)?
+                .publish_summary(user)
+                .await
+        })
+    }
+
     fn call_store(&self) -> Option<Arc<dyn crate::webrtc::Store>> {
         self.inner.publisher.as_deref()?.call_store()
     }
