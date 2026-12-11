@@ -1481,8 +1481,16 @@
         "sha256": "af4b4b3c8e59e6533253fc1d7763341d7300b40e2ba87f1dd1335cb039df9ad2"
       },
       {
+        "path": "server/handlers/media-complete.post.ts",
+        "sha256": "9818877b6c361f6a71acfe1d60692a7961c7ce1215b0d0edb20f9dea5ef22f45"
+      },
+      {
         "path": "server/handlers/media-init.post.ts",
         "sha256": "e9e1d88940657b6e7fe450d7b1c4f1af14e3f47343bed9610926f7fb9b4ac933"
+      },
+      {
+        "path": "server/handlers/media-maintenance.ts",
+        "sha256": "00f23a91b5b873273d84fd7e05d5294e7a551cd25ccf00d0ebdca196ac24042d"
       },
       {
         "path": "server/handlers/unread-delivery.ts",
@@ -1546,7 +1554,7 @@
       },
       {
         "path": "server/routes/storage/[...segments].get.ts",
-        "sha256": "968556b6edb972fe44d491ec96c55a09d01c14e923a8fe705c1697d63872ecf8"
+        "sha256": "693edd856d14b5d4937bfc8e8e3d1209b2087181ebf62173dfe31b5b63834e23"
       },
       {
         "path": "server/routes/storage/[...segments].head.ts",
@@ -1838,7 +1846,7 @@
       },
       {
         "path": "server/services/v2/media.ts",
-        "sha256": "4049f284eb93a89b93f22a4bfe163b8e4a995be803124942fc2abb92414843eb"
+        "sha256": "7d7e5b66ce54b86e5c7ad8d0636e095b2ce8c8e674e84f4bd0494451535e218b"
       },
       {
         "path": "server/services/v2/moderation-appeals.ts",
@@ -1875,6 +1883,14 @@
       {
         "path": "server/services/v2/moderation.ts",
         "sha256": "9cb9b4130ff77e23d469b9f2fcce2dbae6629ae235471713561c26760ea032cf"
+      },
+      {
+        "path": "server/services/v2/multipart-complete.ts",
+        "sha256": "bd38be0a9fa6c775c91274f1f276b786d73d07e124833eea8e42e59e0d4e746f"
+      },
+      {
+        "path": "server/services/v2/multipart-read.ts",
+        "sha256": "8b7b9c4c4eca5881c7fd8817c17d6d4055d46104164f25560d1dcb587f917162"
       },
       {
         "path": "server/services/v2/multipart.ts",
@@ -1926,7 +1942,7 @@
       },
       {
         "path": "server/services/v2/private-media.ts",
-        "sha256": "2a6626ef18062a109979b0e9efe990ea4d5fa596800b41966e358c4328853c10"
+        "sha256": "c11ecd6372972163e069a720ec788fe49224a48dcdaaa2804dce2d6c34aed254"
       },
       {
         "path": "server/services/v2/profile-pinned-post.ts",
@@ -1986,7 +2002,7 @@
       },
       {
         "path": "server/storage/index.ts",
-        "sha256": "63e7a112b1e7f1df81a5ed5139fd1f7449b6bfee53a8385644efea76f98a8fbb"
+        "sha256": "9844232e4ba37e9f4a56bbc3abfc247909f658d54cb82131d45b996b770f94b1"
       },
       {
         "path": "server/storage/local-path.ts",
@@ -2001,8 +2017,20 @@
         "sha256": "89b0a79d1b9cfa90526b06b75b95469dd14e6c51971d4fa2da0b9ce4b90097a4"
       },
       {
+        "path": "server/storage/multipart-inventory.ts",
+        "sha256": "981f59420fc404fafc9b7275bc171f586eee3f75b188dada2e5a28642e4a06e2"
+      },
+      {
+        "path": "server/storage/multipart-objects.ts",
+        "sha256": "734133f62c68f27a046bbd15e9dd8400b46b177302c63eb511f04bcd805f4455"
+      },
+      {
         "path": "server/storage/multipart-s3.ts",
         "sha256": "1a36d62edf0c5701ed7fb007b1d240a5d4b60b9b200f374b1744a9c2e1a20c99"
+      },
+      {
+        "path": "server/storage/multipart-zip.ts",
+        "sha256": "9c69f09bec33fa1690242154fea0343b60cf14008ddcd981415e13bd12e3ebde"
       },
       {
         "path": "server/storage/providers/local.ts",
@@ -2014,7 +2042,7 @@
       },
       {
         "path": "server/storage/providers/s3.ts",
-        "sha256": "a488c0ba6f9a71fb4bbfb7790589b42c9ee867cb3d3835644a04d224eee5cda0"
+        "sha256": "208d030b66c46d7f76ca87e8bda82cae95d5f7829547cf2864db828c8f4f670b"
       },
       {
         "path": "server/storage/types.ts",
@@ -20965,11 +20993,25 @@
       "reason": "B1.1 opt-in trending entry. HTTP and cross-backend acceptance are pending."
     },
     {
+      "id": "SOURCE-server-handlers-media-complete.post.ts",
+      "source": "server/handlers/media-complete.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft B1.3 completion handler. Cross-stack runtime acceptance pending."
+    },
+    {
       "id": "SOURCE-server-handlers-media-init.post.ts",
       "source": "server/handlers/media-init.post.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": "Draft B1.3 init handler. Cross-stack runtime acceptance pending."
+    },
+    {
+      "id": "SOURCE-server-handlers-media-maintenance.ts",
+      "source": "server/handlers/media-maintenance.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft B1.3 expired-session cleanup. Cross-stack runtime acceptance pending."
     },
     {
       "id": "SOURCE-server-handlers-unread-delivery.ts",
@@ -21220,6 +21262,20 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-services-v2-multipart-complete.ts",
+      "source": "server/services/v2/multipart-complete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft B1.3 lease fencing and atomic publication. Cross-stack runtime acceptance pending."
+    },
+    {
+      "id": "SOURCE-server-services-v2-multipart-read.ts",
+      "source": "server/services/v2/multipart-read.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft B1.3 ready-object reads. Cross-stack runtime acceptance pending."
+    },
+    {
       "id": "SOURCE-server-services-v2-multipart.ts",
       "source": "server/services/v2/multipart.ts",
       "disposition": "unreviewed",
@@ -21325,11 +21381,32 @@
       "reason": "Draft public JPEG derivatives and BlurHash for B1.3. Image output, failure recovery and physical cleanup await acceptance."
     },
     {
+      "id": "SOURCE-server-storage-multipart-inventory.ts",
+      "source": "server/storage/multipart-inventory.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft B1.3 provider part reconciliation. Cross-stack runtime acceptance pending."
+    },
+    {
+      "id": "SOURCE-server-storage-multipart-objects.ts",
+      "source": "server/storage/multipart-objects.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft B1.3 verified original and derivative publication. Cross-stack runtime acceptance pending."
+    },
+    {
       "id": "SOURCE-server-storage-multipart-s3.ts",
       "source": "server/storage/multipart-s3.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": "Draft B1.3 store binding, staging identity and signed parts. Cross-stack runtime acceptance pending."
+    },
+    {
+      "id": "SOURCE-server-storage-multipart-zip.ts",
+      "source": "server/storage/multipart-zip.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft B1.3 archive type inspection. Cross-stack runtime acceptance pending."
     },
     {
       "id": "SOURCE-server-storage-providers-local.ts",

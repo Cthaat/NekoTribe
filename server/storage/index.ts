@@ -341,7 +341,7 @@ function emptyFileMetadata(): FileMetadata {
   };
 }
 
-async function readManagedMediaMetadata(
+export async function readManagedMediaMetadata(
   filePath: string,
   mediaType: ManagedMediaType,
   mimeType: string
