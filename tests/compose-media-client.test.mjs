@@ -32,7 +32,8 @@ const compiled = await build({
         '@/services/auth-request-queue': `export const authQueueFor = () => ({revision: 0, subscribe: () => () => {}});`,
         '@/utils/private-media': 'export const isPrivateMediaContent = () => false;',
         '@/api/v2/posts': `export const v2UploadMedia = form => ${fixture}.upload(form);
-          export const v2DeleteMedia = id => ${fixture}.remove(id);`
+          export const v2DeleteMedia = id => ${fixture}.remove(id);`,
+        '@/composables/useB13MediaUpload': `export const useB13MediaUpload = () => ({ isEnabled: { value: false }, activeProgress: { value: null }, uploadMediaFile: async () => ({}), resetProgress: () => {} });`
       };
       const names = Array.from(content.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]/g))
         .find(match => match[2] === args.path)?.[1]?.split(',').map(name => name.trim()).filter(name => name && !name.startsWith('type ')) ?? [];

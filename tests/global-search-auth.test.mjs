@@ -10,7 +10,7 @@ const { authenticate, bindSearchRequest, v2WithConnection } = await searchModule
   h3: `export const createError=d=>Object.assign(Error(),d),isError=e=>Number.isInteger(e?.statusCode),defineEventHandler=f=>f,getCookie=e=>e.cookie,
     getHeader=e=>e.header,getRequestURL=e=>new URL(e.path,'http://localhost'),
     getResponseHeader=(e,k)=>e.headers[k],setResponseHeader=(e,k,v)=>{e.headers[k]=v},
-    removeResponseHeader=(e,k)=>{delete e.headers[k]},getQuery=()=>({}),getRouterParam=()=>null,readBody=()=>null;`,
+    removeResponseHeader=(e,k)=>{delete e.headers[k]},getQuery=()=>({}),getRouterParam=()=>null,readBody=()=>null,send=(e,b)=>b,setResponseStatus=()=>{};`,
   '#imports': 'export const useRuntimeConfig=()=>({accessSecret:"fixture"})',
   jsonwebtoken: 'export default {}',
   './api-cache': 'export const readApiResponseCache=()=>null,writeApiResponseCache=()=>{},invalidateApiResponseCache=()=>{},shouldInvalidateApiResponseCache=()=>false',
@@ -18,7 +18,7 @@ const { authenticate, bindSearchRequest, v2WithConnection } = await searchModule
   './client-ip': 'export const getClientIp=()=>null',
   '../utils/auth-session-token': `export const verifyV2SessionToken=token=>token==='good'?
     {userId:7,sessionId:'s',jti:'j',type:'access'}:null`,
-  '../utils/auth-session': 'export const touchActiveSession=c=>c.touch ? c.touch() : c.active'
+  '../utils/auth-session': 'export const touchActiveSession=c=>c.touch ? c.touch() : c.active,readActiveSession=()=>false'
 });
 function request(path, values={}) {
   const c={active:true,execute:async()=>({rows:[]}),close:async()=>{},...values.connection};

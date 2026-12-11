@@ -22,6 +22,7 @@ const compiled = await build({
       if (isBuiltin(args.path)) return { path: args.path, external: true };
       if (args.path.startsWith('file:')) return { path: args.path, external: true };
       if (args.path === '#imports' || args.path === 'jsonwebtoken') return { path: args.path, namespace: 'vector-stub' };
+      if (args.path.startsWith('~/')) return builder.resolve('./' + args.path.slice(2), { resolveDir: root, kind: args.kind });
       if (!args.path.startsWith('.') && !args.path.startsWith(root)) return { path: pathToFileURL(require.resolve(args.path)).href, external: true };
     });
     builder.onLoad({ filter: /.*/, namespace: 'vector-stub' }, args => ({
