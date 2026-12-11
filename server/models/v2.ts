@@ -17,6 +17,8 @@ import {
 } from '~/server/utils/v2';
 import {
   normalizeAvatarPublicUrl,
+  buildPublicUrlForKey,
+  managedPublicUrlToStorageKey,
   normalizeNullableStoragePublicUrl,
   normalizeStoragePublicUrl
 } from '~/server/storage';
@@ -246,21 +248,28 @@ export async function v2ListPublicUsersByIds(
 export function v2MapMedia(row: V2DbRecord): V2MediaAsset {
   const id = v2Number(row.MEDIA_ID);
   const url = v2String(row.PUBLIC_URL);
-  const privateContent = url === `/api/v2/media/${id}/content`;
+  const privateUrl = `/api/v2/media/${id}/content`;
+  const privateContent = url === privateUrl || row.ACCESS_SCOPE === 'chat' || row.ACCESS_SCOPE === 'post';
+  const thumb = privateContent ? null : normalizeNullableStoragePublicUrl(v2StringOrNull(row.THUMBNAIL_URL));
+  const original = privateContent ? privateUrl : normalizeStoragePublicUrl(url);
+  const medium = v2StringOrNull(row.MEDIUM_STORAGE_KEY), hash = v2StringOrNull(row.BLURHASH);
+  const owned = ownedPreviewKeys(v2StringOrNull(row.STORAGE_KEY) ?? '');
   return {
     media_id: id,
     media_type: v2String(row.MEDIA_TYPE),
     file_name: v2String(row.FILE_NAME),
-    public_url: privateContent ? url : normalizeStoragePublicUrl(url),
+    public_url: original,
+    ...(process.env.NEKO_MEDIA_DRAFT_COMPILED === '1' && row.STATUS === 'ready' &&
+      (row.ACCESS_SCOPE == null || row.ACCESS_SCOPE === 'public') && thumb && owned && medium === owned.medium &&
+      managedPublicUrlToStorageKey(thumb) === owned.thumb && hash && /^L[0-9A-Za-z#$%*+,.:;=?@\[\]^_{|}~\-]{27}$/.test(hash)
+      ? {blurhash:hash, variants:{thumb,medium:buildPublicUrlForKey(medium),original}} : {}),
     file_size: v2Number(row.FILE_SIZE),
     mime_type: v2String(row.MIME_TYPE),
     width: row.WIDTH === null ? null : v2Number(row.WIDTH),
     height: row.HEIGHT === null ? null : v2Number(row.HEIGHT),
     duration:
       row.DURATION === null ? null : v2Number(row.DURATION),
-    thumbnail_url: privateContent ? null : normalizeNullableStoragePublicUrl(
-      v2StringOrNull(row.THUMBNAIL_URL)
-    ),
+    thumbnail_url: thumb,
     alt_text: v2StringOrNull(row.ALT_TEXT),
     description: v2StringOrNull(row.DESCRIPTION),
     status: v2String(row.STATUS),
@@ -276,21 +285,7 @@ export async function v2GetPostMedia(
   const rows = await v2Rows(
     connection,
     `
-    SELECT
-      ma.media_id,
-      ma.media_type,
-      ma.file_name,
-      ma.public_url,
-      ma.file_size,
-      ma.mime_type,
-      ma.width,
-      ma.height,
-      ma.duration,
-      ma.thumbnail_url,
-      ma.alt_text,
-      ma.description,
-      ma.status,
-      ma.created_at
+    SELECT ma.*
     FROM n_post_media pm
     JOIN n_media_assets ma ON ma.media_id = pm.media_id
     WHERE pm.post_id = :post_id
@@ -715,3 +710,4 @@ export function v2MediaUrlArray(value: unknown): string[] {
     .filter(item => item.length > 0)
     .map(normalizeStoragePublicUrl);
 }
+import { ownedPreviewKeys } from '~/server/storage/variant-keys';

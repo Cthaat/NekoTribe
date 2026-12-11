@@ -16,7 +16,7 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const require=createRequire(import.meta.url);
 const stubs={
   '#imports':'export const useRuntimeConfig=()=>({});',
-  '~/server/storage':'export const normalizeAvatarPublicUrl=value=>value; export const normalizeNullableStoragePublicUrl=value=>value; export const normalizeStoragePublicUrl=value=>value;',
+  '~/server/storage':'export const buildPublicUrlForKey=key=>"/storage/"+key; export const managedPublicUrlToStorageKey=url=>url.startsWith("/storage/")?url.slice(9):null; export const normalizeAvatarPublicUrl=value=>value; export const normalizeNullableStoragePublicUrl=value=>value; export const normalizeStoragePublicUrl=value=>value;',
   '~/server/utils/redis':'export const REDIS_CHANNELS={USER_MESSAGE:"ws:user:"}; export const publishMessage=async(channel,message)=>globalThis.__localNotification.push({channel,message});',
   './api-cache':'export const readApiResponseCache=async()=>({status:"disabled"}); export const writeApiResponseCache=async()=>{}; export const invalidateApiResponseCache=async()=>{}; export const shouldInvalidateApiResponseCache=()=>false;',
   './logging':'export const getRequestLogContext=()=>null; export const logError=()=>{}; export const logInfo=()=>{}; export const serializeLogError=()=>({});',
@@ -241,6 +241,19 @@ test('direct send rolls back all writes and only delivers after commit', async (
   }
 });
 
+test('channel POST rejects an inexact thread ID before Oracle work', async () => {
+  for (const rawId of ['1.00000000000000000001', '9007199254740993', 'null']) {
+    const payload = Buffer.from('{"thread_root_id":' + rawId + ',"content":"hello"}');
+    const req = Readable.from([payload]);
+    req.method = 'POST';
+    req.headers = {'content-type': 'application/json', 'content-length': String(payload.length)};
+    const event = createEvent(req, {});
+    event.context.auth = {userId: 42};
+    const connection = {execute() { assert.fail('invalid thread ID reached Oracle'); }};
+    await assert.rejects(subject.v2CreateChatMessage(event, connection, 7), {statusCode: 400});
+  }
+});
+
 test('channel sends and edits roll back on an active account mute', async () => {
   for (const [action, method, id] of [
     ['v2CreateChatMessage', 'POST', 7],
@@ -261,9 +274,10 @@ test('channel sends and edits roll back on an active account mute', async () => 
           checks.push(sql);
           return {rows: sql === policy.sql.lock ? [{USER_ID: 42}] : [{ALLOWED: 0}]};
         }
+        if (sql.includes("column_name='THREAD_ROOT_ID'")) return {rows: [{STATE: 0}]};
         if (sql.startsWith('SELECT channel_id FROM n_chat_messages')) return {rows: [{CHANNEL_ID: 7}]};
         if (sql.startsWith('SELECT group_id FROM n_groups')) return {rows: [{GROUP_ID: 6}]};
-        if (sql.startsWith('SELECT author_id, message_type')) return {rows: [{AUTHOR_ID: 42, MESSAGE_TYPE: 'text'}]};
+        if (/^SELECT (?:m\.)?author_id, (?:m\.)?message_type\b/.test(sql)) return {rows: [{AUTHOR_ID: 42, MESSAGE_TYPE: 'text'}]};
         if (sql.includes('FROM n_chat_channels c')) {
           return {rows: [{GROUP_ID: 6, ROLE: 'member', STATUS: 'active', CHANNEL_TYPE: 'text', CAN_MANAGE: 0, IS_PRIVATE: 0}]};
         }
