@@ -7,11 +7,14 @@ import {
   getCookie,
   getHeader,
   getRequestURL,
-  setResponseHeader
+  setResponseHeader,
+  type H3Event
 } from 'h3';
 import { useRuntimeConfig } from '#imports';
-import { touchActiveSession } from '../utils/auth-session';
+import { readActiveSession, touchActiveSession } from '../utils/auth-session';
 import { callHistoryDraftEnabled, chatSearchDraftEnabled, isCallHistoryPath, isChatSearchPath, isChatThreadPath } from '../utils/chat-discovery-routes';
+import { b23AiRequestTemplate } from '~/server/utils/translation-draft';
+import { sendB23Error } from '~/server/utils/b23-http';
 import { verifyV2SessionToken } from '../utils/auth-session-token';
 import { authorizeMediaSession } from '../utils/media-session';
 
@@ -141,7 +144,7 @@ function discoveryAuthUnavailable(): never {
   });
 }
 
-export default defineEventHandler(async event => {
+async function authenticate(event: H3Event, b23: boolean) {
   const pathname = getRequestURL(event).pathname;
   if (pathname === '/api/v1' || pathname.startsWith('/api/v1/')) {
     setResponseHeader(event, 'Cache-Control', 'private, no-store');
@@ -232,22 +235,31 @@ export default defineEventHandler(async event => {
   try {
     validatingSession = true;
     connection = await context.getOracleConnection();
-    try {
-      await policy.updateSession(connection, payload, token);
-      verifiedPayload = payload;
-    } catch (error) {
-      if (searchRequest && error instanceof InactiveAccessSession) {
-        const found = await connection.execute(
-          `SELECT 1 FROM n_auth_sessions s JOIN n_users u ON u.user_id=s.user_id
-           WHERE s.user_id=:owner AND s.session_id=:sid AND s.access_jti=:jti
-             AND s.revoked_at IS NULL AND s.access_token_expires_at > CURRENT_TIMESTAMP
-             AND (u.is_active=0 OR u.status <> 'active')`,
-          { owner: payload.userId, sid: payload.sessionId!, jti: payload.jti! });
-        if (found.rows?.length) throw new ForbiddenSearchAccount();
+    if (b23) {
+      const { userId, sessionId, jti } = payload;
+      if (sessionId && jti && await readActiveSession(connection, { userId, sessionId, jti })) {
+        verifiedPayload = payload;
       }
-      throw error;
+    } else {
+      try {
+        await policy.updateSession(connection, payload, token);
+        verifiedPayload = payload;
+      } catch (error) {
+        if (searchRequest && error instanceof InactiveAccessSession) {
+          const found = await connection.execute(
+            `SELECT 1 FROM n_auth_sessions s JOIN n_users u ON u.user_id=s.user_id
+             WHERE s.user_id=:owner AND s.session_id=:sid AND s.access_jti=:jti
+               AND s.revoked_at IS NULL AND s.access_token_expires_at > CURRENT_TIMESTAMP
+               AND (u.is_active=0 OR u.status <> 'active')`,
+            { owner: payload.userId, sid: payload.sessionId!, jti: payload.jti! });
+          if (found.rows?.length) throw new ForbiddenSearchAccount();
+        }
+        throw error;
+      }
     }
   } catch (error) {
+    if (b23 && error instanceof Error && 'statusCode' in error && error.statusCode === 401) throw error;
+    if (b23) v2ServiceUnavailable();
     if (error instanceof ForbiddenSearchAccount) {
       const message = '账号不可用';
       throw createError({ statusCode: 403, message, data: { code: 40301, message, data: null, meta: null } });
@@ -261,6 +273,7 @@ export default defineEventHandler(async event => {
     if (connection) {
       try { await connection.close(); }
       catch {
+        if (b23) v2ServiceUnavailable();
         if (summary && !inactive) v2ServiceUnavailable();
         if (searchRequest) throw searchUnavailable();
         if (strictDiscoveryAuth && verifiedPayload) discoveryAuthUnavailable();
@@ -268,5 +281,16 @@ export default defineEventHandler(async event => {
       }
     }
   }
-  context.auth = payload;
+  if (b23 && !verifiedPayload) throw authError(policy, 'Token无效或已过期');
+  context.auth = verifiedPayload ?? payload;
+}
+
+export default defineEventHandler(async event => {
+  const template = b23AiRequestTemplate(event.method, getRequestURL(event).pathname);
+  try {
+    await authenticate(event, template !== null);
+  } catch (error) {
+    if (template) return sendB23Error(event, template, error);
+    throw error;
+  }
 });

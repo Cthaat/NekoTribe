@@ -7,6 +7,7 @@ import tailwindcss from '@tailwindcss/vite';
 import publicTermsCatalog from './specifications/requirements/ai-public-terms-catalog.json';
 import { b31NitroHandlers } from './server/utils/b31-draft';
 import { b32OgNitroHandlers } from './server/utils/b32-draft';
+import { translationDraftEnabled, translationDraftPath } from './server/utils/translation-draft';
 import { parseTermsCatalog } from './server/services/ai/public-terms-source';
 
 const bookmarkCollectionsDraft = process.env.NEKO_NUXT_BOOKMARK_COLLECTIONS_DRAFT === '1';
@@ -275,6 +276,10 @@ export default defineNuxtConfig({
             { route: '/api/v2/calls/history', method: 'get' as const,
               handler: fileURLToPath(new URL('./server/handlers/call-history/history.get.ts', import.meta.url)) }
           ]
+        : []),
+      ...(translationDraftEnabled()
+        ? [{ route: translationDraftPath, method: 'post' as const,
+            handler: fileURLToPath(new URL('./server/handlers/ai-translation/translate.post.ts', import.meta.url)) }]
         : [])
     ])),
     ...((plugins => (plugins.length ? { plugins } : {}))([
