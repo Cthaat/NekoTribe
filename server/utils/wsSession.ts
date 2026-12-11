@@ -48,6 +48,7 @@ export interface WSSession {
   chatAccess?: {
     authorize: (channel: number) => Promise<boolean>;
     leave: (channel: number) => void;
+    projectChannel?: (channel: number, message: number | null, deleted: boolean) => Promise<boolean | Record<string, unknown>>;
     authorizeDirect?: (conversation: number, message: number, deleted: boolean) => Promise<boolean>;
     authorizeDirectTyping?: (conversation: number, actor: number) => Promise<boolean>;
     authorizeDirectRead?: (conversation: number, reader: number, message: number) => Promise<boolean>;
@@ -350,12 +351,12 @@ async function authorizeNotification(session: WSSession): Promise<boolean> {
   return authorizeWithTimeout(session.authorize);
 }
 
-async function authorizeWithTimeout(authorize: () => Promise<boolean>): Promise<boolean> {
+async function authorizeWithTimeout<T>(authorize: () => Promise<T>): Promise<T | false> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       authorize(),
-      new Promise<boolean>(resolve => {
+      new Promise<false>(resolve => {
         timer = setTimeout(() => resolve(false), 1_500);
       })
     ]);
@@ -410,7 +411,7 @@ function validWire(raw: string): boolean {
   return raw.length <= MAX_WS_FRAME_BYTES && new TextEncoder().encode(raw).byteLength <= MAX_WS_FRAME_BYTES;
 }
 
-type ChatDelivery = {channel: number; typingUser?: number} |
+type ChatDelivery = {channel: number; typingUser?: number; channelMessage?: number; channelDeleted?: boolean; channelRefresh?: true} |
   {conversation: number; message: number; deleted: boolean} |
   {typingConversation: number; typingUser: number} |
   {readConversation: number; reader: number; message: number} |
@@ -418,7 +419,8 @@ type ChatDelivery = {channel: number; typingUser?: number} |
 
 function chatDelivery(raw: string): ChatDelivery | null | undefined {
   let frame: { type?: string; room?: string; timestamp?: number; data?: {
-    channel_id?: number; conversation_id?: number; message_id?: number; server_id?: string; direct_message?: {conversation_id?: number; message_id?: number};
+    channel_id?: number; conversation_id?: number; message_id?: number; server_id?: string;
+    message?: {channel_id?: number; message_id?: number}; direct_message?: {conversation_id?: number; message_id?: number};
   } };
   try { frame = JSON.parse(raw); } catch { return undefined; }
   if (typeof frame?.type === 'string' && isCallServerEvent(frame.type)) {
@@ -450,12 +452,20 @@ function chatDelivery(raw: string): ChatDelivery | null | undefined {
         serverId !== undefined && (typeof serverId !== 'string' || serverId.length === 0))) return null;
     return {conversation, message, deleted};
   }
+  if (frame?.type === 'room_message') return null;
   if (!frame || !['chat_message', 'chat_message_updated', 'chat_message_deleted', 'chat_reaction_updated',
-    'chat_channel_updated', 'room_message'].includes(frame.type ?? '')) return undefined;
+    'chat_channel_updated'].includes(frame.type ?? '')) return undefined;
   const channel = frame.data?.channel_id;
   if (typeof channel !== 'number' || !Number.isSafeInteger(channel) || channel <= 0 ||
       (frame.room != null && frame.room !== `chat:channel:${channel}`)) return null;
-  return {channel};
+  if (frame.type === 'chat_channel_updated') {
+    return typeof frame.timestamp === 'number' && Number.isSafeInteger(frame.timestamp) && frame.timestamp >= 0
+      ? { channel, channelRefresh: true } : null;
+  }
+  const message = frame.data?.message_id ?? frame.data?.message?.message_id;
+  if (typeof message !== 'number' || !Number.isSafeInteger(message) || message <= 0 ||
+      (frame.data?.message && frame.data.message.channel_id !== channel)) return null;
+  return { channel, channelMessage: message, channelDeleted: frame.type === 'chat_message_deleted' };
 }
 
 function echoKey(raw: string): string | null {
@@ -495,6 +505,7 @@ function enqueueWs(session: WSSession, raw: string, local: boolean): Promise<voi
     if (!await authorizeNotification(session)) { closeWsSession(session); return; }
     if (!active()) return;
     const chat = chatDelivery(raw);
+    let outgoing = raw;
     if (chat === null) return;
     if (chat && 'call' in chat) {
       const authorize = session.chatAccess?.authorizeCall;
@@ -521,14 +532,30 @@ function enqueueWs(session: WSSession, raw: string, local: boolean): Promise<voi
         access.leave(channel);
         return;
       }
+      const project = access.projectChannel;
+      if (chat.channelRefresh && !project) return;
+      if (project && chat.typingUser === undefined) {
+        const projection = await authorizeWithTimeout(() => project(channel, chat.channelMessage ?? null, !!chat.channelDeleted));
+        if (!projection || !active() || !session.joinedRooms.has(room)) return;
+        if (chat.channelRefresh) {
+          const { timestamp } = JSON.parse(raw);
+          outgoing = JSON.stringify({ type: 'chat_channel_updated', timestamp, room, data: { channel_id: channel } });
+        } else if (projection !== true) {
+          const { type, timestamp, data } = JSON.parse(raw);
+          outgoing = JSON.stringify({ type, timestamp, room, data: {
+            ...projection, channel_id: channel,
+            ...(typeof data.server_id === 'string' ? { server_id: data.server_id } : {})
+          } });
+        }
+      }
     }
     try {
       const socket = session.peer.websocket;
       if ((typeof socket?.readyState === 'number' && socket.readyState !== 1) ||
-          (typeof socket?.bufferedAmount === 'number' && socket.bufferedAmount + new TextEncoder().encode(raw).byteLength > MAX_WS_BUFFERED_BYTES)) {
+          (typeof socket?.bufferedAmount === 'number' && socket.bufferedAmount + new TextEncoder().encode(outgoing).byteLength > MAX_WS_BUFFERED_BYTES)) {
         closeWsSession(session, true); return;
       }
-      session.peer.send(raw);
+      session.peer.send(outgoing);
     } catch { closeWsSession(session); }
   }).finally(() => { session.pendingNotifications--; });
   session.notificationTail = delivery;

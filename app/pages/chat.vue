@@ -16,6 +16,7 @@ import {
   ArrowLeft,
   AlertTriangle,
   Hash,
+  History,
   Inbox,
   Link,
   Loader2,
@@ -35,6 +36,15 @@ import ChatSearchFilters from '@/components/ChatSearchFilters.vue';
 import { useCommandChatSearch } from '@/composables/useCommandChatSearch';
 import { authQueueFor } from '@/services/auth-request-queue';
 import GroupManageModal from '@/components/GroupManageModal.vue';
+import ChatGlobalSearchDialog from '@/components/b22/ChatGlobalSearchDialog.vue';
+import ChatThreadDialog from '@/components/b22/ChatThreadDialog.vue';
+import CallHistoryDialog from '@/components/b22/CallHistoryDialog.vue';
+import {
+  isB22ChatDiscoveryEnabled,
+  type B22ChatGlobalSearchHit
+} from '@/utils/b22-chat-discovery';
+import AiChannelDigestDialog from '@/components/b23/AiChannelDigestDialog.vue';
+import { isB23AiReadingEnabled } from '@/utils/b23-ai-reading';
 import {
   Avatar,
   AvatarFallback,
@@ -111,6 +121,8 @@ import { useRealtimeSocket } from '@/composables/useRealtimeSocket';
 import { useChatTyping } from '@/composables/useChatTyping';
 import { useDirectMessageViewport } from '@/composables/useDirectMessageViewport';
 import { useWebRtcCalls } from '@/composables/useWebRtcCalls';
+import { useB13MediaUpload } from '@/composables/useB13MediaUpload';
+import B13UploadProgressCard from '@/components/b13/B13UploadProgressCard.vue';
 import type { RealtimeMessage } from '@/composables/useRealtimeSocket';
 import type { Group } from '@/types/groups';
 import type {
@@ -153,6 +165,13 @@ interface ChatWsEvent {
 }
 
 const preferenceStore = usePreferenceStore();
+const b13Upload = useB13MediaUpload();
+
+function abortActiveChatUpload(): void {
+  channelAttachmentUpload?.abort();
+  directAttachmentUpload?.abort();
+  b13Upload.resetProgress();
+}
 const realtime = useRealtimeSocket();
 const calls = useWebRtcCalls();
 const app = useNuxtApp();
@@ -1390,6 +1409,86 @@ async function loadMoreGroups(): Promise<void> {
   }
 }
 
+const b22DiscoveryEnabled = computed(() =>
+  isB22ChatDiscoveryEnabled(useRuntimeConfig().public)
+);
+const b22GlobalSearchOpen = ref(false);
+const b22CallHistoryOpen = ref(false);
+const b22ThreadRootMessageId = ref<number | null>(null);
+
+const b23AiReadingEnabled = computed(() =>
+  isB23AiReadingEnabled(useRuntimeConfig().public)
+);
+const b23ChannelDigestOpen = ref(false);
+
+watch(
+  () => activeChannel.value?.id,
+  () => {
+    b22ThreadRootMessageId.value = null;
+    b23ChannelDigestOpen.value = false;
+  }
+);
+
+function handleOpenMessageThread(message: ChatMessageType): void {
+  if (!b22DiscoveryEnabled.value || !activeChannel.value) return;
+  b22ThreadRootMessageId.value = message.id;
+}
+
+function handleThreadReplied(created: V2ChatMessage): void {
+  if (
+    !activeChannel.value ||
+    created.channel_id !== activeChannel.value.id ||
+    channelSearch.value !== null
+  ) {
+    return;
+  }
+  upsertMessage(mapV2ChatMessage(created, membersById.value));
+}
+
+async function handleSelectGlobalSearchHit(
+  hit: B22ChatGlobalSearchHit
+): Promise<void> {
+  if (hit.kind === 'channel' && hit.channel_id !== null) {
+    const targetChannel = chatChannels.value.find(
+      item => item.id === hit.channel_id
+    );
+    if (!targetChannel) {
+      toast.info(t('b22.search.jumpNotice'));
+      return;
+    }
+    b22GlobalSearchOpen.value = false;
+    navTab.value = 'groups';
+    await handleSelectChannel(targetChannel);
+    return;
+  }
+  if (hit.kind === 'direct' && hit.conversation_id !== null) {
+    const conversation = directConversations.value.find(
+      item => item.conversation_id === hit.conversation_id
+    );
+    if (!conversation) {
+      toast.info(t('b22.search.jumpNotice'));
+      return;
+    }
+    b22GlobalSearchOpen.value = false;
+    navTab.value = 'direct';
+    await openDirectConversation(conversation);
+  }
+}
+
+async function handleSelectCallConversation(
+  conversationId: number
+): Promise<void> {
+  const conversation = directConversations.value.find(
+    item => item.conversation_id === conversationId
+  );
+  if (!conversation) {
+    toast.info(t('b22.search.jumpNotice'));
+    return;
+  }
+  b22CallHistoryOpen.value = false;
+  navTab.value = 'direct';
+  await openDirectConversation(conversation);
+}
 async function handleSelectChannel(
   channel: Channel
 ): Promise<void> {
@@ -1430,7 +1529,14 @@ async function uploadAttachments(
       form.append('file', file);
       form.append('alt_text', file.name);
       form.append('access_scope', 'chat');
-      const media = await app.runWithContext(() => v2UploadMedia(form, signal));
+      const media = b13Upload.isEnabled.value
+        ? await app.runWithContext(() => b13Upload.uploadMediaFile({
+            file,
+            accessScope: 'chat',
+            altText: file.name,
+            signal
+          }))
+        : await app.runWithContext(() => v2UploadMedia(form, signal));
       if (!current()) return null;
       if (!media || media.thumbnail_url !== null || !isPrivateMediaContent(media.media_id, media.public_url)) {
         throw new Error('INVALID_CHAT_ATTACHMENT_RECEIPT');
@@ -1498,6 +1604,7 @@ async function handleSendMessage(
   } finally {
     if (channelAttachmentUpload === upload) channelAttachmentUpload = null;
     if (channelComposerRevision.value === revision) isSending.value = false;
+    if (b13Upload.activeProgress.value?.stage === 'completed') b13Upload.resetProgress();
   }
 }
 
@@ -2081,6 +2188,7 @@ async function handleSendDirectMessage(
   } finally {
     if (directAttachmentUpload === upload) directAttachmentUpload = null;
     if (current()) isSendingDirectMessage.value = false;
+    if (b13Upload.activeProgress.value?.stage === 'completed') b13Upload.resetProgress();
   }
 }
 
@@ -2328,23 +2436,47 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
       :class="isMobileNavigationOpen ? 'flex' : 'hidden md:flex'"
     >
       <div class="flex h-full min-h-0 flex-col">
-        <div class="m-2.5 grid shrink-0 grid-cols-2 rounded-full bg-secondary p-1">
-          <button
-            type="button"
-            class="flex h-8 items-center justify-center rounded-full text-[13px] transition-all duration-200"
-            :class="navTab === 'direct' ? 'bg-card font-semibold text-foreground shadow-xs dark:shadow-none' : 'font-medium text-muted-foreground hover:text-foreground'"
-            @click="navTab = 'direct'"
-          >
-            {{ t('chat.directConversations.title') }}
-          </button>
-          <button
-            type="button"
-            class="flex h-8 items-center justify-center rounded-full text-[13px] transition-all duration-200"
-            :class="navTab === 'groups' ? 'bg-card font-semibold text-foreground shadow-xs dark:shadow-none' : 'font-medium text-muted-foreground hover:text-foreground'"
-            @click="navTab = 'groups'"
-          >
-            {{ t('nav.main.groups') }}
-          </button>
+        <div class="m-2.5 flex shrink-0 items-center gap-1.5">
+          <div class="grid min-w-0 flex-1 grid-cols-2 rounded-full bg-secondary p-1">
+            <button
+              type="button"
+              class="flex h-8 items-center justify-center rounded-full text-[13px] transition-all duration-200"
+              :class="navTab === 'direct' ? 'bg-card font-semibold text-foreground shadow-xs dark:shadow-none' : 'font-medium text-muted-foreground hover:text-foreground'"
+              @click="navTab = 'direct'"
+            >
+              {{ t('chat.directConversations.title') }}
+            </button>
+            <button
+              type="button"
+              class="flex h-8 items-center justify-center rounded-full text-[13px] transition-all duration-200"
+              :class="navTab === 'groups' ? 'bg-card font-semibold text-foreground shadow-xs dark:shadow-none' : 'font-medium text-muted-foreground hover:text-foreground'"
+              @click="navTab = 'groups'"
+            >
+              {{ t('nav.main.groups') }}
+            </button>
+          </div>
+          <template v-if="b22DiscoveryEnabled">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              class="h-9 w-9 shrink-0 rounded-full"
+              :aria-label="t('b22.search.openAction')"
+              @click="b22GlobalSearchOpen = true"
+            >
+              <Search class="h-4 w-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              class="h-9 w-9 shrink-0 rounded-full"
+              :aria-label="t('b22.callHistory.openAction')"
+              @click="b22CallHistoryOpen = true"
+            >
+              <History class="h-4 w-4" />
+            </Button>
+          </template>
         </div>
         <p v-if="directLinkStatus === 'loading'" class="px-3 py-2 text-xs text-muted-foreground" role="status">
           {{ t('common.loading') }}
@@ -2888,6 +3020,32 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
       @deleted="handleGroupDeleted"
     />
 
+    <template v-if="b22DiscoveryEnabled">
+      <ChatGlobalSearchDialog
+        v-model:open="b22GlobalSearchOpen"
+        @select-hit="handleSelectGlobalSearchHit"
+      />
+      <CallHistoryDialog
+        v-model:open="b22CallHistoryOpen"
+        @select-conversation="handleSelectCallConversation"
+      />
+      <ChatThreadDialog
+        :open="b22ThreadRootMessageId !== null"
+        :channel-id="activeChannel?.id ?? null"
+        :root-message-id="b22ThreadRootMessageId"
+        :can-send="canSendActiveChannel"
+        @update:open="(open) => { if (!open) b22ThreadRootMessageId = null }"
+        @replied="handleThreadReplied"
+      />
+    </template>
+
+    <AiChannelDigestDialog
+      v-if="b23AiReadingEnabled"
+      v-model:open="b23ChannelDigestOpen"
+      :channel-id="activeChannel?.id ?? null"
+      :channel-name="activeChannel?.name"
+    />
+
     <div
       data-chat-content-panel="true"
       class="h-full min-h-0 flex-1 min-w-0 overflow-hidden bg-card md:rounded-[20px]"
@@ -3113,11 +3271,17 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
           :loading-older-direct-messages="loadingOlderDirectMessages"
           :channels="chatChannels"
           :show-mobile-navigation-toggle="true"
+          :b22-discovery-enabled="b22DiscoveryEnabled"
+          :b23-ai-reading-enabled="b23AiReadingEnabled"
           :composer-revision="channelComposerRevision"
           :send-message="handleSendMessage"
           @load-more="handleLoadMore"
           @retry-history="retryChannelHistory"
           @react="handleReact"
+          @open-thread="handleOpenMessageThread"
+          @open-global-search="b22GlobalSearchOpen = true"
+          @open-call-history="b22CallHistoryOpen = true"
+          @open-channel-digest="b23ChannelDigestOpen = true"
           @edit="handleEditMessage"
           @delete="handleDeleteMessage"
           @pin="handlePinMessage"
@@ -3147,6 +3311,18 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
             ? 'chat.feedback.loadChannelsFailed' : 'chat.empty.noChannels') }}
         </div>
       </template>
+      <div
+        v-if="b13Upload.isEnabled.value && b13Upload.activeProgress.value && (isSending || isSendingDirectMessage || b13Upload.activeProgress.value.stage === 'failed')"
+        class="pointer-events-none fixed bottom-20 right-4 z-40 w-[min(22rem,calc(100vw-2rem))]"
+      >
+        <B13UploadProgressCard
+          class="pointer-events-auto"
+          :progress="b13Upload.activeProgress.value"
+          :can-cancel="true"
+          @cancel="abortActiveChatUpload"
+          @retry="b13Upload.resetProgress"
+        />
+      </div>
     </div>
   </div>
 </template>

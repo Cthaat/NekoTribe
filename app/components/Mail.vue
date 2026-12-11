@@ -32,6 +32,7 @@ import {
   TooltipProvider,
   TooltipTrigger
 } from '@/components/ui/tooltip';
+import UnreadSummaryBadges from '@/components/UnreadSummaryBadges.vue';
 import MailDisplay from '@/components/MailDisplay.vue';
 import MailList from '@/components/MailList.vue';
 import AppEmptyState from '@/components/app/AppEmptyState.vue';
@@ -103,6 +104,7 @@ const props = withDefaults(defineProps<MailProps>(), {
 });
 
 const { t } = useAppLocale();
+const unreadSummaryEnabled = String(useRuntimeConfig().public.unreadSummaryEnabled) === 'true';
 const selectedMail = ref<string | undefined>(
   props.mails[0]?.id ? String(props.mails[0]?.id) : undefined
 );
@@ -365,7 +367,7 @@ watch(
               }}
             </h1>
             <span
-              v-if="unreadMailList.length > 0 && !isCurrentTrashView"
+              v-if="!unreadSummaryEnabled && unreadMailList.length > 0 && !isCurrentTrashView"
               class="inline-flex h-5 items-center rounded-full bg-primary/12 px-2 text-xs font-bold tabular-nums text-primary"
             >
               {{ unreadMailList.length }}
@@ -512,6 +514,8 @@ watch(
           </div>
         </div>
       </header>
+
+      <UnreadSummaryBadges v-if="unreadSummaryEnabled && !isCurrentTrashView" />
 
       <!-- Stream Content -->
       <MotionSkeletonSwap>

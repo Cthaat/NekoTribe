@@ -6,6 +6,7 @@ export type KnowledgeScope = 'public' | 'personal' | 'group';
 export interface KnowledgeFilter {
   kind: KnowledgeScope;
   groupId: number | null;
+  categories?: ReadonlySet<string>;
 }
 
 export const publicKnowledge: KnowledgeFilter = { kind: 'public', groupId: null };

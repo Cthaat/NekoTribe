@@ -5,6 +5,7 @@ import {
   logWarn,
   serializeLogError
 } from '~/server/utils/logging';
+import { b23RequestTemplate } from '~/server/utils/translation-draft';
 
 function shouldLogError(
   path: string,
@@ -41,7 +42,8 @@ export default defineNitroPlugin(nitroApp => {
     const context = getRequestLogContext(event);
     const serialized = serializeLogError(error);
     const statusCode = serialized.statusCode ?? 500;
-    const path = context?.path ?? event?.path.split('?', 1)[0] ?? 'unknown';
+    const requestPath = context?.path ?? event?.path.split('?', 1)[0] ?? 'unknown';
+    const path = b23RequestTemplate(context?.method ?? event?.node.req.method ?? '', requestPath) ?? requestPath;
     const payload = {
       request_id: context?.requestId ?? 'unknown',
       method:
