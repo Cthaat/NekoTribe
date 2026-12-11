@@ -212,6 +212,9 @@ func (s OracleSessions) ListChatMessages(ctx context.Context, viewer, channel in
 	if err := tx.Commit(); err != nil {
 		return nil, 0, errSessionStore
 	}
+	if len(items) > 0 && !search.active() && page.Page == 1 {
+		unreadCommitted(ctx, viewer)
+	}
 	return items, total, nil
 }
 
@@ -220,6 +223,10 @@ func collectChatRows[T any](ctx context.Context, tx *sql.Tx, query string, args 
 	if err != nil {
 		return nil, err
 	}
+	return scanChatRows(rows, scan)
+}
+
+func scanChatRows[T any](rows *sql.Rows, scan func(*sql.Rows) (T, error)) ([]T, error) {
 	defer rows.Close()
 	items := make([]T, 0)
 	for rows.Next() {
@@ -243,9 +250,13 @@ func loadChatMessageDetails(ctx context.Context, tx *sql.Tx, viewer int64, items
 		messages[items[i].ID] = &items[i]
 	}
 	in := strings.Join(placeholders, ",")
-	_, err := collectChatRows(ctx, tx, fmt.Sprintf(chatMessageMediaSQL, in), binds, func(rows *sql.Rows) (struct{}, error) {
+	rows, err := queryMediaProjection(ctx, tx, fmt.Sprintf(chatMessageMediaSQL, in), binds...)
+	if err != nil {
+		return err
+	}
+	_, err = scanChatRows(rows, func(rows *sql.Rows) (struct{}, error) {
 		var id int64
-		asset, err := scanPostMedia(rows, &id)
+		asset, err := scanPreviewMedia(ctx, rows, &id)
 		if err != nil {
 			return struct{}{}, err
 		}

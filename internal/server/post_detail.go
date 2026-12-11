@@ -10,7 +10,16 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
 
+type mediaVariants struct {
+	Thumb    string `json:"thumb"`
+	Medium   string `json:"medium"`
+	Original string `json:"original"`
+}
 type PostMedia struct {
+	BlurHash     string         `json:"blurhash,omitempty"`
+	Variants     *mediaVariants `json:"variants,omitempty"`
+	mediumKey    string
+	originalKey  string
 	MediaID      int64    `json:"media_id"`
 	MediaType    string   `json:"media_type"`
 	FileName     string   `json:"file_name"`
@@ -196,6 +205,8 @@ func hydratePost(ctx context.Context, store postDetailStore, viewer *int64, post
 }
 
 func normalizePostMedia(storage StorageURLPolicy, media *PostMedia) error {
+	hash := media.BlurHash
+	media.BlurHash, media.Variants = "", nil
 	if media.MediaID > 0 && media.PublicURL == privateMediaContentPath(media.MediaID) {
 		media.ThumbnailURL = nil
 		return nil
@@ -209,10 +220,27 @@ func normalizePostMedia(storage StorageURLPolicy, media *PostMedia) error {
 		media.ThumbnailURL = nil
 		return nil
 	}
+	if hash != "" || media.mediumKey != "" {
+		thumb, err := mediaManagedKey(storage, *media.ThumbnailURL)
+		original, origErr := mediaManagedKey(storage, public)
+		if err != nil || origErr != nil || original != media.originalKey || media.Status != "ready" ||
+			!validPreviewSet(media.originalKey, thumb, media.mediumKey, hash) {
+			media.ThumbnailURL = nil
+			return nil
+		}
+	}
 	thumbnail, err := normalizeAvatarURL(storage, *media.ThumbnailURL)
 	if err != nil {
 		return err
 	}
 	media.ThumbnailURL = &thumbnail
+	if hash != "" {
+		medium, e := normalizeAvatarURL(storage, "/storage/"+media.mediumKey)
+		if e != nil {
+			return e
+		}
+		media.BlurHash = hash
+		media.Variants = &mediaVariants{thumbnail, medium, public}
+	}
 	return nil
 }

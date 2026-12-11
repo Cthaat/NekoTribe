@@ -86,7 +86,7 @@ func parseReportInput(body map[string]any) (reportInput, string) {
 }
 
 func (s OracleSessions) CreateReport(ctx context.Context, viewer int64, input reportInput, storage StorageURLPolicy) (moderationReport, error) {
-	return statementTransaction(ctx, s.DB, func(tx *sql.Tx) (moderationReport, error) {
+	result, err := statementTransaction(ctx, s.DB, func(tx *sql.Tx) (moderationReport, error) {
 		spec := moderationReportsContract
 		kind, target, actor := sql.Named("target_type", input.TargetType), sql.Named("target_id", input.TargetID), sql.Named("viewer_id", viewer)
 		var visible int64
@@ -131,6 +131,10 @@ func (s OracleSessions) CreateReport(ctx context.Context, viewer int64, input re
 		}
 		return row.hydrate(ctx, tx, viewer, storage)
 	})
+	if err == nil {
+		s.unreadModerationCommitted(ctx)
+	}
+	return result, err
 }
 
 func handleCreateReport(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repo SessionRepository, storage StorageURLPolicy) {

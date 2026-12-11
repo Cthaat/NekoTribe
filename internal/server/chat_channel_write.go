@@ -78,6 +78,13 @@ func (s OracleSessions) WriteChatChannel(ctx context.Context, user, id int64, ch
 			return channel, err
 		}
 	}
+	privacyChanged := false
+	if _, enabled := ctx.Value(unreadPublisherKey{}).(unreadChanges); enabled && !change.create && change.private != nil {
+		var old int64
+		if err := tx.QueryRowContext(ctx, `SELECT is_private FROM n_chat_channels WHERE channel_id=:channel_id`, channelBind).Scan(&old); err == nil {
+			privacyChanged = (old != 0) != *change.private
+		}
+	}
 	var query string
 	var binds []any
 	switch {
@@ -131,6 +138,11 @@ func (s OracleSessions) WriteChatChannel(ctx context.Context, user, id int64, ch
 	}
 	if tx.Commit() != nil {
 		return chatChannel{}, errSessionStore
+	}
+	if change.remove {
+		s.unreadChannelChanged(ctx, id)
+	} else if privacyChanged {
+		s.unreadAudience(ctx, unreadGroupMembers, groupBind)
 	}
 	return channel, nil
 }
