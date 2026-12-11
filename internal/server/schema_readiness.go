@@ -275,6 +275,12 @@ func sameSchemaStrings(a, b []string) bool {
 	return true
 }
 func checkSchemaTable(ctx context.Context, q schemaQueryer, step schemaStep) error {
+	return checkSchemaTableColumns(ctx, q, step, nil)
+}
+
+// An insert-sensitive feature can validate additional deployed columns without
+// repeating the dictionary queries or imposing its rules on unrelated tables.
+func checkSchemaTableColumns(ctx context.Context, q schemaQueryer, step schemaStep, extraOK func(schemaRow) bool) error {
 	table, err := schemaRows(ctx, q, `SELECT table_name AS NAME FROM user_tables WHERE table_name = :name`, sql.Named("name", step.Table))
 	if err != nil || len(table) == 0 {
 		return errSessionStore
@@ -304,6 +310,17 @@ FROM XMLTABLE('/ROWSET/ROW' PASSING DBMS_XMLGEN.GETXMLTYPE(
 		}
 		if !found {
 			return errSessionStore
+		}
+	}
+	if extraOK != nil {
+		known := map[string]bool{}
+		for _, col := range expected {
+			known[col.Name] = true
+		}
+		for _, row := range rows {
+			if !known[schemaText(row["COLUMN_NAME"])] && !extraOK(row) {
+				return errSessionStore
+			}
 		}
 	}
 	constraints, err := schemaRows(ctx, q, `SELECT c.constraint_name, c.constraint_type, c.search_condition_vc, c.delete_rule, c.status, c.validated, r.table_name AS referenced_table, c.r_owner AS referenced_owner FROM user_constraints c LEFT JOIN user_constraints r ON r.constraint_name = c.r_constraint_name AND c.r_owner = USER WHERE c.table_name = :table_name`, sql.Named("table_name", step.Table))
