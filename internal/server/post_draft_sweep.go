@@ -33,6 +33,7 @@ func (s OracleSessions) RunPostDraftSweep(ctx context.Context, config RefreshCon
 }
 
 func (s OracleSessions) sweepPostDrafts(ctx context.Context, config RefreshConfig) error {
+	ctx = withUnreadPublisher(ctx, config)
 	results, err := s.publishPostDraftBatch(ctx, config.Storage)
 	for _, published := range results {
 		s.notifyDraftPublication(ctx, config, published)
