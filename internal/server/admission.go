@@ -50,6 +50,7 @@ func (s *RedisOTPSendLimiter) admit(ctx context.Context, key string, tier admiss
 }
 
 var generationRoute = regexp.MustCompile(`^ai/conversations/[^/]+/(generate|knowledge-generate|group-generate|moderation-generate)$`)
+var aiAdmissionTier = admissionTier{"ai", 10, 60}
 
 func classifyAdmission(method, path string) admissionTier {
 	sessions := path == "auth/sessions" || strings.HasPrefix(path, "auth/sessions/")
@@ -61,7 +62,7 @@ func classifyAdmission(method, path string) admissionTier {
 		method == "DELETE" && path == "users/me/two-factor":
 		return admissionTier{"auth", 10, 60}
 	case method == "POST" && (generationRoute.MatchString(path) || path == "ai/media/describe" || path == "users/me/ai-provider/test"):
-		return admissionTier{"ai", 10, 60}
+		return aiAdmissionTier
 	case method == "GET" && path == "users/me/export", method == "POST" && (path == "media" || path == "media/private"), method == "PUT" && path == "users/me/avatar":
 		return admissionTier{"transfer", 10, 60}
 	case method == "GET" || method == "HEAD":
@@ -80,14 +81,31 @@ func canonicalClientIP(raw string) string {
 }
 
 func rejectAtAdmission(w http.ResponseWriter, r *http.Request, config RefreshConfig, path string) bool {
-	if config.Admission == nil {
-		return false
-	}
 	tier := classifyAdmission(r.Method, strings.TrimRight(path, "/"))
-	key := "neko:v2:admission:1:" + tier.name + ":" + canonicalClientIP(requestIP(r, config.TrustProxy))
-	result, err := config.Admission.admit(r.Context(), key, tier)
+	if config.LocalStorage.mediaDraft && r.Method == "POST" && path == "media/uploads/init" {
+		tier = classifyAdmission("POST", "media")
+	}
+	if _, ok := completeUploadID("/api/v2/" + path); ok && config.LocalStorage.mediaDraft && r.Method == "POST" {
+		tier = classifyAdmission("POST", "media")
+	}
+	return applyAdmission(w, r, config, tier, "")
+}
+
+func applyAdmission(w http.ResponseWriter, r *http.Request, config RefreshConfig, tier admissionTier, failClosedPath string) bool {
+	return applyAdmissionToPath(w, r, config, tier, failClosedPath, failClosedPath != "")
+}
+
+func applyAdmissionToPath(w http.ResponseWriter, r *http.Request, config RefreshConfig, tier admissionTier, path string, failClosed bool) bool {
+	result, err := admissionResult{}, errAdmissionUnavailable
+	if config.Admission != nil {
+		key := "neko:v2:admission:1:" + tier.name + ":" + canonicalClientIP(requestIP(r, config.TrustProxy))
+		result, err = config.Admission.admit(r.Context(), key, tier)
+	}
 	if err != nil {
-		return false
+		if failClosed {
+			respondV2HTTPErrorPath(w, r, path, 503, 50301, "服务暂不可用，请稍后重试。")
+		}
+		return failClosed
 	}
 	delay := strconv.FormatInt(max(1, (result.ttlMS+999)/1000), 10)
 	w.Header().Set("RateLimit-Limit", strconv.FormatInt(tier.limit, 10))
@@ -97,14 +115,26 @@ func rejectAtAdmission(w http.ResponseWriter, r *http.Request, config RefreshCon
 		return false
 	}
 	w.Header().Set("Retry-After", delay)
+	if path == "" {
+		path = r.URL.EscapedPath()
+	}
+	respondV2HTTPErrorPath(w, r, path, 429, 42901, "请求过于频繁，请稍后重试")
+	return true
+}
+
+var errAdmissionUnavailable = errors.New("admission unavailable")
+
+func respondV2HTTPError(w http.ResponseWriter, r *http.Request, status, code int, message string) {
+	respondV2HTTPErrorPath(w, r, r.URL.EscapedPath(), status, code, message)
+}
+
+func respondV2HTTPErrorPath(w http.ResponseWriter, r *http.Request, path string, status, code int, message string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusTooManyRequests)
+	w.WriteHeader(status)
 	if r.Method != http.MethodHead {
-		const msg = "请求过于频繁，请稍后重试"
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"error": true, "url": r.URL.EscapedPath(), "statusCode": 429, "statusMessage": msg, "message": msg,
-			"data": map[string]interface{}{"code": 42901, "message": msg, "data": nil, "meta": nil},
+			"error": true, "url": path, "statusCode": status, "statusMessage": message, "message": message,
+			"data": map[string]interface{}{"code": code, "message": message, "data": nil, "meta": nil},
 		})
 	}
-	return true
 }

@@ -13,11 +13,12 @@ const activeSessionAccountSQL = `EXISTS (
 SELECT 1 FROM n_users u WHERE u.user_id = n_auth_sessions.user_id
 AND u.is_active = 1 AND u.status = 'active')`
 
-const TouchSQL = `UPDATE n_auth_sessions
-SET last_accessed_at = CURRENT_TIMESTAMP
-WHERE user_id = :user_id AND session_id = :session_id AND access_jti = :access_jti
+const currentAccessSessionSQL = `user_id = :user_id AND session_id = :session_id AND access_jti = :access_jti
 AND revoked_at IS NULL AND access_token_expires_at > CURRENT_TIMESTAMP
 AND ` + activeSessionAccountSQL
+const TouchSQL = `UPDATE n_auth_sessions
+SET last_accessed_at = CURRENT_TIMESTAMP
+WHERE ` + currentAccessSessionSQL
 const RevokeSQL = `UPDATE n_auth_sessions SET revoked_at = CURRENT_TIMESTAMP
 WHERE user_id = :user_id AND session_id = :session_id AND revoked_at IS NULL`
 const RevokeOthersSQL = `UPDATE n_auth_sessions SET revoked_at = CURRENT_TIMESTAMP

@@ -48,8 +48,9 @@ type ModelRouter struct {
 }
 
 type configuration struct {
-	revision   int64
-	selections map[string]Selection
+	revision          int64
+	bindingGeneration string
+	selections        map[string]Selection
 }
 
 type provider struct {
@@ -192,11 +193,37 @@ func object(data json.RawMessage, required []string, optional ...string) (map[st
 }
 
 func parseConfiguration(data []byte) (configuration, error) {
+	return parseModelConfiguration(data, roleNames, false)
+}
+
+// ParseTranslationBinding reads a deployment-approved, translation-only model configuration.
+func ParseTranslationBinding(data []byte) (Selection, string, error) {
+	config, err := parseModelConfiguration(data, []string{"translation"}, true)
+	if err != nil {
+		return Selection{}, "", err
+	}
+	return config.selections["translation"], config.bindingGeneration, nil
+}
+
+// ParseReadingSummaryModel reads the purpose-specific binding from an approved service entry.
+func ParseReadingSummaryModel(data []byte, purpose string) (Selection, error) {
+	if purpose != "post_summary" && purpose != "channel_digest" {
+		return Selection{}, ErrUnknownRole
+	}
+	config, err := parseModelConfiguration(data, []string{purpose}, false)
+	return config.selections[purpose], err
+}
+
+func parseModelConfiguration(data []byte, roles []string, translation bool) (configuration, error) {
 	invalid := func() (configuration, error) { return configuration{}, ErrInvalidConfiguration }
 	if len(data) > 65536 || !utf8.Valid(data) || !scalarJSONEscapes(data) {
 		return invalid()
 	}
-	fields, err := object(data, []string{"schemaVersion", "revision", "providers", "models", "bindings"})
+	var optional []string
+	if translation {
+		optional = []string{"bindingGeneration"}
+	}
+	fields, err := object(data, []string{"schemaVersion", "revision", "providers", "models", "bindings"}, optional...)
 	if err != nil {
 		return invalid()
 	}
@@ -252,12 +279,18 @@ func parseConfiguration(data []byte) (configuration, error) {
 		sort.Strings(m.Capabilities)
 		models[m.ID] = m
 	}
-	bindings, err := object(fields["bindings"], roleNames)
+	bindings, err := object(fields["bindings"], roles)
 	if err != nil {
 		return invalid()
 	}
-	c := configuration{revision: int64(revision), selections: make(map[string]Selection, len(roleNames))}
-	for _, role := range roleNames {
+	c := configuration{revision: int64(revision), selections: make(map[string]Selection, len(roles))}
+	if generation, ok := fields["bindingGeneration"]; ok {
+		var value string
+		if json.Unmarshal(generation, &value) == nil && identifier.MatchString(value) {
+			c.bindingGeneration = value
+		}
+	}
+	for _, role := range roles {
 		var profileID string
 		if json.Unmarshal(bindings[role], &profileID) != nil {
 			return invalid()

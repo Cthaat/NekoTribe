@@ -28,6 +28,20 @@ func NewHandler(codec *auth.TokenManager, repository SessionRepository, cors Cor
 
 func NewHandlerWithConfig(codec *auth.TokenManager, repository SessionRepository, cors CorsPolicy, refresh RefreshConfig) http.Handler {
 	t := newTelemetry(refresh.metricsToken)
+	if refresh.aiTranslation != nil {
+		t.translation = true
+	} else {
+		delete(t.metrics.ai, aiTranslationOperation)
+	}
+	if refresh.postSummaryEnabled {
+		t.postSummary = true
+		t.metrics.ai[postSummaryOperation] = &aiRunMetrics{}
+	}
+	t.channelDigest = refresh.channelDigestEnabled
+	t.knowledgeDocs = refresh.knowledgeDocsEnabled
+	if !refresh.channelDigestEnabled {
+		delete(t.metrics.ai, channelDigestOperation)
+	}
 	switch repo := repository.(type) {
 	case OracleSessions:
 		t.oracle = repo.DB
@@ -39,10 +53,33 @@ func NewHandlerWithConfig(codec *auth.TokenManager, repository SessionRepository
 
 func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors CorsPolicy, refresh RefreshConfig) http.Handler {
 	refresh = refresh.defaults()
+	if refresh.unreadSummary && refresh.unreadCacheEnabled {
+		refresh.unreadSamples = newUnreadSampleCache(repository, refresh.Admission)
+	}
 	if refresh.linkPreview == nil {
 		refresh.linkPreview = newLinkPreviewService(refresh.NotificationPublisher)
 	}
+	b31RT := newB31Runtime()
+	b31Social := newB31SocialState()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if refresh.b23Schema != nil {
+			r = r.WithContext(refresh.WithSchemaCatalog(r.Context()))
+		}
+		if refresh.bookmarkCatalog != nil {
+			r = r.WithContext(context.WithValue(r.Context(), bookmarkCatalogContext{}, refresh.bookmarkCatalog))
+		}
+		if refresh.LocalStorage.mediaDraft {
+			r = r.WithContext(context.WithValue(r.Context(), mediaDraftContext{}, refresh.LocalStorage))
+		}
+		if refresh.unreadSummary {
+			r = r.WithContext(withUnreadPublisher(r.Context(), refresh))
+		}
+		if refresh.postRevisions.enabled || refresh.postRevisions.catalog != nil {
+			r = r.WithContext(context.WithValue(r.Context(), postRevisionsContext{}, refresh.postRevisions))
+		}
+		if refresh.chatThread.effectiveJoinVerified {
+			r = r.WithContext(context.WithValue(r.Context(), chatThreadContextKey{}, refresh.chatThread))
+		}
 		privateMediaID, privateMedia := privateMediaContentSegment(r.URL.EscapedPath())
 		if privateMedia {
 			w.Header().Set("Cache-Control", "private, no-store")
@@ -57,11 +94,24 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 		if handleRetiredSentiment(w, r) {
 			return
 		}
+		if aiTranslationRoute(w, r, codec, repository, refresh) || postSummaryRoute(w, r, codec, repository, refresh) ||
+			channelDigestRoute(w, r, codec, repository, refresh) || knowledgeDocsRoute(w, r, codec, repository, refresh) {
+			return
+		}
+		if b32OgMetaRoute(w, r) {
+			return
+		}
 		if path, ok := strings.CutPrefix(r.URL.EscapedPath(), "/api/v2/"); ok {
 			w.Header().Set("Cache-Control", "private, no-store")
 			if rejectAtAdmission(w, r, refresh, path) {
 				return
 			}
+		}
+		if refresh.bookmarkCollections && bookmarkCollectionsRoute(w, r, codec, repository) {
+			return
+		}
+		if refresh.postRevisions.enabled && postRevisionsRoute(w, r, codec, repository, refresh) {
+			return
 		}
 		if privateMedia {
 			switch r.Method {
@@ -73,11 +123,15 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			}
 			return
 		}
+		if refresh.unreadSummary && r.Method == http.MethodGet && r.URL.EscapedPath() == "/api/v2/sync/unread-summary" {
+			getUnreadSummary(w, r, codec, repository, refresh)
+			return
+		}
 		if r.URL.EscapedPath() == "/api/v2" {
 			w.Header().Set("Cache-Control", "private, no-store")
 		}
 		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.HasPrefix(r.URL.Path, "/storage/") {
-			serveLocalStorage(w, r, refresh.LocalStorage)
+			serveLocalStorageWithRepo(w, r, refresh.LocalStorage, repository)
 			return
 		}
 		if retiredStorageRoute(w, r) {
@@ -87,10 +141,11 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			respond(w, 200, 200, "ok", map[string]string{"status": "ok", "service": "nekotribe-go"})
 			return
 		}
-		if userProviderRoute(w, r, codec, repository, refresh.userProvider) || aiMediaVisionRoute(w, r, codec, repository, refresh) || aiConversationRoute(w, r, codec, repository, refresh) {
+		if userProviderRoute(w, r, codec, repository, refresh.userProvider) || aiMediaVisionRoute(w, r, codec, repository, refresh) || aiConversationRoute(w, r, codec, repository, refresh) || b31PushPrefsRoute(w, r, codec, repository, b31RT) || b31Social.handleListsThreadsRoute(w, r, codec, repository) || b31Social.handleExportsRoute(w, r, codec, repository) {
 			return
 		}
-		if directConversationsRoute(w, r, codec, repository, refresh) ||
+		if globalSearchRoute(w, r, codec, repository, refresh) ||
+			directConversationsRoute(w, r, codec, repository, refresh) ||
 			webRTCIceRoute(w, r, codec, repository, refresh) ||
 			linkPreviewRoute(w, r, codec, repository, refresh.linkPreview) ||
 			passkeyRoute(w, r, codec, repository, refresh) ||
@@ -123,6 +178,9 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			chatMembersRoute(w, r, codec, repository, refresh.Storage) ||
 			chatChannelsRoute(w, r, codec, repository) ||
 			chatChannelStatusRoute(w, r, codec, repository) ||
+			callHistoryRoute(w, r, codec, repository, refresh) ||
+			chatGlobalSearchRoute(w, r, codec, repository, refresh) ||
+			chatThreadRoute(w, r, codec, repository, refresh) ||
 			chatMessageRoute(w, r, codec, repository, refresh) ||
 			chatMutationRoute(w, r, codec, repository, refresh) ||
 			chatChannelWriteRoute(w, r, codec, repository) {
@@ -146,6 +204,14 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 		}
 		if r.URL.EscapedPath() == "/api/v2/auth/registration" && r.Method == http.MethodPost {
 			register(w, r, repository, refresh)
+			return
+		}
+		if refresh.LocalStorage.mediaDraft && r.Method == http.MethodPost && r.URL.EscapedPath() == "/api/v2/media/uploads/init" {
+			initMultipart(w, r, codec, repository, refresh)
+			return
+		}
+		if id, ok := completeUploadID(r.URL.EscapedPath()); ok && refresh.LocalStorage.mediaDraft && r.Method == http.MethodPost {
+			completeMultipart(w, r, codec, repository, refresh, id)
 			return
 		}
 		if privateUpload := r.URL.EscapedPath() == "/api/v2/media/private"; privateUpload ||
@@ -478,6 +544,16 @@ func accessToken(r *http.Request) string {
 	return strings.TrimSpace(bearerPrefix.ReplaceAllString(r.Header.Get("Authorization"), ""))
 }
 func respond(w http.ResponseWriter, status, code int, message string, data interface{}) {
+	if status >= http.StatusBadRequest {
+		if transport, ok := w.(bookmarkJSONWriter); ok {
+			transport.writeError(status, code, message)
+			return
+		}
+		if v2, ok := w.(interface{ writeV2Error(int, int, string) }); ok {
+			v2.writeV2Error(status, code, message)
+			return
+		}
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(struct {
@@ -546,6 +622,9 @@ func preflight(w http.ResponseWriter, r *http.Request, p CorsPolicy) bool {
 	method, hasMethod := r.Header["Access-Control-Request-Method"]
 	if r.Method == http.MethodOptions && hasMethod && (len(method) == 0 || !contains(strings.Split(methods, ","), method[0])) {
 		valid = false
+	}
+	if r.Method == http.MethodOptions && len(method) == 1 && allowsKnowledgeDocumentPreflight(path, method[0]) {
+		headersAllowed += "," + strings.ToLower(knowledgeDocCapabilityHeader)
 	}
 	requested, hasHeaders := r.Header["Access-Control-Request-Headers"]
 	headers := []string{}

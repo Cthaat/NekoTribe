@@ -15,13 +15,15 @@ import (
 )
 
 type schemaColumn struct {
-	Name     string  `json:"name"`
-	Type     string  `json:"type"`
-	Nullable bool    `json:"nullable"`
-	Default  *string `json:"default"`
-	CharUsed string  `json:"charUsed"`
+	Name          string  `json:"name"`
+	Type          string  `json:"type"`
+	Nullable      bool    `json:"nullable"`
+	Default       *string `json:"default"`
+	CharUsed      string  `json:"charUsed"`
+	UseDataLength bool    `json:"-"`
 }
 type schemaConstraint struct {
+	Name              string   `json:"name"`
 	Type              string   `json:"type"`
 	Columns           []string `json:"columns"`
 	Expression        string   `json:"expression"`
@@ -30,12 +32,15 @@ type schemaConstraint struct {
 	DeleteRule        string   `json:"deleteRule"`
 }
 type schemaStep struct {
-	ID          string             `json:"id"`
-	Kind        string             `json:"kind"`
-	Name        string             `json:"name"`
-	Table       string             `json:"table"`
-	Columns     json.RawMessage    `json:"columns"`
-	Constraints []schemaConstraint `json:"constraints"`
+	ID               string             `json:"id"`
+	Kind             string             `json:"kind"`
+	Name             string             `json:"name"`
+	Table            string             `json:"table"`
+	Columns          json.RawMessage    `json:"columns"`
+	Constraints      []schemaConstraint `json:"constraints"`
+	RequiresRecorded bool               `json:"requiresRecorded"`
+	MaxValue         int64              `json:"maxValue"`
+	Directions       []string           `json:"directions"`
 }
 type schemaCatalog struct {
 	ID                 string            `json:"id"`
@@ -208,7 +213,11 @@ func schemaColumnMatches(expected schemaColumn, actual schemaRow) bool {
 	}
 	v := regexp.MustCompile(`^VARCHAR2\((\d+)\)$`).FindStringSubmatch(expected.Type)
 	if v != nil {
-		length, ok := schemaInt(actual["CHAR_LENGTH"])
+		lengthField := "CHAR_LENGTH"
+		if expected.UseDataLength && expected.CharUsed == "B" {
+			lengthField = "DATA_LENGTH"
+		}
+		length, ok := schemaInt(actual[lengthField])
 		want, _ := strconv.ParseInt(v[1], 10, 64)
 		return ok && schemaText(actual["DATA_TYPE"]) == "VARCHAR2" && length == want &&
 			(expected.CharUsed == "" || schemaText(actual["CHAR_USED"]) == expected.CharUsed)
@@ -275,18 +284,25 @@ func sameSchemaStrings(a, b []string) bool {
 	return true
 }
 func checkSchemaTable(ctx context.Context, q schemaQueryer, step schemaStep) error {
+	return checkSchemaTableColumns(ctx, q, step, nil)
+}
+
+// An insert-sensitive feature can validate additional deployed columns without
+// repeating the dictionary queries or imposing its rules on unrelated tables.
+func checkSchemaTableColumns(ctx context.Context, q schemaQueryer, step schemaStep, extraOK func(schemaRow) bool) error {
 	table, err := schemaRows(ctx, q, `SELECT table_name AS NAME FROM user_tables WHERE table_name = :name`, sql.Named("name", step.Table))
 	if err != nil || len(table) == 0 {
 		return errSessionStore
 	}
 	// Convert the dictionary's LONG default on the server. Reading it through
 	// go-oracledb fails with ORA-17401, and DATA_DEFAULT_VC is absent in Oracle 19c.
-	rows, err := schemaRows(ctx, q, `SELECT column_name, data_type, data_precision, data_scale, char_length, nullable, data_default, char_used
+	rows, err := schemaRows(ctx, q, `SELECT column_name, data_type, data_precision, data_scale, char_length, nullable, data_default, char_used, data_length
 FROM XMLTABLE('/ROWSET/ROW' PASSING DBMS_XMLGEN.GETXMLTYPE(
-  'SELECT column_name, data_type, data_precision, data_scale, char_length, nullable, data_default, char_used FROM user_tab_columns WHERE table_name = ' || DBMS_ASSERT.ENQUOTE_LITERAL(:table_name))
+  'SELECT column_name, data_type, data_precision, data_scale, char_length, nullable, data_default, char_used, data_length FROM user_tab_columns WHERE table_name = ' || DBMS_ASSERT.ENQUOTE_LITERAL(:table_name))
   COLUMNS column_name VARCHAR2(128) PATH 'COLUMN_NAME', data_type VARCHAR2(128) PATH 'DATA_TYPE',
     data_precision NUMBER PATH 'DATA_PRECISION', data_scale NUMBER PATH 'DATA_SCALE', char_length NUMBER PATH 'CHAR_LENGTH',
-    nullable VARCHAR2(1) PATH 'NULLABLE', data_default VARCHAR2(4000) PATH 'DATA_DEFAULT', char_used VARCHAR2(1) PATH 'CHAR_USED')`, sql.Named("table_name", step.Table))
+    nullable VARCHAR2(1) PATH 'NULLABLE', data_default VARCHAR2(4000) PATH 'DATA_DEFAULT', char_used VARCHAR2(1) PATH 'CHAR_USED',
+    data_length NUMBER PATH 'DATA_LENGTH')`, sql.Named("table_name", step.Table))
 	if err != nil {
 		return errSessionStore
 	}
@@ -295,6 +311,7 @@ FROM XMLTABLE('/ROWSET/ROW' PASSING DBMS_XMLGEN.GETXMLTYPE(
 		return errSessionStore
 	}
 	for _, column := range expected {
+		column.UseDataLength = step.RequiresRecorded
 		found := false
 		for _, row := range rows {
 			if schemaText(row["COLUMN_NAME"]) == column.Name {
@@ -304,6 +321,17 @@ FROM XMLTABLE('/ROWSET/ROW' PASSING DBMS_XMLGEN.GETXMLTYPE(
 		}
 		if !found {
 			return errSessionStore
+		}
+	}
+	if extraOK != nil {
+		known := map[string]bool{}
+		for _, col := range expected {
+			known[col.Name] = true
+		}
+		for _, row := range rows {
+			if !known[schemaText(row["COLUMN_NAME"])] && !extraOK(row) {
+				return errSessionStore
+			}
 		}
 	}
 	constraints, err := schemaRows(ctx, q, `SELECT c.constraint_name, c.constraint_type, c.search_condition_vc, c.delete_rule, c.status, c.validated, r.table_name AS referenced_table, c.r_owner AS referenced_owner FROM user_constraints c LEFT JOIN user_constraints r ON r.constraint_name = c.r_constraint_name AND c.r_owner = USER WHERE c.table_name = :table_name`, sql.Named("table_name", step.Table))
@@ -318,6 +346,9 @@ FROM XMLTABLE('/ROWSET/ROW' PASSING DBMS_XMLGEN.GETXMLTYPE(
 		matched := false
 		for _, got := range constraints {
 			if schemaText(got["CONSTRAINT_TYPE"]) != want.Type || schemaText(got["STATUS"]) != "ENABLED" || schemaText(got["VALIDATED"]) != "VALIDATED" {
+				continue
+			}
+			if step.RequiresRecorded && schemaText(got["CONSTRAINT_NAME"]) != want.Name {
 				continue
 			}
 			if want.Type == "C" {
@@ -354,6 +385,10 @@ func schemaOwnerMatches(ctx context.Context, q schemaQueryer) bool {
 }
 
 func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaCatalog, feature string) error {
+	outboxOnly := feature == "media-delete-outbox"
+	if outboxOnly {
+		feature = "media-multipart"
+	}
 	valid := feature == "two-factor" && catalog.ID == "AUTH-2FA-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 9 || feature == "media" && catalog.ID == "MEDIA-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1 || feature == "user-settings" && catalog.ID == "USER-SETTINGS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 5 || feature == "ai-conversations" && catalog.ID == "AI-CONVERSATION-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 6 || feature == "ai-skills" && catalog.ID == "AI-SKILL-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1
 	valid = valid || feature == "ai-user-provider" && catalog.ID == "AI-USER-PROVIDER-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1
 	valid = valid || feature == "direct-message-extras" && catalog.ID == "DIRECT-MESSAGE-EXTRAS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
@@ -363,7 +398,15 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 	valid = valid || feature == "post-markdown" && catalog.ID == "POST-MARKDOWN-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1
 	valid = valid || feature == "passkey-auth" && catalog.ID == "PASSKEY-AUTH-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 4
 	valid = valid || feature == "github-oauth" && catalog.ID == "GITHUB-OAUTH-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
+	valid = valid || feature == "bookmark-collections" && catalog.ID == "BOOKMARK-COLLECTIONS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 5
+	valid = valid || feature == "media-multipart" && catalog.ID == "MEDIA-MULTIPART-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 6
+	valid = valid || feature == "post-revisions" && catalog.ID == "POST-REVISIONS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
+	valid = valid || feature == "chat-threads" && catalog.ID == "CHAT-THREADS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 2
+	valid = valid || feature == "call-history" && catalog.ID == "CALL-HISTORY-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 6
 	revision := 1
+	if feature == "media-multipart" {
+		revision = 2
+	}
 	if feature == "ai-conversations" {
 		revision = 4
 	}
@@ -373,6 +416,28 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 	if !schemaOwnerMatches(ctx, q) {
 		return errSessionStore
 	}
+	if choice := selectedSchemaCatalog(ctx); choice != nil {
+		if !choice.compatibleWith(catalog) {
+			return errSessionStore
+		}
+		if _, err := choice.ledger(ctx, q, true); err != nil {
+			return errSessionStore
+		}
+	} else if validateLegacySchemaLedger(ctx, q, catalog) != nil {
+		return errSessionStore
+	}
+	for _, step := range catalog.Feature.Steps {
+		if outboxOnly && step.Table != "N_MEDIA_DELETE_OUTBOX" && step.Table != "N_MEDIA_ASSETS" {
+			continue
+		}
+		if checkLegacySchemaStep(ctx, q, step) != nil {
+			return errSessionStore
+		}
+	}
+	return nil
+}
+
+func validateLegacySchemaLedger(ctx context.Context, q schemaQueryer, catalog schemaCatalog) error {
 	ledger, err := schemaRows(ctx, q, `SELECT table_name AS NAME FROM user_tables WHERE table_name = :name`, sql.Named("name", catalog.Ledger.Table))
 	if err != nil {
 		return errSessionStore
@@ -387,47 +452,56 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 		}
 		for _, record := range records {
 			id := schemaText(record["STEP_ID"])
-			if expected, ok := catalog.MigrationChecksums[id]; !ok || expected != schemaText(record["CHECKSUM"]) {
+			checksum := schemaText(record["CHECKSUM"])
+			expected, known := catalog.MigrationChecksums[id]
+			if !known {
+				if cfg, ok := ctx.Value(mediaDraftContext{}).(LocalStorageConfig); ok && cfg.mediaCatalog != nil {
+					expected, known = cfg.mediaCatalog.MigrationChecksums[id]
+				}
+			}
+			if known && expected != checksum || !known && !matchingBookmarkStep(ctx, id, checksum) {
 				return errSessionStore
 			}
 		}
 	}
-	for _, step := range catalog.Feature.Steps {
-		switch step.Kind {
-		case "table", "column":
-			if checkSchemaTable(ctx, q, step) != nil {
-				return errSessionStore
-			}
-		case "sequence":
-			r, err := schemaRows(ctx, q, `SELECT sequence_name, increment_by, cycle_flag FROM user_sequences WHERE sequence_name = :name`, sql.Named("name", step.Name))
-			if err != nil || len(r) == 0 {
-				return errSessionStore
-			}
-			n, ok := schemaInt(r[0]["INCREMENT_BY"])
-			if !ok || n != 1 || schemaText(r[0]["CYCLE_FLAG"]) != "N" {
-				return errSessionStore
-			}
-		case "index":
-			r, err := schemaRows(ctx, q, `SELECT index_name, table_name, uniqueness, status FROM user_indexes WHERE index_name = :name`, sql.Named("name", step.Name))
-			if err != nil || len(r) == 0 || schemaText(r[0]["TABLE_NAME"]) != step.Table || schemaText(r[0]["UNIQUENESS"]) != "NONUNIQUE" || schemaText(r[0]["STATUS"]) != "VALID" {
-				return errSessionStore
-			}
-			cols, err := schemaRows(ctx, q, `SELECT column_name, descend FROM user_ind_columns WHERE index_name = :name ORDER BY column_position`, sql.Named("name", step.Name))
-			if err != nil {
-				return errSessionStore
-			}
-			var want []string
-			if json.Unmarshal(step.Columns, &want) != nil || len(want) != len(cols) {
-				return errSessionStore
-			}
-			for i, c := range cols {
-				if schemaText(c["COLUMN_NAME"]) != want[i] || schemaText(c["DESCEND"]) != "ASC" {
-					return errSessionStore
-				}
-			}
-		default:
+	return nil
+}
+
+func checkLegacySchemaStep(ctx context.Context, q schemaQueryer, step schemaStep) error {
+	switch step.Kind {
+	case "table", "column":
+		if checkSchemaTable(ctx, q, step) != nil {
 			return errSessionStore
 		}
+	case "sequence":
+		r, err := schemaRows(ctx, q, `SELECT sequence_name, increment_by, cycle_flag FROM user_sequences WHERE sequence_name = :name`, sql.Named("name", step.Name))
+		if err != nil || len(r) == 0 {
+			return errSessionStore
+		}
+		n, ok := schemaInt(r[0]["INCREMENT_BY"])
+		if !ok || n != 1 || schemaText(r[0]["CYCLE_FLAG"]) != "N" {
+			return errSessionStore
+		}
+	case "index":
+		r, err := schemaRows(ctx, q, `SELECT index_name, table_name, uniqueness, status FROM user_indexes WHERE index_name = :name`, sql.Named("name", step.Name))
+		if err != nil || len(r) == 0 || schemaText(r[0]["TABLE_NAME"]) != step.Table || schemaText(r[0]["UNIQUENESS"]) != "NONUNIQUE" || schemaText(r[0]["STATUS"]) != "VALID" {
+			return errSessionStore
+		}
+		cols, err := schemaRows(ctx, q, `SELECT column_name, descend FROM user_ind_columns WHERE index_name = :name ORDER BY column_position`, sql.Named("name", step.Name))
+		if err != nil {
+			return errSessionStore
+		}
+		var want []string
+		if json.Unmarshal(step.Columns, &want) != nil || len(want) != len(cols) {
+			return errSessionStore
+		}
+		for i, c := range cols {
+			if schemaText(c["COLUMN_NAME"]) != want[i] || schemaText(c["DESCEND"]) != "ASC" {
+				return errSessionStore
+			}
+		}
+	default:
+		return errSessionStore
 	}
 	return nil
 }

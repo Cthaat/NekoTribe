@@ -71,10 +71,10 @@ func TestChatSearchUsesScopedBindsAndSkipsReadUpdates(t *testing.T) {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
 		}
 	}
-	assertQueries := func(t *testing.T, actual []listQueryCall, alias, senderColumn string) {
+	assertQueries := func(t *testing.T, actual []listQueryCall, alias, senderColumn string, expectedQueries int) {
 		t.Helper()
-		if len(actual) != 2 {
-			t.Fatalf("wanted count and page statements, got %d", len(actual))
+		if len(actual) != expectedQueries {
+			t.Fatalf("wanted %d history statements, got %d", expectedQueries, len(actual))
 		}
 		for _, call := range actual {
 			for _, fragment := range []string{
@@ -94,16 +94,23 @@ func TestChatSearchUsesScopedBindsAndSkipsReadUpdates(t *testing.T) {
 				t.Fatalf("unexpected search bindings: %v", call.args)
 			}
 		}
-		if !strings.Contains(actual[1].sql, "ORDER BY "+alias+".created_at DESC,"+alias+".message_id DESC") ||
-			!strings.HasSuffix(actual[1].sql, "ORDER BY created_at ASC,message_id ASC") {
-			t.Fatalf("page lost history order: %s", actual[1].sql)
+		page := actual[len(actual)-1].sql
+		order := "ORDER BY created_at ASC,message_id ASC"
+		if expectedQueries == 1 {
+			order = "ORDER BY p.created_at ASC,p.message_id ASC"
+			if !strings.Contains(page, "SELECT COUNT(*) AS total FROM message_page") {
+				t.Fatal("total does not read the same filtered message population")
+			}
+		}
+		if !strings.Contains(page, "ORDER BY "+alias+".created_at DESC,"+alias+".message_id DESC") || !strings.HasSuffix(page, order) {
+			t.Fatalf("page lost history order: %s", page)
 		}
 	}
 
 	channelPath := "/api/v2/chat/channels/7/messages"
 	channel := &chatChannelConnector{historyEnrich: true}
 	check(channelPath+"?"+query, channel, 200)
-	assertQueries(t, channel.historyQueries, "m", "author_id")
+	assertQueries(t, channel.historyQueries, "m", "author_id", 1)
 	if channel.writes != 0 {
 		t.Fatal("filtered channel history advanced the read cursor")
 	}
@@ -116,7 +123,7 @@ func TestChatSearchUsesScopedBindsAndSkipsReadUpdates(t *testing.T) {
 	directPath := "/api/v2/chat/direct-conversations/7/messages"
 	direct := &directHistoryConnector{}
 	check(directPath+"?"+query, direct, 200)
-	assertQueries(t, direct.historyQueries, "dm", "sender_id")
+	assertQueries(t, direct.historyQueries, "dm", "sender_id", 2)
 	if direct.marked != 0 {
 		t.Fatal("filtered direct history advanced the default read cursor")
 	}

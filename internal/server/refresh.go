@@ -28,12 +28,25 @@ type RefreshRepository interface {
 }
 
 type RefreshConfig struct {
+	b23Schema                     *b23SchemaChoice
+	knowledgeDocsEnabled          bool
+	searchPreview                 []byte
+	unreadSummary                 bool
+	unreadCacheEnabled            bool
+	unreadSamples                 *unreadSampleCache
+	unreadPolicy                  func() (string, error)
+	callHistory                   callHistoryConfig
+	chatGlobalSearch              chatGlobalSearchConfig
+	chatThread                    chatThreadConfig
 	Admission                     admissionStore
 	loginRegions                  loginRegionMap
 	AccessSeconds, RefreshSeconds int
 	CookieSecure                  bool
 	TrustProxy                    bool
 	Storage                       StorageURLPolicy
+	bookmarkCatalog               *schemaCatalog
+	bookmarkCollections           bool
+	postRevisions                 postRevisionsConfig
 	LocalStorage                  LocalStorageConfig
 	NotificationEvents            NotificationEventSource
 	ChatChannelEvents             chatChannelSource
@@ -44,6 +57,11 @@ type RefreshConfig struct {
 	ModerationAdminAccounts       string
 	AIModelConfig                 string
 	aiModelFile                   *aiModelFile
+	aiTranslation                 *aiTranslationConfig
+	postSummaryEnabled            bool
+	postSummaryApprovalFile       string
+	channelDigestEnabled          bool
+	channelDigestApprovalFile     string
 	sentiment                     *sentimentClient
 	userProvider                  userProviderSettings
 	webRTCIce                     webRTCIceConfig
