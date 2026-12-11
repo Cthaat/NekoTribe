@@ -1272,6 +1272,9 @@ pub fn build_native_router_with_realtime_and_publisher(
             crate::media::private_read::CONTENT_ROUTE,
             get(crate::media::private_read::read).head(crate::media::private_read::read),
         )
+        .merge(if crate::media::preview::enabled() {
+            Router::new().route("/api/v2/media/uploads/init",post(crate::media::direct_upload::init))
+        }else{Router::new()})
         .route("/api/v2/media", post(crate::media::upload::upload))
         .route(
             crate::media::upload::PRIVATE_UPLOAD_ROUTE,
