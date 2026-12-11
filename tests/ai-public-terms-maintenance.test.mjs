@@ -50,7 +50,7 @@ test('packaged runtime can execute offline without source files or development d
   copyFileSync(new URL('../scripts/ai-public-terms-maintenance.mjs',import.meta.url),join(scripts,'ai-public-terms-maintenance.mjs'));
   copyFileSync(new URL('../scripts/ai-skill-config-maintenance.mjs',import.meta.url),join(scripts,'ai-skill-config-maintenance.mjs'));
   copyFileSync(new URL('../scripts/migrate-db.mjs',import.meta.url),join(scripts,'migrate-db.mjs'));
-  for(const name of ['schema.mjs','schema-definition.mjs'])copyFileSync(new URL(`../server/database/${name}`,import.meta.url),join(database,name));
+  for(const name of ['schema.mjs','schema-definition.mjs','b23-authority.mjs'])copyFileSync(new URL(`../server/database/${name}`,import.meta.url),join(database,name));
   copyFileSync(new URL('../specifications/requirements/ai-public-terms-catalog.json',import.meta.url),join(spec,'ai-public-terms-catalog.json'));
   writeFileSync(join(server,'index.mjs'),'');
   writeFileSync(join(server,'node_modules','oracledb','index.js'),`module.exports={OUT_FORMAT_OBJECT:4002,async getConnection(){return {async execute(sql){if(!/^SELECT/.test(sql))throw Error('unexpected write');return {rows:[/n_ai_skill_config/.test(sql)?{GENERATION:4,ENABLED_IDS:'["writing-draft"]'}:{CATALOG_DIGEST:'a'.repeat(64),GENERATION:3,ENABLED:1}]}},async close(){}}}}`);

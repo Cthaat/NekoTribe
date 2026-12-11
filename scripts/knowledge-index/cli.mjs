@@ -7,6 +7,8 @@ import { indexProgress } from './progress.mjs';
 import { syncIndex } from './sync.mjs';
 import { readWatchStatus, writeWatchStatus } from './watch-status.mjs';
 
+import { resolve } from 'node:path';
+
 const [mode,path,...extra] = process.argv.slice(2);
 const activePath = process.env.AI_INDEX_ACTIVE_PROFILE;
 const groupActivePath = process.env.AI_INDEX_GROUP_ACTIVE_PROFILE;
@@ -98,12 +100,12 @@ async function watch(signal) {
 }
 
 try {
-  const validArgs = ['build','activate','bootstrap','switch','rollback','rebuild-group'].includes(mode) ? !!path
+  const validArgs = ['build','activate','bootstrap','switch','rollback','rebuild-group','rebuild-group-docs'].includes(mode) ? !!path
     : mode === 'prune' ? path === undefined || path === '--apply'
     : mode === 'verify' ? path === undefined || !path.startsWith('--')
     : ['serve','health','check-sources','sync','watch','watch-status','recover'].includes(mode) && path === undefined;
   if (extra.length || !validArgs) {
-    console.error('Usage: node cli.mjs serve | health | check-sources | bootstrap <profile.json> | switch <profile.json> | build <profile.json> | verify [profile.json] | activate <profile.json> | sync | watch | watch-status | rollback <collection> | recover | prune [--apply] | rebuild-group <profile.json>');
+    console.error('Usage: node cli.mjs serve | health | check-sources | bootstrap <profile.json> | switch <profile.json> | build <profile.json> | verify [profile.json] | activate <profile.json> | sync | watch | watch-status | rollback <collection> | recover | prune [--apply] | rebuild-group <profile.json> | rebuild-group-docs <profile.json>');
     process.exitCode = 2;
   } else if (mode === 'serve') {
     await withStopSignal(serve);
@@ -138,6 +140,11 @@ try {
     await withStopSignal(async signal => {
       const result = await rebuildGroupIndex(activePath,groupActivePath,path,{signal,onProgress:indexProgress(mode)});
       console.info(JSON.stringify({mode,...result}));
+    });
+  } else if (mode === 'rebuild-group-docs') {
+    await withStopSignal(async signal => {
+      const {rebuildGroupDocuments} = await import('./group-document-index.mjs');
+      console.info(JSON.stringify({mode,...await rebuildGroupDocuments(resolve(path),signal)}));
     });
   } else if (mode === 'bootstrap') {
     await withStopSignal(async signal => {

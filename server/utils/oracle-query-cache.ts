@@ -5,6 +5,7 @@ import type oracledb from 'oracledb';
 import { getRequestURL } from 'h3';
 import { invalidateApiResponseCacheTags } from './api-cache';
 import { cacheProcessEpoch, singleBackendCacheEnabled } from './cache-mode';
+import { isB22ChannelPath, isCallHistoryPath } from './chat-discovery-routes';
 import { readCacheTagVersions, rotateCacheTags } from './cache-tags';
 import { observeCacheRead } from './observability';
 import {
@@ -708,7 +709,7 @@ export function attachOracleQueryCacheWithSource(
     const isDirectMessagePath = /^\/api\/v2\/chat\/direct-conversations(?:\/|$)/.test(sourcePath);
     const isChatChannelPath = /^\/api\/v2\/chat\/(?:groups(?:\/[^/]+\/(?:channels|members))?|channels\/[^/]+(?:\/(?:read-status|mute-status|messages))?|messages\/[^/]+(?:\/(?:pin-status|reactions))?)\/*$/.test(sourcePath);
     const isGroupReadPath = /^\/api\/v2\/(?:groups(?:\/(?:by-slug\/)?[^/]+)?|users\/me\/groups|feed\/groups)\/*$/.test(sourcePath);
-    const isGroupMembershipPath = /^\/api\/v2\/(?:groups\/(?:invite-codes\/|invites\/[^/]+\/responses(?:\/|$)|[^/]+\/(?:members|ownership|invites|posts|notification-preference|audit-logs)(?:\/|$))|users\/me\/group-invites\/*$)/.test(sourcePath);
+    const isGroupMembershipPath = /^\/api\/v2\/(?:groups\/(?:invite-codes\/|invites\/[^/]+\/responses(?:\/|$)|[^/]+\/(?:members|ownership|invites|posts|notification-preference|audit-logs|knowledge-docs)(?:\/|$))|users\/me\/group-invites\/*$)/.test(sourcePath);
     const isPostLikersPath = /^\/api\/v2\/posts\/[^/]+\/likes\/*$/.test(sourcePath);
     const isPostDraftOrPollPath = /^\/api\/v2\/(?:users\/me\/drafts|posts\/[^/]+\/poll)(?:\/|$)/.test(sourcePath);
     const isPinnedPostPath = /^\/api\/v2\/users\/[^/]+\/pinned-post\/*$/.test(sourcePath);
@@ -782,6 +783,10 @@ export function attachOracleQueryCache(
   event: H3Event,
   connection: oracledb.Connection
 ): oracledb.Connection {
+  const path = getRequestURL(event).pathname;
+  // Discovery ACL, readiness and rows must come from the Oracle snapshot.
+  if (isCallHistoryPath(path) || isB22ChannelPath(path)) return connection;
+
   return attachOracleQueryCacheWithSource(
     cacheSourceFromEvent(event),
     connection

@@ -1,22 +1,21 @@
 import type { IndexedSource, KnowledgeSource } from './knowledge-source';
-import { isKnowledgeKind, parseKnowledgeAnswer, validCitationLocation, type RestoredCitation } from './knowledge-citations';
+import { parseKnowledgeAnswer, parseKnowledgeReference, referenceKey, sourceReference, validCitationLocation, wireKnowledgeReference, type RestoredCitation } from './knowledge-citations';
 export type { RestoredCitation } from './knowledge-citations';
 
 export class KnowledgeHistoryError extends Error {
   constructor(readonly code:'INVALID_HISTORY'|'SOURCE_CHANGED') {super(code);this.name='KnowledgeHistoryError';}
 }
 type KnowledgeMessage={answer:string;sources:IndexedSource[];dependencies?:IndexedSource[]};
-const key=(source:IndexedSource)=>`${source.kind}:${source.id}:${source.version}`;
+const key=referenceKey;
 function references(value:unknown):IndexedSource[] {
   if(!Array.isArray(value) || value.length<1 || value.length>20) throw new KnowledgeHistoryError('INVALID_HISTORY');
   const sources:IndexedSource[]=[];const seen=new Set<string>();
   for(const raw of value) {
-    if(!raw || typeof raw!=='object' || Array.isArray(raw)) throw new KnowledgeHistoryError('INVALID_HISTORY');
-    const s=raw as Record<string,unknown>;
-    if(Object.keys(s).length!==3 || !isKnowledgeKind(s.kind) || typeof s.id!=='number' || !Number.isSafeInteger(s.id) || s.id<1 || s.id>999999999999999 || (s.kind==='terms' && s.id>8) || typeof s.version!=='string' || !/^[0-9a-f]{64}$/.test(s.version)) throw new KnowledgeHistoryError('INVALID_HISTORY');
-    const source:IndexedSource={kind:s.kind,id:s.id,version:s.version};
-    if(seen.has(`${s.kind}:${s.id}`)) throw new KnowledgeHistoryError('INVALID_HISTORY');
-    seen.add(`${s.kind}:${s.id}`);sources.push(source);
+    const source = parseKnowledgeReference(raw);
+    if (!source) throw new KnowledgeHistoryError('INVALID_HISTORY');
+    const identity = `${source.kind}:${source.id}`;
+    if (seen.has(identity)) throw new KnowledgeHistoryError('INVALID_HISTORY');
+    seen.add(identity);sources.push(source);
   }
   return sources;
 }
@@ -29,7 +28,7 @@ function validate(value:unknown):KnowledgeMessage {
   const allowed=dependencies ? new Set(dependencies.map(key)) : undefined;
   if(allowed && sources.some(source=>!allowed.has(key(source)))) throw new KnowledgeHistoryError('INVALID_HISTORY');
   try {
-    const answer=parseKnowledgeAnswer(JSON.stringify({answer:body.answer,citations:sources}),sources);
+    const answer=parseKnowledgeAnswer(JSON.stringify({answer:body.answer,citations:sources.map(wireKnowledgeReference)}),sources);
     return {...answer,...(dependencies ? {dependencies} : {})};
   }
   catch {throw new KnowledgeHistoryError('INVALID_HISTORY');}
@@ -37,8 +36,10 @@ function validate(value:unknown):KnowledgeMessage {
 /** Stored content contains only the answer and versioned identifiers, never source text. */
 export function encodeKnowledgeMessage(message:KnowledgeMessage):string {
   const version=message.dependencies ? 2 : 1;
-  const checked=validate({version,...message});
-  const encoded=JSON.stringify({version,...checked});
+  const wire = { version, answer:message.answer, sources:message.sources.map(wireKnowledgeReference),
+    ...(message.dependencies ? {dependencies:message.dependencies.map(wireKnowledgeReference)} : {}) };
+  validate(wire);
+  const encoded=JSON.stringify(wire);
   if(Buffer.byteLength(encoded,'utf8')>65536) throw new KnowledgeHistoryError('INVALID_HISTORY');
   return encoded;
 }
@@ -56,7 +57,7 @@ export async function restoreKnowledgeMessage(encoded:string,hydrate:(sources:In
     if(!expected.has(id) || actual.has(id)) throw new KnowledgeHistoryError('SOURCE_CHANGED');
     if(!validCitationLocation(row)) throw new KnowledgeHistoryError('SOURCE_CHANGED');
     actual.set(id,{
-      kind:row.kind,id:row.id,version:row.version,
+      ...sourceReference(row),
       ...(row.post_id === undefined ? {} : {post_id:row.post_id}),
       ...(row.group_id === undefined ? {} : {group_id:row.group_id}),
     });

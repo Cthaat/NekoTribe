@@ -123,6 +123,11 @@
     "compose": "Write a post"
   },
   "globalSearch": {
+    "allResults": "All search results",
+    "sections": { "posts": "Posts", "users": "Users", "groups": "Groups", "tags": "Tags" },
+    "noResults": "No matching results",
+    "resultsFailed": "Could not load these search results.",
+    "queryLength": "Enter 1 to 100 characters to search.",
     "recommended": "Recommended",
     "noRecommendations": "No recommended users right now.",
     "signIn": "Sign in to search for users.",
@@ -1388,6 +1393,16 @@
       "backHome": "Back to home"
     }
   },
+  "unreadSummary": {
+    "title": "Unread and pending",
+    "notifications_unread": "Unread notifications",
+    "dm_unread": "Direct messages",
+    "channel_unread": "Channel messages",
+    "mentions_unread": "Unread mentions",
+    "group_invites_pending": "Pending group invites",
+    "moderation_pending": "Pending moderation cases",
+    "stale": "Unread counts could not be refreshed."
+  },
   "notifications": {
     "desktop": {
       "setting": "Desktop notifications",
@@ -2189,7 +2204,17 @@
       "glass": "Liquid glass",
       "glassDescription": "Adjust refraction and translucency on floating bars and overlays.",
       "glassStandard": "Lively & clear",
-      "glassSubtle": "Soft & subtle"
+      "glassSubtle": "Soft & subtle",
+      "studioEngineWebgl": "WebGL2 Refraction Engine",
+      "studioEngineFallback": "CSS Fallback",
+      "studioBadge": "Glass",
+      "studioTabOptics": "Optics",
+      "studioTabMotion": "Motion",
+      "studioClearAction": "Clear Glass",
+      "studioTintedAction": "Tinted",
+      "studioSlideLabel": "Slide to test refraction",
+      "studioSlidePending": "Triggering",
+      "studioSlideSuccess": "Triggered"
     },
     "pro": {
       "badge": "Membership",
@@ -2979,6 +3004,7 @@
     "comment": "Comment",
     "group_post": "Group post",
     "group_comment": "Group comment",
+    "group_knowledge_doc": "Group knowledge document",
     "terms": "Platform terms",
     "recheckSources": "Recheck sources"
   },
@@ -3046,5 +3072,313 @@
     "zoomOut": "Zoom out",
     "resetZoom": "Reset zoom",
     "openOriginal": "Open original in new tab"
+  },
+  "b13": {
+    "media": {
+      "modeS3": "S3 Direct",
+      "modeLocal": "Local Upload",
+      "stageHashing": "Computing file SHA-256…",
+      "stageInitializing": "Requesting multipart plan…",
+      "stageUploadingLocal": "Uploading attachment directly…",
+      "stageUploadingParts": "Uploading part {current} / {total}…",
+      "stageCompleting": "Verifying checksum and generating previews…",
+      "stageCompleted": "Media upload complete",
+      "stageFailed": "Media upload interrupted",
+      "cancelUpload": "Cancel upload",
+      "retryUpload": "Retry upload",
+      "previewBadge": "BlurHash Progressive Preview"
+    }
+  },
+  "b31": {
+    "common": {
+      "unavailable": "This B3.1 capability is not enabled on this server yet.",
+      "refresh": "Refresh"
+    },
+    "pushPrefs": {
+      "title": "Web Push & Notification Preferences",
+      "channels": {
+        "pushEnabled": "Enable Web Push",
+        "mentions": "Mentions",
+        "replies": "Replies",
+        "likes": "Likes",
+        "follows": "Follows",
+        "directMessages": "Direct messages",
+        "groupEvents": "Group events"
+      },
+      "quietHours": "Quiet hours",
+      "quietActive": "Quiet active",
+      "quietStandby": "Standby",
+      "quietStart": "Start (HH:MM)",
+      "quietEnd": "End (HH:MM)",
+      "timezone": "IANA timezone",
+      "subscriptionsTitle": "Active Push Subscriptions",
+      "emptySubscriptions": "No active Web Push subscriptions yet.",
+      "endpointPlaceholder": "https://push.example.com/v2/...",
+      "p256dhPlaceholder": "P-256DH key (87 chars Base64URL)",
+      "authPlaceholder": "Auth key (22 chars Base64URL)",
+      "registerButton": "Register endpoint",
+      "registered": "Push subscription registered",
+      "deleted": "Push subscription removed",
+      "saved": "Notification preferences updated",
+      "invalidSubscription": "Endpoint must be public HTTPS and keys must match Base64URL sizes.",
+      "validationError": "Check HH:MM time format and IANA timezone.",
+      "loadFailed": "Failed to load notification preferences.",
+      "saveFailed": "Failed to save changes.",
+      "deleteFailed": "Failed to delete subscription."
+    },
+    "lists": {
+      "title": "Custom User Lists",
+      "namePlaceholder": "List name (1-64 chars)",
+      "descriptionPlaceholder": "Description (optional)",
+      "create": "Create",
+      "empty": "No custom lists yet.",
+      "membersLabel": "{count} members",
+      "userIdPlaceholder": "User ID",
+      "addMember": "Add member",
+      "emptyTimeline": "No visible posts in this list timeline yet.",
+      "created": "Custom list created",
+      "deleted": "Custom list deleted",
+      "memberAdded": "Member added to list",
+      "memberRemoved": "Member removed from list",
+      "validationError": "Check list name (1-64 chars) or description (<=256 chars).",
+      "invalidUserId": "Enter a valid positive user ID.",
+      "memberBlockedOrLimit": "Cannot add member: limit of 200 reached or mutual block exists.",
+      "loadFailed": "Failed to load custom lists.",
+      "saveFailed": "Failed to update custom list.",
+      "timelineFailed": "Failed to load list timeline.",
+      "visibility": {
+        "public": "Public",
+        "private": "Private"
+      }
+    },
+    "thread": {
+      "openCompose": "Compose post thread",
+      "viewAction": "View thread",
+      "composeTitle": "Create Post Thread",
+      "composeDescription": "Atomically publish 1 to {max} ordered posts in a thread.",
+      "viewTitle": "Post Thread",
+      "viewDescription": "Read all visible posts belonging to this thread in order.",
+      "addPost": "Add post",
+      "itemPlaceholder": "Thread item #{index}...",
+      "publish": "Publish thread",
+      "created": "Post thread published",
+      "validationError": "Each thread item must be 1-2000 chars (1-25 items).",
+      "createFailed": "Failed to publish thread.",
+      "loadFailed": "Failed to load post thread.",
+      "visibility": {
+        "public": "Public",
+        "followers": "Followers",
+        "private": "Private"
+      }
+    },
+    "exports": {
+      "title": "Async Account Exports",
+      "start": "Start export",
+      "download": "Download archive",
+      "created": "Export job accepted",
+      "expiresAt": "Expires at {time}",
+      "activeConflict": "An active export job is already running (409). Wait or refresh status.",
+      "notReady": "Export archive is not ready yet.",
+      "expired": "Export archive expired after 24h and was cleaned up (410).",
+      "createFailed": "Failed to start export job.",
+      "statusFailed": "Failed to check export status.",
+      "downloadFailed": "Failed to download export archive.",
+      "status": {
+        "pending": "Pending",
+        "running": "Running",
+        "ready": "Ready",
+        "expired": "Expired"
+      }
+    }
+  },
+  "b21": {
+    "collections": {
+      "title": "Bookmark Collections",
+      "all": "All Bookmarks",
+      "unassigned": "Unassigned",
+      "create": "New Collection",
+      "edit": "Edit",
+      "delete": "Delete",
+      "createTitle": "Create Bookmark Collection",
+      "editTitle": "Edit Bookmark Collection",
+      "editorDescription": "Organize saved posts into collections (name up to 40 characters).",
+      "nameLabel": "Name",
+      "namePlaceholder": "e.g. Design, Architecture Notes",
+      "descriptionLabel": "Description (optional)",
+      "descriptionPlaceholder": "Briefly describe this collection (up to 160 chars)",
+      "iconLabel": "Icon",
+      "deleteTitle": "Delete collection?",
+      "deleteDescription": "Removes the collection grouping only; posts remain bookmarked.",
+      "created": "Collection created.",
+      "updated": "Collection updated.",
+      "deleted": "Collection deleted.",
+      "conflict": "Duplicate collection name or maximum of 50 collections reached.",
+      "unavailable": "Bookmark collections service is not ready yet.",
+      "loadFailed": "Failed to load collections.",
+      "saveFailed": "Failed to save collection.",
+      "deleteFailed": "Failed to delete collection.",
+      "toggleFailed": "Failed to update collection membership.",
+      "pickerButton": "Collections",
+      "pickerTitle": "Manage Collections",
+      "pickerDescription": "Add this post to collections; removing keeps its bookmark.",
+      "quickCreatePlaceholder": "Quick create collection...",
+      "empty": "No collections yet. Enter a name above to create one.",
+      "validation": {
+        "nameRequired": "Collection name is required.",
+        "nameTooLong": "Collection name must be at most 40 characters.",
+        "descriptionTooLong": "Description must be at most 160 characters.",
+        "controlChars": "Control characters are not allowed.",
+        "invalid": "Please check your collection input."
+      }
+    },
+    "revisions": {
+      "button": "Edit History",
+      "title": "Post Edit History",
+      "description": "View archived body versions retained for the past 90 days.",
+      "empty": "No archived edit revisions for this post yet.",
+      "notFound": "This post is unavailable or cannot be viewed.",
+      "unavailable": "Edit history service is not ready yet.",
+      "loadFailed": "Failed to load edit history.",
+      "loadOlder": "Load older revisions",
+      "noText": "(No plain text content in this revision)",
+      "markdownLabel": "View archived Markdown"
+    }
+  },
+  "b22": {
+    "common": {
+      "unavailable": "This chat discovery capability is not enabled on this server yet.",
+      "forbidden": "You do not have permission to view this conversation.",
+      "loadMore": "Load more"
+    },
+    "search": {
+      "openAction": "Global message search",
+      "title": "Global Message Search",
+      "description": "Search across your channels and direct conversations by keyword, sender, or time range.",
+      "placeholder": "Search messages...",
+      "submit": "Search",
+      "senderIdPlaceholder": "Sender ID (optional)",
+      "startAtLabel": "Start time (inclusive)",
+      "endAtLabel": "End time (exclusive)",
+      "initialHint": "Enter a keyword to search across channel and direct messages.",
+      "empty": "No matching chat messages found.",
+      "nonTextHit": "[Non-text message]",
+      "hitChannel": "Channel #{id}",
+      "hitDirect": "Direct #{id}",
+      "validationEmpty": "Please enter a search keyword.",
+      "validationTooLong": "Search keyword cannot exceed 400 UTF-8 bytes.",
+      "validationFilter": "Please check sender ID or time range.",
+      "loadFailed": "Failed to search messages.",
+      "jumpNotice": "This conversation is not loaded in the current sidebar yet.",
+      "scopes": {
+        "all": "All",
+        "channel": "Channels",
+        "direct": "Direct"
+      }
+    },
+    "thread": {
+      "openAction": "Open thread",
+      "title": "Message Thread",
+      "description": "View threaded replies for this channel message and join the discussion.",
+      "repliesHeading": "Thread replies ({count})",
+      "emptyReplies": "No replies in this thread yet.",
+      "replyPlaceholder": "Reply in thread...",
+      "sendReply": "Send thread reply",
+      "replySent": "Thread reply sent",
+      "replyFailed": "Failed to send thread reply.",
+      "loadFailed": "Failed to load thread."
+    },
+    "callHistory": {
+      "openAction": "Call history",
+      "title": "My Call History",
+      "description": "Recent voice and video calls for your current account.",
+      "empty": "No call history yet.",
+      "loadFailed": "Failed to load call history.",
+      "peerLabel": "Peer #{id}",
+      "direction": {
+        "incoming": "Incoming",
+        "outgoing": "Outgoing"
+      },
+      "mode": {
+        "voice": "Voice",
+        "video": "Video"
+      },
+      "outcome": {
+        "completed": "Completed",
+        "declined": "Declined",
+        "canceled": "Canceled",
+        "missed": "Missed",
+        "disconnected": "Disconnected"
+      }
+    }
+  },
+  "b23": {
+    "common": {
+      "unavailable": "This AI reading feature is not enabled on this server yet.",
+      "forbidden": "You do not have permission to perform this action."
+    },
+    "translate": {
+      "button": "Translate",
+      "title": "AI Translation",
+      "description": "Translate post content into the selected target language.",
+      "targetLabel": "Target language",
+      "run": "Translate",
+      "emptyInput": "No text content available to translate.",
+      "tooLong": "Text exceeds the 8192 UTF-8 byte limit.",
+      "validationError": "Please check the text and target language.",
+      "failed": "Failed to translate text."
+    },
+    "postSummary": {
+      "button": "AI Summary",
+      "title": "AI Reading Summary",
+      "description": "Summarize this post with optional comment context and source references.",
+      "includeComments": "Include comments in summary",
+      "empty": "No summarizable content found.",
+      "failed": "Failed to summarize post."
+    },
+    "channelDigest": {
+      "button": "Channel digest",
+      "title": "Channel Message Digest",
+      "description": "Summarize key points from recent messages in this channel.",
+      "descriptionNamed": "Summarize key points from recent messages in #{channel}.",
+      "refresh": "Refresh",
+      "empty": "No summarizable messages in this window.",
+      "failed": "Failed to generate channel digest."
+    },
+    "sources": {
+      "post": "Post",
+      "comment": "Comment"
+    },
+    "knowledge": {
+      "tab": "Knowledge",
+      "title": "Group Knowledge Docs",
+      "newDoc": "New doc",
+      "empty": "No group knowledge docs yet. Create one above.",
+      "loadMore": "Load more",
+      "loadFailed": "Failed to load knowledge docs.",
+      "titleLabel": "Title",
+      "contentLabel": "Content",
+      "createAction": "Create doc",
+      "created": "Knowledge doc created",
+      "updated": "Knowledge doc updated",
+      "deleted": "Knowledge doc deleted",
+      "saveFailed": "Failed to save knowledge doc.",
+      "deleteFailed": "Failed to delete knowledge doc.",
+      "conflict": "Revision conflict detected (409). Reload the latest version before retrying.",
+      "reloadLatest": "Reload latest"
+    },
+    "languages": {
+      "ar": "Arabic",
+      "de": "German",
+      "en": "English",
+      "es": "Spanish",
+      "fr": "French",
+      "it": "Italian",
+      "ja": "Japanese",
+      "ko": "Korean",
+      "pt": "Portuguese",
+      "ru": "Russian",
+      "zh-Hans": "Chinese (Simplified)",
+      "zh-Hant": "Chinese (Traditional)"
+    }
   }
 }

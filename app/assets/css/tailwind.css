@@ -504,6 +504,25 @@ html.dark[data-glass-intensity='subtle'] {
     position: relative;
   }
 
+  :where([data-glass-host]) {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .liquid-glass-stage {
+    background-image:
+      radial-gradient(62% 54% at 22% 24%, rgba(0, 122, 255, 0.22) 0%, transparent 72%),
+      radial-gradient(56% 52% at 82% 26%, rgba(90, 200, 250, 0.22) 0%, transparent 70%),
+      radial-gradient(68% 58% at 54% 86%, rgba(52, 199, 89, 0.14) 0%, transparent 74%);
+  }
+
+  .dark .liquid-glass-stage {
+    background-image:
+      radial-gradient(64% 56% at 22% 24%, rgba(10, 132, 255, 0.28) 0%, transparent 72%),
+      radial-gradient(58% 52% at 82% 28%, rgba(100, 210, 255, 0.22) 0%, transparent 70%),
+      radial-gradient(68% 58% at 54% 86%, rgba(48, 209, 88, 0.14) 0%, transparent 74%);
+  }
+
   .liquid-glass-dock {
     background-color: var(--glass-dock-bg);
     box-shadow: var(--glass-shadow);
@@ -577,6 +596,110 @@ html.dark[data-glass-intensity='subtle'] {
       -webkit-backdrop-filter: none;
       backdrop-filter: none;
     }
+  }
+}
+
+/* Liquid Glass v3.2 WebGL2 runtime rules (unlayered so ready glass wins over fallback utilities) */
+[data-glass-host],
+[data-glass-anchor] {
+  -webkit-tap-highlight-color: transparent;
+}
+
+[data-glass-tempo='quick'] {
+  --glass-swap-time: 0.25s;
+  --glass-swap-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --glass-letter-time: 0.25s;
+  --glass-letter-ease: ease-out;
+}
+
+[data-glass-host][data-glass-ready] {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.liquid-glass-dock[data-glass-ready]::before,
+.liquid-glass-island[data-glass-ready]::before,
+.liquid-glass-popover[data-glass-ready]::before,
+.liquid-glass-button[data-glass-ready]::before,
+.liquid-glass-active-pill[data-glass-ready]::before {
+  display: none;
+}
+
+[data-glass-ready] [data-glass-fallback] {
+  visibility: hidden;
+}
+
+[data-glass-ready] [data-glass-fallback] [data-glass-marquee] {
+  animation: none;
+}
+
+@keyframes glass-marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+[data-glass-marquee] {
+  animation: glass-marquee var(--glass-marquee-duration, 5s) linear infinite;
+}
+
+@keyframes glass-in {
+  from {
+    opacity: 0;
+    filter: blur(3px);
+    transform: translateY(4px);
+  }
+}
+
+[data-glass-in] {
+  animation: glass-in var(--glass-swap-time, 0.38s) var(--glass-swap-ease, cubic-bezier(0.2, 0.8, 0.2, 1)) both;
+}
+
+@keyframes glass-letter {
+  from {
+    opacity: 0;
+    filter: blur(10px) brightness(0);
+  }
+}
+
+[data-glass-letter] {
+  animation: glass-letter var(--glass-letter-time, 0.4s) var(--glass-letter-ease, ease-out) both;
+  animation-delay: calc(var(--glass-c, 0) * 0.01s);
+}
+
+@keyframes glass-draw {
+  from {
+    stroke-dashoffset: 25;
+  }
+}
+
+[data-glass-draw] {
+  stroke-dasharray: 25;
+  animation: glass-draw 0.42s cubic-bezier(0.65, 0, 0.35, 1) 0.12s both;
+}
+
+@keyframes glass-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+[data-glass-spin] {
+  animation: glass-spin 0.8s linear infinite;
+}
+
+@keyframes glass-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes glass-breathe {
+  50% {
+    opacity: 0.35;
   }
 }
 

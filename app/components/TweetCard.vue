@@ -15,6 +15,8 @@ import { formatFullTime, formatRelativeTime } from '@/utils/relativeTime';
 import AppButton from '@/components/app/AppButton.vue';
 import Lightbox from '@/components/Lightbox.vue';
 import PrivateMediaDownload from '@/components/PrivateMediaDownload.vue';
+import B13MediaPreviewImage from '@/components/b13/B13MediaPreviewImage.vue';
+import { selectB13MediaPreviewUrl } from '@/utils/b13-media-multipart';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -72,6 +74,9 @@ import PostMarkdown from '@/components/PostMarkdown.vue';
 const preferenceStore = usePreferenceStore();
 const tweetStore = useTweetStore(); // 2. 获取 store 实例
 const { t, locale } = useAppLocale();
+const b13MediaEnabled = computed(
+  () => useRuntimeConfig().public?.b13MediaMultipartEnabled === true
+);
 
 const localePath = useLocalePath();
 
@@ -112,7 +117,9 @@ const mediaItems = computed(() => {
       originalUrl: media.originalUrl,
       thumbnailUrl: media.thumbnailUrl,
       altText: media.altText,
-      description: media.description
+      description: media.description,
+      blurhash: media.blurhash,
+      variants: media.variants
     };
   });
 });
@@ -777,7 +784,15 @@ const relatedExcerpt = computed(() => {
               :data-media-url="item.originalUrl"
               @click.stop="gallery.show(index, $event)"
             >
+              <B13MediaPreviewImage
+                v-if="b13MediaEnabled && item.type === 'image'"
+                :src="selectB13MediaPreviewUrl(item, mediaItems.length === 1 ? 'medium' : 'thumb', true)"
+                :blurhash="item.blurhash"
+                :alt="item.altText || t('post.media.thumbnailAlt')"
+                img-class="h-full w-full object-cover transition-transform duration-300 ease-out group-hover/media:scale-[1.03]"
+              />
               <img
+                v-else
                 :src="item.thumbnailUrl"
                 class="h-full w-full object-cover transition-transform duration-300 ease-out group-hover/media:scale-[1.03]"
                 :alt="item.altText || t('post.media.thumbnailAlt')"

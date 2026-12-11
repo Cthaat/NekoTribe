@@ -8,6 +8,7 @@ import {
   Crown,
   Edit3,
   FileText,
+  MessagesSquare,
   MoreHorizontal,
   Pin,
   Reply,
@@ -83,13 +84,15 @@ const props = withDefaults(defineProps<{
   allowEdit?: boolean;
   allowDelete?: boolean;
   hideReply?: boolean;
-}>(), { allowEdit: undefined, allowDelete: undefined, isLastInGroup: true, animate: false });
+  showThreadAction?: boolean;
+}>(), { allowEdit: undefined, allowDelete: undefined, isLastInGroup: true, animate: false, showThreadAction: false });
 
 const showDeleteAction = computed(() => props.allowDelete ?? (props.isOwn || props.message.canDelete));
 const showEditAction = computed(() => props.isOwn && props.message.type === 'text' && props.allowEdit !== false);
 
 const emit = defineEmits<{
   (e: 'reply', message: ChatMessageType): void;
+  (e: 'open-thread', message: ChatMessageType): void;
   (e: 'edit', message: ChatMessageType): void;
   (e: 'delete', id: number): void;
   (e: 'pin', id: number): void;
@@ -483,6 +486,23 @@ const handleViewProfile = () => {
           </TooltipTrigger>
           <TooltipContent side="top">
             <p>{{ t('comment.reply') }}</p>
+          </TooltipContent>
+        </Tooltip>
+
+        <Tooltip v-if="props.showThreadAction">
+          <TooltipTrigger as-child>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="size-8 text-muted-foreground hover:text-foreground"
+              :aria-label="t('b22.thread.openAction')"
+              @click="emit('open-thread', message)"
+            >
+              <MessagesSquare class="h-3.5 w-3.5" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">
+            <p>{{ t('b22.thread.openAction') }}</p>
           </TooltipContent>
         </Tooltip>
 

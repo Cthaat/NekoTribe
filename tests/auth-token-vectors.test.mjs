@@ -2,7 +2,7 @@
 // No HTTP server, network, database, environment file, or real credentials.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { createRequire, isBuiltin } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
@@ -19,8 +19,10 @@ const compiled = await build({
   bundle: true, write: false, platform: 'node', format: 'esm',
   plugins: [{ name: 'token-vector-clock', setup(builder) {
     builder.onResolve({ filter: /.*/ }, args => {
+      if (isBuiltin(args.path)) return { path: args.path, external: true };
       if (args.path.startsWith('file:')) return { path: args.path, external: true };
       if (args.path === '#imports' || args.path === 'jsonwebtoken') return { path: args.path, namespace: 'vector-stub' };
+      if (args.path.startsWith('~/')) return builder.resolve('./' + args.path.slice(2), { resolveDir: root, kind: args.kind });
       if (!args.path.startsWith('.') && !args.path.startsWith(root)) return { path: pathToFileURL(require.resolve(args.path)).href, external: true };
     });
     builder.onLoad({ filter: /.*/, namespace: 'vector-stub' }, args => ({
@@ -33,6 +35,35 @@ const compiled = await build({
   } }]
 });
 const { middleware, verifyV2SessionToken } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`);
+
+test('unread authentication preserves confirmed revocation when closing Oracle also fails', async t => {
+  const token = vectors.cases.find(v => v.type === 'access' && v.expectedValid).token;
+  const previous = process.env.NEKO_UNREAD_DRAFT_COMPILED;
+  process.env.NEKO_UNREAD_DRAFT_COMPILED = '1';
+  t.after(() => {
+    if (previous === undefined) delete process.env.NEKO_UNREAD_DRAFT_COMPILED;
+    else process.env.NEKO_UNREAD_DRAFT_COMPILED = previous;
+  });
+  for (const [affected, status, code] of [[0, 401, 40101], [1, 503, 50301]]) {
+    const socket = new Socket();
+    const req = new IncomingMessage(socket);
+    req.url = '/api/v2/sync/unread-summary';
+    req.method = 'GET';
+    req.headers = { authorization: 'Bearer ' + token };
+    const res = new ServerResponse(req);
+    const event = createEvent(req, res);
+    let closed = 0;
+    event.context.getOracleConnection = async () => ({
+      execute: async () => ({rowsAffected: affected}),
+      close: async () => { closed++; throw Error('driver detail'); }
+    });
+    try {
+      await assert.rejects(middleware(event), e => e.statusCode === status && e.data.code === code);
+      assert.equal(closed, 1);
+      assert.equal(event.context.auth, undefined);
+    } finally { res.destroy(); socket.destroy(); }
+  }
+});
 
 assert.equal(vectors.cases.length, 35);
 for (const vector of vectors.cases) {
