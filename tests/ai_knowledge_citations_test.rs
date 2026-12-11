@@ -7,6 +7,7 @@ use serde_json::json;
 #[test]
 fn accepts_only_verified_fixed_terms_ids() {
     let mut terms = Candidate {
+        document: None,
         kind: "terms".into(),
         id: 3,
         version: "b".repeat(64),
@@ -37,6 +38,7 @@ fn matches_shared_cross_backend_vectors() {
 
 fn source() -> Candidate {
     Candidate {
+        document: None,
         kind: "post".into(),
         id: 1,
         version: "a".repeat(64),

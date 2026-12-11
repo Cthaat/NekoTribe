@@ -15,6 +15,7 @@ use crate::{
 use std::collections::HashSet;
 
 use super::{
+    knowledge_document::DocumentRun,
     knowledge_source::{self, Candidate, Scope, ScopeName},
     moderation_feedback as feedback,
 };
@@ -24,6 +25,7 @@ const MAX_SAFE_ID: i64 = 9_007_199_254_740_991;
 pub enum Error {
     Invalid,
     NotFound,
+    Session,
     Forbidden,
     Conflict,
     SchemaUnavailable,
@@ -148,6 +150,11 @@ pub enum AiOperation {
         limit: i64,
     },
     Recent(String),
+    DocumentHistory {
+        id: String,
+        page: Option<(i64, i64, i64)>,
+        session: super::candidate_session::Session,
+    },
     KnowledgeSkill(String, Option<&'static str>),
     WritingSkill(String, Option<&'static str>),
     GroupDraftLoad {
@@ -195,6 +202,7 @@ pub enum AiOperation {
         sources: Vec<Candidate>,
         dependencies: Option<Vec<Candidate>>,
         context_snapshot: Vec<serde_json::Value>,
+        document_run: Option<DocumentRun>,
         skill_generation: i64,
         cancel: Option<tokio::sync::watch::Receiver<bool>>,
     },
@@ -251,6 +259,21 @@ pub fn execute_operation(
         )?),
         AiOperation::Recent(id) => {
             serde_json::to_value(recent_messages(connection, user, &id, policy)?)
+        }
+        AiOperation::DocumentHistory { id, page, session } => {
+            connection.execute("SET TRANSACTION READ ONLY", &[]).map_err(|_| Error::SchemaUnavailable)?;
+            if i64::try_from(session.user_id).ok() != Some(user)
+                || !super::candidate_session::active(connection, &session)
+                    .map_err(|_| Error::SchemaUnavailable)?
+            {
+                return Err(Error::Session);
+            }
+            let (after, before, limit) = page.unwrap_or((0, 0, 50));
+            let rows = run_history_ordered(
+                &OracleConversation(connection), user, &id, after, before, limit, page.is_none(),
+                super::knowledge_document::read_enabled(), policy,
+            ).map_err(|error| if error == Error::Store { Error::SchemaUnavailable } else { error })?;
+            serde_json::to_value(rows)
         }
         AiOperation::KnowledgeSkill(id, skill_id) => {
             let selection =
@@ -454,6 +477,7 @@ pub fn execute_operation(
             sources,
             dependencies,
             context_snapshot,
+            document_run,
             skill_generation,
             cancel,
         } => serde_json::to_value(append_knowledge_assistant_message(
@@ -465,6 +489,7 @@ pub fn execute_operation(
             &sources,
             dependencies.as_deref(),
             &context_snapshot,
+            document_run.as_ref(),
             skill_generation,
             cancel.as_ref(),
             policy,
@@ -791,6 +816,9 @@ trait MessageTransaction: HistoryTransaction {
     ) -> Result<(), Error> {
         Err(Error::SchemaUnavailable)
     }
+    fn guard_document_run(&self, _user: i64, _scope: Scope, _run: &DocumentRun) -> Result<(), Error> {
+        Err(Error::SchemaUnavailable)
+    }
     fn guard_group_draft(
         &self,
         _actor: i64,
@@ -892,7 +920,7 @@ fn run_history(
     limit: i64,
     policy: &ModerationPolicy,
 ) -> Result<Vec<HistoryMessage>, Error> {
-    run_history_ordered(tx, user, id, after, 0, limit, false, policy)
+    run_history_ordered(tx, user, id, after, 0, limit, false, false, policy)
 }
 fn run_recent_history(
     tx: &impl HistoryTransaction,
@@ -900,7 +928,7 @@ fn run_recent_history(
     id: &str,
     policy: &ModerationPolicy,
 ) -> Result<Vec<HistoryMessage>, Error> {
-    run_history_ordered(tx, user, id, 0, 0, 50, true, policy)
+    run_history_ordered(tx, user, id, 0, 0, 50, true, false, policy)
 }
 fn run_history_ordered(
     tx: &impl HistoryTransaction,
@@ -910,6 +938,7 @@ fn run_history_ordered(
     before: i64,
     limit: i64,
     newest: bool,
+    documents: bool,
     policy: &ModerationPolicy,
 ) -> Result<Vec<HistoryMessage>, Error> {
     if !(1..=MAX_SAFE_ID).contains(&user)
@@ -941,7 +970,12 @@ fn run_history_ordered(
                     return Err(Error::Store);
                 }
                 if message.role == "assistant" {
-                    match tx.restore_knowledge(user, source_scope, &message.content)? {
+                    let restored = if !documents && super::knowledge_history::is_document_history(&message.content) {
+                        None
+                    } else {
+                        tx.restore_knowledge(user, source_scope, &message.content)?
+                    };
+                    match restored {
                         Some(restored) => {
                             message.content = restored.answer.ok_or(Error::Store)?;
                             message.citations = Some(restored.citations);
@@ -1114,6 +1148,7 @@ fn run_append_knowledge(
         sources,
         None,
         None,
+        None,
         1,
         None,
         policy,
@@ -1128,6 +1163,7 @@ fn run_append_knowledge_guarded(
     sources: &[Candidate],
     dependencies: Option<&[Candidate]>,
     snapshot: Option<&[serde_json::Value]>,
+    document_run: Option<&DocumentRun>,
     skill_generation: i64,
     cancel: Cancellation<'_>,
     policy: &ModerationPolicy,
@@ -1138,6 +1174,16 @@ fn run_append_knowledge_guarded(
     }
     if (scope == Scope::Public) != dependencies.is_none() {
         return Err(Error::Invalid);
+    }
+    if let Some(run) = document_run {
+        run.check_sources(dependencies.unwrap_or(sources)).map_err(|_| Error::SchemaUnavailable)?;
+    }
+    for reference in dependencies.unwrap_or(sources) {
+        if let Some(identity) = reference.document {
+            if document_run.is_none() || scope != Scope::Group(identity.group_id) {
+                return Err(Error::SchemaUnavailable);
+            }
+        }
     }
     if let Some(snapshot) = snapshot {
         let selected = super::knowledge_context::select(snapshot, 4_000_000, 20)
@@ -1168,7 +1214,7 @@ fn run_append_knowledge_guarded(
         true,
         snapshot,
         Some(skill_generation),
-        Some(EvidenceGuard::Knowledge { scope, cancel }),
+        Some(EvidenceGuard::Knowledge { scope, cancel, document_run }),
         policy,
     )
 }
@@ -1216,6 +1262,7 @@ enum EvidenceGuard<'a> {
     Knowledge {
         scope: Scope,
         cancel: Cancellation<'a>,
+        document_run: Option<&'a DocumentRun>,
     },
     Group(&'a super::group_draft::DraftRecord, Cancellation<'a>),
     Moderation(&'a super::moderation_advice::AdviceRecord, Cancellation<'a>),
@@ -1281,16 +1328,22 @@ fn run_append_inner(
         }
         let verify_knowledge = || {
             if let Some(EvidenceGuard::Knowledge {
-                scope: expected, ..
+                scope: expected, document_run, ..
             }) = evidence
             {
                 let source_scope = scope.knowledge_source_scope()?;
                 if source_scope != expected {
                     return Err(Error::Conflict);
                 }
+                if let Some(run) = document_run {
+                    tx.guard_document_run(user, source_scope, run)?;
+                }
                 tx.restore_knowledge_for_write(user, source_scope, content)?;
                 if let Some(snapshot) = snapshot {
                     check_context_snapshot(tx, user, id, source_scope, snapshot)?;
+                }
+                if let Some(run) = document_run {
+                    tx.guard_document_run(user, source_scope, run)?;
                 }
             }
             Ok(())
@@ -1648,7 +1701,19 @@ impl Transaction for OracleConversation<'_> {
         scope: Scope,
         content: &str,
     ) -> Result<super::knowledge_history::Restored, Error> {
-        super::knowledge_history::restore(content, |refs| {
+        let mut document_error = None;
+        let restored = super::knowledge_history::restore(content, |refs| {
+            if let Scope::Group(group_id) = scope {
+                if let Err(failure) = super::knowledge_document::check_references(self.0, user, group_id, refs) {
+                    use super::knowledge_turn::TurnError;
+                    document_error = Some(match failure {
+                        TurnError::Hidden => Error::NotFound,
+                        TurnError::SourceChanged => Error::Conflict,
+                        _ => Error::SchemaUnavailable,
+                    });
+                    return Err(super::knowledge_history::HistoryError::Store);
+                }
+            }
             if scope == Scope::Public && refs.iter().any(|r| r.kind == "terms") {
                 let raw: serde_json::Value = serde_json::from_str(include_str!(
                     "../../contracts/requirements/ai-public-terms-catalog.json"
@@ -1666,7 +1731,11 @@ impl Transaction for OracleConversation<'_> {
                 Error::Conflict
             }
             _ => Error::Store,
-        })
+        });
+        match document_error {
+            Some(error) => Err(error),
+            None => restored,
+        }
     }
 }
 
@@ -1739,6 +1808,13 @@ impl MessageTransaction for OracleConversation<'_> {
         lock: bool,
     ) -> Result<(), Error> {
         super::moderation_advice::current_advice(self.0, actor, record, lock).map(|_| ())
+    }
+    fn guard_document_run(&self, user: i64, scope: Scope, run: &DocumentRun) -> Result<(), Error> {
+        run.check(self.0, user, scope).map_err(|error| match error {
+            super::knowledge_turn::TurnError::Session => Error::Session,
+            super::knowledge_turn::TurnError::Forbidden => Error::Forbidden,
+            _ => Error::SchemaUnavailable,
+        })
     }
     fn guard_group_draft(
         &self,
@@ -2071,6 +2147,7 @@ pub fn append_knowledge_assistant_message(
     sources: &[Candidate],
     dependencies: Option<&[Candidate]>,
     context_snapshot: &[serde_json::Value],
+    document_run: Option<&DocumentRun>,
     skill_generation: i64,
     cancel: Cancellation<'_>,
     policy: &ModerationPolicy,
@@ -2084,6 +2161,7 @@ pub fn append_knowledge_assistant_message(
         sources,
         dependencies,
         Some(context_snapshot),
+        document_run,
         skill_generation,
         cancel,
         policy,
@@ -2106,6 +2184,7 @@ pub fn list_messages(
         after,
         before,
         limit,
+        false,
         false,
         policy,
     )
@@ -2457,6 +2536,7 @@ mod tests {
                 Ok(refs
                     .iter()
                     .map(|r| super::super::knowledge_source::Source {
+                        revision: None,
                         kind: r.kind.clone(),
                         id: r.id,
                         post_id: r.id,
@@ -2624,6 +2704,7 @@ mod tests {
     #[test]
     fn knowledge_writes_and_history_recheck_sources() {
         let ref_ = super::super::knowledge_source::Candidate {
+            document: None,
             kind: "post".into(),
             id: 1,
             version: "a".repeat(64),
@@ -2657,6 +2738,7 @@ mod tests {
         assert_eq!(
             rows[0].citations.as_ref().unwrap(),
             &vec![super::super::knowledge_history::Citation {
+                revision: None,
                 kind: ref_.kind.clone(),
                 id: ref_.id,
                 version: ref_.version.clone(),
@@ -2686,6 +2768,7 @@ mod tests {
     #[test]
     fn knowledge_write_guards_exact_history_before_insert_and_commit() {
         let reference = super::super::knowledge_source::Candidate {
+            document: None,
             kind: "post".into(),
             id: 1,
             version: "a".repeat(64),
@@ -2718,6 +2801,7 @@ mod tests {
                 std::slice::from_ref(&reference),
                 None,
                 Some(&snapshot),
+                None,
                 1,
                 None,
                 &ModerationPolicy::new("", ""),
@@ -2735,6 +2819,7 @@ mod tests {
     #[test]
     fn group_knowledge_write_locks_group_and_rolls_back_on_revocation() {
         let reference = Candidate {
+            document: None,
             kind: "group_post".into(),
             id: 11,
             version: "a".repeat(64),
@@ -2766,6 +2851,7 @@ mod tests {
                 refs,
                 Some(refs),
                 None,
+                None,
                 1,
                 None,
                 &ModerationPolicy::new("", ""),
@@ -2787,6 +2873,7 @@ mod tests {
     #[test]
     fn knowledge_write_rejects_changed_or_disabled_skill_before_insert() {
         let reference = super::super::knowledge_source::Candidate {
+            document: None,
             kind: "post".into(),
             id: 1,
             version: "a".repeat(64),

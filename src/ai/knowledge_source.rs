@@ -1,5 +1,5 @@
 //! Revalidate search candidates against the current business source and conversation scope.
-use super::{public_terms_authority, public_terms_source};
+use super::{knowledge_document::{self, Identity}, public_terms_authority, public_terms_source};
 use crate::db::{
     oracle::{BindMap, bind_refs, bind_values},
     row::oracle_row_to_db_row,
@@ -81,6 +81,7 @@ impl Scope {
 
     pub(crate) fn allows_kind(self, kind: &str) -> bool {
         self.kinds().contains(&kind)
+            || matches!(self, Self::Group(_)) && kind == knowledge_document::KIND
     }
 
     pub(crate) fn allows_source(self, source: &Source) -> bool {
@@ -92,12 +93,78 @@ impl Scope {
             }
     }
 }
-#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(try_from = "CandidateWire")]
 pub struct Candidate {
     pub kind: String,
     pub id: i64,
     pub version: String,
+    pub document: Option<Identity>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum CandidateWire {
+    Document(DocumentReference),
+    Legacy(LegacyReference),
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DocumentReference {
+    kind: String,
+    group_id: i64,
+    doc_id: i64,
+    revision: i64,
+    version: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LegacyReference {
+    kind: String,
+    id: i64,
+    version: String,
+}
+
+impl TryFrom<CandidateWire> for Candidate {
+    type Error = &'static str;
+
+    fn try_from(wire: CandidateWire) -> Result<Self, Self::Error> {
+        let reference = match wire {
+            CandidateWire::Document(value) => Self {
+                kind: value.kind,
+                id: value.doc_id,
+                version: value.version,
+                document: Some(Identity { group_id: value.group_id, revision: value.revision }),
+            },
+            CandidateWire::Legacy(value) => Self {
+                kind: value.kind, id: value.id, version: value.version, document: None,
+            },
+        };
+        validate(1, std::slice::from_ref(&reference)).map_err(|_| "invalid knowledge reference")?;
+        Ok(reference)
+    }
+}
+
+impl serde::Serialize for Candidate {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let Some(document) = self.document else {
+            let mut wire = serializer.serialize_struct("KnowledgeReference", 3)?;
+            wire.serialize_field("kind", &self.kind)?;
+            wire.serialize_field("id", &self.id)?;
+            wire.serialize_field("version", &self.version)?;
+            return wire.end();
+        };
+        let mut wire = serializer.serialize_struct("DocumentReference", 5)?;
+        wire.serialize_field("kind", &self.kind)?;
+        wire.serialize_field("group_id", &document.group_id)?;
+        wire.serialize_field("doc_id", &self.id)?;
+        wire.serialize_field("revision", &document.revision)?;
+        wire.serialize_field("version", &self.version)?;
+        wire.end()
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Source {
@@ -107,8 +174,20 @@ pub struct Source {
     pub post_id: i64,
     #[serde(skip_serializing_if = "is_zero")]
     pub group_id: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revision: Option<i64>,
     pub content: String,
     pub version: String,
+}
+impl Source {
+    pub(super) fn reference(&self) -> Candidate {
+        Candidate {
+            kind: self.kind.clone(),
+            id: self.id,
+            version: self.version.clone(),
+            document: self.revision.map(|revision| Identity {group_id: self.group_id, revision}),
+        }
+    }
 }
 fn is_zero(value: &i64) -> bool {
     *value == 0
@@ -133,7 +212,15 @@ pub fn discover(
     query: &str,
     limit: usize,
 ) -> Result<Vec<Source>, Error> {
-    discover_in_scope(reader, viewer, Scope::Public, query, limit)
+    discover_in_scope(reader, viewer, Scope::Public, query, limit, Scope::Public.kinds())
+}
+
+pub(super) fn search_term(query: &str) -> Result<&str, Error> {
+    let term = crate::auth::login::js_trim(query);
+    if term.is_empty() || term.len() > 256 || term.chars().any(|ch| ch <= '\u{1f}' || ch == '\u{7f}') {
+        return Err(Error::Invalid);
+    }
+    Ok(term)
 }
 
 fn discover_in_scope(
@@ -142,17 +229,12 @@ fn discover_in_scope(
     scope: Scope,
     query: &str,
     limit: usize,
+    kinds: &[&str],
 ) -> Result<Vec<Source>, Error> {
-    let term = crate::auth::login::js_trim(query);
-    if !(1..=MAX_USER).contains(&viewer)
-        || !(1..=20).contains(&limit)
-        || term.is_empty()
-        || term.len() > 256
-        || term.chars().any(|c| c <= '\u{1f}' || c == '\u{7f}')
-    {
+    let term = search_term(query)?;
+    if !(1..=MAX_USER).contains(&viewer) || !(1..=20).contains(&limit) {
         return Err(Error::Invalid);
     }
-    let kinds = scope.kinds();
     let mut lists = Vec::with_capacity(kinds.len());
     for &kind in kinds {
         let rows = reader
@@ -172,6 +254,7 @@ fn discover_in_scope(
                         || validate(
                             viewer,
                             &[Candidate {
+                                document: None,
                                 kind: row.kind.clone(),
                                 id: row.id,
                                 version: row.version.clone(),
@@ -226,6 +309,7 @@ pub fn discover_terms_sources(
     Ok(matches
         .into_iter()
         .map(|row| Source {
+            revision: None,
             kind: "terms".into(),
             id: row.id,
             post_id: 0,
@@ -337,10 +421,11 @@ pub(crate) fn validate(viewer: i64, candidates: &[Candidate]) -> Result<(), Erro
     }
     let mut seen = HashSet::new();
     for c in candidates {
-        if !matches!(
-            c.kind.as_str(),
-            "post" | "comment" | "terms" | "group_post" | "group_comment"
-        ) || !valid_id(c.id)
+        let supported = match c.document {
+            Some(d) => c.kind == knowledge_document::KIND && valid_id(d.group_id) && valid_id(d.revision),
+            None => matches!(c.kind.as_str(), "post" | "comment" | "terms" | "group_post" | "group_comment"),
+        };
+        if !supported || !valid_id(c.id)
             || (c.kind == "terms" && c.id > 8)
             || c.version.len() != 64
             || !c
@@ -386,10 +471,20 @@ fn hydrate_in_scope(
         if !scope.allows_source(&row) {
             continue;
         }
-        if row.content.is_empty() || row.content.len() > 65536 {
+        let max_content = if row.kind == knowledge_document::KIND {
+            knowledge_document::MAX_PROJECTED_CONTENT
+        } else {
+            65536
+        };
+        if row.content.is_empty() || row.content.len() > max_content {
             continue;
         }
-        let version = if row.kind == "terms" {
+        let version = if row.kind == knowledge_document::KIND {
+            if row.reference().document != candidate.document {
+                continue;
+            }
+            row.version.clone()
+        } else if row.kind == "terms" {
             row.version.clone()
         } else {
             source_version(&row.kind, row.id, row.post_id, &row.content)
@@ -403,6 +498,9 @@ fn hydrate_in_scope(
 }
 
 pub(super) fn valid_location(kind: &str, id: i64, post_id: i64, group_id: i64) -> bool {
+    if kind == knowledge_document::KIND {
+        return valid_id(id) && post_id == 0 && valid_id(group_id);
+    }
     if kind == "terms" {
         return post_id == 0 && group_id == 0;
     }
@@ -442,6 +540,7 @@ pub fn read_terms_source(
         .collect::<Vec<_>>()
         .join("\n");
     Ok(Some(Source {
+        revision: None,
         kind: "terms".into(),
         id: row.id,
         post_id: 0,
@@ -557,6 +656,7 @@ impl DiscoveryReader for OracleReader<'_> {
                 0
             };
             result.push(Source {
+                revision: None,
                 kind: kind.into(),
                 id,
                 post_id,
@@ -594,8 +694,25 @@ pub(crate) fn discover_scoped_sources(
         scope,
         query,
         limit,
+        scope.kinds(),
     )
 }
+
+pub(super) fn discover_approved_group_sources(
+    connection: &oracle::Connection,
+    viewer: i64,
+    group: i64,
+    query: &str,
+    limit: usize,
+    approved_kinds: &[&str],
+) -> Result<Vec<Source>, Error> {
+    let scope = Scope::Group(group);
+    let kinds: Vec<_> = scope.kinds().iter().copied()
+        .filter(|kind| approved_kinds.contains(kind))
+        .collect();
+    discover_in_scope(&OracleReader(connection, scope), viewer, scope, query, limit, &kinds)
+}
+
 fn query_parts(viewer: i64, candidate: &Candidate) -> Result<(&'static str, BindMap), Error> {
     let query = match candidate.kind.as_str() {
         "post" => POST_SQL,
@@ -639,6 +756,9 @@ fn scoped_query_parts(
 }
 impl Reader for OracleReader<'_> {
     fn get(&self, viewer: i64, candidate: &Candidate) -> Result<Option<Source>, Error> {
+        if candidate.kind == knowledge_document::KIND {
+            return knowledge_document::hydrate(self.0, viewer, self.1, candidate);
+        }
         if candidate.kind == "terms" {
             let raw: serde_json::Value = serde_json::from_str(include_str!(
                 "../../contracts/requirements/ai-public-terms-catalog.json"
@@ -685,6 +805,7 @@ impl Reader for OracleReader<'_> {
             0
         };
         Ok(Some(Source {
+            revision: None,
             kind: candidate.kind.clone(),
             id,
             post_id,
@@ -712,6 +833,10 @@ pub(crate) fn hydrate_scoped_sources(
     if let Scope::Group(group_id) = scope {
         check_membership(connection, viewer, group_id)?;
     }
+    if candidates.iter().any(|candidate| candidate.document.is_some_and(|identity|
+        knowledge_document::enabled_for(scope, identity))) {
+        knowledge_document::ready(connection)?;
+    }
     hydrate_in_scope(&OracleReader(connection, scope), viewer, scope, candidates)
 }
 
@@ -738,6 +863,7 @@ mod tests {
             (Scope::Group(MAX_USER), "group_comment"),
         ] {
             let candidate = Candidate {
+                document: None,
                 kind: kind.into(),
                 id: 11,
                 version: "a".repeat(64),
@@ -806,6 +932,7 @@ mod tests {
             ("group_comment", "n_group_comments"),
         ] {
             let candidate = Candidate {
+                document: None,
                 kind: kind.into(),
                 id: 11,
                 version: "0".repeat(64),
@@ -844,6 +971,7 @@ mod tests {
     fn statements_filter_public_owner_visible_sources_and_bound_ids() {
         for kind in ["post", "comment"] {
             let c = Candidate {
+                document: None,
                 kind: kind.into(),
                 id: 11,
                 version: "0".repeat(64),

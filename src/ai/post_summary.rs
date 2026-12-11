@@ -3,7 +3,7 @@ use std::{convert::Infallible, time::Duration};
 use axum::{
     body::{to_bytes, Body},
     extract::{OriginalUri, State},
-    http::{header, HeaderMap, Request, StatusCode},
+    http::{header, HeaderMap, Request},
     response::{
         sse::{Event, KeepAlive, Sse},
         IntoResponse, Response,
@@ -20,9 +20,9 @@ use super::{
     model_quota::{self, AiModelQuota, QuotaError},
     post_summary_source::{self as sources, ReadMode, Snapshot, SourceRef},
     run_audit::AiRunAudit,
+    summary_output,
     translation::{http_error_at, unavailable},
     translation_binding::{Binding, BindingFile},
-    summary_output,
     transport::Transport,
 };
 use crate::{
