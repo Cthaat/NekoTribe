@@ -162,6 +162,9 @@ func (s OracleSessions) CreateGroupInvite(ctx context.Context, viewer, group int
 	if tx.Commit() != nil {
 		return out, errSessionStore
 	}
+	if in.Target != nil {
+		unreadCommitted(ctx, *in.Target)
+	}
 	return out, nil
 }
 

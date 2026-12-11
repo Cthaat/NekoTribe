@@ -152,6 +152,9 @@ func (s OracleSessions) ListDirectMessages(ctx context.Context, viewer, conversa
 	if tx.Commit() != nil {
 		return nil, 0, directReadAdvance{}, errSessionStore
 	}
+	if advance.message != 0 {
+		unreadCommitted(ctx, viewer)
+	}
 	return items, total, advance, nil
 }
 
