@@ -1,0 +1,292 @@
+use std::collections::HashMap;
+use std::io::{Cursor, Write};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use axum::{
+    extract::{Path, State},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use chrono::{DateTime, Duration, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use uuid::Uuid;
+use zip::write::SimpleFileOptions;
+use zip::ZipWriter;
+
+use crate::{
+    auth::sessions::NativeState,
+    httpx::{errors::ApiError, response::V2Response},
+    posts::bookmark::interaction_actor,
+};
+
+pub const EXPORT_TTL_SECONDS: i64 = 86400;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportJobSummary {
+    pub id: String,
+    pub user_id: u64,
+    pub format: String,
+    pub status: String,
+    pub created_at: String,
+    pub expires_at: String,
+    pub artifact_bytes: Option<usize>,
+}
+
+#[derive(Debug, Clone)]
+struct StoredExportJob {
+    summary: ExportJobSummary,
+    expires_at_dt: DateTime<Utc>,
+    payload: Option<Vec<u8>>,
+    content_type: &'static str,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateExportInput {
+    pub format: String,
+}
+
+#[derive(Default)]
+pub struct ExportStore {
+    jobs: HashMap<String, StoredExportJob>,
+}
+
+fn shared_store() -> &'static Arc<Mutex<ExportStore>> {
+    static STORE: OnceLock<Arc<Mutex<ExportStore>>> = OnceLock::new();
+    STORE.get_or_init(|| Arc::new(Mutex::new(ExportStore::default())))
+}
+
+fn build_payload(user_id: u64, format: &str, created_at: &str) -> (&'static str, Vec<u8>) {
+    let manifest = json!({
+        "userId": user_id,
+        "format": format,
+        "exportedAt": created_at,
+        "version": "b31-export-v1"
+    });
+    let profile = json!({ "userId": user_id });
+    match format {
+        "json" => (
+            "application/json; charset=utf-8",
+            serde_json::to_vec_pretty(&json!({
+                "manifest": manifest,
+                "profile": profile,
+                "posts": []
+            }))
+            .unwrap_or_default(),
+        ),
+        "markdown" => (
+            "text/markdown; charset=utf-8",
+            format!("# NekoTribe Export\n\n- User ID: {user_id}\n- Exported At: {created_at}\n")
+                .into_bytes(),
+        ),
+        _ => {
+            let mut cursor = Cursor::new(Vec::new());
+            {
+                let mut zw = ZipWriter::new(&mut cursor);
+                let opts = SimpleFileOptions::default();
+                let _ = zw.start_file("manifest.json", opts);
+                let _ = zw.write_all(&serde_json::to_vec_pretty(&manifest).unwrap_or_default());
+                let _ = zw.start_file("profile.json", opts);
+                let _ = zw.write_all(&serde_json::to_vec_pretty(&profile).unwrap_or_default());
+                let _ = zw.start_file("posts.json", opts);
+                let _ = zw.write_all(b"[]\n");
+                let _ = zw.finish();
+            }
+            ("application/zip", cursor.into_inner())
+        }
+    }
+}
+
+impl ExportStore {
+    fn expire_if_needed(job: &mut StoredExportJob, now: DateTime<Utc>) {
+        if now >= job.expires_at_dt || job.summary.status == "expired" {
+            job.summary.status = "expired".into();
+            job.summary.artifact_bytes = None;
+            job.payload = None;
+        }
+    }
+
+    pub fn create_job(
+        &mut self,
+        user_id: u64,
+        format: &str,
+        defer_ready: bool,
+        now: DateTime<Utc>,
+    ) -> Result<ExportJobSummary, ApiError> {
+        if !matches!(format, "json" | "markdown" | "zip") {
+            return Err(ApiError::unprocessable(
+                "导出格式仅支持 json、markdown 或 zip",
+            ));
+        }
+        for existing in self.jobs.values_mut() {
+            if existing.summary.user_id != user_id {
+                continue;
+            }
+            Self::expire_if_needed(existing, now);
+            if matches!(existing.summary.status.as_str(), "pending" | "running") {
+                return Err(ApiError::conflict("已有进行中的导出任务"));
+            }
+        }
+        let created_at = now.to_rfc3339();
+        let exp = now + Duration::seconds(EXPORT_TTL_SECONDS);
+        let id = Uuid::new_v4().simple().to_string();
+        let (status, payload, content_type, bytes) = if defer_ready {
+            ("pending", None, "application/octet-stream", None)
+        } else {
+            let (ct, bytes_vec) = build_payload(user_id, format, &created_at);
+            let len = bytes_vec.len();
+            ("ready", Some(bytes_vec), ct, Some(len))
+        };
+        let job = StoredExportJob {
+            summary: ExportJobSummary {
+                id: id.clone(),
+                user_id,
+                format: format.into(),
+                status: status.into(),
+                created_at,
+                expires_at: exp.to_rfc3339(),
+                artifact_bytes: bytes,
+            },
+            expires_at_dt: exp,
+            payload,
+            content_type,
+        };
+        let out = job.summary.clone();
+        self.jobs.insert(id, job);
+        Ok(out)
+    }
+
+    pub fn get_status(
+        &mut self,
+        user_id: u64,
+        id: &str,
+        now: DateTime<Utc>,
+    ) -> Result<ExportJobSummary, ApiError> {
+        let job = self
+            .jobs
+            .get_mut(id)
+            .filter(|j| j.summary.user_id == user_id)
+            .ok_or_else(|| ApiError::not_found("导出任务不存在"))?;
+        Self::expire_if_needed(job, now);
+        Ok(job.summary.clone())
+    }
+
+    pub fn download(
+        &mut self,
+        user_id: u64,
+        id: &str,
+        now: DateTime<Utc>,
+    ) -> Result<(&'static str, Vec<u8>), ApiError> {
+        let job = self
+            .jobs
+            .get_mut(id)
+            .filter(|j| j.summary.user_id == user_id)
+            .ok_or_else(|| ApiError::not_found("导出任务不存在"))?;
+        Self::expire_if_needed(job, now);
+        if job.summary.status == "expired" {
+            return Err(ApiError::new(
+                StatusCode::GONE,
+                41001,
+                "导出链接已过期并清理",
+            ));
+        }
+        if job.summary.status != "ready" {
+            return Err(ApiError::conflict("导出任务尚未就绪"));
+        }
+        Ok((job.content_type, job.payload.clone().unwrap_or_default()))
+    }
+}
+
+pub(crate) fn router() -> Router<NativeState> {
+    Router::new()
+        .route("/api/v2/account/exports", post(create_ep))
+        .route("/api/v2/account/exports/{id}", get(status_ep))
+        .route("/api/v2/account/exports/{id}/download", get(download_ep))
+}
+
+async fn create_ep(
+    State(state): State<NativeState>,
+    headers: HeaderMap,
+    Json(input): Json<CreateExportInput>,
+) -> Result<Json<V2Response<ExportJobSummary>>, ApiError> {
+    let user = interaction_actor(&state, &headers).await?;
+    let mut g = shared_store()
+        .lock()
+        .map_err(|_| ApiError::server_error("lock"))?;
+    Ok(Json(V2Response::ok(g.create_job(
+        user,
+        &input.format,
+        false,
+        Utc::now(),
+    )?)))
+}
+
+async fn status_ep(
+    State(state): State<NativeState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<V2Response<ExportJobSummary>>, ApiError> {
+    let user = interaction_actor(&state, &headers).await?;
+    let mut g = shared_store()
+        .lock()
+        .map_err(|_| ApiError::server_error("lock"))?;
+    Ok(Json(V2Response::ok(g.get_status(user, &id, Utc::now())?)))
+}
+
+async fn download_ep(
+    State(state): State<NativeState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let user = interaction_actor(&state, &headers).await?;
+    let mut g = shared_store()
+        .lock()
+        .map_err(|_| ApiError::server_error("lock"))?;
+    let (ct, bytes) = g.download(user, &id, Utc::now())?;
+    let mut resp = (StatusCode::OK, bytes).into_response();
+    resp.headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(ct));
+    Ok(resp)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn concurrency_zip_and_24h_ttl_cleanup_match_contract() {
+        let mut store = ExportStore::default();
+        let base = "2026-12-01T00:00:00Z".parse::<DateTime<Utc>>().unwrap();
+        let pending = store.create_job(1, "json", true, base).unwrap();
+        assert_eq!(
+            store
+                .create_job(1, "zip", false, base)
+                .unwrap_err()
+                .status(),
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            store.download(2, &pending.id, base).unwrap_err().status(),
+            StatusCode::NOT_FOUND
+        );
+
+        let ready = store.create_job(2, "zip", false, base).unwrap();
+        let (ct, payload) = store
+            .download(2, &ready.id, base + Duration::seconds(10))
+            .unwrap();
+        assert_eq!(ct, "application/zip");
+        assert_eq!(&payload[..4], b"PK\x03\x04");
+
+        let exp = base + Duration::seconds(EXPORT_TTL_SECONDS);
+        assert_eq!(
+            store.download(2, &ready.id, exp).unwrap_err().status(),
+            StatusCode::GONE
+        );
+        let st = store.get_status(2, &ready.id, exp).unwrap();
+        assert_eq!(st.status, "expired");
+        assert!(st.artifact_bytes.is_none());
+    }
+}
