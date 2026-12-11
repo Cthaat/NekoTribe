@@ -50,6 +50,7 @@ pub struct MediaDelete {
 pub enum MediaDeleteOutcome {
     Missing,
     InUse,
+    Unavailable,
     Deleted(MediaDelete),
 }
 
@@ -58,6 +59,7 @@ pub(crate) async fn remove(
     OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
     config: Option<Extension<LocalStorageConfig>>,
+    pool: Option<Extension<crate::db::pool::OraclePool>>,
 ) -> Response {
     let result = async {
         let user = crate::posts::bookmark::interaction_actor(&state, &headers).await?;
@@ -73,6 +75,7 @@ pub(crate) async fn remove(
             .await
             .map_err(|_| ApiError::server_error("服务器内部错误"))?
         {
+            MediaDeleteOutcome::Unavailable => return Err(super::private_read::unavailable()),
             MediaDeleteOutcome::Missing => return Err(ApiError::not_found("媒体不存在")),
             MediaDeleteOutcome::InUse => return Err(ApiError::conflict("媒体正在使用")),
             MediaDeleteOutcome::Deleted(record) => record,
@@ -81,6 +84,12 @@ pub(crate) async fn remove(
             .map(|x| x.0)
             .unwrap_or_else(|| LocalStorageConfig::from_lookup(|_| None));
         let policy = state.storage_urls.clone();
+        if let Some(key)=record.key.as_deref().filter(|k|super::reconcile::direct_key(k)){
+            let pool=pool.ok_or_else(super::private_read::unavailable)?;
+            let s3=config.s3.as_ref().ok_or_else(super::private_read::unavailable)?;
+            super::reconcile::after_delete(&pool,s3,key).await.map_err(|_|super::private_read::unavailable())?;
+            return Ok(Json(V2Response::null("media deleted")).into_response());
+        }
         remove_references(config,policy,record).await
             .map_err(|_| ApiError::server_error("服务器内部错误"))?;
         Ok(Json(V2Response::null("media deleted")).into_response())
@@ -170,6 +179,12 @@ fn remove_row<T: Transaction>(tx: &T, user: i64, id: f64) -> Result<MediaDeleteO
         thumbnail_url: value("THUMBNAIL_URL")?,
         medium_key: if super::preview::enabled() && row.contains_key("MEDIUM_STORAGE_KEY"){value("MEDIUM_STORAGE_KEY")?}else{None},
     };
+    if let Some(key)=record.key.as_deref().filter(|k|super::reconcile::direct_key(k)){
+        if !super::preview::enabled(){return Ok(MediaDeleteOutcome::Unavailable)}
+        let rows=tx.query("SELECT s.* FROM n_media_upload_sessions s WHERE media_id=:media_id AND owner_id=:user_id AND state='complete'",bindings())?;
+        let ns=rows.first().and_then(|row|super::reconcile::namespace(row).ok());
+        if !ns.is_some_and(|value|value.original==key){return Ok(MediaDeleteOutcome::Unavailable)}
+    }
     if super::preview::enabled(){
         if record.medium_key.is_some() || row.get("BLURHASH").and_then(DbValue::as_str).is_some() {
             let keys = super::preview::published_variants(row).ok_or(DbError::SchemaNotReady)?;

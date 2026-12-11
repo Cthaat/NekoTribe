@@ -5,6 +5,9 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 /// Classify a request-owned file, withholding ZIP results until inspected.
 pub async fn inspect_file(file: &mut tokio::fs::File) -> std::io::Result<Option<DetectedType>> {
+    inspect(file,false).await
+}
+pub(super) async fn inspect(file:&mut tokio::fs::File,strict:bool)->std::io::Result<Option<DetectedType>>{
     use std::io::{Error, ErrorKind, SeekFrom};
     let size = file.metadata().await?.len();
     if size == 0 || size > 500 << 20 {
@@ -19,7 +22,7 @@ pub async fn inspect_file(file: &mut tokio::fs::File) -> std::io::Result<Option<
         || prefix.starts_with(b"PK\x07\x08")
     {
         let cloned = file.try_clone().await?.into_std().await;
-        let result = tokio::task::spawn_blocking(move || super::zip_detection::inspect(cloned))
+        let result = tokio::task::spawn_blocking(move || if strict{super::zip_detection::inspect_container(cloned,true)}else{super::zip_detection::inspect(cloned)})
             .await
             .map_err(|_| Error::other("ZIP inspection failed"))?;
         file.seek(SeekFrom::Start(0)).await?;
