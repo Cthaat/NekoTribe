@@ -12,6 +12,7 @@ import {
 import { useRuntimeConfig } from '#imports';
 import { touchActiveSession } from '../utils/auth-session';
 import { verifyV2SessionToken } from '../utils/auth-session-token';
+import { authorizeMediaSession } from '../utils/media-session';
 
 const runtimeConfig = useRuntimeConfig();
 
@@ -181,6 +182,23 @@ export default defineEventHandler(async event => {
   if (!token) {
     if (publicRoute || (searchRequest && event.method === 'GET' && /^\/api\/v2\/search(?:\/|$)/.test(pathname))) return;
     throw authError(policy, '请先登录');
+  }
+
+  if (process.env.NEKO_MEDIA_DRAFT_COMPILED === '1' && event.method === 'POST' &&
+      /^\/api\/v2\/media\/uploads\/(?:init|[^/]+\/complete)$/.test(pathname)) {
+    let mediaPayload: ReturnType<typeof verifyV2SessionToken>;
+    try {
+      mediaPayload = verifyV2SessionToken(token, String(runtimeConfig.accessSecret ?? ''), 'access');
+    } catch {
+      throw authError(policy, 'Token无效或已过期');
+    }
+    if (!mediaPayload || (!getCookie(event, 'access_token') && !/^Bearer\s+\S+$/i.test(getHeader(event, 'authorization') ?? ''))) {
+      throw authError(policy, 'Token无效或已过期');
+    }
+    const context = event.context as unknown as AuthEventContext;
+    await authorizeMediaSession(() => context.getOracleConnection(), mediaPayload);
+    context.auth = mediaPayload;
+    return;
   }
 
   let payload: CommonAuthPayload | null;

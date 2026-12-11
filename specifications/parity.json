@@ -1481,6 +1481,10 @@
         "sha256": "af4b4b3c8e59e6533253fc1d7763341d7300b40e2ba87f1dd1335cb039df9ad2"
       },
       {
+        "path": "server/handlers/media-init.post.ts",
+        "sha256": "e9e1d88940657b6e7fe450d7b1c4f1af14e3f47343bed9610926f7fb9b4ac933"
+      },
+      {
         "path": "server/handlers/unread-delivery.ts",
         "sha256": "b5b47582a3d66e79cb4d4a6c1a964fc5b7678448e8c50a4a405dc5c052500f07"
       },
@@ -1498,11 +1502,11 @@
       },
       {
         "path": "server/middleware/auth.ts",
-        "sha256": "e87f88b6b5a5043e6c3c0d8158de4dacc895078508b53e30f63479ad4b7a024b"
+        "sha256": "248594b1b7d0ac27ad0a93e57f47813a53c591ae4ba11b9aef67072602664d63"
       },
       {
         "path": "server/middleware/rate-limit.ts",
-        "sha256": "b2ffae6cac3797f3be02fde51d5aa43250f31c0bfc7b4bc185f512bf9817c2cd"
+        "sha256": "4694b8a28e49ff0d422b838b914546709fd16943959bd10ee93b94028cd3032d"
       },
       {
         "path": "server/models/v2.ts",
@@ -1873,6 +1877,10 @@
         "sha256": "9cb9b4130ff77e23d469b9f2fcce2dbae6629ae235471713561c26760ea032cf"
       },
       {
+        "path": "server/services/v2/multipart.ts",
+        "sha256": "21b6526cfdd8a1ca573ece3050e8e0736ff8cdd6a74cd6ad7080a53f4efb0e70"
+      },
+      {
         "path": "server/services/v2/notifications.ts",
         "sha256": "57fedafc90fb8d675659decfc656e728b602e2865592b1d74d3047dccaa5bdf5"
       },
@@ -1993,12 +2001,16 @@
         "sha256": "89b0a79d1b9cfa90526b06b75b95469dd14e6c51971d4fa2da0b9ce4b90097a4"
       },
       {
+        "path": "server/storage/multipart-s3.ts",
+        "sha256": "1a36d62edf0c5701ed7fb007b1d240a5d4b60b9b200f374b1744a9c2e1a20c99"
+      },
+      {
         "path": "server/storage/providers/local.ts",
         "sha256": "902129a816afbb469ba8bf20438689a05984b58321e682ea2eb46fdd876d499a"
       },
       {
         "path": "server/storage/providers/s3-request.ts",
-        "sha256": "c1298c7f67c95823750fe6c1e023a5ff06b1f9c4a9f0d78d7731fe6ce27fba59"
+        "sha256": "a90a5d438541cf314abf59ee69ed2794a114da58ed6e4bcc192eb3f32aa6ac64"
       },
       {
         "path": "server/storage/providers/s3.ts",
@@ -2119,6 +2131,10 @@
       {
         "path": "server/utils/login-region.ts",
         "sha256": "3a130a0ae2e06993e6abd5998650484937ecd0af2339814e30c2a884cd83b620"
+      },
+      {
+        "path": "server/utils/media-session.ts",
+        "sha256": "b38bbb38553cb4a4bb619c177173a353ab8068153731145ff2b802c6be61d0b3"
       },
       {
         "path": "server/utils/media/upload-media-check.ts",
@@ -20949,6 +20965,13 @@
       "reason": "B1.1 opt-in trending entry. HTTP and cross-backend acceptance are pending."
     },
     {
+      "id": "SOURCE-server-handlers-media-init.post.ts",
+      "source": "server/handlers/media-init.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft B1.3 init handler. Cross-stack runtime acceptance pending."
+    },
+    {
       "id": "SOURCE-server-handlers-unread-delivery.ts",
       "source": "server/handlers/unread-delivery.ts",
       "disposition": "unreviewed",
@@ -21197,6 +21220,13 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-services-v2-multipart.ts",
+      "source": "server/services/v2/multipart.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft B1.3 local selection and persisted S3 upload plan. Cross-stack runtime acceptance pending."
+    },
+    {
       "id": "SOURCE-server-services-v2-notifications.ts",
       "source": "server/services/v2/notifications.ts",
       "disposition": "unreviewed",
@@ -21293,6 +21323,13 @@
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": "Draft public JPEG derivatives and BlurHash for B1.3. Image output, failure recovery and physical cleanup await acceptance."
+    },
+    {
+      "id": "SOURCE-server-storage-multipart-s3.ts",
+      "source": "server/storage/multipart-s3.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft B1.3 store binding, staging identity and signed parts. Cross-stack runtime acceptance pending."
     },
     {
       "id": "SOURCE-server-storage-providers-local.ts",
@@ -21464,6 +21501,13 @@
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
+    },
+    {
+      "id": "SOURCE-server-utils-media-session.ts",
+      "source": "server/utils/media-session.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": "Draft B1.3 live session and account admission. Cross-stack runtime acceptance pending."
     },
     {
       "id": "SOURCE-server-utils-media-upload-media-check.ts",
