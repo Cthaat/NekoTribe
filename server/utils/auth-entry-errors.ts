@@ -78,13 +78,7 @@ publicMessages[400] = new Set([...publicMessages[400]!,
 publicMessages[404] = new Set([...publicMessages[404]!, '账号不存在', '收藏夹不存在']);
 publicMessages[409] = new Set([...publicMessages[409]!, '收藏夹名称已存在', '最多只能创建 50 个收藏夹']);
 
-export function v2ServiceUnavailable(): never {
-  throw createError({
-    statusCode: 503,
-    statusMessage: 'Service temporarily unavailable',
-    data: {code:50301,message:'服务暂不可用，请稍后重试。',data:null,meta:null},
-  });
-}
+export { v2ServiceUnavailable } from './v2-service-unavailable';
 
 function sanitizedPublicError(error: unknown): ReturnType<typeof createError> | null {
   if (!isError(error)) return null;

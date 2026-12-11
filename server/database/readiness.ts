@@ -3,7 +3,7 @@ import oracledb from 'oracledb';
 import { logError } from '~/server/utils/logging';
 import { assertSchemaReady, checkSchema, coalesceReadinessCheck, type SchemaAdapter, type SchemaFeature } from './schema.mjs';
 import { legacyMigrationStepIds, verifiedB23SchemaAuthority } from './b23-authority.mjs';
-import { v2ServiceUnavailable } from '~/server/utils/auth-entry-errors';
+import { v2ServiceUnavailable } from '../utils/v2-service-unavailable';
 
 export function readFeatureSchemaChecks(connection:oracledb.Connection, feature:SchemaFeature) {
   return checkSchema(readOnlyAdapter(connection),feature);

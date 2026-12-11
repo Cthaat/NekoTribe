@@ -49,6 +49,7 @@ COPY scripts/ai-public-terms-maintenance.mjs ./scripts/
 COPY scripts/ai-skill-config-maintenance.mjs ./scripts/
 COPY specifications/requirements/ai-public-terms-catalog.json ./specifications/requirements/
 COPY server/database/schema.mjs server/database/schema-definition.mjs ./server/database/
+COPY server/database/b23-authority.mjs ./server/database/
 
 EXPOSE 3000
 

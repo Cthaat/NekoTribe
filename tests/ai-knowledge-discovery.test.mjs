@@ -10,7 +10,9 @@ import * as indexOracle from '../scripts/knowledge-index/oracle.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const stubs = {
-  '~/server/database/readiness': `export const requireFeatureSchema=async()=>{};`,
+  '~/server/utils/auth-entry-errors': `export const v2ServiceUnavailable=()=>{throw Error('503')};`,
+  './knowledge-doc-approval': `export const canReadKnowledgeDocuments=()=>false;export const requireCurrentKnowledgeActor=async()=>{throw Error('unexpected B2.3 lookup')};export const approvedGroupKnowledgeBinding=async()=>{throw Error('unexpected B2.3 approval')};`,
+  '~/server/database/readiness': `export const requireFeatureSchema=async()=>{};export const requireGroupKnowledgeDocsSchema=async()=>{throw Error('unexpected B2.3 schema check')};`,
   oracledb: `export default {OUT_FORMAT_OBJECT:4002,STRING:{num:2001}};`,
   '~/server/utils/v2': `export const v2Auth=e=>{if(!e.userId)throw Error('401');return {userId:e.userId}};export const v2BadRequest=()=>{throw Error('400')};export const v2ServerError=()=>{throw Error('500')};export const v2Forbidden=()=>{throw Error('403')};export const v2Conflict=()=>{throw Error('409')}; export const v2One=async(c,sql,binds)=>(await c.execute(sql,binds)).rows?.[0];`
 };
@@ -304,4 +306,40 @@ test('omits oversized sources and rejects corrupt or duplicate rows',async()=>{
   for(const rows of [[{SOURCE_ID:1,POST_ID:2,CONTENT:'text'}],[{SOURCE_ID:1,POST_ID:1,CONTENT:'\ud800'}],[{SOURCE_ID:1,POST_ID:1,CONTENT:'a'},{SOURCE_ID:1,POST_ID:1,CONTENT:'a'}]]) {
     await assert.rejects(()=>discoverKnowledgeSources(actor,withRows(rows),'text',2),/500/);
   }
+});
+
+test('approved document search requires chunk while the approved legacy group response may omit it', async t => {
+  const names = ['AI_KNOWLEDGE_INDEX_URL','AI_INDEX_SERVICE_TOKEN'];
+  const initial = names.map(name => process.env[name]);
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    names.forEach((name,i) => {
+      if (initial[i] === undefined) delete process.env[name];
+      else process.env[name] = initial[i];
+    });
+  });
+  process.env.AI_KNOWLEDGE_INDEX_URL = 'http://127.0.0.1:3818';
+  process.env.AI_INDEX_SERVICE_TOKEN = 'x'.repeat(32);
+  const version = 'a'.repeat(64);
+  const reference = {kind:'group_knowledge_doc',group_id:42,doc_id:7,revision:2,version};
+  let chunk;
+  globalThis.fetch = async (url,options) => {
+    assert.equal(new URL(url).pathname, '/internal/v1/knowledge/group-search');
+    assert.deepEqual(JSON.parse(options.body),{query:'release',limit:2,group_id:42,viewer_id:93});
+    const capability = options.headers['x-neko-knowledge-capability'];
+    const candidates = capability === 'group-knowledge-doc-v1'
+      ? [{...reference,...(chunk === undefined ? {} : {chunk})}]
+      : [{kind:'group_post',id:7,version}];
+    return Response.json({version:1,capability,group_id:42,candidates});
+  };
+  const docs = () => discoverIndexedSources('release',2,undefined,42,{viewerId:93,documents:true});
+  await assert.rejects(docs,/INDEX_RESPONSE_INVALID/);
+  chunk = 103;
+  await assert.rejects(docs,/INDEX_RESPONSE_INVALID/);
+  chunk = 0;
+  assert.equal((await docs())[0].chunk,0);
+  const legacy = await discoverIndexedSources('release',2,undefined,42,{viewerId:93,documents:false});
+  assert.equal(legacy[0].kind,'group_post');
+  assert.equal(legacy[0].chunk,undefined);
 });

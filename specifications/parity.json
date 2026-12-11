@@ -1370,7 +1370,7 @@
       },
       {
         "path": "server/database/readiness.ts",
-        "sha256": "46c6c592adaa47822b31f8f1cd16584118e34c0915e489ad58c9fc781c6f2cb4"
+        "sha256": "beb6bc11469fdaeeacf22b1b76d55d19e44d927f8b2d8883e28c3e5063d8505d"
       },
       {
         "path": "server/database/schema-definition.d.mts",
@@ -1570,7 +1570,7 @@
       },
       {
         "path": "server/middleware/rate-limit.ts",
-        "sha256": "f48eff42131242168dd4dbcffd3d237a46584c3efca7c373e07761f3a1f8f14a"
+        "sha256": "6edc1614a1836fc57b15d5e9d0a224d64b79ce3d7a261327dbf5cb872f85dc12"
       },
       {
         "path": "server/models/v2.ts",
@@ -1642,11 +1642,11 @@
       },
       {
         "path": "server/services/ai/conversation-http.ts",
-        "sha256": "131c80c9faae614cc44ff7de0c7a0debd77b1a0772372f72054744fbd22f65d6"
+        "sha256": "ae2084d855f4b28383e9b965f503bb7f76cd1c89fd9eb7e71e069175de81d880"
       },
       {
         "path": "server/services/ai/conversation-store.ts",
-        "sha256": "570c7dc639de8eaae31e348f08b9f2c5cec4019967f23815432176056b334509"
+        "sha256": "572641b43361e7b3694cc7299fb213c92ba68cc2468ccd7a498a83329ad7b105"
       },
       {
         "path": "server/services/ai/group-draft-record.ts",
@@ -1666,27 +1666,27 @@
       },
       {
         "path": "server/services/ai/knowledge-citations.ts",
-        "sha256": "a34d21042a0b0d5cf4825f5850ad39172a7258ebec22030f3faab48e789564ad"
+        "sha256": "ac5261c3ef81638c13c0b4477eab5d8437cdecf0272759d2441c6eab921e5701"
       },
       {
         "path": "server/services/ai/knowledge-context.ts",
-        "sha256": "2a34159e19a93190cfac0daf5862c7c07866cef9054463940a0c95089d192f11"
+        "sha256": "b4642dcfcf6a07fe1be1d138921411586379cb730e9000471be2c516ddafdf6d"
       },
       {
         "path": "server/services/ai/knowledge-conversation-service.ts",
-        "sha256": "032ce516b0196b8f3305dec518ee5b7cd037a37fa215914163d300cf97e342f4"
+        "sha256": "5aa363902b6087e40628265eab22b8090f9a3f33ef3acdc207ec0df8936df025"
       },
       {
         "path": "server/services/ai/knowledge-history.ts",
-        "sha256": "bdb8425b9a48d89fc1ffc3f84239c3054eabb49f6759279cfabb4e6be0a5ba95"
+        "sha256": "64976f315497a2a2872cf6b9c24fb12527335136f7f6d8235bd73ada2e4037d2"
       },
       {
         "path": "server/services/ai/knowledge-index.ts",
-        "sha256": "9a69f0df40214c0e672bce1ffe983ae29a8d2aad7e17ac346d5760e4211473bb"
+        "sha256": "f2fab1b3a6397d6baa5685a795d6fd91f016a5e0a7a079926a00b85d07731c2a"
       },
       {
         "path": "server/services/ai/knowledge-scope.ts",
-        "sha256": "4bca054c7160ad665bc5d8544a0229a5214005d9274a0e9d363fbbc24f0b3149"
+        "sha256": "d2f269663de6ee73ca0e9d8e50d59db26373e9356af34bdefd139188af44ce44"
       },
       {
         "path": "server/services/ai/knowledge-search-body.ts",
@@ -1694,15 +1694,15 @@
       },
       {
         "path": "server/services/ai/knowledge-service.ts",
-        "sha256": "7d9634de741b5123435e571a25fda4acbbb061ade749e0431b40d19aa44aafb3"
+        "sha256": "f0a3e0fefe434c0a4b84c375d2d9244e685a3d64f30df60e8b1f4441a7973e98"
       },
       {
         "path": "server/services/ai/knowledge-source.ts",
-        "sha256": "7af29df262c066691f5ae3553929e5011d0399a7f0e930da77b76ccb2ed843b6"
+        "sha256": "88edee04ea1eab1622e4f29d124ea8697cdf93baf1e66cc8f8b3303122a8cd32"
       },
       {
         "path": "server/services/ai/knowledge-turn.ts",
-        "sha256": "9fe1817a2df2ddde1d593eee16d475feca243b65706be17b06bd7c185fb75690"
+        "sha256": "04d89e181434617c855ce282662513eafca3d8cd7fd61522b11d53b749cb75db"
       },
       {
         "path": "server/services/ai/model-configuration.ts",
@@ -2250,7 +2250,7 @@
       },
       {
         "path": "server/utils/auth-entry-errors.ts",
-        "sha256": "a619b3883b5c530f8b79b865962dc4c6536adab645c44ae2edc476347b053995"
+        "sha256": "c513d7e0909e662fc8feb86af5c3064073addbda7eb17eae99f3dedd5c81f7c4"
       },
       {
         "path": "server/utils/auth-refresh-request.ts",
@@ -2450,7 +2450,7 @@
       },
       {
         "path": "server/services/ai/channel-digest.ts",
-        "sha256": "062ecf869629d55d20f1a67f265f49b8aceabe908e0ccc5538c70e8ef8a211f3"
+        "sha256": "c989693f9e3f78d1dcb2510730cf7e12e0594aa4c7a167b35e213a6a58a088ca"
       },
       {
         "path": "server/database/b23-authority.d.mts",
@@ -2487,6 +2487,22 @@
       {
         "path": "server/services/v2/group-membership-lock.ts",
         "sha256": "0104ecd32ccaeb3af8d3bdaab9753c0619d4b0b1a0498d0c8135245db4bdee5d"
+      },
+      {
+        "path": "server/services/ai/channel-digest-output.ts",
+        "sha256": "b652464ad7ef4287de2bb0baaad2b957eb069936ca083cb32dcb948041ee1f13"
+      },
+      {
+        "path": "server/services/ai/knowledge-doc-approval.ts",
+        "sha256": "dfbfcdaeb7b1540dc58cc2e03c0d017423048ae88a828cf3a4c30d72ca337139"
+      },
+      {
+        "path": "server/services/ai/knowledge-document-source.ts",
+        "sha256": "b9de9f3f35711f8d42c091301ea6e08a2564ac6b353d7dddf1d203f61013ff15"
+      },
+      {
+        "path": "server/utils/v2-service-unavailable.ts",
+        "sha256": "3830747217d0314eca050c67e595cf85a8f408b03180ba72319bb3a1ca68eb20"
       }
     ]
   },
@@ -24570,6 +24586,34 @@
     {
       "id": "SOURCE-server-services-v2-group-membership-lock.ts",
       "source": "server/services/v2/group-membership-lock.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-channel-digest-output.ts",
+      "source": "server/services/ai/channel-digest-output.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-knowledge-doc-approval.ts",
+      "source": "server/services/ai/knowledge-doc-approval.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-knowledge-document-source.ts",
+      "source": "server/services/ai/knowledge-document-source.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-utils-v2-service-unavailable.ts",
+      "source": "server/utils/v2-service-unavailable.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""

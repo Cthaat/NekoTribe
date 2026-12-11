@@ -6,6 +6,7 @@ import { readJson, requestJson } from './http.mjs';
 import { assertMatchingProbe, embed } from './embedding.mjs';
 import { indexStore, indexStoreConnection } from './qdrant.mjs';
 import { readWatchStatus } from './watch-status.mjs';
+import { approvedGroupCapability, documentCapability, documentCapabilityHeader, documentId } from './group-doc-contract.mjs';
 
 const endpoint = '/internal/v1/knowledge/search';
 const groupEndpoint = '/internal/v1/knowledge/group-search';
@@ -18,13 +19,14 @@ function respond(response, status, payload) {
   response.end(JSON.stringify(payload));
 }
 
-function parseQuery(value, group) {
-  if (!value || Object.keys(value).length !== (group ? 3 : 2) || (group && !validGroupId(value.group_id)) ||
+function parseQuery(value, group, documents) {
+  if (!value || Object.keys(value).length !== (documents ? 4 : group ? 3 : 2) ||
+      (group && !validGroupId(value.group_id)) || (documents && (!documentId(value.group_id) || !documentId(value.viewer_id))) ||
       typeof value.query !== 'string' || !value.query.isWellFormed() ||
       !Number.isInteger(value.limit) || value.limit < 1 || value.limit > 20) throw Error('INVALID_QUERY');
   const query = value.query.trim();
   if (!query || Buffer.byteLength(query) > 256 || /[\u0000-\u001f\u007f]/.test(query)) throw Error('INVALID_QUERY');
-  return {query,limit:value.limit,groupId:group ? value.group_id : undefined};
+  return {query,limit:value.limit,groupId:group ? value.group_id : undefined,viewerId:documents ? value.viewer_id : undefined};
 }
 
 function serviceToken() {
@@ -95,6 +97,10 @@ export async function startIndexServer(activePath, groupActivePath = process.env
         return reject(503,'unavailable');
       }
     }
+    const capability = request.headers[documentCapabilityHeader];
+    const documents = group && capability === documentCapability;
+    const approvedGroup = group && capability === approvedGroupCapability;
+    if (capability !== undefined && !documents && !approvedGroup) return reject(400,'invalid_capability');
     if (active >= 8) return reject(429,'busy');
     active++;
     const controller = new AbortController();
@@ -111,10 +117,18 @@ export async function startIndexServer(activePath, groupActivePath = process.env
       try {
         const contentType = request.headers['content-type']?.split(';',1)[0]?.trim().toLowerCase();
         if (contentType !== 'application/json') throw Error('INVALID_QUERY');
-        input = parseQuery(await readJson(request.iterator({destroyOnReturn:false}),2048),group);
+        input = parseQuery(await readJson(request.iterator({destroyOnReturn:false}),2048),group,documents || approvedGroup);
         bodyComplete = true;
       } catch {
         return reject(400,'invalid_query');
+      }
+      if (documents) {
+        const {searchGroupDocuments} = await import('./group-document-index.mjs');
+        return respond(response,200,await searchGroupDocuments(input,signal));
+      }
+      if (approvedGroup) {
+        const {searchApprovedGroup} = await import('./group-document-index.mjs');
+        return respond(response,200,await searchApprovedGroup(input,signal,groupActivePath));
       }
       const snapshot = group ? await readProfile(groupActivePath,'group') : await readProfile(activePath);
       const store = indexStore(snapshot);

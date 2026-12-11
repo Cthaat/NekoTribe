@@ -27,11 +27,11 @@ export function assertMatchingProbe(profile, expected, actual) {
   }
 }
 
-export async function embed(profile, texts, {signal, timeout=20000} = {}) {
+export async function embed(profile, texts, {signal, timeout=20000, apiKey=profile.keyEnv ? process.env[profile.keyEnv] : undefined} = {}) {
   if (!Array.isArray(texts) || texts.length < 1 || texts.length > embeddingBatch ||
       texts.some(text => typeof text !== 'string' || !text.trim() || !text.isWellFormed() || Buffer.byteLength(text) > 3072)) throw Error('INVALID_EMBEDDING_INPUT');
   const ollama = profile.adapter === 'ollama';
-  const headers = profile.keyEnv ? {authorization:`Bearer ${credential(process.env[profile.keyEnv])}`} : undefined;
+  const headers = profile.keyEnv ? {authorization:`Bearer ${credential(apiKey)}`} : undefined;
   const response = await requestJson(`${profile.baseUrl}${ollama ? '/api/embed' : '/embeddings'}`, {
     method:'POST', headers, signal, timeout, limit:2 * 1024 * 1024,
     body:{model:profile.model,input:texts,...(ollama ? {truncate:false} : {encoding_format:'float'})},
