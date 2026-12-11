@@ -111,7 +111,7 @@ const revisionExpired = "INTERVAL '90' DAY"
 const revisionUTCFormat = "YYYYMMDDHH24MISSFF6"
 
 const postRevisionReaderSQL = `SELECT v.author_id,TO_CHAR(` + revisionUTC + `,'` + revisionUTCFormat + `')
-FROM v_post_feed_item v WHERE v.post_id=:post_id AND fn_can_view_post(:user_id,v.post_id)=1`
+FROM v_post_feed_item v WHERE v.post_id=:post_id AND v.post_type='post' AND fn_can_view_post(:user_id,v.post_id)=1`
 const postRevisionScopeSQL = `SELECT 1 FROM n_moderation_cases
 WHERE target_type='post' AND target_id=:post_id AND assigned_to=:user_id
 AND status IN ('pending','flagged')`
