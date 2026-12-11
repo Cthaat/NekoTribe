@@ -173,6 +173,7 @@ pub(crate) async fn publish(
     let (Some(changed), Some(publisher)) = (changed, &state.notification_publisher) else {
         return;
     };
+    crate::unread_events::owner_changed(reader);
     if publisher
         .publish_direct_read(reader, changed.recipient, conversation, changed.message)
         .await

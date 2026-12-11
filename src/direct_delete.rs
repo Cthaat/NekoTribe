@@ -134,6 +134,7 @@ pub(crate) async fn remove(
         .await
         .map_err(|_| ApiError::server_error("服务器内部错误"))?;
     if let DirectDelete::Deleted { recipient } = &result {
+        crate::unread_events::owner_changed(*recipient);
         if let Some(publisher) = &state.notification_publisher {
             if publisher
                 .publish_direct_deleted(user, *recipient, conversation, message)
