@@ -42,6 +42,10 @@ if (process.env.NEKO_NUXT_MEDIA_DRAFT === '1') {
 
 const chatThreadsDraft = process.env.NEKO_NUXT_CHAT_THREADS_DRAFT === '1';
 const chatSearchDraft = process.env.NEKO_NUXT_CHAT_SEARCH_DRAFT === '1';
+const chatThreadsWriteDraft = process.env.NEKO_NUXT_CHAT_THREADS_WRITE_DRAFT === '1';
+if (chatThreadsWriteDraft && !chatThreadsDraft) {
+  throw new Error('The isolated Nuxt thread writer requires the thread reader');
+}
 const callHistoryDraft = process.env.NEKO_NUXT_CALL_HISTORY_DRAFT === '1';
 const callPersistenceDraft = process.env.NEKO_NUXT_CALL_PERSISTENCE_DRAFT === '1';
 if (callPersistenceDraft && !callHistoryDraft) {
