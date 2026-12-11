@@ -3,6 +3,7 @@ import { requireFeatureSchema } from '~/server/database/readiness';
 import { requireOtpAttempt } from '~/server/utils/otp-attempt-limit';
 import { validNewEmail } from '../../../shared/utils/account-input';
 import { setResponseHeader } from 'h3';
+import { hintUser } from './unread-hints';
 import type { H3Event } from 'h3';
 import bcrypt from 'bcrypt';
 import crypto from 'node:crypto';
@@ -300,6 +301,7 @@ export async function v2ChangeEmail(
     if (!row || v2String(row.EMAIL) !== payload.new_email || !verifiedAt) v2ServerError();
     const data = {email: payload.new_email, email_verified_at: verifiedAt};
     await connection.commit();
+    hintUser(auth.userId);
     return v2Ok(data);
   } catch (error) {
     try { await connection.rollback(); } catch { v2ServerError(); }

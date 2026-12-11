@@ -1,7 +1,10 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 import { fileURLToPath } from 'node:url';
+import { searchDraftRoutes } from './config/search-draft';
 import tailwindcss from '@tailwindcss/vite';
 import publicTermsCatalog from './specifications/requirements/ai-public-terms-catalog.json';
+import { b31NitroHandlers } from './server/utils/b31-draft';
+import { b32OgNitroHandlers } from './server/utils/b32-draft';
 import { parseTermsCatalog } from './server/services/ai/public-terms-source';
 
 type ViteHmrProtocol = 'ws' | 'wss';
@@ -76,16 +79,6 @@ export default defineNuxtConfig({
   },
 
   modules: [
-    function debugPages(_options, nuxt) {
-      if (nuxt.options.dev && process.env.NUXT_ENABLE_DEBUG_PAGES === '1') return;
-      const debugFiles = new Set(['test.vue', 'test-token-refresh.vue', 'ws/index.vue']);
-      nuxt.hook('pages:extend', pages => {
-        for (let index = pages.length - 1; index >= 0; index--) {
-          const name = pages[index]?.file?.replaceAll('\\', '/').split('/app/pages/').at(-1);
-          if (name && debugFiles.has(name)) pages.splice(index, 1);
-        }
-      });
-    },
     '@nuxt/eslint',
     '@nuxt/fonts',
     '@nuxt/icon',
@@ -122,19 +115,11 @@ export default defineNuxtConfig({
 
   typescript: {
     strict: true,
-    // Typed API responses reference these legacy server declarations.
+    // Typed API responses reference shared declarations.
     tsConfig: {
       compilerOptions: { allowImportingTsExtensions: true },
       files: [
-        '../server/type.d.ts',
-        '../server/api/v1/analytics/type.d.ts',
-        '../server/api/v1/auth/type.d.ts',
-        '../server/api/v1/follow/type.d.ts',
-        '../server/api/v1/hashtags/type.d.ts',
-        '../server/api/v1/interactions/type.d.ts',
-        '../server/api/v1/notifications/type.d.ts',
-        '../server/api/v1/tweets/type.d.ts',
-        '../server/api/v1/users/type.d.ts'
+        '../server/type.d.ts'
       ]
     }
   },
@@ -167,7 +152,33 @@ export default defineNuxtConfig({
   },
 
   nitro: {
-    replace: { 'process.env.NEKO_MEDIA_DRAFT_COMPILED': JSON.stringify(process.env.NEKO_NUXT_MEDIA_DRAFT === '1' ? '1' : '0') },
+    replace: {
+      'process.env.NEKO_UNREAD_DRAFT_COMPILED': JSON.stringify(process.env.NEKO_NUXT_UNREAD_DRAFT === '1' ? '1' : '0'),
+      'process.env.NEKO_MEDIA_DRAFT_COMPILED': JSON.stringify(process.env.NEKO_NUXT_MEDIA_DRAFT === '1' ? '1' : '0')
+    },
+    ...((handlers => (handlers.length ? { handlers } : {}))([
+      ...b31NitroHandlers(import.meta.url),
+      ...b32OgNitroHandlers(import.meta.url),
+      ...(process.env.NEKO_NUXT_SEARCH_DRAFT === '1'
+        ? searchDraftRoutes.map(({ route, method, entry }) => ({
+            route,
+            method,
+            handler: fileURLToPath(new URL('./server/handlers/global-search/' + entry + '.ts', import.meta.url))
+          }))
+        : []),
+      ...(process.env.NEKO_NUXT_UNREAD_DRAFT === '1'
+        ? [{ route: '/api/v2/sync/unread-summary', method: 'get' as const,
+            handler: fileURLToPath(new URL('./server/handlers/unread-summary.get.ts', import.meta.url)) }]
+        : [])
+    ])),
+    ...((plugins => (plugins.length ? { plugins } : {}))([
+      ...(process.env.NEKO_NUXT_SEARCH_DRAFT === '1'
+        ? [fileURLToPath(new URL('./server/handlers/global-search/startup.ts', import.meta.url))]
+        : []),
+      ...(process.env.NEKO_NUXT_UNREAD_DRAFT === '1'
+        ? [fileURLToPath(new URL('./server/handlers/unread-delivery.ts', import.meta.url))]
+        : [])
+    ])),
     debug: false,
     typescript: {
       tsConfig: { compilerOptions: { allowImportingTsExtensions: true } }
@@ -212,9 +223,16 @@ export default defineNuxtConfig({
     smtpPass: '',
     nlsLang: '',
     public: {
+      globalSearchEnabled: false,
+      unreadSummaryEnabled: false,
       wsUrl: '',
       apiBase: '',
-      storageBase: ''
+      storageBase: '',
+      b13MediaMultipartEnabled: false,
+      b21BookmarksRevisionsEnabled: false,
+      b22ChatDiscoveryEnabled: false,
+      b23AiReadingEnabled: false,
+      b31ClientEnabled: false
     }
   }
 });

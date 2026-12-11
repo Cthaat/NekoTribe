@@ -6,6 +6,7 @@ type V2Json =
   | { [key: string]: V2Json };
 
 interface V2Meta {
+  next_cursor?: string | null;
   page?: number;
   page_size?: number;
   total?: number;

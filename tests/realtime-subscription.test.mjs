@@ -22,6 +22,24 @@ test('direct reaction updates carry IDs on a specific user channel', () => {
   assert(!api.allowRealtimeFrame('ws:user:42', raw(invalid), 42, 'local'));
  }
 });
+test('unread hints stay on the authenticated user channel and suppress local broker echoes', t => {
+  const original = process.env.NEKO_UNREAD_DRAFT_COMPILED;
+  t.after(() => {
+    if (original === undefined) delete process.env.NEKO_UNREAD_DRAFT_COMPILED;
+    else process.env.NEKO_UNREAD_DRAFT_COMPILED = original;
+  });
+  const raw = data => JSON.stringify({type:'unread_summary_invalidated',data,timestamp:1});
+  const accept = (channel, data) => api.allowRealtimeFrame(channel,raw(data),42,'local');
+  process.env.NEKO_UNREAD_DRAFT_COMPILED = '0';
+  assert.equal(accept('ws:user:42',{server_id:'other'}), false);
+  process.env.NEKO_UNREAD_DRAFT_COMPILED = '1';
+  assert.equal(accept('ws:user:42',{server_id:'other'}), true);
+  for (const channel of ['ws:user:43','ws:chat:channel:42','ws:broadcast'])
+    assert.equal(accept(channel,{server_id:'other'}), false);
+  for (const data of [{server_id:'local'},{server_id:'other',count:1},{}])
+    assert.equal(accept('ws:user:42',data), false);
+});
+
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 async function waitFor(predicate){const end=Date.now()+2500;while(!predicate()){assert(Date.now()<end,'condition timed out');await new Promise(resolve=>setTimeout(resolve,5));}}
 class Transport {
