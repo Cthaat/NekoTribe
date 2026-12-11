@@ -88,20 +88,20 @@ func rejectAtAdmission(w http.ResponseWriter, r *http.Request, config RefreshCon
 	if _, ok := completeUploadID("/api/v2/" + path); ok && config.LocalStorage.mediaDraft && r.Method == "POST" {
 		tier = classifyAdmission("POST", "media")
 	}
-	return applyAdmission(w, r, config, tier, false)
+	return applyAdmission(w, r, config, tier, "")
 }
 
-func applyAdmission(w http.ResponseWriter, r *http.Request, config RefreshConfig, tier admissionTier, failClosed bool) bool {
+func applyAdmission(w http.ResponseWriter, r *http.Request, config RefreshConfig, tier admissionTier, failClosedPath string) bool {
 	result, err := admissionResult{}, errAdmissionUnavailable
 	if config.Admission != nil {
 		key := "neko:v2:admission:1:" + tier.name + ":" + canonicalClientIP(requestIP(r, config.TrustProxy))
 		result, err = config.Admission.admit(r.Context(), key, tier)
 	}
 	if err != nil {
-		if failClosed {
-			respondV2HTTPError(w, r, 503, 50301, "服务暂不可用，请稍后重试。")
+		if failClosedPath != "" {
+			respondV2HTTPErrorPath(w, r, failClosedPath, 503, 50301, "服务暂不可用，请稍后重试。")
 		}
-		return failClosed
+		return failClosedPath != ""
 	}
 	delay := strconv.FormatInt(max(1, (result.ttlMS+999)/1000), 10)
 	w.Header().Set("RateLimit-Limit", strconv.FormatInt(tier.limit, 10))
@@ -111,18 +111,26 @@ func applyAdmission(w http.ResponseWriter, r *http.Request, config RefreshConfig
 		return false
 	}
 	w.Header().Set("Retry-After", delay)
-	respondV2HTTPError(w, r, 429, 42901, "请求过于频繁，请稍后重试")
+	path := failClosedPath
+	if path == "" {
+		path = r.URL.EscapedPath()
+	}
+	respondV2HTTPErrorPath(w, r, path, 429, 42901, "请求过于频繁，请稍后重试")
 	return true
 }
 
 var errAdmissionUnavailable = errors.New("admission unavailable")
 
 func respondV2HTTPError(w http.ResponseWriter, r *http.Request, status, code int, message string) {
+	respondV2HTTPErrorPath(w, r, r.URL.EscapedPath(), status, code, message)
+}
+
+func respondV2HTTPErrorPath(w http.ResponseWriter, r *http.Request, path string, status, code int, message string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	if r.Method != http.MethodHead {
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"error": true, "url": r.URL.EscapedPath(), "statusCode": status, "statusMessage": message, "message": message,
+			"error": true, "url": path, "statusCode": status, "statusMessage": message, "message": message,
 			"data": map[string]interface{}{"code": code, "message": message, "data": nil, "meta": nil},
 		})
 	}

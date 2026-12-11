@@ -99,6 +99,8 @@ func LoadConfig(lookup func(string) (string, bool)) (Config, error) {
 	}
 	c.Refresh.AIModelConfig = get("AI_MODEL_CONFIG_JSON")
 	c.Refresh.aiTranslation = configuredAITranslation(get)
+	c.Refresh.postSummaryEnabled = get("NEKO_B23_POST_SUMMARY") == "1"
+	c.Refresh.postSummaryApprovalFile = get("NEKO_B23_POST_SUMMARY_APPROVAL_FILE")
 	c.Refresh.sentiment = configuredSentiment(get)
 	c.Refresh.userProvider = configuredUserProvider(get)
 	c.Refresh.webRTCIce = configuredWebRTCIce(get)

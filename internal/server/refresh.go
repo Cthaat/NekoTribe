@@ -56,6 +56,8 @@ type RefreshConfig struct {
 	AIModelConfig                 string
 	aiModelFile                   *aiModelFile
 	aiTranslation                 *aiTranslationConfig
+	postSummaryEnabled            bool
+	postSummaryApprovalFile       string
 	sentiment                     *sentimentClient
 	userProvider                  userProviderSettings
 	webRTCIce                     webRTCIceConfig
