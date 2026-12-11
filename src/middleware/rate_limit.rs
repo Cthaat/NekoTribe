@@ -59,7 +59,7 @@ impl Tier {
                 | "ai/conversations/{id}/moderation-generate",
             ) => Self::Ai,
             ("GET", "users/me/export")
-            | ("POST", "media" | "media/private")
+            | ("POST", "media" | "media/private" | "media/uploads/init" | "media/uploads/{upload_id}/complete")
             | ("PUT", "users/me/avatar") => Self::Transfer,
             ("GET" | "HEAD", _) => Self::Read,
             _ => Self::Write,

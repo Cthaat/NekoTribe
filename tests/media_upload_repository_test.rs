@@ -56,6 +56,7 @@ async fn repository_preserves_unknown_commit_and_delegates_input_and_policy() {
         height: None,
         duration: None,
         thumbnail_url: None,
+        preview: None,
         alt_text: None,
         description: None,
     };

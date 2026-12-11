@@ -1,5 +1,6 @@
 use crate::{
     auth::sessions::{NativeState, SessionStoreError, percent_decode},
+    chat_visibility::Visibility,
     db::{
         oracle::{BindMap, DbError},
         pool::OraclePool,
@@ -80,14 +81,29 @@ pub(crate) async fn lookup(
     }
     let result = pool
         .run_blocking(move |connection| {
+            connection.execute("SET TRANSACTION READ ONLY", &[])?;
             let tx = OracleTx::new(connection);
-            read_asset(
-                &tx,
-                BindMap::from([
-                    ("viewer_id".into(), DbValue::I64(viewer_id)),
-                    ("media_id".into(), DbValue::I64(media_id)),
-                ]),
-            )
+            let result: Result<_, DbError> = (|| {
+                let visibility = Visibility::load(connection).map_err(|_| DbError::SchemaNotReady)?;
+                read_asset(
+                    &tx,
+                    BindMap::from([
+                        ("viewer_id".into(), DbValue::I64(viewer_id)),
+                        ("media_id".into(), DbValue::I64(media_id)),
+                    ]),
+                    |sql, binds| {
+                        const CHANNEL_ATTACHMENT: &str = "cm.media_id = a.media_id AND m.is_deleted = 0";
+                        if visibility.installed() && !sql.contains(CHANNEL_ATTACHMENT) {
+                            return Err(DbError::SchemaNotReady);
+                        }
+                        let sql = sql.replacen(CHANNEL_ATTACHMENT,
+                            "cm.media_id = a.media_id AND m.is_deleted = 0/* child:m */", 1);
+                        visibility.query(connection, &sql, binds, viewer_id, None)
+                    },
+                )
+            })();
+            tx.rollback()?;
+            result
         })
         .await;
     match result {
@@ -103,16 +119,20 @@ pub(crate) async fn lookup(
             }
         }
         Ok(None) => Ok(Lookup::Missing),
-        Err(error) if missing_schema(&error) => Ok(Lookup::SchemaUnavailable),
+        Err(error) if matches!(error, DbError::SchemaNotReady) || missing_schema(&error) => Ok(Lookup::SchemaUnavailable),
         Err(_) => Err(SessionStoreError),
     }
 }
 
-fn read_asset(tx: &impl Transaction, binds: BindMap) -> Result<Option<DbRow>, DbError> {
+fn read_asset(
+    tx: &impl Transaction,
+    binds: BindMap,
+    read: impl Fn(&str, BindMap) -> Result<Vec<DbRow>, DbError>,
+) -> Result<Option<DbRow>, DbError> {
     let sql = &crate::direct_extras::contract().sql.private_media_read;
-    let rows = match tx.query(sql, binds.clone()) {
+    let rows = match read(sql, binds.clone()) {
         Err(error) if crate::direct_extras::attachment_table_absent(tx, &error)? => {
-            tx.query(query(), binds)
+            read(query(), binds)
         }
         result => result,
     }?;
@@ -172,7 +192,17 @@ pub(crate) async fn read(
             Ok(Lookup::Permitted {
                 storage_key,
                 access_scope,
-            }) => PrivateKey::new(&storage_key, &access_scope).ok_or_else(missing)?,
+            }) => {
+                let key = PrivateKey::new(&storage_key, &access_scope).ok_or_else(missing)?;
+                if crate::media::reconcile::direct_key(key.as_str()) {
+                    let id = media_id.to_string();
+                    if key.as_str() != storage_key || !key.as_str().ends_with("/original")
+                        || key.as_str().rsplit('/').nth(2) != Some(id.as_str()) {
+                        return Err(unavailable());
+                    }
+                }
+                key
+            },
             Ok(Lookup::Missing) => return Err(missing()),
             Ok(Lookup::SchemaUnavailable) => return Err(unavailable()),
             Err(_) => return Err(ApiError::server_error("服务器内部错误")),
@@ -203,10 +233,9 @@ pub(crate) async fn read(
             }
             StatusCode::OK | StatusCode::PARTIAL_CONTENT => {
                 let headers = response.headers_mut();
-                headers.insert(
-                    header::CONTENT_TYPE,
-                    HeaderValue::from_static("application/octet-stream"),
-                );
+                if !key.as_str().contains("/b13/v1/") || !key.as_str().ends_with("/original") {
+                    headers.insert(header::CONTENT_TYPE,HeaderValue::from_static("application/octet-stream"));
+                }
                 headers.insert(
                     header::CONTENT_DISPOSITION,
                     HeaderValue::from_static("attachment"),
@@ -301,6 +330,7 @@ mod tests {
                     ("viewer_id".into(), DbValue::I64(42)),
                     ("media_id".into(), DbValue::I64(3)),
                 ]),
+                |sql, binds| reader.query(sql, binds),
             );
             assert_eq!(reader.legacy_reads.get(), u32::from(legacy));
             if legacy {

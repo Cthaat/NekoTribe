@@ -206,9 +206,12 @@ pub(crate) async fn submit(State(state): State<NativeState>, request: Request<Bo
                 .await
                 .map_err(|_| server_error())?;
             match outcome {
-                Outcome::Created(data) => Ok(Json(
-                    json!({"code":200,"message":"report created","data":data,"meta":null}),
-                )),
+                Outcome::Created(data) => {
+                    crate::unread_events::moderators_changed(parts.extensions.get());
+                    Ok(Json(
+                        json!({"code":200,"message":"report created","data":data,"meta":null}),
+                    ))
+                }
                 Outcome::Missing => Err(ApiError::not_found("举报目标不存在")),
                 Outcome::Conflict => Err(ApiError::conflict("已有待处理举报")),
                 _ => Err(server_error()),

@@ -7,6 +7,7 @@ use crate::{
         value::DbValue,
     },
     direct_history::query,
+    chat_visibility::Visibility,
     httpx::{errors::ApiError, response::V2Response},
 };
 use axum::{
@@ -35,8 +36,8 @@ JOIN n_group_members gm ON gm.group_id=c.group_id AND gm.user_id=:user_id
 WHERE c.channel_id=:channel_id AND c.is_deleted=0 AND g.is_active=1 AND g.is_deleted=0
 AND gm.status IN ('active','muted') AND (c.is_private=0 OR gm.role IN ('owner','admin','moderator'))";
 
-const TARGET: &str = "SELECT MAX(message_id) AS message_id FROM n_chat_messages
-WHERE channel_id=:channel_id AND is_deleted=0 AND (:target=0 OR message_id=:target)";
+const TARGET: &str = "SELECT MAX(message_id) AS message_id FROM n_chat_messages m
+WHERE m.channel_id=:channel_id AND m.is_deleted=0/* child:m */ AND (:target=0 OR m.message_id=:target)";
 pub(crate) const MERGE_READ: &str = "MERGE INTO n_chat_channel_reads r USING
 (SELECT :channel_id AS channel_id,:user_id AS user_id,:message_id AS message_id FROM dual) src
 ON (r.channel_id=src.channel_id AND r.user_id=src.user_id)
@@ -45,9 +46,9 @@ WHEN MATCHED THEN UPDATE SET r.last_read_message_id=CASE
  r.last_read_at=CURRENT_TIMESTAMP
 WHEN NOT MATCHED THEN INSERT (channel_id,user_id,last_read_message_id,last_read_at)
 VALUES (src.channel_id,src.user_id,src.message_id,CURRENT_TIMESTAMP)";
-const READ_RESULT: &str = "SELECT r.last_read_message_id,
+const READ_RESULT: &str = "SELECT r.last_read_message_id /* last read */,
 (SELECT COUNT(*) FROM n_chat_messages m WHERE m.channel_id=r.channel_id
- AND m.is_deleted=0 AND m.message_id>NVL(r.last_read_message_id,0)) AS unread_count
+ AND m.is_deleted=0/* child:m */ AND m.message_id>NVL(r.last_read_message_id,0)) AS unread_count
 FROM n_chat_channel_reads r WHERE r.channel_id=:channel_id AND r.user_id=:user_id";
 const MERGE_MUTE: &str = "MERGE INTO n_chat_channel_mutes m USING
 (SELECT :channel_id AS channel_id,:user_id AS user_id FROM dual) src
@@ -121,7 +122,10 @@ fn change(
         Operation::Read(target) => {
             let mut binds = channel_binds;
             binds.insert("target".into(), number(target.unwrap_or(0))?);
-            let rows = query(conn, TARGET, binds)?;
+            let viewer = i64::try_from(user).map_err(|_| DbError::SchemaNotReady)?;
+            let channel_sql = Some(i64::try_from(channel).map_err(|_| DbError::SchemaNotReady)?);
+            let visibility = Visibility::load(conn)?;
+            let rows = visibility.query(conn, TARGET, binds, viewer, channel_sql)?;
             let candidate = rows
                 .first()
                 .and_then(|row| row.get("MESSAGE_ID"))
@@ -135,7 +139,7 @@ fn change(
                 candidate.map_or(DbValue::Null, DbValue::I64),
             );
             tx.execute(MERGE_READ, binds)?;
-            let rows = query(conn, READ_RESULT, member_binds)?;
+            let rows = visibility.query(conn, READ_RESULT, member_binds, viewer, channel_sql)?;
             let row = rows.first().ok_or(DbError::SchemaNotReady)?;
             json!({
                 "channel_id": channel,
@@ -227,6 +231,9 @@ async fn route(
                 return Err(ApiError::bad_request("已读消息不存在或不属于该频道"))
             }
         };
+        if read {
+            crate::unread_events::owner_changed(user);
+        }
         let message = if read {
             "chat read status updated"
         } else {
