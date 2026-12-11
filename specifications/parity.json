@@ -1730,7 +1730,7 @@
       },
       {
         "path": "server/services/ai/post-summary-binding.ts",
-        "sha256": "b8edc33bf237f3a0ccf16a6e05e09cda1031b8d6dbee6b44384aa9555e60ec98"
+        "sha256": "1194b4016952b7e1890092631a33d81820b2f392dd8a767c37c6a6ad33f8a3c1"
       },
       {
         "path": "server/services/ai/post-summary-evidence.ts",
@@ -2358,7 +2358,7 @@
       },
       {
         "path": "server/utils/observability.ts",
-        "sha256": "e87b732d3431e285334810c29708f9c30d31882035755bc4bcee36bfa9702f5f"
+        "sha256": "7a9249297cc64cdbfd98a1e972eab59ed105b023bdb0ad36a09c6dc70dd84edc"
       },
       {
         "path": "server/utils/oracle-query-cache.ts",
@@ -2410,7 +2410,7 @@
       },
       {
         "path": "server/utils/translation-draft.ts",
-        "sha256": "7bc94c80139d65f17efab23a35671a5078813279c9fd2ffe9304461da4b426be"
+        "sha256": "b54ee02ea19998491107dc399c01211c518f0f58c74e5eaa86505aff241643fe"
       },
       {
         "path": "server/utils/type.d.ts",
@@ -2439,6 +2439,18 @@
       {
         "path": "server/utils/wsSession.ts",
         "sha256": "4ce30e37ebb8516f231cfdef8deae37d000349bc0f28cfb9bc2650cf0964f759"
+      },
+      {
+        "path": "server/handlers/ai-channel-digest/digest.post.ts",
+        "sha256": "e1e9b4052a618d4f3d5a747c320bf048acbb4e203fbf95c0c419261f950d06d5"
+      },
+      {
+        "path": "server/services/ai/channel-digest-evidence.ts",
+        "sha256": "3d76d287670a74290cae70300235f3ee192a98b3dc8d4415e2401a5aa893802f"
+      },
+      {
+        "path": "server/services/ai/channel-digest.ts",
+        "sha256": "062ecf869629d55d20f1a67f265f49b8aceabe908e0ccc5538c70e8ef8a211f3"
       }
     ]
   },
@@ -24438,6 +24450,27 @@
     {
       "id": "SOURCE-server-utils-wsSession.ts",
       "source": "server/utils/wsSession.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-ai-channel-digest-digest.post.ts",
+      "source": "server/handlers/ai-channel-digest/digest.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-channel-digest-evidence.ts",
+      "source": "server/services/ai/channel-digest-evidence.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-ai-channel-digest.ts",
+      "source": "server/services/ai/channel-digest.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""

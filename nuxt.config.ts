@@ -7,7 +7,7 @@ import tailwindcss from '@tailwindcss/vite';
 import publicTermsCatalog from './specifications/requirements/ai-public-terms-catalog.json';
 import { b31NitroHandlers } from './server/utils/b31-draft';
 import { b32OgNitroHandlers } from './server/utils/b32-draft';
-import { postSummaryDraftEnabled, translationDraftEnabled, translationDraftPath } from './server/utils/translation-draft';
+import { channelDigestDraftEnabled, postSummaryDraftEnabled, translationDraftEnabled, translationDraftPath } from './server/utils/translation-draft';
 import { parseTermsCatalog } from './server/services/ai/public-terms-source';
 
 const bookmarkCollectionsDraft = process.env.NEKO_NUXT_BOOKMARK_COLLECTIONS_DRAFT === '1';
@@ -284,6 +284,10 @@ export default defineNuxtConfig({
       ...(postSummaryDraftEnabled()
         ? [{ route: '/api/v2/ai/posts/:id/summarize', method: 'post' as const,
             handler: fileURLToPath(new URL('./server/handlers/ai-post-summary/summarize.post.ts', import.meta.url)) }]
+        : []),
+      ...(channelDigestDraftEnabled()
+        ? [{ route: '/api/v2/ai/chat/channels/:id/digest', method: 'post' as const,
+            handler: fileURLToPath(new URL('./server/handlers/ai-channel-digest/digest.post.ts', import.meta.url)) }]
         : [])
     ])),
     ...((plugins => (plugins.length ? { plugins } : {}))([
