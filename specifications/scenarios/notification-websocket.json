@@ -1,6 +1,6 @@
 {
   "id":"NOTIFICATION-WEBSOCKET",
-  "revision":7,
+  "revision":8,
   "cases":[
     {"id":"WS-NOTIFY-01","name":"Cookie、Bearer、查询 token 优先级和有效会话","status":"not-run"},
     {"id":"WS-NOTIFY-02","name":"无效、过期、撤销 token 以及非法来源被拒绝","status":"not-run"},
@@ -16,6 +16,17 @@
     {"id":"WS-NOTIFY-12","name":"私信恢复历史与同时到达的事件按会话及消息 ID 合并，旧连接与旧会话响应失效","status":"not-run"}
   ],
   "brokerCases":[
+    {"id":"summary-self","channel":"ws:user:42","raw":"{\"type\":\"unread_summary_invalidated\",\"data\":{\"server_id\":\"peer\"},\"timestamp\":1}","valid":true},
+    {"id":"summary-other","channel":"ws:user:43","raw":"{\"type\":\"unread_summary_invalidated\",\"data\":{\"server_id\":\"peer\"},\"timestamp\":1}","valid":false},
+    {"id":"summary-room","channel":"ws:chat:channel:7","channel_id":7,"raw":"{\"type\":\"unread_summary_invalidated\",\"data\":{\"server_id\":\"peer\"},\"timestamp\":1}","valid":false},
+    {"id":"summary-presence","channel":"ws:presence","raw":"{\"type\":\"unread_summary_invalidated\",\"data\":{\"server_id\":\"peer\"},\"timestamp\":1}","valid":false},
+    {"id":"summary-extra-actor","channel":"ws:user:42","raw":"{\"type\":\"unread_summary_invalidated\",\"data\":{\"server_id\":\"peer\",\"actor\":1},\"timestamp\":1}","valid":false},
+    {"id":"summary-extra-resource_id","channel":"ws:user:42","raw":"{\"type\":\"unread_summary_invalidated\",\"data\":{\"server_id\":\"peer\",\"resource_id\":1},\"timestamp\":1}","valid":false},
+    {"id":"summary-extra-moderation_pending","channel":"ws:user:42","raw":"{\"type\":\"unread_summary_invalidated\",\"data\":{\"server_id\":\"peer\",\"moderation_pending\":1},\"timestamp\":1}","valid":false},
+    {"id":"summary-extra-top","channel":"ws:user:42","raw":"{\"type\":\"unread_summary_invalidated\",\"data\":{\"server_id\":\"peer\"},\"timestamp\":1,\"room\":null}","valid":false},
+    {"id":"summary-missing-server-id","channel":"ws:user:42","raw":"{\"type\":\"unread_summary_invalidated\",\"data\":{},\"timestamp\":1}","valid":false},
+    {"id":"summary-empty-server-id","channel":"ws:user:42","raw":"{\"type\":\"unread_summary_invalidated\",\"data\":{\"server_id\":\"\"},\"timestamp\":1}","valid":false},
+    {"id":"summary-clock","channel":"ws:user:42","raw":"{\"type\":\"unread_summary_invalidated\",\"data\":{\"server_id\":\"peer\"},\"timestamp\":-1}","valid":false},
     {"id":"notification-raw","channel":"ws:user:42","raw":"{\"type\":\"notification_created\",\"data\":{\"text\":\"\\ud83d\"},\"timestamp\":1}","valid":true},
     {"id":"notification-negative-clock","channel":"ws:user:42","raw":"{\"type\":\"notification_created\",\"data\":{},\"timestamp\":-1}","valid":false},
     {"id":"notification-fractional-clock","channel":"ws:user:42","raw":"{\"type\":\"notification_created\",\"data\":{},\"timestamp\":1.5}","valid":false},

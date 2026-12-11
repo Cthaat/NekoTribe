@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { beginRepost } from '@/utils/optimistic-repost';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { PostVM } from '@/types/posts';
 import type { V2TagAnalytics, V2TagItem } from '@/types/v2';
@@ -19,6 +20,8 @@ import {
 } from '@/services/posts';
 import { usePostFeed } from '@/composables/usePostFeed';
 import AppEmptyState from '@/components/app/AppEmptyState.vue';
+import GlobalSearchResults from '@/components/GlobalSearchResults.vue';
+import { Button } from '@/components/ui/button';
 import TweetList from '@/components/TweetList.vue';
 import TweetCardSkeleton from '@/components/TweetCardSkeleton.vue';
 import {
@@ -37,12 +40,19 @@ const { t, locale } = useAppLocale();
 const app = useNuxtApp();
 const auth = authQueueFor(app);
 const preferences = usePreferenceStore();
+const globalSearchEnabled = String(useRuntimeConfig().public.globalSearchEnabled) === 'true';
+const allResults = computed(() => globalSearchEnabled && route.query.scope === 'all');
+const legacyQuery = computed(() => allResults.value ? '' : currentSearchQuery());
 
 const isRetweetModalOpen = ref(false);
 const selectedTweetForRetweet = ref<PostVM | null>(null);
 const isSubmittingRetweet = ref(false);
 const hasMounted = ref(false);
 const authChange = ref(0);
+const searchOwner = computed(() => {
+  const revision = authChange.value;
+  return preferences.isLoggedIn && !auth.isIdentityChanging ? revision : null;
+});
 const tagStats = ref<V2TagAnalytics | null>(null);
 const matchingTags = ref<V2TagItem[]>([]);
 const tagStatsRetry = ref(0);
@@ -64,11 +74,11 @@ function currentSearchQuery(): string {
 }
 
 const tagName = computed(() => {
-  const keyword = currentSearchQuery();
+  const keyword = legacyQuery.value;
   return keyword.startsWith('#') ? keyword.slice(1).trim() : '';
 });
 
-watch([hasMounted, currentSearchQuery, () => preferences.isLoggedIn, authChange],
+watch([hasMounted, legacyQuery, () => preferences.isLoggedIn, authChange],
   async ([mounted, query, loggedIn], _, onCleanup) => {
     matchingTags.value = [];
     const q = query.trim();
@@ -129,7 +139,7 @@ const feed = usePostFeed({
 onMounted(() => {
   stopAuth = auth.subscribe(() => { authChange.value++; });
   hasMounted.value = true;
-  void feed.refresh();
+  if (legacyQuery.value && !auth.isIdentityChanging) void feed.refresh();
 });
 onBeforeUnmount(() => {
   stopAuth?.();
@@ -141,13 +151,13 @@ watch(
   () => feed.page,
   () => {
     invalidatePostActions();
-    if (hasMounted.value && currentSearchQuery() && !auth.isIdentityChanging) void feed.refresh();
+    if (hasMounted.value && legacyQuery.value && !auth.isIdentityChanging) void feed.refresh();
   },
   { flush: 'sync' }
 );
 
 watch(
-  [() => route.params.search, authChange, () => preferences.isLoggedIn],
+  [legacyQuery, authChange, () => preferences.isLoggedIn],
   () => {
     if (!hasMounted.value) return;
     invalidatePostActions();
@@ -156,7 +166,7 @@ watch(
       feed.page = 1;
       return;
     }
-    if (currentSearchQuery() && !auth.isIdentityChanging) void feed.refresh();
+    if (legacyQuery.value && !auth.isIdentityChanging) void feed.refresh();
   },
   { flush: 'sync' }
 );
@@ -196,7 +206,9 @@ async function handleSubmitRetweet({
   originalTweetId: number;
 }) {
   const revision = viewRevision;
+  if (isSubmittingRetweet.value) return;
   isSubmittingRetweet.value = true;
+  const rollback = beginRepost(originalTweetId, (id, change) => feed.patchPost(id, change));
   try {
     await v2CreateRetweet(originalTweetId, {
       content,
@@ -207,6 +219,7 @@ async function handleSubmitRetweet({
     await feed.refresh();
   } catch (error) {
     if (revision !== viewRevision) return;
+    rollback();
     const message =
       error instanceof UnconfirmedRetweetError
         ? t('post.feedback.retweetUnconfirmed')
@@ -251,7 +264,7 @@ async function handleLikeTweet(
 
 async function handleBookmarkTweet(
   tweet: PostVM,
-  action: 'mark' | 'unmark'
+  action: 'mark' | 'unmark', settle?: (saved?: boolean) => void
 ) {
   const revision = viewRevision;
   try {
@@ -259,7 +272,7 @@ async function handleBookmarkTweet(
       action === 'mark'
         ? await v2BookmarkPost(tweet.id)
         : await v2UnbookmarkPost(tweet.id);
-    if (revision !== viewRevision) return;
+    if (revision !== viewRevision) return settle?.();
     feed.patchPost(tweet.id, current => ({
       ...current,
       viewer: {
@@ -267,7 +280,9 @@ async function handleBookmarkTweet(
         hasBookmarked: result.isBookmarked
       }
     }));
+    settle?.(result.isBookmarked);
   } catch {
+    settle?.();
     if (revision === viewRevision) toast.error(t('common.operationFailed'));
   }
 }
@@ -294,6 +309,12 @@ async function handleBookmarkTweet(
         </div>
       </div>
 
+      <NuxtLink v-if="globalSearchEnabled"
+        :to="{ path: route.path, query: { ...route.query, scope: allResults ? undefined : 'all' } }"
+        class="mt-2 inline-block rounded-full bg-card px-3 py-1.5 text-sm font-medium text-primary hover:underline">
+        {{ t(allResults ? 'globalSearch.postsAction' : 'globalSearch.allResults') }}
+      </NuxtLink>
+
       <section v-if="matchingTags.length" class="mt-3" aria-labelledby="matching-tags-title">
         <h2 id="matching-tags-title" class="mb-2 text-xs font-medium tracking-wide text-muted-foreground">
           {{ t('post.feed.matchingTags') }}
@@ -312,7 +333,11 @@ async function handleBookmarkTweet(
       </section>
     </header>
 
-    <div class="space-y-3">
+    <template v-if="allResults">
+      <GlobalSearchResults v-if="hasMounted && searchOwner !== null"
+        :key="JSON.stringify([currentSearchQuery(), searchOwner])" :query="currentSearchQuery()" />
+    </template>
+    <div v-else class="space-y-3">
       <section v-if="tagStats" class="rounded-[20px] bg-card p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:shadow-none" aria-labelledby="tag-analytics-title">
         <h2 id="tag-analytics-title" class="mb-3 text-xs font-medium tracking-wide text-muted-foreground">
           {{ t('post.tagAnalytics.title') }}
@@ -352,6 +377,7 @@ async function handleBookmarkTweet(
             class="max-w-md whitespace-pre-wrap break-words text-xs text-muted-foreground"
           >{{ feed.error }}</p>
         </div>
+        <Button variant="secondary" @click="feed.refresh()">{{ t('common.retry') }}</Button>
       </div>
 
       <TweetList
@@ -380,7 +406,7 @@ async function handleBookmarkTweet(
     </div>
 
     <Pagination
-      v-if="!feed.loading && !feed.error && feed.total > 0"
+      v-if="!allResults && !feed.loading && !feed.error && feed.total > 0"
       v-model:page="feed.page"
       :items-per-page="feed.pageSize"
       :total="feed.total"

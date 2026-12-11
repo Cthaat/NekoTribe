@@ -12,8 +12,8 @@ const ddl = calls => calls.filter(c => /^(CREATE|ALTER|DROP)\b/.test(c.sql));
 test('default plan does not read dotenv, load a driver or connect', async () => {
   let loaded = false; const output = [];
   const plan = await migrateDatabase({ root: '\0invalid-directory', env: { ORACLE_PASSWORD: 'do-not-print' }, loadDriver: () => { loaded = true; throw Error('connected'); }, output: s => output.push(s) });
-  assert.equal(loaded, false); assert.equal(plan.length, 19); assert(!output.join('').includes('do-not-print'));
-  assert.equal(plan.flatMap(f => f.steps).length, 64);
+  assert.equal(loaded, false); assert.equal(plan.length, 25); assert(!output.join('').includes('do-not-print'));
+  assert.equal(plan.flatMap(f => f.steps).length, 89);
 });
 test('the baseline prepares feedback and media access scope through explicit idempotent migrations', async () => {
   const db = schemaFixture({ baseline: true });
@@ -35,6 +35,8 @@ test('the baseline prepares feedback and media access scope through explicit ide
     ['post-markdown', 'missing'],
     ...Array.from({length:4}, () => ['passkey-auth', 'missing']),
     ...Array.from({length:3}, () => ['github-oauth', 'missing']),
+    ['post-revisions', 'missing'],
+    ['chat-threads', 'missing'],
   ]);
   assert(db.state.calls.every(c => /^SELECT\b/.test(c.sql)));
   await applySchema(db);
@@ -56,6 +58,8 @@ test('the baseline prepares feedback and media access scope through explicit ide
     'CREATE TABLE n_webauthn_challenges', 'CREATE INDEX idx_webauthn_chall_expiry ON n_webauthn_challenges',
     'CREATE TABLE n_github_oauth_links', 'CREATE TABLE n_github_oauth_flows',
     'CREATE INDEX idx_github_oauth_flow_expiry ON n_github_oauth_flows',
+    'ALTER TABLE n_posts ADD',
+    'ALTER TABLE n_chat_messages ADD',
   ]);
   assert((await checkSchema(db, 'recommendation-feedback')).every(item => item.status === 'ready' && item.recorded));
   assert((await checkSchema(db, 'ai-moderation-feedback')).every(item => item.status === 'ready' && item.recorded));
@@ -68,6 +72,10 @@ test('the baseline prepares feedback and media access scope through explicit ide
   assert((await checkSchema(db, 'post-markdown')).every(item => item.status === 'ready' && item.recorded));
   assert((await checkSchema(db, 'passkey-auth')).every(item => item.status === 'ready' && item.recorded));
   assert((await checkSchema(db, 'github-oauth')).every(item => item.status === 'ready' && item.recorded));
+  assert((await checkSchema(db, 'bookmark-collections')).every(item => item.status === 'ready' && item.recorded));
+  assert((await checkSchema(db, 'post-revisions')).every(item => item.status === 'ready' && item.recorded));
+  assert((await checkSchema(db, 'chat-threads')).every(item => item.status === 'ready' && item.recorded));
+  assert((await checkSchema(db, 'call-history')).every(item => item.status === 'ready' && item.recorded));
   const ballots = db.state.tables.get('N_POST_POLL_BALLOTS');
   assert(ballots.constraints.some(item => item.CONSTRAINT_TYPE === 'P' && item.columns.join(',') === 'POLL_ID,USER_ID'));
   const media = db.state.tables.get('N_MEDIA_ASSETS');
@@ -86,7 +94,8 @@ test('the baseline prepares feedback and media access scope through explicit ide
   const baseline = readFileSync(new URL('../data/neko_tribe-oracle-v2.sql', import.meta.url), 'utf8');
   for (const f of schemaFeatures) for (const s of f.steps) {
     if (['ai-conversations', 'post-polls', 'post-drafts', 'passkey-auth', 'github-oauth'].includes(f.id)) continue;
-    if (s.kind === 'sequence' || s.kind === 'index') assert(baseline.toUpperCase().includes(`CREATE ${s.kind.toUpperCase()} ${s.name}`), s.name);
+    if (s.kind === 'index') assert(baseline.toUpperCase().includes(s.sql.toUpperCase().split(' ON ')[0]), s.name);
+    if (s.kind === 'sequence') assert(baseline.toUpperCase().includes(`CREATE ${s.kind.toUpperCase()} ${s.name}`), s.name);
     if (s.kind === 'seed') assert(baseline.includes(`VALUES ('${s.setting.key}', '${s.setting.value}', '${s.setting.value_type}'`));
   }
 });
@@ -329,4 +338,18 @@ test('dotenv argument parsing rejects unknown, missing and duplicate options bef
   await migrateDatabase({ args: ['--dotenv', 'missing-file', '--plan'], root: '\0invalid', env: unreadable, loadDriver, output: () => {} });
   assert.equal(loaded, false);
   await assert.rejects(migrateDatabase({ args: ['--check', '--dotenv', 'missing-file'], root: '\0invalid', env: unreadable, loadDriver, output: () => {} }), /does not exist/);
+});
+
+test('history indexes preserve owner uniqueness and the descending timestamp identity', async () => {
+  const db = schemaFixture();
+  const status = async name => (await checkSchema(db, 'global-search')).find(s => s.id === 'b11-' + name.toLowerCase().replaceAll('_', '-')).status;
+  const recent = db.state.indexes.get('IDX_SEARCH_HISTORY_RECENT');
+  recent.columns[1] = { COLUMN_NAME: 'SYS_NC00005$', DESCEND: 'DESC' };
+  recent.expressions = [{ COLUMN_POSITION: 2, COLUMN_EXPRESSION: '"UPDATED_AT"' }];
+  assert.equal(await status(recent.INDEX_NAME), 'ready');
+  recent.expressions[0].COLUMN_EXPRESSION = '"USER_ID"';
+  assert.equal(await status(recent.INDEX_NAME), 'incompatible');
+  const unique = db.state.indexes.get('UK_SEARCH_HISTORY_TERM');
+  unique.UNIQUENESS = 'NONUNIQUE';
+  assert.equal(await status(unique.INDEX_NAME), 'incompatible');
 });

@@ -1,0 +1,50 @@
+{
+  "id": "BOOKMARK-COLLECTIONS",
+  "revision": 1,
+  "cases": [
+    {
+      "id": "crud-limits-and-uniqueness",
+      "assertion": "An owner can list, create, rename/restyle, and delete bookmark collections. Duplicate names per owner and exceeding 50 collections reject with 409 / 40901 under owner lock. Invalid icon keys, blank/overlong names, or out-of-range sort_order reject with 400 / 40001."
+    },
+    {
+      "id": "many-to-many-and-auto-bookmark",
+      "assertion": "Assigning a visible post to a collection creates a primary n_post_bookmarks record if absent and allows assigning the same post to multiple collections. Foreign collections and deleted or unreadable posts return 404. Querying collections with ?post_id= reflects contains_post accurately."
+    },
+    {
+      "id": "delete-collection-vs-unbookmark-cascade",
+      "assertion": "Deleting a collection removes only its collection and item rows while keeping primary bookmarks intact. Deleting the primary bookmark via DELETE /api/v2/posts/{id}/bookmarks cascades removal of all n_bookmark_collection_items rows for that owner and post in the same transaction."
+    },
+    {
+      "id": "bookmark-list-collection-filter-and-readiness",
+      "assertion": "GET /api/v2/users/me/bookmarks filters by ?collection_id={id} or ?collection_id=unassigned, rejecting malformed values with 400 and foreign/missing collection IDs with 404. Missing t28 schema returns 503 / 50301 for collection endpoints and filtered bookmark reads while keeping unfiltered bookmarks operational."
+    },
+    {
+      "id": "authentication-and-transfer-limit",
+      "assertion": "Missing or revoked session returns 40101. The applicable exhausted tier returns 42901 and the four standard headers. Neither request changes primary bookmarks, collections or membership."
+    },
+    {
+      "id": "concurrent-assignment-and-unbookmark",
+      "assertion": "Serialise a one-post assignment against unbookmark in both commit orders. Assignment then unbookmark leaves no bookmark or mapping. Unbookmark then authorised assignment recreates exactly one bookmark and one mapping. Rollback leaves the previous committed state."
+    },
+    {
+      "id": "visibility-changes-after-assignment",
+      "assertion": "After loss of existing N_POSTS visibility (follow removal for followers-only or a block), or soft deletion, exclude the post from item_count, contains_post and filtered results. Do not associate a group-post ID from N_GROUP_POSTS."
+    },
+    {
+      "id": "legacy-unbookmark-schema-boundary",
+      "assertion": "Absent T28 uses legacy behaviour. Partial or unknown T28 with mappings returns 50301 and changes neither table. For active T28, a visible unbookmarked target gives 200 and no retained mapping. Revoked or deleted targets return 40401 with zero writes."
+    },
+    {
+      "id": "filtered-pagination-and-invalid-key",
+      "assertion": "Compare omitted, unassigned and numeric collection_id while retaining decimal page/page_size, query and sort. Filtered total uses the same gates as the results and has_next is calculated from the filtered total. Repeated keys and invalid ASCII decimals give a v2 40001 over HTTP."
+    },
+    {
+      "id": "hidden-detach-and-rollout",
+      "assertion": "A hidden or already absent assignment returns the same receipt without disclosing is_bookmarked. Under mixed-write deployment leave collection writes disabled until bookmark writers share the owner lock and the catalogue has propagated before administering T28."
+    },
+    {
+      "id": "single-post-assignment-boundary",
+      "assertion": "Repeated one-post assignment/removal is idempotent. Every post has its own request and transaction. No cross-post atomic receipt or batch endpoint is published."
+    }
+  ]
+}

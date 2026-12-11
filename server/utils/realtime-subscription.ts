@@ -29,7 +29,7 @@ const notifications = new Set([
 ]);
 const chatEvents = new Set([
   'chat_message', 'chat_message_updated', 'chat_message_deleted',
-  'chat_reaction_updated', 'chat_channel_updated', 'room_message'
+  'chat_reaction_updated', 'chat_channel_updated'
 ]);
 const chatPrefix = 'ws:chat:channel:';
 export const MAX_REALTIME_CHAT_CHANNELS = 64;
@@ -49,6 +49,12 @@ export function allowRealtimeFrame(
       !Number.isSafeInteger(event.timestamp) || (event.timestamp as number) < 0) return false;
   if (event.type === 'system_notification' &&
       (event.data.code === 'realtime_status' || event.data.code === 'chat_channel_ready')) return false;
+  if (event.type === 'unread_summary_invalidated') {
+    return process.env.NEKO_UNREAD_DRAFT_COMPILED !== '0' && channel === 'ws:user:' + userId &&
+      Object.keys(event).length === 3 && Object.keys(event.data).length === 1 &&
+      typeof event.data.server_id === 'string' && event.data.server_id.trim().length > 0 &&
+      event.data.server_id !== serverId;
+  }
   if (isCallServerEvent(event.type)) {
     const call = parseCallEvent(event.type,event.data);
     return !!call && Object.keys(event).length === 3 && channel === 'ws:user:' + userId &&

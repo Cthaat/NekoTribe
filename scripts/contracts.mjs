@@ -126,10 +126,19 @@ function validateRoutes(projectRoot, inventory) {
     requireThat(inventory.operations.has(key), `Undocumented source route: ${key}`);
     routes.set(key, relative(projectRoot, file).split(sep).join('/'));
   }
-  for (const [key, { path, operation }] of inventory.operations) {
+  let plannedFeatures;
+  for (const [key, { path, method, operation }] of inventory.operations) {
     const source = operation['x-implementation-source'];
     requireThat(operation['x-implementation-kind'] !== 'dynamic-proxy', `Shared operation must have a native implementation: ${key}`);
     if (path.startsWith('/api/v2/')) {
+      if (!routes.has(key) && operation['x-contract-first']) {
+        plannedFeatures ??= JSON.parse(read(resolve(projectRoot, 'specifications/parity.json'), true)).features;
+        const planned = plannedFeatures.find(f => f.id === operation['x-contract-first']);
+        requireThat(!source && planned?.review === 'reviewed' &&
+          planned.implementations?.nuxt?.state === 'not-started' &&
+          planned.operations.includes(`${method.toUpperCase()} ${path}`), `Unregistered contract-first operation: ${key}`);
+        continue;
+      }
       requireThat(routes.has(key), `Documented operation has no explicit source route: ${key}`);
       if (source) requireThat(source === routes.get(key), `Wrong implementation source: ${key}`);
     } else if (path === '/metrics') {
@@ -153,7 +162,7 @@ function makeManifest(projectRoot, spec, bytes) {
     contractVersion: spec.info.version,
     revision: spec.info['x-contract-revision'] ?? spec.info.version,
     normalization: 'UTF-8 without BOM; LF. SHA-256 and Git blob identify exact snapshot bytes.',
-    source: { project: 'nuxt', branch: git(projectRoot, 'branch', '--show-current').toString().trim(), commit },
+    source: { project: 'nuxt', branch: git(projectRoot, 'branch', '--show-current').toString().trim() || 'HEAD', commit },
     files: sources.map((sourcePath, i) => {
       const committed = git(projectRoot, 'show', `${commit}:${sourcePath}`);
       return {
@@ -224,7 +233,7 @@ function run() {
       const destination = resolve(workspaceRoot, project, path);
       if (command === 'sync') {
         mkdirSync(dirname(destination), { recursive: true });
-        writeFileSync(destination, content);
+        writeFileSync(destination, path.endsWith('.cmd') ? content.toString('utf8').replaceAll('\n', '\r\n') : content);
       } else {
         requireThat(read(destination, true).equals(content), `${project}/${path}: launcher script drift from Nuxt source`);
       }

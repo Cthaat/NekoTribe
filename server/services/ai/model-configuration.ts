@@ -173,9 +173,18 @@ export class AiModelRouter {
   select(role: string, requiredCapabilities: readonly string[] = []): AiModelSelection {
     if (!roles.includes(role as AiRole)) fail('UNKNOWN_ROLE');
     const selectedRole = role as AiRole;
+    return this.selectModel(this.#configuration.bindings[selectedRole], selectedRole, requiredCapabilities);
+  }
+
+  // A deployment-approved text workflow may select a distinct existing profile.
+  selectTextProfile(profileId: string): AiModelSelection {
+    return this.selectModel(profileId, 'writing', []);
+  }
+
+  private selectModel(profileId: string, selectedRole: AiRole, requiredCapabilities: readonly string[]): AiModelSelection {
     const required = capabilities(requiredCapabilities, 'UNSUPPORTED_CAPABILITY');
     const configuration = this.#configuration;
-    const selected = configuration.models.find(item => item.id === configuration.bindings[selectedRole]);
+    const selected = configuration.models.find(item => item.id === profileId);
     if (!selected) fail();
     if (required.some(item => !selected.capabilities.includes(item))) fail('UNSUPPORTED_CAPABILITY');
     const target = configuration.providers.find(item => item.id === selected.providerId);

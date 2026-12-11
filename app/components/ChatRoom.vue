@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useMessageArrivals } from '@/composables/useMessageArrivals';
 import {
   type ComponentPublicInstance,
   ref,
@@ -20,7 +21,9 @@ import {
   PanelRightClose,
   PanelRightOpen,
   ArrowDown,
-  Maximize2
+  History,
+  Maximize2,
+  Sparkles
 } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -60,7 +63,9 @@ import type { Channel } from './ChatChannelList.vue';
 import type { V2DirectMessage } from '@/types/v2';
 import type { ChatMessageFilters } from '@/api/v2/chat';
 import type { CallMode } from '@/api/v2/webrtc';
+import { useMediaQuery } from '@vueuse/core';
 import { toast } from 'vue-sonner';
+const narrowSheet = useMediaQuery('(max-width: 639px)');
 const { t, locale } = useAppLocale();
 
 const props = defineProps<{
@@ -88,6 +93,8 @@ const props = defineProps<{
   loadingOlderDirectMessages?: boolean;
   channels?: Channel[];
   showMobileNavigationToggle?: boolean;
+  b22DiscoveryEnabled?: boolean;
+  b23AiReadingEnabled?: boolean;
   composerRevision: number;
   sendMessage: (content: string, attachments?: File[], replyToMessageId?: number) => Promise<boolean>;
   sendDirectMessage: (targetUserId: number, content: string, attachments?: File[], replyToMessageId?: number) => Promise<boolean>;
@@ -99,6 +106,10 @@ const emit = defineEmits<{
   (e: 'load-older-direct-messages'): void;
   (e: 'react', messageId: number, emoji: string): void;
   (e: 'reply', message: ChatMessageType): void;
+  (e: 'open-thread', message: ChatMessageType): void;
+  (e: 'open-global-search'): void;
+  (e: 'open-call-history'): void;
+  (e: 'open-channel-digest'): void;
   (e: 'edit', message: ChatMessageType): void;
   (e: 'delete', messageId: number): void;
   (e: 'pin', messageId: number): void;
@@ -457,6 +468,8 @@ onBeforeUnmount(() => {
     handleScroll
   );
 });
+const channelArrivals = useMessageArrivals(() => props.messages.map(m => m.id));
+const directArrivals = useMessageArrivals(() => props.directMessages?.map(m => m.message_id) ?? []);
 </script>
 
 <template>
@@ -557,7 +570,7 @@ onBeforeUnmount(() => {
                   <p>{{ t('chat.message.pinnedMessages') }}</p>
                 </TooltipContent>
               </Tooltip>
-              <SheetContent side="right" class="w-full sm:w-80">
+              <SheetContent :side="narrowSheet ? 'bottom' : 'right'" class="w-full sm:w-80">
                 <SheetHeader>
                   <SheetTitle class="text-base font-semibold tracking-tight">
                     {{ t('chat.message.pinnedMessages') }}
@@ -618,7 +631,7 @@ onBeforeUnmount(() => {
                   <p>{{ t('chat.actions.notificationSettings') }}</p>
                 </TooltipContent>
               </Tooltip>
-              <SheetContent side="right" class="w-full p-6 sm:w-80">
+              <SheetContent :side="narrowSheet ? 'bottom' : 'right'" class="w-full p-6 sm:w-80">
                 <SheetHeader>
                   <SheetTitle class="text-base font-semibold tracking-tight">
                     {{ t('chat.notifications.title') }}
@@ -645,6 +658,59 @@ onBeforeUnmount(() => {
                 </div>
               </SheetContent>
             </Sheet>
+
+            <!-- 全局消息搜索 & 通话记录 (B2.2 opt-in) -->
+            <Tooltip v-if="props.b22DiscoveryEnabled">
+              <TooltipTrigger as-child>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground"
+                  :aria-label="t('b22.search.openAction')"
+                  @click="emit('open-global-search')"
+                >
+                  <Search class="h-4 w-4 text-primary" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>{{ t('b22.search.openAction') }}</p>
+              </TooltipContent>
+            </Tooltip>
+
+            <Tooltip v-if="props.b22DiscoveryEnabled">
+              <TooltipTrigger as-child>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground"
+                  :aria-label="t('b22.callHistory.openAction')"
+                  @click="emit('open-call-history')"
+                >
+                  <History class="h-4 w-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>{{ t('b22.callHistory.openAction') }}</p>
+              </TooltipContent>
+            </Tooltip>
+
+            <!-- AI 频道摘要 (B2.3 opt-in) -->
+            <Tooltip v-if="props.b23AiReadingEnabled">
+              <TooltipTrigger as-child>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground"
+                  :aria-label="t('b23.channelDigest.button')"
+                  @click="emit('open-channel-digest')"
+                >
+                  <Sparkles class="h-4 w-4 text-primary" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>{{ t('b23.channelDigest.button') }}</p>
+              </TooltipContent>
+            </Tooltip>
 
             <!-- 搜索 -->
             <Tooltip>
@@ -728,21 +794,16 @@ onBeforeUnmount(() => {
           ref="messagesScrollAreaRef"
           class="h-full"
         >
-          <div class="min-h-full">
+          <MotionSkeletonSwap class="min-h-full">
             <!-- 加载中 -->
-            <div
-              v-if="isLoading"
-              class="flex justify-center py-6"
-            >
-              <div class="h-5 w-5 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-primary" />
-            </div>
+            <MotionMessageSkeleton v-if="isLoading && !messages.length" />
             <div v-else-if="messageLoadFailed" class="flex items-center justify-center gap-3 px-3 py-3">
               <p class="text-sm text-destructive" role="alert">{{ t('chat.feedback.loadMessagesFailed') }}</p>
               <Button size="sm" variant="outline" @click="emit('retry-history')">{{ t('common.retry') }}</Button>
             </div>
 
             <!-- 消息列表 -->
-            <div class="py-3">
+            <div v-else-if="messages.length" data-message-list class="py-3">
               <template
                 v-for="(message, index) in messages"
                 :key="message.id"
@@ -757,13 +818,16 @@ onBeforeUnmount(() => {
                 </div>
                 <ChatMessage
                   :message="message"
+                  :animate="!channelSearchActive && channelArrivals.has(message.id)"
                   :is-own="isOwnMessage(message)"
                   :allow-edit="!channelSearchActive"
                   :hide-reply="channelSearchActive"
+                  :show-thread-action="Boolean(props.b22DiscoveryEnabled) && !channelSearchActive"
                   :show-avatar="shouldShowAvatar(index)"
                   :is-first-in-group="isFirstInGroup(index)"
                   :is-last-in-group="isLastInGroup(index)"
                   @reply="handleReply"
+                  @open-thread="emit('open-thread', $event)"
                   @edit="emit('edit', $event)"
                   @delete="emit('delete', $event)"
                   @pin="emit('pin', $event)"
@@ -779,7 +843,7 @@ onBeforeUnmount(() => {
 
             <!-- 空状态 -->
             <div
-              v-if="messages.length === 0 && !isLoading && !messageLoadFailed"
+              v-else
               class="flex min-h-[calc(100vh-14rem)] flex-col items-center justify-center px-6 text-center"
             >
               <div class="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-muted/60 ring-1 ring-border/60">
@@ -796,7 +860,7 @@ onBeforeUnmount(() => {
                 {{ t('chat.message.emptyDescription') }}
               </p>
             </div>
-          </div>
+          </MotionSkeletonSwap>
         </ScrollArea>
 
         <!-- 新消息提示 -->
@@ -857,7 +921,7 @@ onBeforeUnmount(() => {
     />
 
     <Sheet v-model:open="mobileMemberListOpen">
-      <SheetContent side="right" class="flex w-full flex-col p-0 sm:w-80">
+      <SheetContent :side="narrowSheet ? 'bottom' : 'right'" class="flex w-full flex-col p-0 sm:w-80">
         <SheetHeader class="px-4 py-3">
           <SheetTitle class="text-sm font-semibold tracking-tight">
             {{ t('chat.actions.showMembers') }}
@@ -910,7 +974,7 @@ onBeforeUnmount(() => {
     </Dialog>
 
     <Sheet v-model:open="directMessageOpen">
-      <SheetContent side="right" class="flex w-full flex-col p-0 sm:w-96">
+      <SheetContent :side="narrowSheet ? 'bottom' : 'right'" class="flex w-full flex-col p-0 sm:w-96">
         <div class="border-b border-[var(--divider)] px-5 py-4">
           <div class="flex items-start gap-3 pr-16">
             <button
@@ -984,10 +1048,8 @@ onBeforeUnmount(() => {
               <Button v-if="hasOlderDirectMessages && !isLoadingDirectMessages" variant="outline" size="sm" :disabled="loadingOlderDirectMessages" @click="emit('load-older-direct-messages')">
                 {{ t('chat.directMessage.loadOlder') }}
               </Button>
-              <div v-if="isLoadingDirectMessages" class="flex min-h-40 items-center justify-center text-sm text-muted-foreground">
-                <div class="h-4 w-4 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-primary" />
-                <span class="ml-2">{{ t('chat.directMessage.loading') }}</span>
-              </div>
+              <MotionSkeletonSwap>
+              <MotionMessageSkeleton v-if="isLoadingDirectMessages && !directMessages?.length" />
 
               <div v-else-if="!directMessages?.length" class="flex min-h-40 flex-col items-center justify-center px-4 text-center">
                 <div class="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-muted/60 ring-1 ring-border/60">
@@ -1001,7 +1063,7 @@ onBeforeUnmount(() => {
                 </div>
               </div>
 
-              <div v-else ref="directList" class="flex flex-col">
+              <div v-else data-message-list ref="directList" class="flex flex-col">
                 <div
                   v-for="(message, index) in directMessages"
                   :key="message.message_id"
@@ -1017,6 +1079,7 @@ onBeforeUnmount(() => {
                   </div>
                   <ChatMessage
                     :message="mapV2DirectMessage(message)"
+                    :animate="!directSearchActive && directArrivals.has(message.message_id)"
                     :is-own="message.author.user_id === currentUserId"
                     :allow-edit="false"
                     :hide-reply="directSearchActive"
@@ -1034,6 +1097,7 @@ onBeforeUnmount(() => {
                   </p>
                 </div>
               </div>
+              </MotionSkeletonSwap>
             </div>
           </ScrollArea>
 

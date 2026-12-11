@@ -1,0 +1,20 @@
+{
+  "revision": 1,
+  "comparison": "exact token multiset subset",
+  "cases": [
+    {"id":"no-links","input":"你好","output":"Hello","accept":true},
+    {"id":"unchanged","input":"看 https://example.invalid/path","output":"See <https://example.invalid/path>.","accept":true},
+    {"id":"introduced","input":"你好","output":"See https://example.invalid/path","accept":false},
+    {"id":"query-changed","input":"https://example.invalid/?a=1","output":"https://example.invalid/?a=2","accept":false},
+    {"id":"scheme-case-changed","input":"HTTPS://example.invalid/a","output":"https://example.invalid/a","accept":false},
+    {"id":"duplicate","input":"www.example.invalid","output":"www.example.invalid and www.example.invalid","accept":false},
+    {"id":"omit-reorder","input":"https://one.invalid https://two.invalid","output":"https://two.invalid","accept":true},
+    {"id":"balanced-markdown","input":"Read https://example.invalid/a(b)","output":"[Open](https://example.invalid/a(b))","accept":true},
+    {"id":"balanced-target-changed","input":"https://example.invalid/a(b)","output":"https://example.invalid/a(c)","accept":false},
+    {"id":"ipv6","input":"https://[2001:db8::1]/v","output":"(https://[2001:db8::1]/v)","accept":true},
+    {"id":"www-case","input":"WWW.example.invalid","output":"WWW.example.invalid!","accept":true},
+    {"id":"adjacent-unicode","input":"不含网址","output":"读https://example.invalid/。","accept":false},
+    {"id":"other-text-syntax","input":"No links","output":"look at example.invalid or mailto:user@example.invalid","accept":true},
+    {"id":"domain-and-prefix-only","input":"No links","output":"There is https:// and www.","accept":true}
+  ]
+}

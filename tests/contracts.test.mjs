@@ -51,6 +51,25 @@ test('sync is explicit and check works offline with only the Nuxt checkout', (t)
   assert.notEqual(run('check', '--workspace-root', root).status, 0);
 });
 
+test('detached sync records provenance and preserves launcher line endings', t => {
+  const { root, run, git } = fixture(t);
+  git('checkout', '--detach', 'HEAD');
+  const result = run('sync', '--workspace-root', root);
+  assert.equal(result.status, 0, result.stderr);
+  const { source } = JSON.parse(readFileSync(join(root, 'nuxt/doc/contracts.manifest.json')));
+  assert.equal(source.branch, 'HEAD');
+  assert.equal(source.commit, git('rev-parse', 'HEAD').toString().trim());
+  for (const project of ['rust', 'go']) {
+    for (const prefix of ['', 'scripts/release/native/']) {
+      const cmd = readFileSync(join(root, project, prefix + 'start.cmd'), 'utf8');
+      assert.match(cmd, /\r\n/);
+      assert.doesNotMatch(cmd.replaceAll('\r\n', ''), /[\r\n]/);
+      assert.doesNotMatch(readFileSync(join(root, project, prefix + 'start.sh'), 'utf8'), /\r/);
+    }
+  }
+  assert.equal(run('check', '--workspace-root', root).status, 0);
+});
+
 test('workspace root lookup accepts alternate Windows path casing', {skip:process.platform !== 'win32'}, (t) => {
   const { root, run } = fixture(t);
   const alias = root.toUpperCase();
@@ -172,4 +191,27 @@ test('sync refuses invalid UTF-8 instead of silently rewriting source bytes', (t
   writeFileSync(path, Buffer.from([0x23, 0x20, 0xff, 0x0a]));
   assert.match(run('sync', '--workspace-root', root).stderr, /invalid UTF-8/);
   assert.deepEqual(readFileSync(path), Buffer.from([0x23, 0x20, 0xff, 0x0a]));
+});
+
+test('a missing handler needs an exact reviewed, pending parity operation', t => {
+  const { root, run } = fixture(t);
+  const path = join(root, 'nuxt/doc/v2.openapi.json');
+  const spec = JSON.parse(readFileSync(path));
+  spec.paths['/api/v2/search'] = { get: { operationId: 'search', 'x-contract-first': 'SEARCH',
+    responses: { 200: { description: 'Search results' } } } };
+  writeFileSync(path, JSON.stringify(spec));
+  mkdirSync(join(root, 'nuxt/specifications'));
+  const feature = { id: 'SEARCH', review: 'reviewed', operations: ['GET /api/v2/search'],
+    implementations: { nuxt: { state: 'not-started' } } };
+  const save = () => writeFileSync(join(root, 'nuxt/specifications/parity.json'), JSON.stringify({ features: [feature] }));
+  save();
+  const sync = () => run('sync', '--workspace-root', root);
+  assert.equal(sync().status, 0);
+  feature.operations = ['POST /api/v2/search'];
+  save();
+  assert.match(sync().stderr, /Unregistered contract-first operation/);
+  feature.operations = ['GET /api/v2/search'];
+  feature.implementations.nuxt.state = 'implemented';
+  save();
+  assert.match(sync().stderr, /Unregistered contract-first operation/);
 });

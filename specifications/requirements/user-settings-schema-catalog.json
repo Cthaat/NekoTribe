@@ -5,11 +5,11 @@
   "sources": [
     {
       "path": "server/database/schema-definition.mjs",
-      "sha256": "8be8b718042247e6a2bc76f60f13446b0aeedb5de7a09946e2b44cb797f12dde"
+      "sha256": "5becb9b3d08d3322dfd1b56eb36429f7962c7dd949bd05dc534de4f83d653d0b"
     },
     {
       "path": "server/database/schema.mjs",
-      "sha256": "a6836cbae5bb2d19d7373c718a1f28e46ec2c138dc3baff0159d2ecaa90b2df2"
+      "sha256": "5d5339e77aabf1f90de8b7e7a11c5752496665ba38ba0a6bf9ff121faf119161"
     }
   ],
   "ledger": {
@@ -105,7 +105,39 @@
     "t23-post-draft-owner-index": "c41826509033ab08c333b838abda10e66b2af3f12a862a9f5f0f15f92eef6ed3",
     "t23-post-draft-due-index": "dcdf484a7a8aec60e8111ca2b4ce7fb048d0ab5e3c4ea70b19874f7478737576",
     "t24-profile-pinned-post": "74c2aedcddccda09e6a3d72833c55084d7d66cef919b5c8d17becee69c85ac7c",
-    "t25-post-markdown": "b746114576988ee06adf63a83ea26717534f7a0954ac81fbb666c43f40d04eb4"
+    "t25-post-markdown": "b746114576988ee06adf63a83ea26717534f7a0954ac81fbb666c43f40d04eb4",
+    "t26-webauthn-credentials": "59770d8d4d7d521e25d599462c83dae882b95c34977f7d93506e57d16d8cbba5",
+    "t26-webauthn-credentials-owner": "8199630245b312298b114fccdc8c75f2a5df12a2897a4c7c34b863c2107603dd",
+    "t26-webauthn-challenges": "2a3454b1f7b9ee4fe057001c64381bca93b427ee05671d5dc399087f1c11a5c0",
+    "t26-webauthn-challenges-expiry": "7f623d7fc91375688c8c99a0bf19c14d351f152b6fbe460ee0200faa5867eceb",
+    "t27-github-oauth-links": "5c216d51ce65f0071c34280a49bd05eb19407dabd339eab9bb0fb32301b6ac94",
+    "t27-github-oauth-flows": "c0e4534627681f6dd92605b2e2735a6beb8df1ff4472171467e9bdd9292e6375",
+    "t27-github-oauth-expiry": "b9636d7d9d5f5ac70f4fceed44053398c3ea0f96462d89a28cea640f84dcb621",
+    "b11-n-user-search-history": "8b51ac0de0ea3011d55ef879cde9b6bab1f8f7ea602741fffcc87608f414e124",
+    "b11-uk-search-history-term": "a33f00d4d0c799425424bd7f89871b6fb68e5484f5310bd0bf8e9112feb24530",
+    "b11-idx-search-history-recent": "41c2943dfe87f6166ceefa7ed7b481da1b152cbcb60cec9a96bf25653293f14c",
+    "b13-n-media-assets-blurhash": "b6fff842ab5414cb58e6931ac7f61b9f44a0d9fad680d5745a51c7b7e0c33bb5",
+    "b13-n-media-assets-medium-storage-key": "6a97e117f581a75bacc376364b5702fac47776163061517144f1302618d1009d",
+    "b13-n-media-upload-sessions": "0e12c38feda581abaae217fd4a48011c55d7a34e5014812bbc0e5d0bfdf45f39",
+    "b13-idx-upload-session-expiry": "c2b78c9472832f9411cd824b4a465587e8a2c8cf39a694ae9a376aa1145283a5",
+    "b13-n-media-delete-outbox": "7b4788f441af2a546a15e78c102b5a4b0267db5dbabd0cba123a2d7d39bb6bf7",
+    "b13-idx-media-delete-retry": "654b898774afef31329ec86e15bf26053bb378c4163865bb4ce59624823d1adc",
+    "t28-bookmark-collections": "6071aa78fb50077b8801b26d633455c0433c781b5b14f78e70983b57a1a97285",
+    "t28-bookmark-collection-items": "37dbfdd7d93828a9646024c09c7fa5e82f633ba8802032f60d766be88a658c6f",
+    "t28-bookmark-collection-sequence": "957bd405e1e8593759c57d1e77e08310b24666c805617bc65a08f324c007e3b2",
+    "t28-bm-coll-owner-idx": "d995200776601bba393e8ba14ab6b1a6eaf4b24853e8897cf5f73412866f2e8e",
+    "t28-bm-item-owner-post-idx": "592ed83d016cef959ba4373d0718610fb7ee22e2893d5036200943757ec9d9ac",
+    "b21-post-revision-seq": "c35a81301c6dac8f87b12bc800a505a61b931c5791de39a15443720a554b1550",
+    "b21-post-revisions": "e8c80e45845896e887f80326f6fba2fa204c980d83fbb0786d9e35f0b9ca5adb",
+    "b21-post-revisions-expiry": "a509f0c9878132cc0703036585449879fbdb21aa55f25c02844e24c71df860b2",
+    "b22-chat-thread-root": "4d5f0a7609b9fbddf4ced604917ce3b484a14a4d8a4d7a904d99ff4cdd2bf73b",
+    "b22-chat-thread-roster": "357e28ede29930d2e5a0507615417c5272c7e36484396778f7a9563a02b69703",
+    "b22-call-history": "4c720a3c9c729f7bafb81138f7a94368743fbc84ace830f428e4eca4353fed2d",
+    "b22-call-history-caller": "d41e8cfc769632bd7fd4982bda3f7213c93fe1ede1ae9cefd994308b3be8ff96",
+    "b22-call-history-callee": "5e54bab2d7ffc9b48bfcf0536b1c7e5cc1837a7611fd245bf1c240b78c472fd2",
+    "b22-call-history-expiry": "55360d1a2619533f40cb715155bf704fb90eef4ba913f5c2cae237bf010de975",
+    "b22-call-replay-suppression": "86242b888e597c8f9817f97cc5643491f219025f7288b33804215c5a144f1557",
+    "b22-call-replay-suppression-expiry": "881d2c6e5f65c99e5ea1326af170628cd979600afe8cb263c4027da3f88ee24b"
   },
   "feature": {
     "id": "user-settings",

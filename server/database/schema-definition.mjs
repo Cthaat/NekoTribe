@@ -885,6 +885,286 @@ CONSTRAINT ck_github_oauth_flow_status CHECK (status IN ('pending','checking','v
         "sql": "CREATE INDEX idx_github_oauth_flow_expiry ON n_github_oauth_flows (expires_at)"
       }
     ]
+  },
+  {
+    "id": "global-search",
+    "steps": [
+      {
+        "id": "b11-n-user-search-history",
+        "kind": "table",
+        "name": "N_USER_SEARCH_HISTORY",
+        "sql": `CREATE TABLE n_user_search_history (
+user_id NUMBER(10) NOT NULL,
+normalized_query VARCHAR2(100 CHAR) NOT NULL,
+display_query VARCHAR2(100 CHAR) NOT NULL,
+updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+CONSTRAINT fk_user_search_history_user FOREIGN KEY (user_id) REFERENCES n_users(user_id) ON DELETE CASCADE
+)`
+      },
+      {
+        "id": "b11-uk-search-history-term",
+        "kind": "index",
+        "name": "UK_SEARCH_HISTORY_TERM",
+        "sql": `CREATE UNIQUE INDEX uk_search_history_term ON n_user_search_history (user_id, normalized_query)`
+      },
+      {
+        "id": "b11-idx-search-history-recent",
+        "kind": "index",
+        "name": "IDX_SEARCH_HISTORY_RECENT",
+        "sql": `CREATE INDEX idx_search_history_recent ON n_user_search_history (user_id, updated_at DESC)`
+      }
+    ]
+  },
+  {
+    "id": "media-multipart",
+    "steps": [
+      {
+        "id": "b13-n-media-assets-blurhash",
+        "kind": "column",
+        "name": "N_MEDIA_ASSETS.BLURHASH",
+        "sql": `ALTER TABLE n_media_assets ADD (blurhash VARCHAR2(28))`
+      },
+      {
+        "id": "b13-n-media-assets-medium-storage-key",
+        "kind": "column",
+        "name": "N_MEDIA_ASSETS.MEDIUM_STORAGE_KEY",
+        "sql": `ALTER TABLE n_media_assets ADD (medium_storage_key VARCHAR2(500))`
+      },
+      {
+        "id": "b13-n-media-upload-sessions",
+        "kind": "table",
+        "name": "N_MEDIA_UPLOAD_SESSIONS",
+        "sql": `CREATE TABLE n_media_upload_sessions (
+upload_id VARCHAR2(36) PRIMARY KEY,
+owner_id NUMBER(10) NOT NULL,
+access_scope VARCHAR2(16) NOT NULL,
+file_name VARCHAR2(255) NOT NULL,
+mime_type VARCHAR2(100) NOT NULL,
+expected_size NUMBER(15) NOT NULL,
+expected_sha256 VARCHAR2(64) NOT NULL,
+alt_text VARCHAR2(500),
+description VARCHAR2(1000),
+store_id VARCHAR2(255) NOT NULL,
+staging_key VARCHAR2(500) NOT NULL,
+provider_upload_id VARCHAR2(2048) NOT NULL,
+state VARCHAR2(16) NOT NULL,
+receipt_sha256 VARCHAR2(64),
+media_id NUMBER(15) NOT NULL,
+expires_at TIMESTAMP NOT NULL,
+lease_until TIMESTAMP,
+lease_epoch NUMBER(15) DEFAULT 0 NOT NULL,
+CONSTRAINT fk_upload_session_owner FOREIGN KEY (owner_id) REFERENCES n_users(user_id) ON DELETE CASCADE,
+CONSTRAINT uk_upload_session_media UNIQUE (media_id),
+CONSTRAINT ck_upload_session_state CHECK (state IN ('open','verifying','complete','rejected','expired')),
+CONSTRAINT ck_upload_session_scope CHECK (access_scope IN ('public','post','chat'))
+)`
+      },
+      {
+        "id": "b13-idx-upload-session-expiry",
+        "kind": "index",
+        "name": "IDX_UPLOAD_SESSION_EXPIRY",
+        "sql": `CREATE INDEX idx_upload_session_expiry ON n_media_upload_sessions (state, expires_at)`
+      },
+      {
+        "id": "b13-n-media-delete-outbox",
+        "kind": "table",
+        "name": "N_MEDIA_DELETE_OUTBOX",
+        "sql": `CREATE TABLE n_media_delete_outbox (
+media_id NUMBER(15) NOT NULL,
+object_role VARCHAR2(16) NOT NULL,
+owner_id NUMBER(10) NOT NULL,
+store_kind VARCHAR2(8) NOT NULL,
+store_id VARCHAR2(64) NOT NULL,
+object_key VARCHAR2(500) NOT NULL,
+identity_kind VARCHAR2(16) NOT NULL,
+identity_value VARCHAR2(1024) NOT NULL,
+state VARCHAR2(16) DEFAULT 'pending' NOT NULL,
+lease_epoch NUMBER(15) DEFAULT 0 NOT NULL,
+next_attempt_at TIMESTAMP NOT NULL,
+lease_until TIMESTAMP,
+CONSTRAINT pk_media_delete_outbox PRIMARY KEY (media_id, object_role),
+CONSTRAINT ck_mdo_role CHECK (object_role IN ('original','thumb','medium')),
+CONSTRAINT ck_mdo_store CHECK (store_kind IN ('local','s3')),
+CONSTRAINT ck_mdo_identity CHECK (identity_kind IN ('s3-version','fenced-sha256')),
+CONSTRAINT ck_mdo_state CHECK (state IN ('pending','claimed','held','done'))
+)`
+      },
+      {
+        "id": "b13-idx-media-delete-retry",
+        "kind": "index",
+        "name": "IDX_MEDIA_DELETE_RETRY",
+        "sql": `CREATE INDEX idx_media_delete_retry ON n_media_delete_outbox (state, next_attempt_at)`
+      }
+    ]
+  },
+  {
+    "id": "bookmark-collections",
+    "steps": [
+      {
+        "id": "t28-bookmark-collections",
+        "kind": "table",
+        "name": "N_BOOKMARK_COLLECTIONS",
+        "sql": `CREATE TABLE n_bookmark_collections (
+collection_id NUMBER(19) PRIMARY KEY,
+owner_id NUMBER(10) NOT NULL,
+name VARCHAR2(40 CHAR) NOT NULL,
+description VARCHAR2(160 CHAR),
+icon_key VARCHAR2(24) DEFAULT 'bookmark' NOT NULL,
+sort_order NUMBER(10) DEFAULT 0 NOT NULL,
+created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+CONSTRAINT fk_bm_coll_owner FOREIGN KEY (owner_id) REFERENCES n_users(user_id) ON DELETE CASCADE,
+CONSTRAINT ck_bm_coll_icon CHECK (icon_key IN ('bookmark','sparkles','code','book','heart','folder')),
+CONSTRAINT uk_bm_coll_owner_name UNIQUE (owner_id, name)
+)`
+      },
+      {
+        "id": "t28-bookmark-collection-items",
+        "kind": "table",
+        "name": "N_BOOKMARK_COLLECTION_ITEMS",
+        "sql": `CREATE TABLE n_bookmark_collection_items (
+collection_id NUMBER(19) NOT NULL,
+post_id NUMBER(15) NOT NULL,
+owner_id NUMBER(10) NOT NULL,
+added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+CONSTRAINT pk_bm_coll_item PRIMARY KEY (collection_id, post_id),
+CONSTRAINT fk_bm_item_coll FOREIGN KEY (collection_id) REFERENCES n_bookmark_collections(collection_id) ON DELETE CASCADE,
+CONSTRAINT fk_bm_item_post FOREIGN KEY (post_id) REFERENCES n_posts(post_id) ON DELETE CASCADE,
+CONSTRAINT fk_bm_item_owner FOREIGN KEY (owner_id) REFERENCES n_users(user_id) ON DELETE CASCADE
+)`
+      },
+      {
+        "id": "t28-bookmark-collection-sequence",
+        "kind": "sequence",
+        "name": "SEQ_BOOKMARK_COLLECTION_ID",
+        "targetTable": "N_BOOKMARK_COLLECTIONS",
+        "targetColumn": "COLLECTION_ID",
+        "sql": "CREATE SEQUENCE seq_bookmark_collection_id START WITH 1 INCREMENT BY 1 NOCACHE NOCYCLE"
+      },
+      {
+        "id": "t28-bm-coll-owner-idx",
+        "kind": "index",
+        "name": "IDX_BM_COLL_OWNER",
+        "sql": "CREATE INDEX idx_bm_coll_owner ON n_bookmark_collections (owner_id, sort_order, collection_id)"
+      },
+      {
+        "id": "t28-bm-item-owner-post-idx",
+        "kind": "index",
+        "name": "IDX_BM_ITEM_OWNER_POST",
+        "sql": "CREATE INDEX idx_bm_item_owner_post ON n_bookmark_collection_items (owner_id, post_id, collection_id)"
+      }
+    ]
+  },
+  {
+    "id": "post-revisions",
+    "steps": [
+      {
+        "id": "b21-post-revision-seq",
+        "kind": "column",
+        "name": "N_POSTS.POST_REVISION_SEQ",
+        "sql": `ALTER TABLE n_posts ADD (post_revision_seq NUMBER(15) DEFAULT 0 NOT NULL)`
+      },
+      {
+        "id": "b21-post-revisions",
+        "kind": "table",
+        "name": "N_POST_REVISIONS",
+        "sql": `CREATE TABLE n_post_revisions (
+post_id NUMBER(15) NOT NULL,
+revision_no NUMBER(15) NOT NULL,
+content CLOB,
+markdown CLOB,
+archived_at TIMESTAMP NOT NULL,
+CONSTRAINT pk_post_revisions PRIMARY KEY (post_id, revision_no),
+CONSTRAINT fk_post_revisions_post FOREIGN KEY (post_id) REFERENCES n_posts(post_id) ON DELETE CASCADE
+)`
+      },
+      {
+        "id": "b21-post-revisions-expiry",
+        "kind": "index",
+        "name": "IDX_POST_REVISIONS_EXPIRY",
+        "sql": `CREATE INDEX idx_post_revisions_expiry ON n_post_revisions (archived_at, post_id, revision_no)`
+      }
+    ]
+  },
+  {
+    "id": "chat-threads",
+    "steps": [
+      {
+        "id": "b22-chat-thread-root",
+        "kind": "column",
+        "name": "THREAD_ROOT_ID",
+        "sql": `ALTER TABLE n_chat_messages ADD (
+thread_root_id NUMBER(19),
+CONSTRAINT fk_b22_thread_root FOREIGN KEY (thread_root_id) REFERENCES n_chat_messages(message_id) ON DELETE CASCADE,
+CONSTRAINT ck_b22_thread_self CHECK (thread_root_id IS NULL OR thread_root_id <> message_id)
+)`
+      },
+      {
+        "id": "b22-chat-thread-roster",
+        "kind": "index",
+        "name": "IDX_B22_THREAD_ROSTER",
+        "sql": `CREATE INDEX idx_b22_thread_roster ON n_chat_messages (thread_root_id, channel_id, created_at, message_id)`
+      }
+    ]
+  },
+  {
+    "id": "call-history",
+    "steps": [
+      {
+        "id": "b22-call-history",
+        "kind": "table",
+        "name": "N_CALL_HISTORY",
+        "sql": `CREATE TABLE n_call_history (
+call_id VARCHAR2(36) PRIMARY KEY,
+conversation_id NUMBER(19) NOT NULL,
+caller_id NUMBER(10) NOT NULL,
+callee_id NUMBER(10) NOT NULL,
+mode VARCHAR2(5) NOT NULL,
+outcome VARCHAR2(12) NOT NULL,
+invited_at TIMESTAMP NOT NULL,
+answered_at TIMESTAMP,
+ended_at TIMESTAMP NOT NULL,
+CONSTRAINT fk_b22_call_conversation FOREIGN KEY (conversation_id) REFERENCES n_direct_conversations(conversation_id) ON DELETE CASCADE,
+CONSTRAINT ck_b22_call_pair CHECK (caller_id <> callee_id),
+CONSTRAINT ck_b22_call_mode CHECK (mode IN ('voice','video')),
+CONSTRAINT ck_b22_call_outcome CHECK (outcome IN ('completed','declined','canceled','missed','disconnected')),
+CONSTRAINT ck_b22_call_times CHECK (ended_at >= invited_at AND (answered_at IS NULL OR (answered_at >= invited_at AND answered_at <= ended_at)))
+)`
+      },
+      {
+        "id": "b22-call-history-caller",
+        "kind": "index",
+        "name": "IDX_B22_CALL_CALLER",
+        "sql": `CREATE INDEX idx_b22_call_caller ON n_call_history (caller_id, ended_at, call_id)`
+      },
+      {
+        "id": "b22-call-history-callee",
+        "kind": "index",
+        "name": "IDX_B22_CALL_CALLEE",
+        "sql": `CREATE INDEX idx_b22_call_callee ON n_call_history (callee_id, ended_at, call_id)`
+      },
+      {
+        "id": "b22-call-history-expiry",
+        "kind": "index",
+        "name": "IDX_B22_CALL_EXPIRY",
+        "sql": `CREATE INDEX idx_b22_call_expiry ON n_call_history (ended_at, call_id)`
+      },
+      {
+        "id": "b22-call-replay-suppression",
+        "kind": "table",
+        "name": "N_CALL_REPLAY_SUPPRESSION",
+        "sql": `CREATE TABLE n_call_replay_suppression (
+call_id VARCHAR2(36) PRIMARY KEY,
+reject_until TIMESTAMP NOT NULL
+)`
+      },
+      {
+        "id": "b22-call-replay-suppression-expiry",
+        "kind": "index",
+        "name": "IDX_B22_CALL_REPLAY_EXPIRY",
+        "sql": `CREATE INDEX idx_b22_call_replay_expiry ON n_call_replay_suppression (reject_until, call_id)`
+      }
+    ]
   }
 ];
 definitions.find(feature => feature.id === 'moderation').steps.push(...moderationSettings.map(setting => ({

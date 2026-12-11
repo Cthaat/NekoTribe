@@ -102,10 +102,22 @@ test('private download authorizes before opening storage and filters provider he
     bundle: true, write: false, format: 'esm', platform: 'node',
     plugins: [{ name: 'private-media-adapters', setup(builder) {
       builder.onResolve({ filter: /^h3$/ }, () => ({ path: import.meta.resolve('h3'), external: true }));
-      builder.onResolve({ filter: /^~\/server\/(storage|utils\/v2)$/ }, args => ({ path: args.path, namespace: 'fixture' }));
+      // Multipart reads reach these same adapters through relative imports.
+      builder.onResolve({ filter: /^(~\/server\/|\.\.\/\.\.\/)(storage|utils\/v2)$/ }, args => ({
+        path: args.path.replace(/^\.\.\/\.\.\//, '~/server/'),
+        namespace: 'fixture'
+      }));
+      builder.onResolve({ filter: /^\.\/v2$/ }, args =>
+        /[\\/]server[\\/]utils$/.test(args.resolveDir)
+          ? { path: '~/server/utils/v2', namespace: 'fixture' }
+          : undefined
+      );
       builder.onResolve({ filter: /^~\/server\// }, args => ({ path: root + args.path.slice(2) + '.ts' }));
       builder.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ contents: args.path.endsWith('/storage')
-        ? 'export const getStorageProvider = () => globalThis.privateMediaFixture.provider;'
+        ? `
+          export const getStorageProvider = () => globalThis.privateMediaFixture.provider;
+          export const managedPublicUrlToStorageKey = () => { throw new Error('Unexpected public storage lookup'); };
+        `
         : `
           import {createError} from 'h3';
           export const v2Throw = (statusCode, message) => { throw createError({statusCode,message}); };
@@ -135,7 +147,11 @@ test('private download authorizes before opening storage and filters provider he
   let directMedia = 'ready';
   globalThis.privateMediaFixture = {
     connection: {
+      async execute(sql) { assert.equal(sql, 'SET TRANSACTION READ ONLY'); },
+      async commit() {},
+      async rollback() {},
       async one(sql, args) {
+        if (sql.includes("column_name='THREAD_ROOT_ID'")) return { STATE: 0 };
         if (sql === directSql.private_media_read) {
           assert.deepEqual(args, { viewer_id: 42, media_id: 7 });
           events.push('authorize');

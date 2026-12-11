@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { build } from 'esbuild';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const built = await build({
+  stdin: {
+    contents: `
+      export * from './server/services/b31/push-subscriptions.ts';
+      export * from './server/services/b31/notification-preferences.ts';
+      export * from './server/utils/b31-draft.ts';
+    `,
+    resolveDir: root,
+    loader: 'ts'
+  },
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  write: false
+});
+const b31 = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`);
+
+const VALID_KEYS = {
+  p256dh: 'BBERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERE',
+  auth: 'IiIiIiIiIiIiIiIiIiIiIg'
+};
+
+test('B3.1 handlers default on and respect NUXT_B31_ENABLE=0', () => {
+  const prev = process.env.NUXT_B31_ENABLE;
+  try {
+    delete process.env.NUXT_B31_ENABLE;
+    assert.equal(b31.b31DraftEnabled(), true);
+    assert.equal(b31.b31PushPrefsNitroHandlers(import.meta.url).length, 5);
+    process.env.NUXT_B31_ENABLE = '0';
+    assert.equal(b31.b31DraftEnabled(), false);
+    assert.deepEqual(b31.b31PushPrefsNitroHandlers(import.meta.url), []);
+    process.env.NUXT_B31_ENABLE = '1';
+    assert.equal(b31.b31DraftEnabled(), true);
+    assert.equal(b31.b31PushPrefsNitroHandlers(import.meta.url).length, 5);
+  } finally {
+    if (prev === undefined) delete process.env.NUXT_B31_ENABLE;
+    else process.env.NUXT_B31_ENABLE = prev;
+  }
+});
+
+test('Push endpoint validator enforces HTTPS and SSRF rules', () => {
+  for (const okUrl of [
+    'https://fcm.googleapis.com/fcm/send/example-token-01',
+    'https://updates.push.services.mozilla.com/wpush/v2/example-token-02',
+    'https://web.push.apple.com:443/QExampleToken03'
+  ]) {
+    assert.ok(b31.validatePushEndpoint(okUrl).startsWith('https://'), okUrl);
+  }
+  for (const badUrl of [
+    'http://fcm.googleapis.com/fcm/send/insecure',
+    'https://user:pass@fcm.googleapis.com/fcm/send/creds',
+    'https://127.0.0.1/push',
+    'https://10.0.0.5/push',
+    'https://172.16.0.1/push',
+    'https://192.168.1.10/push',
+    'https://100.64.0.1/push',
+    'https://169.254.169.254/latest/meta-data',
+    'https://[::1]/push',
+    'https://[::ffff:127.0.0.1]/push',
+    'https://[fc00::1]/push',
+    'https://[fe80::1]/push',
+    'https://localhost/push',
+    'https://push.service.local/notify',
+    'https://push.cluster.internal/notify',
+    'https://8.8.8.8/push',
+    'https://fcm.googleapis.com:8443/fcm/send/custom-port'
+  ]) {
+    assert.throws(() => b31.validatePushEndpoint(badUrl), err => err?.data?.code === 42201, badUrl);
+  }
+});
+
+test('Push keys, max-10 quota, idempotent upsert, and owner-only delete', () => {
+  for (const badKeys of [
+    { p256dh: 'AxERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERE', auth: VALID_KEYS.auth },
+    { p256dh: 'short', auth: VALID_KEYS.auth },
+    { p256dh: VALID_KEYS.p256dh, auth: 'short' }
+  ]) {
+    assert.throws(() => b31.validatePushKeys(badKeys), err => err?.data?.code === 42201);
+  }
+
+  const store = b31.createPushSubscriptionStore();
+  const first = store.upsert(1, { endpoint: 'https://fcm.googleapis.com/fcm/send/ep-0', keys: VALID_KEYS });
+  const idem = store.upsert(1, { endpoint: 'https://fcm.googleapis.com/fcm/send/ep-0', keys: VALID_KEYS });
+  assert.equal(idem.id, first.id);
+  for (let i = 1; i < 10; i++) {
+    store.upsert(1, { endpoint: `https://fcm.googleapis.com/fcm/send/ep-${i}`, keys: VALID_KEYS });
+  }
+  assert.equal(store.list(1).length, 10);
+  assert.throws(
+    () => store.upsert(1, { endpoint: 'https://fcm.googleapis.com/fcm/send/ep-10', keys: VALID_KEYS }),
+    err => err?.data?.code === 42201
+  );
+  assert.throws(() => store.remove(2, first.id), err => err?.data?.code === 40401);
+  assert.deepEqual(store.remove(1, first.id), { deleted: true, id: first.id });
+});
+
+test('Notification preferences validate IANA timezone and overnight quiet hours', () => {
+  const store = b31.createNotificationPreferencesStore();
+  assert.throws(
+    () => store.patch(7, { timezone: 'Mars/Olympus_Mons' }),
+    err => err?.data?.code === 42201
+  );
+  assert.throws(
+    () => store.patch(7, { quietStart: '25:00' }),
+    err => err?.data?.code === 42201
+  );
+  const prefs = store.patch(7, {
+    quietHoursEnabled: true,
+    quietStart: '22:00',
+    quietEnd: '07:00',
+    timezone: 'Asia/Shanghai',
+    mentions: false
+  });
+  assert.equal(prefs.mentions, false);
+  assert.equal(b31.isInQuietHours('2026-12-01T15:30:00Z', prefs), true);
+  assert.equal(b31.isInQuietHours('2026-12-01T22:59:00Z', prefs), true);
+  assert.equal(b31.isInQuietHours('2026-12-01T23:00:00Z', prefs), false);
+  assert.equal(
+    b31.isInQuietHours('2026-12-01T15:30:00Z', { ...prefs, quietHoursEnabled: false }),
+    false
+  );
+});
