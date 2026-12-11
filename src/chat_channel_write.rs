@@ -34,7 +34,7 @@ pub enum Change {
     Delete,
 }
 
-const ACCESS: &str = "SELECT c.group_id FROM n_chat_channels c
+const ACCESS: &str = "SELECT c.group_id,c.is_private FROM n_chat_channels c
 JOIN n_groups g ON g.group_id=c.group_id AND g.is_active=1 AND g.is_deleted=0
 JOIN n_group_members gm ON gm.group_id=c.group_id AND gm.user_id=:user_id
 WHERE c.channel_id=:channel_id AND c.is_deleted=0 AND gm.status IN ('active','muted')
@@ -46,7 +46,7 @@ fn write(
     user: u64,
     id: u64,
     change: Change,
-) -> Result<Option<Value>, DbError> {
+) -> Result<Option<(Value, Option<crate::unread_events::Audience>)>, DbError> {
     let user = DbValue::I64(i64::try_from(user).map_err(|_| DbError::SchemaNotReady)?);
     let id = i64::try_from(id).map_err(|_| DbError::SchemaNotReady)?;
     let create = matches!(change, Change::Create { .. });
@@ -81,11 +81,29 @@ fn write(
         member_binds(),
     )?;
     if members.first().map(|row| row_number(row, "CAN_MANAGE")) != Some(1)
-        || !create && access()?.is_empty()
+
     {
         return Ok(None);
     }
 
+    let audience = if create {
+        None
+    } else {
+        let rows = access()?;
+        let Some(current) = rows.first() else {
+            return Ok(None);
+        };
+        match &change {
+            Change::Delete => Some(crate::unread_events::Audience::RemovedChannel(id as u64)),
+            Change::Update {
+                private: Some(private),
+                ..
+            } if *private != (row_number(current, "IS_PRIVATE") != 0) => Some(
+                crate::unread_events::Audience::PublicChannelVisibility(id as u64),
+            ),
+            _ => None,
+        }
+    };
     let mut channel_id = id;
     let changed = match change {
         Change::Create { name, kind, category, private } => {
@@ -138,7 +156,7 @@ VALUES (:channel_id,:group_id,:name,:channel_type,:category,
         return Err(DbError::SchemaNotReady);
     }
     if remove {
-        return Ok(Some(Value::Null));
+        return Ok(Some((Value::Null, audience)));
     }
     let mut binds = member_binds();
     binds.insert("channel_id".into(), DbValue::I64(channel_id));
@@ -151,7 +169,7 @@ VALUES (:channel_id,:group_id,:name,:channel_type,:category,
         Some(channel_id),
     )?;
     let row = rows.first().ok_or(DbError::SchemaNotReady)?;
-    Ok(Some(channel_json(row)?))
+    Ok(Some((channel_json(row)?, audience)))
 }
 
 pub(crate) fn execute(
@@ -159,7 +177,7 @@ pub(crate) fn execute(
     user: u64,
     id: u64,
     change: Change,
-) -> Result<Option<Value>, DbError> {
+) -> Result<Option<(Value, Option<crate::unread_events::Audience>)>, DbError> {
     let tx = OracleTx::new(conn);
     match write(conn, &tx, user, id, change) {
         Ok(Some(channel)) => match tx.commit() {

@@ -376,7 +376,7 @@ fn search(
 ) -> Result<Value, DbError> {
     db.execute("SET TRANSACTION READ ONLY", &[])?;
     let tx = OracleTx::new(db);
-    let result = (|| {
+    let result: Result<Value, DbError> = (|| {
         let channel = page
             .includes(Source::Channel)
             .then(|| settings.channel.as_ref().ok_or(DbError::SchemaNotReady))

@@ -1,6 +1,6 @@
 use std::io::Read;
 
-use oracle::sql_type::{Clob, Lob};
+use ::oracle::sql_type::{Clob, Lob};
 use serde::Serialize;
 
 use super::candidate_session::{self, Session};

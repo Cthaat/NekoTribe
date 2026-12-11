@@ -41,6 +41,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         }
         return Ok(());
     }
+    if command.as_deref() == Some("post-revisions") {
+        let action = args.next();
+        let id = args.next();
+        if action.as_deref() != Some("erase-approved") || id.is_none() || args.next().is_some() {
+            return Err("usage: nekotribe-backend post-revisions erase-approved <post-id>".into())
+        }
+        let config = AppConfig::native_from_lookup(|key| std::env::var(key).ok())?;
+        match nekotribe_backend::posts::post_revision_lifecycle::erase_approved(config.oracle, &id.unwrap()).await {
+            Ok(true) => println!("approved post body and revision erasure committed"),
+            Ok(false) => return Err("post missing".into()),
+            Err(_) => return Err("approved post erasure failed".into()),
+        }
+        return Ok(());
+    }
     init_tracing();
 
     let config = AppConfig::from_env()?;

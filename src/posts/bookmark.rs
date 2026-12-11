@@ -6,7 +6,7 @@ use crate::{
     httpx::{errors::ApiError, response::V2Response},
 };
 use axum::{
-    extract::{Path, State},
+    extract::{Extension, OriginalUri, Path, State},
     http::HeaderMap,
     response::{IntoResponse, Response},
     Json,
@@ -16,16 +16,37 @@ use serde_json::json;
 pub(crate) async fn save(
     State(state): State<NativeState>,
     Path(raw): Path<String>,
+    OriginalUri(uri): OriginalUri,
+    pool: Option<Extension<crate::db::pool::OraclePool>>,
     headers: HeaderMap,
-) -> Result<Response, ApiError> {
-    set_bookmark(state, raw, headers, true).await
+) -> Response {
+    route_bookmark(state, raw, uri, pool.map(|ext| ext.0), headers, true).await
 }
+
 pub(crate) async fn remove(
     State(state): State<NativeState>,
     Path(raw): Path<String>,
+    OriginalUri(uri): OriginalUri,
+    pool: Option<Extension<crate::db::pool::OraclePool>>,
     headers: HeaderMap,
-) -> Result<Response, ApiError> {
-    set_bookmark(state, raw, headers, false).await
+) -> Response {
+    route_bookmark(state, raw, uri, pool.map(|ext| ext.0), headers, false).await
+}
+async fn route_bookmark(
+    state: NativeState,
+    raw: String,
+    uri: axum::http::Uri,
+    pool: Option<crate::db::pool::OraclePool>,
+    headers: HeaderMap,
+    save: bool,
+) -> Response {
+    if super::bookmark_collections::enabled() {
+        super::bookmark_membership::ordinary(state, pool, uri, raw, headers, save).await
+    } else {
+        set_bookmark(state, raw, headers, save)
+            .await
+            .into_response()
+    }
 }
 async fn set_bookmark(
     state: NativeState,

@@ -131,3 +131,23 @@ eab8951edc901eb7480d7b695198fb93ce3932c1:contracts/requirements/user-settings-sc
 26596e774a0c577d9f4da09fa059346ca7fc5ede:contracts/scenarios/global-search.json:generic-api-key:33
 26596e774a0c577d9f4da09fa059346ca7fc5ede:contracts/scenarios/global-search.json:generic-api-key:34
 26596e774a0c577d9f4da09fa059346ca7fc5ede:contracts/scenarios/global-search.json:generic-api-key:35
+# Verified B2.3 knowledge-docs Oracle schema catalog SHA-256 checksums.
+a6ed188a4306fb1a85cf787ae8d2f6d829247575:contracts/requirements/knowledge-docs-schema-catalog.b21-b22.json:generic-api-key:78
+a6ed188a4306fb1a85cf787ae8d2f6d829247575:contracts/requirements/knowledge-docs-schema-catalog.b21-b22.json:generic-api-key:94
+a6ed188a4306fb1a85cf787ae8d2f6d829247575:contracts/requirements/knowledge-docs-schema-catalog.b21-b22.json:generic-api-key:110
+a6ed188a4306fb1a85cf787ae8d2f6d829247575:contracts/requirements/knowledge-docs-schema-catalog.b21-b22.json:generic-api-key:111
+a6ed188a4306fb1a85cf787ae8d2f6d829247575:contracts/requirements/knowledge-docs-schema-catalog.b21-b22.json:generic-api-key:112
+a6ed188a4306fb1a85cf787ae8d2f6d829247575:contracts/requirements/knowledge-docs-schema-catalog.b21-b22.json:generic-api-key:113
+a6ed188a4306fb1a85cf787ae8d2f6d829247575:contracts/requirements/knowledge-docs-schema-catalog.b21-b22.json:generic-api-key:114
+a6ed188a4306fb1a85cf787ae8d2f6d829247575:contracts/requirements/knowledge-docs-schema-catalog.b21-b22.json:generic-api-key:115
+a6ed188a4306fb1a85cf787ae8d2f6d829247575:contracts/requirements/knowledge-docs-schema-catalog.b21-b22.json:generic-api-key:116
+a6ed188a4306fb1a85cf787ae8d2f6d829247575:contracts/requirements/knowledge-docs-schema-catalog.b13-b21-b22.json:generic-api-key:51
+a6ed188a4306fb1a85cf787ae8d2f6d829247575:contracts/requirements/knowledge-docs-schema-catalog.b13-b21-b22.json:generic-api-key:87
+a6ed188a4306fb1a85cf787ae8d2f6d829247575:contracts/requirements/knowledge-docs-schema-catalog.b13-b21-b22.json:generic-api-key:103
+a6ed188a4306fb1a85cf787ae8d2f6d829247575:contracts/requirements/knowledge-docs-schema-catalog.b13-b21-b22.json:generic-api-key:119
+a6ed188a4306fb1a85cf787ae8d2f6d829247575:contracts/requirements/knowledge-docs-schema-catalog.b13-b21-b22.json:generic-api-key:120
+a6ed188a4306fb1a85cf787ae8d2f6d829247575:contracts/requirements/knowledge-docs-schema-catalog.b13-b21-b22.json:generic-api-key:121
+a6ed188a4306fb1a85cf787ae8d2f6d829247575:contracts/requirements/knowledge-docs-schema-catalog.b13-b21-b22.json:generic-api-key:122
+a6ed188a4306fb1a85cf787ae8d2f6d829247575:contracts/requirements/knowledge-docs-schema-catalog.b13-b21-b22.json:generic-api-key:123
+a6ed188a4306fb1a85cf787ae8d2f6d829247575:contracts/requirements/knowledge-docs-schema-catalog.b13-b21-b22.json:generic-api-key:124
+a6ed188a4306fb1a85cf787ae8d2f6d829247575:contracts/requirements/knowledge-docs-schema-catalog.b13-b21-b22.json:generic-api-key:125
