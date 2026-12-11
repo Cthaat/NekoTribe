@@ -75,6 +75,7 @@ func (s OracleSessions) TransferGroupOwnership(ctx context.Context, actor, group
 		tx.Commit() != nil {
 		return errSessionStore
 	}
+	unreadCommitted(ctx, actor, target)
 	return nil
 }
 

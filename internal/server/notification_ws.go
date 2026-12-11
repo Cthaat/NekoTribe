@@ -118,7 +118,7 @@ func socketEventMatchesChannel(channel, userChannel string, body []byte) bool {
 		return false
 	}
 	if channel == userChannel {
-		if isNotificationEvent(event.Type) || validDirectSocketEvent(event.Type, event.Data) || validUserSocketSignal(event.Type, body) {
+		if isNotificationEvent(event.Type) || validUnreadHint(event.Type, body) || validDirectSocketEvent(event.Type, event.Data) || validUserSocketSignal(event.Type, body) {
 			return true
 		}
 		_, valid := decodeWebRTCBrokerFrame(body, event.Type)
@@ -424,7 +424,7 @@ func notificationWebSocket(w http.ResponseWriter, r *http.Request, codec *auth.T
 				continue
 			}
 			call, callEvent := decodeWebRTCBrokerFrame(body, event.Type)
-			if !callEvent && !isNotificationEvent(event.Type) && !(event.Type == "presence_update" && validPresenceEvent(event.Data)) &&
+			if !callEvent && !isNotificationEvent(event.Type) && !(config.unreadSummary && validUnreadHint(event.Type, body)) && !(event.Type == "presence_update" && validPresenceEvent(event.Data)) &&
 				!validDirectSocketEvent(event.Type, event.Data) && !validUserSocketSignal(event.Type, body) &&
 				!validRealtimeStatus(event.Type, event.Data, event.Timestamp, claims.UserID) {
 				continue
