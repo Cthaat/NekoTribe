@@ -60,6 +60,13 @@ last_message_at=CASE WHEN c.last_message_id=:message_id THEN
  ELSE c.last_message_at END,
 updated_at=CURRENT_TIMESTAMP WHERE c.channel_id=:channel_id AND c.is_deleted=0`
 
+var chatDeleteThreadSummarySQL = `UPDATE n_chat_channels c
+SET (message_count,last_message_id,last_message_at)=(
+ SELECT COUNT(*),MAX(m.message_id),MAX(m.created_at) KEEP (DENSE_RANK LAST ORDER BY m.message_id)
+ FROM n_chat_messages m WHERE m.channel_id=c.channel_id AND m.group_id=c.group_id
+ AND m.is_deleted=0` + chatThreadRootGuard("m") + `),
+updated_at=CURRENT_TIMESTAMP WHERE c.channel_id=:channel_id AND c.is_deleted=0`
+
 func (s OracleSessions) MutateChatMessage(ctx context.Context, user, id int64, change chatMutation, storage StorageURLPolicy) (chatMutationResult, error) {
 	var out chatMutationResult
 	tx, err := s.DB.BeginTx(ctx, nil)
@@ -84,7 +91,15 @@ func (s OracleSessions) MutateChatMessage(ctx context.Context, user, id int64, c
 	if err := tx.QueryRowContext(ctx, chatSendAccessSQL, channelBind, userBind).Scan(&group, &channelType, &status, &manage); err != nil {
 		return out, errSessionStore
 	}
-	err = tx.QueryRowContext(ctx, chatMutationTargetSQL, messageBind, channelBind).Scan(&author, &messageType)
+	threaded, err := chatThreadColumn(ctx, tx)
+	if err != nil {
+		return out, err
+	}
+	targetSQL := chatMutationTargetSQL
+	if threaded {
+		targetSQL = chatThreadLegacyLockSQL(targetSQL)
+	}
+	err = tx.QueryRowContext(ctx, targetSQL, messageBind, channelBind).Scan(&author, &messageType)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, errChatMessageMissing
 	}
@@ -136,11 +151,15 @@ func (s OracleSessions) MutateChatMessage(ctx context.Context, user, id int64, c
 		return out, err
 	}
 	if change.kind == "delete" {
-		if err := writeOneChatRow(ctx, tx, chatDeleteSummarySQL, messageBind, channelBind); err != nil {
+		summarySQL, binds := chatDeleteSummarySQL, []any{messageBind, channelBind}
+		if threaded {
+			summarySQL, binds = chatDeleteThreadSummarySQL, []any{channelBind}
+		}
+		if err := writeOneChatRow(ctx, tx, summarySQL, binds...); err != nil {
 			return out, err
 		}
 	} else {
-		out.message, err = readChatMessage(ctx, tx, user, out.channel, id, manage == 1, storage)
+		out.message, err = readChatMessage(ctx, tx, user, out.channel, id, manage == 1, threaded, storage)
 		if err != nil {
 			return out, err
 		}
@@ -165,9 +184,10 @@ func writeOneChatRow(ctx context.Context, tx *sql.Tx, query string, args ...any)
 	return nil
 }
 
-func readChatMessage(ctx context.Context, tx *sql.Tx, viewer, channel, id int64, manage bool, storage StorageURLPolicy) (chatMessage, error) {
-	message, err := scanChatMessage(tx.QueryRowContext(ctx, chatMessageByIDSQL, sql.Named("viewer_id", viewer),
-		sql.Named("channel_id", channel), sql.Named("message_id", id)), viewer, manage)
+func readChatMessage(ctx context.Context, tx *sql.Tx, viewer, channel, id int64, manage, threaded bool, storage StorageURLPolicy) (chatMessage, error) {
+	query := chatThreadLegacyMessageSQL(chatMessageByIDSQL, threaded)
+	message, err := scanLegacyChatMessage(tx.QueryRowContext(ctx, query, sql.Named("viewer_id", viewer),
+		sql.Named("channel_id", channel), sql.Named("message_id", id)), viewer, manage, false, threaded)
 	if err != nil {
 		return chatMessage{}, errSessionStore
 	}
@@ -247,6 +267,8 @@ func chatMutationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Token
 	}
 	out, err := store.MutateChatMessage(r.Context(), user, id, change, config.Storage)
 	switch {
+	case errors.Is(err, errChatThreadUnavailable):
+		respond(w, 503, 50301, "聊天暂不可用", nil)
 	case errors.Is(err, errChatMessageMissing):
 		respond(w, 404, 40401, "聊天消息不存在", nil)
 	case errors.Is(err, errPublishForbidden):

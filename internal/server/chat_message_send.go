@@ -80,9 +80,17 @@ func (s OracleSessions) SendChatMessage(ctx context.Context, user, channel int64
 	if err := checkPublishAccess(ctx, tx, user); err != nil {
 		return message, err
 	}
+	threaded, err := chatThreadColumn(ctx, tx)
+	if err != nil {
+		return message, err
+	}
 	var found int64
 	if input.reply != nil {
-		err := tx.QueryRowContext(ctx, chatSendReplySQL, sql.Named("message_id", *input.reply), channelBind).Scan(&found)
+		query := chatSendReplySQL
+		if threaded {
+			query = chatThreadLegacyLockSQL(query)
+		}
+		err := tx.QueryRowContext(ctx, query, sql.Named("message_id", *input.reply), channelBind).Scan(&found)
 		if errors.Is(err, sql.ErrNoRows) {
 			return message, errChatReply
 		}
@@ -125,7 +133,7 @@ func (s OracleSessions) SendChatMessage(ctx context.Context, user, channel int64
 	if writeOneChatRow(ctx, tx, chatSendSummarySQL, messageBind, channelBind) != nil {
 		return message, errSessionStore
 	}
-	message, err = readChatMessage(ctx, tx, user, channel, id, manage == 1, storage)
+	message, err = readChatMessage(ctx, tx, user, channel, id, manage == 1, threaded, storage)
 	if err != nil || tx.Commit() != nil {
 		return chatMessage{}, errSessionStore
 	}
@@ -208,6 +216,8 @@ func sendChatMessage(w http.ResponseWriter, r *http.Request, repository SessionR
 	}
 	message, err := store.SendChatMessage(r.Context(), user, channel, input, config.Storage)
 	switch {
+	case errors.Is(err, errChatThreadUnavailable):
+		respond(w, 503, 50301, "聊天暂不可用", nil)
 	case errors.Is(err, errPublishForbidden):
 		respond(w, 403, 40301, publishPolicy.Message, nil)
 	case errors.Is(err, errChatGroupForbidden):

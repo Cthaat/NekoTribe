@@ -33,11 +33,22 @@ func (s OracleSessions) ReadPrivateMedia(ctx context.Context, viewer, media int6
 		return "", "", err
 	}
 	defer conn.Close()
+	threaded, err := chatThreadColumn(ctx, conn)
+	if err != nil {
+		return "", "", err
+	}
 	var key, scope sql.NullString
 	args := []any{sql.Named("viewer_id", viewer), sql.Named("media_id", media)}
-	err = conn.QueryRowContext(ctx, directExtrasContract.SQL["private_media_read"], args...).Scan(&key, &scope)
+	query := func(base string) string {
+		if !threaded {
+			return base
+		}
+		const channelPredicate = "cm.media_id = a.media_id AND m.is_deleted = 0"
+		return strings.Replace(base, channelPredicate, channelPredicate+chatThreadRootGuard("m"), 1)
+	}
+	err = conn.QueryRowContext(ctx, query(directExtrasContract.SQL["private_media_read"]), args...).Scan(&key, &scope)
 	if directExtrasAbsent(ctx, conn, "attachment_table_present", err) {
-		err = conn.QueryRowContext(ctx, privateMediaReadQuery, args...).Scan(&key, &scope)
+		err = conn.QueryRowContext(ctx, query(privateMediaReadQuery), args...).Scan(&key, &scope)
 	}
 	return key.String, scope.String, err
 }
@@ -63,7 +74,7 @@ func normalizePrivateMediaStorageKey(raw, scope string) (string, error) {
 }
 
 func privateMediaSchemaMissing(err error) bool {
-	return oracleErrorCode(err, "ORA-00904") || oracleErrorCode(err, "ORA-00942")
+	return errors.Is(err, errChatThreadUnavailable) || oracleErrorCode(err, "ORA-00904") || oracleErrorCode(err, "ORA-00942")
 }
 
 func oracleErrorCode(err error, code string) bool {
