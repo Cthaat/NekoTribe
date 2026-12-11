@@ -1,0 +1,47 @@
+{
+  "id": "B3-2-ETAG-VECTORS",
+  "contractEpoch": "b32v1",
+  "fieldOrder": ["description", "id", "image", "siteName", "title", "type", "updatedAt", "url"],
+  "vectors": [
+    {
+      "name": "public-post-101",
+      "payload": {
+        "description": "Public post description for OG meta preview.",
+        "id": "101",
+        "image": "https://cdn.nekotribe.example/media/post-101.png",
+        "siteName": "NekoTribe",
+        "title": "Hello NekoTribe Public Post",
+        "type": "post",
+        "updatedAt": "2026-12-01T00:00:00Z",
+        "url": "https://nekotribe.example/posts/101"
+      },
+      "canonicalJson": "{\"description\":\"Public post description for OG meta preview.\",\"id\":\"101\",\"image\":\"https://cdn.nekotribe.example/media/post-101.png\",\"siteName\":\"NekoTribe\",\"title\":\"Hello NekoTribe Public Post\",\"type\":\"post\",\"updatedAt\":\"2026-12-01T00:00:00Z\",\"url\":\"https://nekotribe.example/posts/101\"}",
+      "sha256Hex16": "179ec5084f6626f4",
+      "etags": {
+        "nuxt": "\"nuxt-b32v1-179ec5084f6626f4\"",
+        "go": "\"go-b32v1-179ec5084f6626f4\"",
+        "rust": "\"rust-b32v1-179ec5084f6626f4\""
+      }
+    },
+    {
+      "name": "public-tag-rust",
+      "payload": {
+        "description": "Topic #rust discussions and community showcases.",
+        "id": "rust",
+        "image": null,
+        "siteName": "NekoTribe",
+        "title": "#rust",
+        "type": "tag",
+        "updatedAt": "2026-12-01T00:00:00Z",
+        "url": "https://nekotribe.example/tags/rust"
+      },
+      "canonicalJson": "{\"description\":\"Topic #rust discussions and community showcases.\",\"id\":\"rust\",\"image\":null,\"siteName\":\"NekoTribe\",\"title\":\"#rust\",\"type\":\"tag\",\"updatedAt\":\"2026-12-01T00:00:00Z\",\"url\":\"https://nekotribe.example/tags/rust\"}",
+      "sha256Hex16": "f0fc9d65b4c527ec",
+      "etags": {
+        "nuxt": "\"nuxt-b32v1-f0fc9d65b4c527ec\"",
+        "go": "\"go-b32v1-f0fc9d65b4c527ec\"",
+        "rust": "\"rust-b32v1-f0fc9d65b4c527ec\""
+      }
+    }
+  ]
+}

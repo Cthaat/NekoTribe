@@ -1,3 +1,4 @@
+import { hintUser, hintAudience } from './unread-hints';
 import { requirePublishAccess } from './moderation-publish-policy';
 import { attachPostPoll, readPollCreation, readPostPoll } from './post-polls';
 import { attachPostMarkdown, readPostMarkdown, readPostMarkdownInput } from './post-markdown';
@@ -795,6 +796,7 @@ export async function v2DeleteGroup(
     await connection.rollback();
     throw error;
   }
+  hintAudience('group', groupId);
   return v2Null('group deleted');
 }
 
@@ -955,6 +957,7 @@ AND (max_uses IS NULL OR used_count<max_uses) AND (expires_at IS NULL OR expires
 VALUES (:member_id,:group_id,:user_id,'member',:status,:invited_by)`,
       { ...binds, member_id: memberId, status, invited_by: invitedBy }, false) !== 1) v2ServerError();
     await connection.commit();
+    hintUser(userId);
     return v2Ok({ member_id: memberId, group_id: groupId, user_id: userId, role: 'member', status },
       status === 'active' ? 'joined' : 'pending approval');
   } catch (error) {
@@ -979,6 +982,7 @@ export async function v2LeaveGroup(
     if (member.STATUS === 'banned') v2Unprocessable('被封禁的成员不能退出群组');
     if (await v2Execute(connection, `DELETE FROM n_group_members WHERE group_id=:group_id AND user_id=:user_id AND role<>'owner' AND status<>'banned'`, binds, false) !== 1) v2ServerError();
     await connection.commit();
+    hintUser(userId);
     return v2Null('left group');
   } catch (error) {
     await connection.rollback();
@@ -1161,6 +1165,7 @@ async function changeGroupAdmission(
       ...groupBind, actor_id: viewer, target_user_id: userId, action: action.kind, details
     }, false) !== 1) v2ServerError();
     await connection.commit();
+    hintUser(userId);
     return expiry;
   } catch (error) {
     await connection.rollback();
@@ -1293,6 +1298,8 @@ export async function v2TransferOwnership(
     await connection.rollback();
     throw error;
   }
+  hintUser(actor);
+  hintUser(target);
   return v2Ok({ group_id: groupId, owner_id: target }, 'ownership transferred');
 }
 
@@ -2195,6 +2202,7 @@ export async function v2CreateGroupInvite(
     await connection.rollback();
     throw error;
   }
+  if (target !== null) hintUser(target);
   if (notification) {
     try { await v2DeliverStoredNotification(connection, notification); }
     catch { console.warn('group invitation realtime delivery unavailable'); }
@@ -2421,6 +2429,7 @@ VALUES (:member_id,:group_id,:user_id,'member','active',:invited_by)`, {
       }, false) !== 1) v2ServerError();
     }
     await connection.commit();
+    hintUser(userId);
     return v2Ok({ invite_id: inviteId, group_id: groupId, status }, `invite ${status}`);
   } catch (error) {
     await connection.rollback();
