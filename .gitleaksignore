@@ -132,3 +132,24 @@ da155665593b53aff05b3149261a8b7383f31e5a:specifications/scenarios/global-search.
 ea5d7b81bb217daaf8d0a22a45d588a8c478bfea:scripts/fixtures/b11-offline-snapshots.json:generic-api-key:32
 ea5d7b81bb217daaf8d0a22a45d588a8c478bfea:scripts/fixtures/b11-offline-snapshots.json:generic-api-key:6
 ea5d7b81bb217daaf8d0a22a45d588a8c478bfea:tests/acceptance/b11-offline-contract-snapshot.sh:generic-api-key:24
+
+# Verified public B2.3 draft schema catalog SHA-256 hashes (matching Rust .gitleaksignore).
+992eeb84794f0c9667ceb7d5fe6c1c7b33d25725:specifications/drafts/b23/knowledge-docs-schema-catalog.b13-b21-b22.json:generic-api-key:103
+992eeb84794f0c9667ceb7d5fe6c1c7b33d25725:specifications/drafts/b23/knowledge-docs-schema-catalog.b13-b21-b22.json:generic-api-key:119
+992eeb84794f0c9667ceb7d5fe6c1c7b33d25725:specifications/drafts/b23/knowledge-docs-schema-catalog.b13-b21-b22.json:generic-api-key:120
+992eeb84794f0c9667ceb7d5fe6c1c7b33d25725:specifications/drafts/b23/knowledge-docs-schema-catalog.b13-b21-b22.json:generic-api-key:121
+992eeb84794f0c9667ceb7d5fe6c1c7b33d25725:specifications/drafts/b23/knowledge-docs-schema-catalog.b13-b21-b22.json:generic-api-key:122
+992eeb84794f0c9667ceb7d5fe6c1c7b33d25725:specifications/drafts/b23/knowledge-docs-schema-catalog.b13-b21-b22.json:generic-api-key:123
+992eeb84794f0c9667ceb7d5fe6c1c7b33d25725:specifications/drafts/b23/knowledge-docs-schema-catalog.b13-b21-b22.json:generic-api-key:124
+992eeb84794f0c9667ceb7d5fe6c1c7b33d25725:specifications/drafts/b23/knowledge-docs-schema-catalog.b13-b21-b22.json:generic-api-key:125
+992eeb84794f0c9667ceb7d5fe6c1c7b33d25725:specifications/drafts/b23/knowledge-docs-schema-catalog.b13-b21-b22.json:generic-api-key:51
+992eeb84794f0c9667ceb7d5fe6c1c7b33d25725:specifications/drafts/b23/knowledge-docs-schema-catalog.b13-b21-b22.json:generic-api-key:87
+992eeb84794f0c9667ceb7d5fe6c1c7b33d25725:specifications/drafts/b23/knowledge-docs-schema-catalog.b21-b22.json:generic-api-key:110
+992eeb84794f0c9667ceb7d5fe6c1c7b33d25725:specifications/drafts/b23/knowledge-docs-schema-catalog.b21-b22.json:generic-api-key:111
+992eeb84794f0c9667ceb7d5fe6c1c7b33d25725:specifications/drafts/b23/knowledge-docs-schema-catalog.b21-b22.json:generic-api-key:112
+992eeb84794f0c9667ceb7d5fe6c1c7b33d25725:specifications/drafts/b23/knowledge-docs-schema-catalog.b21-b22.json:generic-api-key:113
+992eeb84794f0c9667ceb7d5fe6c1c7b33d25725:specifications/drafts/b23/knowledge-docs-schema-catalog.b21-b22.json:generic-api-key:114
+992eeb84794f0c9667ceb7d5fe6c1c7b33d25725:specifications/drafts/b23/knowledge-docs-schema-catalog.b21-b22.json:generic-api-key:115
+992eeb84794f0c9667ceb7d5fe6c1c7b33d25725:specifications/drafts/b23/knowledge-docs-schema-catalog.b21-b22.json:generic-api-key:116
+992eeb84794f0c9667ceb7d5fe6c1c7b33d25725:specifications/drafts/b23/knowledge-docs-schema-catalog.b21-b22.json:generic-api-key:78
+992eeb84794f0c9667ceb7d5fe6c1c7b33d25725:specifications/drafts/b23/knowledge-docs-schema-catalog.b21-b22.json:generic-api-key:94
