@@ -15,7 +15,8 @@ const built = await build({
   bundle: true, write: false, platform: 'node', format: 'esm',
   plugins: [{ name:'direct-read-oracle-fixture', setup(builder) {
     const stubs = {
-      'h3': `export const getQuery = event => event.query, readRawBody = event => JSON.stringify(event.body),
+      'h3': `export const getQuery = event => event.query, getRequestURL = event => new URL(event?.url ?? 'http://api.test/'),
+               readRawBody = event => JSON.stringify(event.body),
                setResponseHeader = (event,name,value) => event.headers[name]=value;`,
       './moderation-publish-policy': `export const requirePublishAccess = () => {};`,
       './notifications': `export const v2DeliverStoredNotification = () => {}, v2StoreNotification = () => {};`,
@@ -30,7 +31,7 @@ const built = await build({
       '~/server/utils/wsSession': `export const WS_SERVER_ID='fixture', sendWsToRoom=()=>{}, sendWsToUser=()=>{};`,
       '~/server/utils/v2': `
         const fail = statusCode => { throw Object.assign(new Error(), {statusCode}); };
-        export const v2Auth = event => ({userId:event.userId}), v2RouterParam = (event,key) => event.params[key];
+        export const v2Auth = event => ({userId:event.userId}), v2Connection = async () => null, v2RouterParam = (event,key) => event.params[key];
         export const v2One = (db,query,binds) => db.row(query,binds), v2Execute = (db,query,binds,autoCommit) => db.write(query,binds,autoCommit);
         export const v2Number = value => Number(value) || 0, v2Ok = (data,_message,meta) => ({data,meta}), v2BadRequest = () => fail(400),
           v2Forbidden = () => fail(403), v2ServerError = () => fail(500), v2NotFound = () => fail(404);

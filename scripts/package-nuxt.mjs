@@ -13,6 +13,7 @@ const supportFiles = ['.env.example','doc/runtime-addresses.md','scripts/run-nux
   'scripts/runtime-env.mjs','scripts/package-nuxt.mjs'];
 const launchers = ['start.cmd','start.sh'];
 const migrationFiles = ['scripts/migrate-db.mjs','server/database/schema.mjs','server/database/schema-definition.mjs'];
+const authorityLoader = 'server/database/b23-authority.mjs';
 const endpointCheck = 'scripts/check-deployment-endpoints.mjs';
 const schemaBaseline = 'data/nekotribe-schema-only.sql';
 const schemaInitializer = 'scripts/init-db.mjs';
@@ -20,7 +21,7 @@ const maintenanceFiles = ['scripts/build-ai-public-terms.mjs','scripts/lib/ai-pu
   'scripts/ai-public-terms-maintenance.mjs','scripts/ai-skill-config-maintenance.mjs',
   'specifications/requirements/ai-public-terms-catalog.json'];
 const maintenanceBundle = '.output/server/ai-terms-maintenance.cjs';
-const packageVersion = 7;
+const packageVersion = 8;
 
 function filesForVersion(version) {
   return [
@@ -31,6 +32,7 @@ function filesForVersion(version) {
     ...(version >= 5 ? [schemaBaseline] : []),
     ...(version >= 6 ? [schemaInitializer] : []),
     ...(version >= 7 ? maintenanceFiles : []),
+    ...(version >= 8 ? [authorityLoader] : []),
   ];
 }
 

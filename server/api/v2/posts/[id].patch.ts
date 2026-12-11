@@ -6,5 +6,10 @@ import { setResponseHeader } from 'h3';
 
 export default defineV2Handler(safeAuthEntry(async (event, connection) => {
   setResponseHeader(event, 'Cache-Control', 'private, no-store');
-  return await v2UpdatePost(event, connection, v2SafeRouterId(event, 'id'));
+  const postId = v2SafeRouterId(event, 'id');
+  const stageRevision = process.env.NEKO_POST_REVISIONS_COMPILED === '1' &&
+    process.env.NEKO_POST_REVISION_WRITES === '1'
+    ? (await import('~/server/services/v2/post-revision-write')).stagePostRevision
+    : undefined;
+  return await v2UpdatePost(event, connection, postId, stageRevision);
 }));

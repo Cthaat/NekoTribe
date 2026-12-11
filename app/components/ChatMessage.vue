@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useMediaGallery } from '@/composables/useMediaGallery';
 import { computed } from 'vue';
 import PrivateMediaDownload from '@/components/PrivateMediaDownload.vue';
 import { isPrivateMediaContent } from '@/utils/private-media';
@@ -7,6 +8,7 @@ import {
   Crown,
   Edit3,
   FileText,
+  MessagesSquare,
   MoreHorizontal,
   Pin,
   Reply,
@@ -82,13 +84,15 @@ const props = withDefaults(defineProps<{
   allowEdit?: boolean;
   allowDelete?: boolean;
   hideReply?: boolean;
-}>(), { allowEdit: undefined, allowDelete: undefined, isLastInGroup: true, animate: false });
+  showThreadAction?: boolean;
+}>(), { allowEdit: undefined, allowDelete: undefined, isLastInGroup: true, animate: false, showThreadAction: false });
 
 const showDeleteAction = computed(() => props.allowDelete ?? (props.isOwn || props.message.canDelete));
 const showEditAction = computed(() => props.isOwn && props.message.type === 'text' && props.allowEdit !== false);
 
 const emit = defineEmits<{
   (e: 'reply', message: ChatMessageType): void;
+  (e: 'open-thread', message: ChatMessageType): void;
   (e: 'edit', message: ChatMessageType): void;
   (e: 'delete', id: number): void;
   (e: 'pin', id: number): void;
@@ -103,6 +107,10 @@ const privateAttachments = computed(() =>
 const publicImages = computed(() =>
   props.message.attachments?.filter(asset => asset.type === 'image' && !isPrivateMediaContent(asset.id, asset.url)) ?? []
 );
+const gallery = useMediaGallery();
+const mediaItems = computed(() => publicImages.value.map(asset => ({
+  type: 'image' as const, originalUrl: asset.url, thumbnailUrl: asset.url, altText: asset.name
+})));
 const publicFiles = computed(() =>
   props.message.attachments?.filter(asset => asset.type === 'file' && !isPrivateMediaContent(asset.id, asset.url)) ?? []
 );
@@ -202,6 +210,16 @@ const handleCopy = () => {
 const handleViewProfile = () => {
   emit('view-profile', props.message.author.id);
 };
+function jumpToReply(event: MouseEvent, id: number) {
+  const list = (event.currentTarget as HTMLElement).closest('[data-message-list]');
+  const target = list?.querySelector<HTMLElement>(`[data-message-id="${id}"]`);
+  if (!target) return;
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  target.classList.remove('w3-highlight');
+  void target.offsetWidth;
+  target.classList.add('w3-highlight');
+}
 </script>
 
 <template>
@@ -222,6 +240,7 @@ const handleViewProfile = () => {
   <!-- 普通消息 (Telegram / iMessage Bubble) -->
   <div
     v-else
+    :data-message-id="message.id" tabindex="-1"
     class="group/msg relative px-3 sm:px-4"
     :class="[
       isFirstInGroup ? 'mt-2.5' : 'mt-0.5',
@@ -297,8 +316,8 @@ const handleViewProfile = () => {
           </div>
 
           <!-- 回复引用 -->
-          <div
-            v-if="message.replyTo"
+          <button
+            v-if="message.replyTo" type="button" @click="jumpToReply($event, message.replyTo.id)"
             class="mb-1.5 flex items-center gap-1.5 rounded-lg border-l-2 px-2.5 py-1 text-xs"
             :class="isOwn ? 'border-primary-foreground/60 bg-black/15 text-primary-foreground/95 dark:border-primary/60 dark:bg-background/50 dark:text-foreground' : 'border-primary/50 bg-background/60 text-foreground'"
           >
@@ -309,7 +328,7 @@ const handleViewProfile = () => {
             <span class="min-w-0 truncate opacity-85">
               {{ message.replyTo.content }}
             </span>
-          </div>
+          </button>
 
           <!-- 消息内容 -->
           <div
@@ -332,13 +351,17 @@ const handleViewProfile = () => {
             v-if="publicImages.length"
             class="mt-1.5 flex flex-wrap gap-1.5"
           >
-            <img
-              v-for="attachment in publicImages"
+            <button type="button"
+              v-for="(attachment, index) in publicImages"
               :key="attachment.id"
-              :src="attachment.url"
-              :alt="attachment.name"
-              class="max-h-64 max-w-xs cursor-pointer rounded-xl object-cover transition-opacity hover:opacity-90"
-            />
+              :data-media-url="attachment.url"
+              @click.stop="gallery.show(index, $event)"
+            >
+              <img
+                :src="attachment.url"
+                :alt="attachment.name"
+                class="max-h-64 max-w-xs cursor-pointer rounded-xl object-cover transition-opacity hover:opacity-90" />
+            </button>
           </div>
 
           <!-- 文件附件 -->
@@ -477,6 +500,23 @@ const handleViewProfile = () => {
           </TooltipContent>
         </Tooltip>
 
+        <Tooltip v-if="props.showThreadAction">
+          <TooltipTrigger as-child>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="size-8 text-muted-foreground hover:text-foreground"
+              :aria-label="t('b22.thread.openAction')"
+              @click="emit('open-thread', message)"
+            >
+              <MessagesSquare class="h-3.5 w-3.5" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">
+            <p>{{ t('b22.thread.openAction') }}</p>
+          </TooltipContent>
+        </Tooltip>
+
         <DropdownMenu>
           <DropdownMenuTrigger as-child>
             <Button
@@ -524,5 +564,6 @@ const handleViewProfile = () => {
         </DropdownMenu>
       </TooltipProvider>
     </div>
+    <Lightbox v-if="gallery.open" v-model:open="gallery.open" :start-index="gallery.startIndex" :origin-rect="gallery.originRect" :items="mediaItems" />
   </div>
 </template>

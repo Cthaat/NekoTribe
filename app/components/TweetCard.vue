@@ -15,6 +15,8 @@ import { formatFullTime, formatRelativeTime } from '@/utils/relativeTime';
 import AppButton from '@/components/app/AppButton.vue';
 import Lightbox from '@/components/Lightbox.vue';
 import PrivateMediaDownload from '@/components/PrivateMediaDownload.vue';
+import B13MediaPreviewImage from '@/components/b13/B13MediaPreviewImage.vue';
+import { selectB13MediaPreviewUrl } from '@/utils/b13-media-multipart';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -72,6 +74,9 @@ import PostMarkdown from '@/components/PostMarkdown.vue';
 const preferenceStore = usePreferenceStore();
 const tweetStore = useTweetStore(); // 2. 获取 store 实例
 const { t, locale } = useAppLocale();
+const b13MediaEnabled = computed(
+  () => useRuntimeConfig().public?.b13MediaMultipartEnabled === true
+);
 
 const localePath = useLocalePath();
 
@@ -112,7 +117,9 @@ const mediaItems = computed(() => {
       originalUrl: media.originalUrl,
       thumbnailUrl: media.thumbnailUrl,
       altText: media.altText,
-      description: media.description
+      description: media.description,
+      blurhash: media.blurhash,
+      variants: media.variants
     };
   });
 });
@@ -165,9 +172,8 @@ watch(
   }
 );
 
-const localIsBookmarked = ref(
-  props.tweet.viewer.hasBookmarked
-);
+const bookmarkIntent = ref<boolean>();
+const localIsBookmarked = computed(() => bookmarkIntent.value ?? props.tweet.viewer.hasBookmarked);
 const isDeleteDialogOpen = ref(false);
 const isReportDialogOpen = ref(false);
 const isSubmittingReport = ref(false);
@@ -185,16 +191,6 @@ const reportReasons: V2ModerationReportReason[] = [
   'other'
 ];
 
-// 【修改二：添加 watch 来同步 prop 和本地 ref】
-// 当父组件的数据更新后，prop 会变化。我们需要监听这个变化，
-watch(
-  () => props.tweet.viewer.hasBookmarked,
-  newValue => {
-    localIsBookmarked.value = newValue;
-  }
-);
-
-// 处理交互事件的函数（此处为示例）
 function handleReply() {
   emit('reply-tweet', props.tweet);
 }
@@ -246,17 +242,13 @@ async function handleShare(): Promise<void> {
 }
 
 function handleBookmark() {
-  localIsBookmarked.value = !localIsBookmarked.value;
-  toast.success(
-    localIsBookmarked.value
-      ? t('post.feedback.bookmarked')
-      : t('post.feedback.unbookmarked')
-  );
-  emit(
-    'bookmark-tweet',
-    props.tweet,
-    localIsBookmarked.value ? 'mark' : 'unmark'
-  );
+  if (bookmarkIntent.value !== undefined) return;
+  bookmarkIntent.value = !localIsBookmarked.value;
+  emit('bookmark-tweet', props.tweet, bookmarkIntent.value ? 'mark' : 'unmark', async (saved?: boolean) => {
+    await nextTick();
+    bookmarkIntent.value = undefined;
+    if (saved !== undefined) toast.success(t(saved ? 'post.feedback.bookmarked' : 'post.feedback.unbookmarked'));
+  });
 }
 
 async function submitReport() {
@@ -304,38 +296,7 @@ async function sendRecommendationFeedback(action: RecommendationAction) {
   }
 }
 
-export interface LightboxOriginRect {
-  top: number;
-  left: number;
-  width: number;
-  height: number;
-}
-
-const isLightboxOpen = ref(false);
-const lightboxStartIndex = ref(0);
-const lightboxOriginRect = ref<LightboxOriginRect | null>(null);
-
-// Capture origin thumbnail rect for FLIP open/close transition
-function openLightbox(index: number, event?: Event) {
-  const target = event?.currentTarget as HTMLElement | null;
-  if (target && typeof target.getBoundingClientRect === 'function') {
-    const rect = target.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0) {
-      lightboxOriginRect.value = {
-        top: rect.top,
-        left: rect.left,
-        width: rect.width,
-        height: rect.height
-      };
-    } else {
-      lightboxOriginRect.value = null;
-    }
-  } else {
-    lightboxOriginRect.value = null;
-  }
-  lightboxStartIndex.value = index;
-  isLightboxOpen.value = true;
-}
+const gallery = useMediaGallery();
 
 function toTweetDetail(
   tweetId: string,
@@ -560,6 +521,8 @@ const relatedExcerpt = computed(() => {
           </time>
         </div>
 
+          <div class="ml-auto flex shrink-0 items-center gap-1">
+          <MotionAuthorFollow :author-id="tweet.author.id" :relation="tweet.author.relation" />
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
               <Button
@@ -575,7 +538,8 @@ const relatedExcerpt = computed(() => {
             <DropdownMenuContent align="end" class="w-52 rounded-2xl p-1.5">
               <DropdownMenuItem
                 v-if="!localIsBookmarked"
-                @click.stop="handleBookmark"
+                :disabled="bookmarkIntent !== undefined"
+              @click.stop="handleBookmark"
               >
                 <BookmarkPlus class="mr-2 h-4 w-4" />
                 <span>{{ t('post.actions.addBookmark') }}</span>
@@ -583,7 +547,8 @@ const relatedExcerpt = computed(() => {
 
               <DropdownMenuItem
                 v-else
-                @click.stop="handleBookmark"
+                :disabled="bookmarkIntent !== undefined"
+              @click.stop="handleBookmark"
               >
                 <BookmarkCheck class="mr-2 h-4 w-4 text-primary" />
                 <span>{{ t('post.actions.removeBookmark') }}</span>
@@ -642,6 +607,7 @@ const relatedExcerpt = computed(() => {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          </div>
         </div>
 
       <!-- Content + Actions (indented under header in feed; full-width when focused) -->
@@ -797,7 +763,7 @@ const relatedExcerpt = computed(() => {
               'grid-rows-2 h-72 sm:h-80': mediaItems.length >= 4
             }"
           >
-            <div
+            <button type="button"
               v-for="(item, index) in mediaItems.slice(0, 4)"
               :key="item.originalUrl"
               class="group/media relative cursor-pointer overflow-hidden bg-muted"
@@ -805,9 +771,18 @@ const relatedExcerpt = computed(() => {
                 'max-h-[420px]': mediaItems.length === 1,
                 'row-span-2': mediaItems.length === 3 && index === 0
               }"
-              @click.stop="openLightbox(index, $event)"
+              :data-media-url="item.originalUrl"
+              @click.stop="gallery.show(index, $event)"
             >
+              <B13MediaPreviewImage
+                v-if="b13MediaEnabled && item.type === 'image'"
+                :src="selectB13MediaPreviewUrl(item, mediaItems.length === 1 ? 'medium' : 'thumb', true)"
+                :blurhash="item.blurhash"
+                :alt="item.altText || t('post.media.thumbnailAlt')"
+                img-class="h-full w-full object-cover transition-transform duration-300 ease-out group-hover/media:scale-[1.03]"
+              />
               <img
+                v-else
                 :src="item.thumbnailUrl"
                 class="h-full w-full object-cover transition-transform duration-300 ease-out group-hover/media:scale-[1.03]"
                 :alt="item.altText || t('post.media.thumbnailAlt')"
@@ -822,13 +797,13 @@ const relatedExcerpt = computed(() => {
 
               <div
                 v-if="mediaItems.length > 4 && index === 3"
-                class="absolute inset-0 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+                class="absolute inset-0 flex items-center justify-center bg-black/60"
               >
                 <span class="text-2xl font-semibold text-white">
                   +{{ mediaItems.length - 4 }}
                 </span>
               </div>
-            </div>
+            </button>
           </div>
         </div>
 
@@ -879,8 +854,8 @@ const relatedExcerpt = computed(() => {
               :aria-label="t('post.retweet.submit')"
               @click.stop="handleRetweet"
             >
-              <Repeat
-                class="size-5"
+              <Repeat :key="tweet.counts.retweets"
+                class="w3-repost size-5"
                 :stroke-width="1.75"
               />
             </button>
@@ -898,12 +873,13 @@ const relatedExcerpt = computed(() => {
               class="group/btn pressable inline-flex size-10 items-center justify-center rounded-full transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               :class="localIsBookmarked ? 'text-primary' : 'text-muted-foreground hover:text-primary'"
               :aria-label="t(localIsBookmarked ? 'post.actions.removeBookmark' : 'post.actions.addBookmark')"
+              :disabled="bookmarkIntent !== undefined"
               @click.stop="handleBookmark"
             >
               <component
                 :is="localIsBookmarked ? BookmarkCheck : Bookmark"
                 class="size-5 transition-transform duration-150"
-                :class="{ 'scale-110 fill-primary/15': localIsBookmarked }"
+                :class="{ 'w3-fold fill-primary/15': localIsBookmarked }"
                 :stroke-width="1.75"
               />
             </button>
@@ -944,8 +920,8 @@ const relatedExcerpt = computed(() => {
             @click.stop="handleRetweet"
           >
             <span class="inline-flex size-8 items-center justify-center rounded-full transition-colors group-hover/btn:bg-[var(--repost)]/10">
-              <Repeat
-                class="size-[18px]"
+              <Repeat :key="tweet.counts.retweets"
+                class="w3-repost size-[18px]"
                 :stroke-width="1.75"
               />
             </span>
@@ -966,13 +942,14 @@ const relatedExcerpt = computed(() => {
               :class="localIsBookmarked ? 'text-primary' : 'text-muted-foreground hover:text-primary'"
               :aria-label="t(localIsBookmarked ? 'post.actions.removeBookmark' : 'post.actions.addBookmark')"
               data-timeline-action="bookmark"
+              :disabled="bookmarkIntent !== undefined"
               @click.stop="handleBookmark"
             >
               <span class="inline-flex size-8 items-center justify-center rounded-full transition-colors group-hover/btn:bg-primary/10">
                 <component
                   :is="localIsBookmarked ? BookmarkCheck : Bookmark"
                   class="size-[18px] transition-transform duration-150"
-                  :class="{ 'fill-primary/15': localIsBookmarked }"
+                  :class="{ 'w3-fold fill-primary/15': localIsBookmarked }"
                   :stroke-width="1.75"
                 />
               </span>
@@ -995,10 +972,8 @@ const relatedExcerpt = computed(() => {
   </article>
   <Lightbox
     v-if="mediaItems.length > 0"
-    v-model:open="isLightboxOpen"
+    v-model:open="gallery.open" :start-index="gallery.startIndex" :origin-rect="gallery.originRect"
     :items="mediaItems"
-    :start-index="lightboxStartIndex"
-    :origin-rect="lightboxOriginRect"
   />
 
   <Dialog v-model:open="isDeleteDialogOpen">

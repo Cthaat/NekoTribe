@@ -6,12 +6,15 @@ import termsCatalog from '../../../specifications/requirements/ai-public-terms-c
 import groupSourceQueries from '../../../specifications/requirements/ai-group-knowledge-source.json';
 import {parseTermsCatalog,hydratePublicTerms,discoverPublicTerms} from './public-terms-source';
 import {readTermsAuthority} from './public-terms-authority';
-import {isGroupKnowledgeKind, isKnowledgeKind} from './knowledge-citations';
+import {isGroupKnowledgeKind, parseKnowledgeReference} from './knowledge-citations';
+import { canReadKnowledgeDocuments, requireCurrentKnowledgeActor } from './knowledge-doc-approval';
+import { discoverKnowledgeDocuments, hydrateKnowledgeDocument } from './knowledge-document-source';
+import { requireGroupKnowledgeDocsSchema } from '~/server/database/readiness';
 import { publicKnowledge, scopedKnowledgeSql, type KnowledgeFilter } from './knowledge-scope';
 
 type SourceKind = 'post' | 'comment' | 'group_post' | 'group_comment';
-type KnowledgeKind = SourceKind | 'terms';
-export interface IndexedSource { kind: KnowledgeKind; id: number; version: string }
+type KnowledgeKind = SourceKind | 'terms' | 'group_knowledge_doc';
+export interface IndexedSource { kind: KnowledgeKind; id: number; version: string; group_id?: number; revision?: number }
 export interface KnowledgeSource extends IndexedSource { post_id?: number; group_id?: number; content: string }
 const MAX_ID = 999_999_999_999_999;
 const validId = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= MAX_ID;
@@ -55,7 +58,14 @@ export async function discoverKnowledgeSources(event: H3Event, connection: oracl
     ['group_comment', groupSourceQueries.search_group_comment],
   ];
   const lists: KnowledgeSource[][] = [];
+  if (scope.kind === 'group' && scope.groupId !== null && scope.categories) {
+    await requireCurrentKnowledgeActor(event, connection, scope.groupId);
+    if (scope.categories.has('group-knowledge-document') && canReadKnowledgeDocuments(event)) {
+      lists.push(await discoverKnowledgeDocuments(event, connection, scope.groupId, term, limit));
+    }
+  }
   for (const [kind, sql] of queries) {
+    if (scope.categories && !scope.categories.has(kind === 'group_post' ? 'group-post' : 'group-comment')) continue;
     const result = await connection.execute<Record<string, unknown>>(sql, {viewer_id:actor.userId,term,row_limit:limit,max_id:MAX_ID,
       ...(scope.kind === 'group' ? {group_id:scope.groupId} : {})}, {
       outFormat:oracledb.OUT_FORMAT_OBJECT,
@@ -95,18 +105,22 @@ export async function hydrateKnowledgeSources(event: H3Event, connection: oracle
   const candidates: IndexedSource[] = [];
   const seen = new Set<string>();
   for (const value of input) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) v2BadRequest('知识来源参数错误');
-    const candidate = value as Record<string, unknown>;
-    if (Object.keys(candidate).length !== 3 ||
-        !isKnowledgeKind(candidate.kind) ||
-        !validId(candidate.id) || (candidate.kind === 'terms' && candidate.id > 8) ||
-        typeof candidate.version !== 'string' || !/^[0-9a-f]{64}$/.test(candidate.version)) v2BadRequest('知识来源参数错误');
+    const candidate = parseKnowledgeReference(value);
+    if (!candidate) v2BadRequest('知识来源参数错误');
     const key = `${candidate.kind}:${candidate.id}`;
     if (seen.has(key)) v2BadRequest('知识来源参数错误');
     seen.add(key);
-    if (scope.kind === 'group' && !isGroupKnowledgeKind(candidate.kind)) continue;
+    if (candidate.kind === 'group_knowledge_doc') {
+      if (scope.kind !== 'group' || candidate.group_id !== scope.groupId || !canReadKnowledgeDocuments(event) ||
+          (scope.categories && !scope.categories.has('group-knowledge-document'))) continue;
+    } else if (scope.kind === 'group' && (!isGroupKnowledgeKind(candidate.kind) ||
+        (scope.categories && !scope.categories.has(candidate.kind === 'group_post' ? 'group-post' : 'group-comment')))) continue;
     if (scope.kind === 'personal' && candidate.kind !== 'post') continue;
-    candidates.push({kind:candidate.kind,id:candidate.id,version:candidate.version});
+    candidates.push(candidate);
+  }
+  if (scope.kind === 'group' && scope.groupId !== null && (scope.categories || candidates.some(item => item.kind === 'group_knowledge_doc'))) {
+    await requireCurrentKnowledgeActor(event, connection, scope.groupId);
+    if (candidates.some(item => item.kind === 'group_knowledge_doc')) await requireGroupKnowledgeDocsSchema(connection);
   }
   const terms=candidates.filter(candidate=>candidate.kind==='terms');
   let hydratedTerms:ReturnType<typeof hydratePublicTerms>=[];
@@ -116,6 +130,12 @@ export async function hydrateKnowledgeSources(event: H3Event, connection: oracle
   }
   const output: KnowledgeSource[] = [];
   for (const candidate of candidates) {
+    if (candidate.kind === 'group_knowledge_doc') {
+      if (scope.groupId === null) continue;
+      const document = await hydrateKnowledgeDocument(event, connection, scope.groupId, candidate);
+      if (document) output.push(document);
+      continue;
+    }
     if(candidate.kind==='terms') {
       const term=hydratedTerms.find(row=>row.id===candidate.id && row.version===candidate.version);
       if(term) {
