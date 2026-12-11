@@ -89,6 +89,7 @@ func (s OracleSessions) ChangeGroupMembership(ctx context.Context, user, group i
 		if writeOneChatRow(ctx, tx, membershipDeleteSQL, gb, ub) != nil || tx.Commit() != nil {
 			return nil, errSessionStore
 		}
+		unreadCommitted(ctx, user)
 		return nil, nil
 	}
 	if !missing {
@@ -132,6 +133,7 @@ func (s OracleSessions) ChangeGroupMembership(ctx context.Context, user, group i
 		tx.Commit() != nil {
 		return nil, errSessionStore
 	}
+	unreadCommitted(ctx, user)
 	return &groupMembershipResult{id, group, user, "member", status}, nil
 }
 

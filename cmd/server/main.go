@@ -143,6 +143,10 @@ func run() (err error) {
 	repo := server.OracleSessions{DB: db}
 	sweeperDone := make(chan struct{})
 	draftSweeperDone := make(chan struct{})
+	multipartSweepDone := make(chan struct{})
+	mediaDeleteSweepDone := make(chan struct{})
+	go func() { defer close(mediaDeleteSweepDone); repo.RunMediaDeleteSweep(ctx, config.Refresh) }()
+	go func() { defer close(multipartSweepDone); repo.RunMultipartSweep(ctx, config.Refresh) }()
 	go func() {
 		defer close(sweeperDone)
 		repo.RunBanExpiry(ctx)
@@ -155,6 +159,8 @@ func run() (err error) {
 		stop()
 		<-sweeperDone
 		<-draftSweeperDone
+		<-multipartSweepDone
+		<-mediaDeleteSweepDone
 	}()
 	handler := server.NewHandlerWithConfig(codec, repo, config.Cors, config.Refresh)
 	handler = server.WithReadiness(handler, config.Cors, db.PingContext, redisEvents.Ping)
