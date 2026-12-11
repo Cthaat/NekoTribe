@@ -11,6 +11,9 @@ const stubs={
  export async function v2DirectTypingPeer(_connection,user,conversation){return globalThis.__wsRoute.directTypingPeer?.(user,conversation)??null;}
  export async function v2CanDeliverDirectRead(_connection,user,conversation,reader,message){return globalThis.__wsRoute.directReadAccess?.(user,conversation,reader,message)??false;}`,
  '~/server/services/v2/presence':`export async function v2PublishUserPresence(){const s=globalThis.__wsRoute;s.presenceCalls=(s.presenceCalls??0)+1;}export async function v2TouchAuthSession(){const s=globalThis.__wsRoute;s.touchCalls=(s.touchCalls??0)+1;}`,
+ '~/server/database/readiness':`export const requireFeatureSchema=async()=>{};`,
+ '~/server/utils/auth-entry-errors':`export const v2ServiceUnavailable=()=>{throw Object.assign(new Error('service unavailable'),{statusCode:503});};`,
+ '~/server/utils/v2':`export const v2BadRequest=m=>{throw Object.assign(new Error(m),{statusCode:400});},v2Connection=async()=>{throw Error('unexpected-oracle');},v2Rows=async()=>[];`,
  '~/server/utils/oracle':`export const getOracleConnection=async()=>({close:async()=>{},async execute(sql){const s=globalThis.__wsRoute;if(s.authGate)await s.authGate;if(s.authError)throw s.authError;if(!sql.includes("u.status = 'active'")||!sql.includes('u.is_active = 1'))throw Error('Missing account predicate');return {rowsAffected:s.active&&!s.accountDisabled?1:0};}});`,
  '~/server/utils/oracle-query-cache':'export const attachOracleQueryCacheWithSource=(_options,connection)=>connection;',
  // Legacy exports deliberately fail; the integrated route must use the owned transport.
