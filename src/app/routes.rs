@@ -142,6 +142,7 @@ fn native_router(
     let admission = crate::middleware::rate_limit::Admission::new(redis.clone())?;
     let translation = crate::ai::translation::Runtime::from_env(pool.clone(), redis.clone());
     let summary = crate::ai::post_summary::Runtime::from_env(pool.clone());
+    let digest = crate::ai::channel_digest::Runtime::from_env(pool.clone());
     let search = crate::search::http::router(
         options.search_cursor.clone(),
         pool.clone(),
@@ -195,6 +196,7 @@ fn native_router(
     .layer(axum::Extension(ai_quota))
     .layer(axum::Extension(translation))
     .layer(axum::Extension(summary))
+    .layer(axum::Extension(digest))
     .layer(axum::Extension(options.ai_moderation.clone()))
     .layer(axum::Extension(options.ai_writing.clone()))
     .layer(axum::Extension(
