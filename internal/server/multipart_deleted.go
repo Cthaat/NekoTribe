@@ -7,10 +7,10 @@ import (
 
 // A retained completion receipt is the ownership record when physical cleanup
 // failed after a confirmed delete. Never infer a deletion target from a URL.
-func (s OracleSessions) reconcileDeleted(ctx context.Context, c LocalStorageConfig) {
+func (s OracleSessions) reconcileDeleted(ctx context.Context, c LocalStorageConfig, after *string) {
 	const missing = ` AND NOT EXISTS (SELECT 1 FROM n_media_assets a WHERE a.media_id=s.media_id)`
 	const due = ` FROM n_media_upload_sessions s WHERE s.state='complete' AND s.expires_at+INTERVAL '1' DAY<=` + dbUTC + missing
-	rows, e := s.DB.QueryContext(ctx, "SELECT s.upload_id"+due+" AND s.store_id=:store ORDER BY s.expires_at FETCH FIRST 8 ROWS ONLY", c.storeID)
+	rows, e := s.DB.QueryContext(ctx, "SELECT s.upload_id"+due+" AND s.store_id=:store"+nextUploadPage+"8 ROWS ONLY", c.storeID, *after)
 	if e != nil {
 		return
 	}
@@ -27,10 +27,14 @@ func (s OracleSessions) reconcileDeleted(ctx context.Context, c LocalStorageConf
 	if rows.Close() != nil || e != nil {
 		return
 	}
+	if len(ids) == 0 {
+		*after = ""
+	}
 	for _, id := range ids {
 		if ctx.Err() != nil {
 			return
 		}
+		*after = id
 		func() {
 			tx, e := s.DB.BeginTx(ctx, nil)
 			if e != nil {
