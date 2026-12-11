@@ -13,7 +13,7 @@ import {
 import { useRuntimeConfig } from '#imports';
 import { readActiveSession, touchActiveSession } from '../utils/auth-session';
 import { callHistoryDraftEnabled, chatSearchDraftEnabled, isCallHistoryPath, isChatSearchPath, isChatThreadPath } from '../utils/chat-discovery-routes';
-import { b23AiRequestTemplate } from '~/server/utils/translation-draft';
+import { b23RequestTemplate } from '~/server/utils/translation-draft';
 import { sendB23Error } from '~/server/utils/b23-http';
 import { verifyV2SessionToken } from '../utils/auth-session-token';
 import { authorizeMediaSession } from '../utils/media-session';
@@ -286,7 +286,7 @@ async function authenticate(event: H3Event, b23: boolean) {
 }
 
 export default defineEventHandler(async event => {
-  const template = b23AiRequestTemplate(event.method, getRequestURL(event).pathname);
+  const template = b23RequestTemplate(event.method, getRequestURL(event).pathname);
   try {
     await authenticate(event, template !== null);
   } catch (error) {

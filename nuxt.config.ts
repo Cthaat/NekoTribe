@@ -7,7 +7,7 @@ import tailwindcss from '@tailwindcss/vite';
 import publicTermsCatalog from './specifications/requirements/ai-public-terms-catalog.json';
 import { b31NitroHandlers } from './server/utils/b31-draft';
 import { b32OgNitroHandlers } from './server/utils/b32-draft';
-import { channelDigestDraftEnabled, postSummaryDraftEnabled, translationDraftEnabled, translationDraftPath } from './server/utils/translation-draft';
+import { channelDigestDraftEnabled, groupDocsDraftEnabled, postSummaryDraftEnabled, translationDraftEnabled, translationDraftPath } from './server/utils/translation-draft';
 import { parseTermsCatalog } from './server/services/ai/public-terms-source';
 
 const bookmarkCollectionsDraft = process.env.NEKO_NUXT_BOOKMARK_COLLECTIONS_DRAFT === '1';
@@ -288,6 +288,20 @@ export default defineNuxtConfig({
       ...(channelDigestDraftEnabled()
         ? [{ route: '/api/v2/ai/chat/channels/:id/digest', method: 'post' as const,
             handler: fileURLToPath(new URL('./server/handlers/ai-channel-digest/digest.post.ts', import.meta.url)) }]
+        : []),
+      ...(groupDocsDraftEnabled()
+        ? [
+            { route: '/api/v2/groups/:id/knowledge-docs', method: 'get' as const,
+              handler: fileURLToPath(new URL('./server/handlers/group-knowledge-docs/collection.get.ts', import.meta.url)) },
+            { route: '/api/v2/groups/:id/knowledge-docs', method: 'post' as const,
+              handler: fileURLToPath(new URL('./server/handlers/group-knowledge-docs/collection.post.ts', import.meta.url)) },
+            { route: '/api/v2/groups/:id/knowledge-docs/:doc_id', method: 'get' as const,
+              handler: fileURLToPath(new URL('./server/handlers/group-knowledge-docs/document.get.ts', import.meta.url)) },
+            { route: '/api/v2/groups/:id/knowledge-docs/:doc_id', method: 'patch' as const,
+              handler: fileURLToPath(new URL('./server/handlers/group-knowledge-docs/document.patch.ts', import.meta.url)) },
+            { route: '/api/v2/groups/:id/knowledge-docs/:doc_id', method: 'delete' as const,
+              handler: fileURLToPath(new URL('./server/handlers/group-knowledge-docs/document.delete.ts', import.meta.url)) }
+          ]
         : [])
     ])),
     ...((plugins => (plugins.length ? { plugins } : {}))([

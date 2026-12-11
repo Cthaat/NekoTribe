@@ -1370,7 +1370,7 @@
       },
       {
         "path": "server/database/readiness.ts",
-        "sha256": "3d0ddb1363312fb7f2c83432048481cd589147c21198d3892b13b095555ff8fb"
+        "sha256": "46c6c592adaa47822b31f8f1cd16584118e34c0915e489ad58c9fc781c6f2cb4"
       },
       {
         "path": "server/database/schema-definition.d.mts",
@@ -1566,11 +1566,11 @@
       },
       {
         "path": "server/middleware/auth.ts",
-        "sha256": "3fc4a3548a2b73773cd29ddb8405feafa8cf1fda97566d6a6be9470c6bf9cf53"
+        "sha256": "cc69af066d2368393aa0166e8e0eb9a5d7e1049e08193ccb7540ea134b2476f3"
       },
       {
         "path": "server/middleware/rate-limit.ts",
-        "sha256": "bde21458b16fed8d7a04c836b5479b6a7f87e696fe54f4ec7d769ded3375d265"
+        "sha256": "f48eff42131242168dd4dbcffd3d237a46584c3efca7c373e07761f3a1f8f14a"
       },
       {
         "path": "server/models/v2.ts",
@@ -1590,11 +1590,11 @@
       },
       {
         "path": "server/plugins/03-log.ts",
-        "sha256": "f0ace6888a02cd362e042bd6ef807ec2ae35bddf6aa444c984840cbd6da05695"
+        "sha256": "5b6139ce238662314e58ee9ed3d18d08e6fd6e7e23eec96c8f5e77d1ea5eb9ab"
       },
       {
         "path": "server/plugins/04-global-hooks.ts",
-        "sha256": "1b13f5bea339b13bdc4038f7d89feeea05054439910edfdf5114a8baadecb5ea"
+        "sha256": "a6e58824a58332062929735af6440a088b98b5ddfdbd8faff6eef236bbf8ab6e"
       },
       {
         "path": "server/plugins/05-security-headers.ts",
@@ -1994,7 +1994,7 @@
       },
       {
         "path": "server/services/v2/groups.ts",
-        "sha256": "32bb7f15334d4642c5b740e60e613820c6e87e0ed26c5f37ccd4b60148d21afa"
+        "sha256": "f2d82c87d3eb86acfe182a01ca6913060ebcc24f672e1da4197b55b86c56e112"
       },
       {
         "path": "server/services/v2/link-preview.ts",
@@ -2362,7 +2362,7 @@
       },
       {
         "path": "server/utils/oracle-query-cache.ts",
-        "sha256": "bfd177fd734d8cefacc46c4c0002c195ed8397d8f8732e9540ffa1e6e20abf11"
+        "sha256": "68ca8ef11f7fea4cc7370440515d4c30dcb719d9d3b3bd957b0d47493cccf3ab"
       },
       {
         "path": "server/utils/oracle.ts",
@@ -2410,7 +2410,7 @@
       },
       {
         "path": "server/utils/translation-draft.ts",
-        "sha256": "b54ee02ea19998491107dc399c01211c518f0f58c74e5eaa86505aff241643fe"
+        "sha256": "1b05346648ddf66f7d5607f6667c563cf68c1728a36bff5a5949ec87620b0442"
       },
       {
         "path": "server/utils/type.d.ts",
@@ -2451,6 +2451,42 @@
       {
         "path": "server/services/ai/channel-digest.ts",
         "sha256": "062ecf869629d55d20f1a67f265f49b8aceabe908e0ccc5538c70e8ef8a211f3"
+      },
+      {
+        "path": "server/database/b23-authority.d.mts",
+        "sha256": "c4c0f7763b360c21a85192f5d7844509b9b11e9ce94ab8ed9285c7adca1ff450"
+      },
+      {
+        "path": "server/database/b23-authority.mjs",
+        "sha256": "cb5541fd338a61c85f5d69b8101677296037bb29b9880087e37cc666ff6d5e0b"
+      },
+      {
+        "path": "server/handlers/group-knowledge-docs/collection.get.ts",
+        "sha256": "f68dd4cb82169f78b6497c85e1984a48340518db64ae15d7554d63dd7c0659e4"
+      },
+      {
+        "path": "server/handlers/group-knowledge-docs/collection.post.ts",
+        "sha256": "5f81a611b54e49874102dc9e5a6c6f860a4d7e212ec09bcdfbd97db2f7071ecd"
+      },
+      {
+        "path": "server/handlers/group-knowledge-docs/document.delete.ts",
+        "sha256": "1e5ae0c5bc717f6670ac84e3b49b50a39f6c516527ab27b8c6d04b5b87f5b718"
+      },
+      {
+        "path": "server/handlers/group-knowledge-docs/document.get.ts",
+        "sha256": "6b0b1ae488f031d640d245c6e6cb2864011f3ce161e63701e27bad245e5cb767"
+      },
+      {
+        "path": "server/handlers/group-knowledge-docs/document.patch.ts",
+        "sha256": "985c5e58c4f56f4438f24cd2c7c98b14bb42ef06b8ebf4e25805fcf9198a9098"
+      },
+      {
+        "path": "server/services/v2/group-knowledge-docs.ts",
+        "sha256": "a893828defa0c5bd1da1ba380acc8a02ba73c94784cba0a8e17789b0be460b24"
+      },
+      {
+        "path": "server/services/v2/group-membership-lock.ts",
+        "sha256": "0104ecd32ccaeb3af8d3bdaab9753c0619d4b0b1a0498d0c8135245db4bdee5d"
       }
     ]
   },
@@ -24471,6 +24507,69 @@
     {
       "id": "SOURCE-server-services-ai-channel-digest.ts",
       "source": "server/services/ai/channel-digest.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-database-b23-authority.d.mts",
+      "source": "server/database/b23-authority.d.mts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-database-b23-authority.mjs",
+      "source": "server/database/b23-authority.mjs",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-group-knowledge-docs-collection.get.ts",
+      "source": "server/handlers/group-knowledge-docs/collection.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-group-knowledge-docs-collection.post.ts",
+      "source": "server/handlers/group-knowledge-docs/collection.post.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-group-knowledge-docs-document.delete.ts",
+      "source": "server/handlers/group-knowledge-docs/document.delete.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-group-knowledge-docs-document.get.ts",
+      "source": "server/handlers/group-knowledge-docs/document.get.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-handlers-group-knowledge-docs-document.patch.ts",
+      "source": "server/handlers/group-knowledge-docs/document.patch.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-group-knowledge-docs.ts",
+      "source": "server/services/v2/group-knowledge-docs.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-services-v2-group-membership-lock.ts",
+      "source": "server/services/v2/group-membership-lock.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
