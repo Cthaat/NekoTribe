@@ -184,6 +184,7 @@ func (s OracleSessions) ManageGroupMember(ctx context.Context, viewer, group, ta
 		tx.Commit() != nil {
 		return "", errSessionStore
 	}
+	unreadCommitted(ctx, userID)
 	return expiry, nil
 }
 
