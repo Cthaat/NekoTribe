@@ -31,6 +31,37 @@ impl StorageUrlPolicy {
         &self.base_url
     }
 
+    pub(crate) fn delete_reference(&self, input: &str) -> Result<(Option<String>, Option<String>), ()> {
+        let input = trim_js(input);
+        if input.is_empty() {
+            return Ok((None, None));
+        }
+        let reference = input.split(['?', '#']).next().ok_or(())?;
+        if reference.starts_with('/') {
+            return self.managed_key(reference)?.map(|key| (Some(key), None)).ok_or(());
+        }
+        let url = Url::parse(reference).map_err(|_| ())?;
+        if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some() {
+            return Err(());
+        }
+        let path = url.path();
+        let key = self.managed_key(path)?.or_else(|| {
+            // A retired custom base may still point into a publication namespace.
+            let start = path.find("/posts/").into_iter().chain(path.find("/avatars/")).min()?;
+            Some(path[start + 1..].to_owned())
+        });
+        if let Some(key) = key {
+            return Ok((Some(key), Some(format!("{}{path}", url.origin().ascii_serialization()))));
+        }
+        if [&self.base_url, &self.cdn_base_url].iter()
+            .filter_map(|base| Url::parse(base).ok())
+            .any(|base| base.origin() == url.origin())
+        {
+            return Err(());
+        }
+        Ok((None, None))
+    }
+
     pub(crate) fn managed_key(&self, reference: &str) -> Result<Option<String>, ()> {
         if reference.is_empty() {
             return Ok(None);
