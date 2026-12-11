@@ -49,6 +49,19 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "post-revisions" {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		id, err := server.RunApprovedPostErasure(ctx, os.Args[2:], os.LookupEnv)
+		cancel()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"post_id": id, "erased": true}); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	if run() != nil {
 		fmt.Fprintln(os.Stderr, "backend startup or shutdown failed")
 		os.Exit(1)
@@ -143,6 +156,15 @@ func run() (err error) {
 	repo := server.OracleSessions{DB: db}
 	sweeperDone := make(chan struct{})
 	draftSweeperDone := make(chan struct{})
+	revisionsSweeperDone := make(chan struct{})
+	multipartSweepDone := make(chan struct{})
+	mediaDeleteSweepDone := make(chan struct{})
+	go func() {
+		defer close(revisionsSweeperDone)
+		repo.RunPostRevisionSweep(ctx, config.Refresh)
+	}()
+	go func() { defer close(mediaDeleteSweepDone); repo.RunMediaDeleteSweep(ctx, config.Refresh) }()
+	go func() { defer close(multipartSweepDone); repo.RunMultipartSweep(ctx, config.Refresh) }()
 	go func() {
 		defer close(sweeperDone)
 		repo.RunBanExpiry(ctx)
@@ -155,6 +177,9 @@ func run() (err error) {
 		stop()
 		<-sweeperDone
 		<-draftSweeperDone
+		<-revisionsSweeperDone
+		<-multipartSweepDone
+		<-mediaDeleteSweepDone
 	}()
 	handler := server.NewHandlerWithConfig(codec, repo, config.Cors, config.Refresh)
 	handler = server.WithReadiness(handler, config.Cors, db.PingContext, redisEvents.Ping)
