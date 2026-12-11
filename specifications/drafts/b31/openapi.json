@@ -1,0 +1,207 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "NekoTribe B3.1 Draft API Contract",
+    "version": "2.0.0-draft-b31"
+  },
+  "x-review-state": "draft",
+  "x-feature-flag": "NUXT_B31_ENABLE / GO_B31_ENABLE / RUST_B31_ENABLE",
+  "security": [
+    { "bearerAuth": [] },
+    { "accessTokenCookie": [] }
+  ],
+  "paths": {
+    "/api/v2/push/subscriptions": {
+      "get": {
+        "operationId": "b31ListPushSubscriptions",
+        "summary": "List active Web Push subscriptions for the authenticated user",
+        "responses": {
+          "200": { "description": "Active push subscriptions list" },
+          "401": { "description": "Unauthorized (40101)" }
+        }
+      },
+      "post": {
+        "operationId": "b31UpsertPushSubscription",
+        "summary": "Register or update a Web Push subscription (HTTPS + SSRF + P-256DH/auth + max 10)",
+        "responses": {
+          "200": { "description": "Subscription registered or updated" },
+          "401": { "description": "Unauthorized (40101)" },
+          "422": { "description": "SSRF policy, invalid key, or max 10 limit exceeded (42201)" }
+        }
+      }
+    },
+    "/api/v2/push/subscriptions/{id}": {
+      "delete": {
+        "operationId": "b31DeletePushSubscription",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Subscription deleted" },
+          "401": { "description": "Unauthorized (40101)" },
+          "404": { "description": "Not found or not owner (40401)" }
+        }
+      }
+    },
+    "/api/v2/notifications/preferences": {
+      "get": {
+        "operationId": "b31GetNotificationPreferences",
+        "responses": {
+          "200": { "description": "Notification preferences and quiet hours" },
+          "401": { "description": "Unauthorized (40101)" }
+        }
+      },
+      "patch": {
+        "operationId": "b31UpdateNotificationPreferences",
+        "responses": {
+          "200": { "description": "Updated notification preferences" },
+          "401": { "description": "Unauthorized (40101)" },
+          "422": { "description": "Invalid quiet hours time format or IANA timezone (42201)" }
+        }
+      }
+    },
+    "/api/v2/posts/threads": {
+      "post": {
+        "operationId": "b31CreatePostThread",
+        "responses": {
+          "200": { "description": "Ordered post thread created (1..25 posts)" },
+          "401": { "description": "Unauthorized (40101)" },
+          "422": { "description": "Empty or >25 items or invalid post payload (42201)" }
+        }
+      }
+    },
+    "/api/v2/posts/{id}/thread": {
+      "get": {
+        "operationId": "b31GetPostThread",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "responses": {
+          "200": { "description": "Ordered visible posts in the thread" },
+          "401": { "description": "Unauthorized (40101)" },
+          "404": { "description": "Thread post not found or hidden (40401)" }
+        }
+      }
+    },
+    "/api/v2/lists": {
+      "get": {
+        "operationId": "b31ListUserLists",
+        "responses": {
+          "200": { "description": "Owned custom user lists" },
+          "401": { "description": "Unauthorized (40101)" }
+        }
+      },
+      "post": {
+        "operationId": "b31CreateUserList",
+        "responses": {
+          "200": { "description": "Created custom user list (max 20/user)" },
+          "401": { "description": "Unauthorized (40101)" },
+          "422": { "description": "Invalid list parameters or max 20 lists exceeded (42201)" }
+        }
+      }
+    },
+    "/api/v2/lists/{id}": {
+      "get": {
+        "operationId": "b31GetUserList",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }],
+        "responses": {
+          "200": { "description": "Custom list detail" },
+          "401": { "description": "Unauthorized (40101)" },
+          "404": { "description": "Not found or private list hidden from non-owner (40401)" }
+        }
+      },
+      "patch": {
+        "operationId": "b31UpdateUserList",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }],
+        "responses": {
+          "200": { "description": "Updated list" },
+          "401": { "description": "Unauthorized (40101)" },
+          "404": { "description": "Not found or non-owner (40401)" },
+          "422": { "description": "Invalid name/visibility (42201)" }
+        }
+      },
+      "delete": {
+        "operationId": "b31DeleteUserList",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }],
+        "responses": {
+          "200": { "description": "Deleted list" },
+          "401": { "description": "Unauthorized (40101)" },
+          "404": { "description": "Not found or non-owner (40401)" }
+        }
+      }
+    },
+    "/api/v2/lists/{id}/members/{userId}": {
+      "post": {
+        "operationId": "b31AddUserListMember",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } },
+          { "name": "userId", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "responses": {
+          "200": { "description": "Member added (max 200/list)" },
+          "401": { "description": "Unauthorized (40101)" },
+          "404": { "description": "List or target user not found / non-owner (40401)" },
+          "422": { "description": "Max 200 members exceeded or bidirectional block detected (42201)" }
+        }
+      },
+      "delete": {
+        "operationId": "b31RemoveUserListMember",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } },
+          { "name": "userId", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "responses": {
+          "200": { "description": "Member removed" },
+          "401": { "description": "Unauthorized (40101)" },
+          "404": { "description": "List not found or non-owner (40401)" }
+        }
+      }
+    },
+    "/api/v2/lists/{id}/timeline": {
+      "get": {
+        "operationId": "b31GetUserListTimeline",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }],
+        "responses": {
+          "200": { "description": "Filtered list member posts timeline" },
+          "401": { "description": "Unauthorized (40101)" },
+          "404": { "description": "Private list hidden from non-owner (40401)" }
+        }
+      }
+    },
+    "/api/v2/account/exports": {
+      "post": {
+        "operationId": "b31CreateAccountExport",
+        "responses": {
+          "200": { "description": "Async export job accepted" },
+          "401": { "description": "Unauthorized (40101)" },
+          "409": { "description": "Active export job already pending or running (40901)" },
+          "422": { "description": "Unsupported export format (42201)" }
+        }
+      }
+    },
+    "/api/v2/account/exports/{id}": {
+      "get": {
+        "operationId": "b31GetAccountExportStatus",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "Export job status" },
+          "401": { "description": "Unauthorized (40101)" },
+          "404": { "description": "Export job not found or non-owner (40401)" }
+        }
+      }
+    },
+    "/api/v2/account/exports/{id}/download": {
+      "get": {
+        "operationId": "b31DownloadAccountExport",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "Export archive payload (json|markdown|zip)" },
+          "401": { "description": "Unauthorized (40101)" },
+          "404": { "description": "Export job not found or non-owner (40401)" },
+          "409": { "description": "Export job not ready (40901)" },
+          "410": { "description": "Export download TTL expired and cleaned up (41001)" }
+        }
+      }
+    }
+  }
+}

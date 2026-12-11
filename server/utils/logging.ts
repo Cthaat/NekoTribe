@@ -62,7 +62,8 @@ const linkPreview = '/api/v2/links/preview';
 
 function omitQuery(path: string): boolean {
   const normalized = path.replace(/\/+$/, '');
-  return normalized === githubCallback || normalized === linkPreview || normalized === '/metrics';
+  return normalized === githubCallback || normalized === linkPreview || normalized === '/metrics' ||
+    /^\/api\/v2\/(?:search(?:\/(?:suggestions|trending))?|users\/me\/search-history)$/.test(normalized);
 }
 
 function isH3Event(event: unknown): event is H3Event {

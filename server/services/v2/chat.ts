@@ -1,3 +1,4 @@
+import { hintUser, hintAudience } from './unread-hints';
 import { requirePublishAccess } from './moderation-publish-policy';
 import { requireFeatureSchema } from '~/server/database/readiness';
 import directRealtimeAccess from '../../../specifications/requirements/direct-realtime-access.json';
@@ -615,6 +616,7 @@ export async function v2DeleteDirectMessage(
     await connection.rollback();
     throw error;
   }
+  hintUser(recipient);
   try { await v2PublishDirectEvent([userId, recipient], 'direct_message_deleted', message); }
   catch { console.warn('[chat] direct deletion delivery unavailable'); }
   return v2Ok(null, 'direct message deleted');
@@ -763,6 +765,7 @@ async function queryDirectReadStatus(connection: oracledb.Connection, userId: nu
 }
 
 async function publishDirectRead(conversationId: number, readerId: number, peerId: number, messageId: number) {
+  hintUser(readerId);
   try {
     await v2PublishDirectEvent([readerId, peerId], 'direct_read_updated', {
       conversation_id: conversationId, reader_id: readerId, last_read_message_id: messageId,
@@ -1204,6 +1207,7 @@ async function v2MarkChannelRead(
   );
   if (!row) v2ServerError();
   await connection.commit();
+  hintUser(userId);
 
   return {
     channel_id: channelId,
@@ -1536,7 +1540,10 @@ export async function v2UpdateChatChannel(
     );
     if (written !== 1) v2ServerError();
   }
-  return v2Ok(await v2CommitChatChannel(connection, userId, access.groupId, channelId), 'chat channel updated');
+  const updated = await v2CommitChatChannel(connection, userId, access.groupId, channelId);
+  if (Object.hasOwn(body, 'is_private') && Boolean(binds.is_private) !== access.isPrivate)
+    hintAudience('channelTransition', channelId);
+  return v2Ok(updated, 'chat channel updated');
 }
 
 export async function v2DeleteChatChannel(
@@ -1555,6 +1562,7 @@ export async function v2DeleteChatChannel(
   );
   if (written !== 1) v2ServerError();
   await connection.commit();
+  hintAudience('channel', channelId);
   return v2Null('chat channel deleted');
 }
 
@@ -1851,6 +1859,7 @@ export async function v2CreateChatMessage(
     throw error;
   }
 
+  hintAudience('channel', channelId);
   await v2PublishMessageMutation(channelId, 'chat_message', messageId, message);
   return v2Ok(message, 'chat message created');
 }
@@ -1978,6 +1987,7 @@ WHEN NOT MATCHED THEN INSERT (message_id,user_id,emoji) VALUES (src.message_id,s
       message = await v2GetChatMessage(connection, userId, messageId, access);
     }
     await connection.commit();
+    if (change.kind === 'delete') hintAudience('channel', channelId);
     await v2PublishMessageMutation(channelId, change.kind === 'delete'
       ? 'chat_message_deleted' : 'chat_message_updated', messageId, message);
     return message;
@@ -2506,6 +2516,7 @@ export async function v2CreateDirectMessage(
     throw error;
   }
 
+  hintUser(access.participantUserId);
   const delivery = await Promise.allSettled([
     v2PublishDirectEvent([auth.userId, access.participantUserId], 'direct_message', {
       conversation_id: conversationId, direct_message: message

@@ -19,12 +19,19 @@ import {
 import TweetCardSkeleton from '@/components/TweetCardSkeleton.vue';
 import TweetList from '@/components/TweetList.vue';
 import RetweetModal from '@/components/RetweetModal.vue';
+import BookmarkCollectionsBar from '@/components/b21/BookmarkCollectionsBar.vue';
 import { usePostFeed } from '@/composables/usePostFeed';
 import { authQueueFor } from '@/services/auth-request-queue';
 import { usePreferenceStore } from '@/stores/user';
+import {
+  isB21BookmarksRevisionsEnabled,
+  v2ListMyBookmarkedPostsByCollection,
+  type B21BookmarkFilter
+} from '@/api/v2/b21-bookmarks-revisions';
 import type { PostVM } from '@/types/posts';
 import type { V2PostSort } from '@/types/v2';
 import {
+  mapPost,
   v2BookmarkPost,
   v2CreateRetweet,
   UnconfirmedRetweetError,
@@ -47,6 +54,13 @@ const active = computed(() => account.isLoggedIn && !identityChanging.value);
 const label = computed(() => `account.${props.kind}`);
 const icon = computed(() => props.kind === 'likes' ? Heart : Bookmark);
 
+const runtimeConfig = useRuntimeConfig();
+const b21Enabled = computed(() =>
+  isB21BookmarksRevisionsEnabled(runtimeConfig.public.b21BookmarksRevisionsEnabled)
+);
+const selectedCollectionFilter = ref<B21BookmarkFilter>('all');
+const collectionsBarRef = ref<InstanceType<typeof BookmarkCollectionsBar> | null>(null);
+
 const sort = ref<V2PostSort>('newest');
 const isRetweetModalOpen = ref(false);
 const selectedTweetForRetweet = ref<PostVM | null>(null);
@@ -58,9 +72,27 @@ const current = (revision: number) => hasMounted.value && active.value && revisi
 const feed = usePostFeed({
   debugName: `account-${props.kind}`,
   pageSize: 12,
-  loadPage: (page, pageSize) => app.runWithContext(() => props.kind === 'likes'
-    ? v2ListMyLikedPosts({ page, pageSize, sort: sort.value })
-    : v2ListMyBookmarkedPosts({ page, pageSize }))
+  loadPage: (page, pageSize) => app.runWithContext(async () => {
+    if (props.kind === 'likes') {
+      return v2ListMyLikedPosts({ page, pageSize, sort: sort.value });
+    }
+    if (b21Enabled.value && selectedCollectionFilter.value !== 'all') {
+      const result = await v2ListMyBookmarkedPostsByCollection({
+        page,
+        pageSize,
+        filter: selectedCollectionFilter.value
+      });
+      const items = result.items.map(mapPost);
+      return {
+        items,
+        total: result.meta?.total ?? items.length,
+        page: result.meta?.page ?? page,
+        pageSize: result.meta?.page_size ?? items.length,
+        hasNext: result.meta?.has_next ?? false
+      };
+    }
+    return v2ListMyBookmarkedPosts({ page, pageSize });
+  })
 });
 
 const summaryText = computed(() =>
@@ -85,12 +117,14 @@ onMounted(() => {
     feed.invalidate();
     selectedTweetForRetweet.value = null;
     isRetweetModalOpen.value = isSubmittingRetweet.value = false;
+    selectedCollectionFilter.value = 'all';
     refreshFirstPage();
   });
   refreshFirstPage();
 });
 
 watch(sort, refreshFirstPage);
+watch(selectedCollectionFilter, refreshFirstPage);
 watch(() => account.isLoggedIn, loggedIn => {
   if (!loggedIn) feed.invalidate();
   if (hasMounted.value && !auth.isIdentityChanging) refreshFirstPage();
@@ -207,6 +241,7 @@ async function handleBookmarkTweet(
     if (!current(revision)) return;
     if (props.kind === 'bookmarks' && !result.isBookmarked) {
       refreshFirstPage();
+      void collectionsBarRef.value?.refresh();
       return;
     }
     feed.patchPost(tweet.id, current => ({
@@ -285,6 +320,12 @@ async function handleBookmarkTweet(
           {{ summaryText }}
         </p>
       </div>
+
+      <BookmarkCollectionsBar
+        v-if="kind === 'bookmarks' && b21Enabled && active"
+        ref="collectionsBarRef"
+        v-model="selectedCollectionFilter"
+      />
     </section>
 
     <div
