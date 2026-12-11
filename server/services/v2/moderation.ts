@@ -79,7 +79,7 @@ const TARGET_TYPES = [
   'group_comment'
 ] as const;
 
-function moderationAdminAccounts(): Set<string> {
+export function moderationAdminAccounts(): Set<string> {
   return new Set((process.env.MODERATION_ADMIN_ACCOUNTS || '')
     .split(',')
     .map(item => item.trim().toLowerCase())
