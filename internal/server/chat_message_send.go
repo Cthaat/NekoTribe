@@ -15,9 +15,10 @@ import (
 )
 
 type chatSendInput struct {
-	content string
-	reply   *int64
-	media   []int64
+	content           string
+	reply, threadRoot *int64
+	media             []int64
+	thread            chatThreadConfig
 }
 
 type chatSendStore interface {
@@ -61,6 +62,9 @@ func (s OracleSessions) SendChatMessage(ctx context.Context, user, channel int64
 	}
 	defer tx.Rollback()
 	if err := lockChatChannelAccess(ctx, tx, user, channel); err != nil {
+		if input.threadRoot != nil && errors.Is(err, errChatGroupForbidden) {
+			return message, errChatThreadMissing
+		}
 		return message, err
 	}
 
@@ -85,7 +89,14 @@ func (s OracleSessions) SendChatMessage(ctx context.Context, user, channel int64
 		return message, err
 	}
 	var found int64
-	if input.reply != nil {
+	if input.threadRoot != nil {
+		if !threaded || !input.thread.enabled || !input.thread.writeEnabled || readyChatThread(ctx, tx, input.thread) != nil {
+			return message, errChatThreadUnavailable
+		}
+		if err := lockChatThreadTargets(ctx, tx, input, user, channel, group); err != nil {
+			return message, err
+		}
+	} else if input.reply != nil {
 		query := chatSendReplySQL
 		if threaded {
 			query = chatThreadLegacyLockSQL(query)
@@ -121,8 +132,14 @@ func (s OracleSessions) SendChatMessage(ctx context.Context, user, channel int64
 		return message, errSessionStore
 	}
 	messageBind := sql.Named("message_id", id)
-	if writeOneChatRow(ctx, tx, chatSendInsertSQL, messageBind, channelBind, sql.Named("group_id", group), userBind,
-		sql.Named("content", input.content), sql.Named("reply", input.reply)) != nil {
+	insertSQL := chatSendInsertSQL
+	binds := []any{messageBind, channelBind, sql.Named("group_id", group), userBind,
+		sql.Named("content", input.content), sql.Named("reply", input.reply)}
+	if input.threadRoot != nil {
+		insertSQL = chatThreadSendInsertSQL
+		binds = append(binds, sql.Named("thread_root_id", *input.threadRoot))
+	}
+	if writeOneChatRow(ctx, tx, insertSQL, binds...) != nil {
 		return message, errSessionStore
 	}
 	for position, media := range input.media {
@@ -142,16 +159,27 @@ func (s OracleSessions) SendChatMessage(ctx context.Context, user, channel int64
 }
 
 const reservedChatForward = "forward_from_message_id 暂不支持"
+const invalidChatThreadRoot = "thread_root_id 参数错误"
 
-func parseChatSend(r *http.Request, rejectForward bool) (chatSendInput, string) {
+func parseChatSend(r *http.Request, candidate bool) (chatSendInput, string) {
 	var input chatSendInput
 	raw, err := io.ReadAll(io.LimitReader(r.Body, (1<<20)+1))
 	var body map[string]any
 	if err != nil || len(raw) > 1<<20 || json.Unmarshal(raw, &body) != nil || body == nil {
 		return input, "请求体格式错误"
 	}
-	if _, supplied := body["forward_from_message_id"]; rejectForward && supplied {
+	if _, supplied := body["forward_from_message_id"]; candidate && supplied {
 		return input, reservedChatForward
+	}
+	if _, supplied := body["thread_root_id"]; candidate && supplied {
+		// Re-read the exact JSON integer to avoid accepting numbers rounded by
+		// the legacy field decoder near the safe integer boundary.
+		var exact map[string]json.RawMessage
+		var id int64
+		if json.Unmarshal(raw, &exact) != nil || json.Unmarshal(exact["thread_root_id"], &id) != nil || !usableChatReadID(id) {
+			return input, invalidChatThreadRoot
+		}
+		input.threadRoot = &id
 	}
 	if value := body["content"]; value != nil {
 		text, ok := value.(string)
@@ -200,13 +228,18 @@ func chatSendID(value any) (int64, bool) {
 }
 
 func sendChatMessage(w http.ResponseWriter, r *http.Request, repository SessionRepository, config RefreshConfig, user, channel int64) {
-	candidate := config.chatThread.enabled || config.chatGlobalSearch.enabled || config.callHistory.read || config.callHistory.record
+	candidate := config.chatThread.enabled || config.chatThread.writeEnabled || config.chatGlobalSearch.enabled || config.callHistory.read || config.callHistory.record
 	input, failure := parseChatSend(r, candidate)
-	if failure == reservedChatForward {
+	if input.threadRoot != nil || failure == invalidChatThreadRoot || failure == reservedChatForward {
 		w = chatReadResponseWriter{w, r.URL.EscapedPath()}
 	}
 	if failure != "" {
 		respond(w, 400, 40001, failure, nil)
+		return
+	}
+	input.thread = config.chatThread
+	if input.threadRoot != nil && (!input.thread.enabled || !input.thread.writeEnabled) {
+		respond(w, 503, 50301, "聊天暂不可用", nil)
 		return
 	}
 	store, ok := repository.(chatSendStore)
@@ -216,6 +249,8 @@ func sendChatMessage(w http.ResponseWriter, r *http.Request, repository SessionR
 	}
 	message, err := store.SendChatMessage(r.Context(), user, channel, input, config.Storage)
 	switch {
+	case errors.Is(err, errChatThreadMissing):
+		respond(w, 404, 40401, "聊天消息不存在", nil)
 	case errors.Is(err, errChatThreadUnavailable):
 		respond(w, 503, 50301, "聊天暂不可用", nil)
 	case errors.Is(err, errPublishForbidden):

@@ -9,7 +9,7 @@ import (
 const chatThreadCatalogSHA = "d9903011e1fe379bd0745c8f6b5feececdff2b90aa2895dad6df62839fe9a368"
 
 type chatThreadConfig struct {
-	enabled                         bool
+	enabled, writeEnabled           bool
 	catalog                         *schemaCatalog
 	messageOffset, membershipOffset string
 	effectiveJoinVerified           bool
@@ -17,14 +17,15 @@ type chatThreadConfig struct {
 
 func loadChatThreadConfig(lookup func(string) (string, bool), usedBySearch bool) chatThreadConfig {
 	flag, _ := lookup("NEKOTRIBE_CHAT_THREADS")
-	if flag != "1" && !usedBySearch {
+	write, _ := lookup("NEKOTRIBE_CHAT_THREAD_WRITES")
+	if flag != "1" && write != "1" && !usedBySearch {
 		return chatThreadConfig{}
 	}
 	path, _ := lookup("NEKOTRIBE_CHAT_THREADS_CATALOG")
 	messageOffset, _ := lookup("NEKOTRIBE_CHAT_THREAD_MESSAGE_OFFSET")
 	membershipOffset, _ := lookup("NEKOTRIBE_CHAT_THREAD_MEMBERSHIP_OFFSET")
 	joinBasis, _ := lookup("NEKOTRIBE_CHAT_THREAD_JOIN_BASIS")
-	cfg := chatThreadConfig{enabled: flag == "1", messageOffset: messageOffset, membershipOffset: membershipOffset,
+	cfg := chatThreadConfig{enabled: flag == "1", writeEnabled: write == "1", messageOffset: messageOffset, membershipOffset: membershipOffset,
 		effectiveJoinVerified: joinBasis == "verified-effective-joined-at"}
 	cfg.catalog = loadB22Catalog(path, chatThreadCatalogSHA)
 	return cfg
