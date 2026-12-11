@@ -2,7 +2,7 @@ import { useNuxtApp } from '#app';
 import { computed, readonly, ref, watch } from 'vue';
 import { authQueueFor } from '@/services/auth-request-queue';
 import { usePreferenceStore } from '@/stores/user';
-import { resolveRealtimeUrl } from '@/utils/apiBase';
+import { resolveApiBaseUrl, resolveRealtimeUrl } from '@/utils/apiBase';
 
 export interface RealtimeMessage {
   type: string;
@@ -42,6 +42,7 @@ function createRealtimeClient(app: ReturnType<typeof useNuxtApp>) {
   const serverReady = computed(() => remoteEvents.value !== 'unknown');
   const recoveryRevision = ref(0);
   const ownerRevision = ref(0);
+  const connectionRevision = ref(0);
   const listeners = new Set<RealtimeListener>();
   let socket: WebSocket | null = null;
   let writeFrame: ((frame: string) => boolean) | undefined;
@@ -49,14 +50,15 @@ function createRealtimeClient(app: ReturnType<typeof useNuxtApp>) {
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   let stopWatching: (() => void) | undefined;
   let stopObserving: (() => void) | undefined;
-  let owner: { revision: number; userId: number; endpoint: string } | null = null;
+  let owner: { revision: number; userId: number; endpoint: string; apiBase: string } | null = null;
   let needsRecovery = false;
 
   const userId = () => preferences.preferences.user.id;
+  const apiBase = () => resolveApiBaseUrl(app.$config.public);
   const endpoint = () => resolveRealtimeUrl({config: app.$config.public});
   function isCurrent(candidate: NonNullable<typeof owner>): boolean {
     return owner === candidate && !queue.isIdentityChanging && queue.revision === candidate.revision &&
-      userId() === candidate.userId && endpoint() === candidate.endpoint;
+      userId() === candidate.userId && endpoint() === candidate.endpoint && apiBase() === candidate.apiBase;
   }
 
   function releaseSocket(): void {
@@ -69,6 +71,7 @@ function createRealtimeClient(app: ReturnType<typeof useNuxtApp>) {
     if (previous) {
       previous.onopen = previous.onmessage = previous.onclose = previous.onerror = null;
       previous.close();
+      connectionRevision.value++;
     }
     remoteEvents.value = 'unknown';
   }
@@ -99,7 +102,7 @@ function createRealtimeClient(app: ReturnType<typeof useNuxtApp>) {
     const active = () => socket === connection && isCurrent(candidate);
     const onLost = () => {
       if (!active()) return;
-      needsRecovery ||= remoteEvents.value !== 'unknown';
+      needsRecovery = true;
       releaseSocket();
       retry();
     };
@@ -127,6 +130,10 @@ function createRealtimeClient(app: ReturnType<typeof useNuxtApp>) {
       try { frame = JSON.parse(event.data); } catch { return; }
       if (!isRecord(frame) || typeof frame.type !== 'string') return;
       const data = isRecord(frame.data) ? frame.data : undefined;
+      if (frame.type === 'unread_summary_invalidated' &&
+          (Object.keys(frame).length !== 3 || !data || Object.keys(data).length !== 1 ||
+           typeof data.server_id !== 'string' || !data.server_id.trim() ||
+           typeof frame.timestamp !== 'number' || !Number.isSafeInteger(frame.timestamp) || frame.timestamp < 0)) return;
       if (data?.code === 'realtime_status') {
         const state = decodeRemoteEvents(frame, candidate.userId);
         if (!state) return;
@@ -153,7 +160,7 @@ function createRealtimeClient(app: ReturnType<typeof useNuxtApp>) {
     invalidateOwner();
     const id = userId();
     if (!preferences.isLoggedIn || !Number.isSafeInteger(id) || id <= 0 || queue.isIdentityChanging) return;
-    owner = {revision: queue.revision, userId: id, endpoint: endpoint()};
+    owner = {revision: queue.revision, userId: id, endpoint: endpoint(), apiBase: apiBase()};
     open(owner);
     ownerRevision.value++;
   }
@@ -166,7 +173,7 @@ function createRealtimeClient(app: ReturnType<typeof useNuxtApp>) {
       queueMicrotask(() => { if (stopObserving === unsubscribe) synchronize(); });
     });
     stopObserving = unsubscribe;
-    stopWatching = watch([userId, endpoint], synchronize, {flush: 'sync'});
+    stopWatching = watch([userId, endpoint, apiBase], synchronize, {flush: 'sync'});
     synchronize();
   }
 
@@ -196,6 +203,7 @@ function createRealtimeClient(app: ReturnType<typeof useNuxtApp>) {
     connect, disconnect, subscribe, send, serverReady,
     remoteEvents: readonly(remoteEvents),
     recoveryRevision: readonly(recoveryRevision),
+    connectionRevision: readonly(connectionRevision),
     ownerRevision: readonly(ownerRevision)
   };
 }
