@@ -125,7 +125,7 @@ func run() (err error) {
 	}
 	defer localPresence.Close()
 	config.Refresh.NotificationEvents = localPresence
-	config.Refresh.ChatChannelEvents = redisEvents
+	config.Refresh.ChatChannelEvents = localPresence
 	config.Refresh.DirectEvents = localPresence
 	config.Refresh.NotificationPublisher = redisPublisher
 	config.Refresh.PresencePublisher = localPresence

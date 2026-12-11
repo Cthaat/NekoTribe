@@ -54,31 +54,31 @@ func chatThreadRootGuard(alias string) string {
  AND tr.is_deleted=0 AND tr.thread_root_id IS NULL))`
 }
 
-func chatThreadLegacyLockSQL(query string) string {
+func chatThreadLegacyLockSQL(query string, view chatThreadViewer) string {
 	query = strings.Replace(query, "FROM n_chat_messages", "FROM n_chat_messages m", 1)
-	return strings.Replace(query, " FOR UPDATE", chatThreadRootGuard("m")+" FOR UPDATE", 1)
+	return strings.Replace(query, " FOR UPDATE", view.guard("m")+" FOR UPDATE", 1)
 }
 
-func chatThreadLegacyChannelSQL(query string, threaded bool) string {
+func chatThreadLegacyChannelSQL(query string, threaded bool, view chatThreadViewer) string {
 	if !threaded {
 		return query
 	}
-	query = strings.Replace(query, "m.is_deleted=0", "m.is_deleted=0"+chatThreadRootGuard("m"), 1)
+	query = strings.Replace(query, "m.is_deleted=0", "m.is_deleted=0"+view.guard("m"), 1)
 	return strings.Replace(query, "lm.message_id=c.last_message_id", `lm.message_id=(
  SELECT MAX(ml.message_id) FROM n_chat_messages ml
- WHERE ml.channel_id=c.channel_id AND ml.group_id=c.group_id AND ml.is_deleted=0`+chatThreadRootGuard("ml")+")", 1)
+ WHERE ml.channel_id=c.channel_id AND ml.group_id=c.group_id AND ml.is_deleted=0`+view.guard("ml")+")", 1)
 }
 
-func chatThreadLegacyMessageSQL(query string, threaded bool) string {
+func chatThreadLegacyMessageSQL(query string, threaded bool, view chatThreadViewer) string {
 	if !threaded {
 		return query
 	}
-	query = strings.Replace(query, "rm.is_deleted=0", "rm.is_deleted=0"+chatThreadRootGuard("rm"), 1)
+	query = strings.Replace(query, "rm.is_deleted=0", "rm.is_deleted=0 AND rm.group_id=m.group_id"+view.quote("rm"), 1)
 	query = strings.Replace(query, "  FROM n_chat_messages m", `,m.thread_root_id,
  CASE WHEN m.thread_root_id IS NULL THEN (SELECT COUNT(*) FROM n_chat_messages cr
  JOIN v_user_profile_public ca ON ca.user_id=cr.author_id
  WHERE cr.thread_root_id=m.message_id AND cr.channel_id=m.channel_id AND cr.group_id=m.group_id
- AND cr.is_deleted=0) ELSE 0 END
+ AND cr.is_deleted=0 AND `+view.eligible("cr")+`) ELSE 0 END AS thread_reply_count
   FROM n_chat_messages m`, 1)
-	return query + chatThreadRootGuard("m")
+	return query + view.guard("m")
 }

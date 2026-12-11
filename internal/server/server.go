@@ -60,6 +60,9 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 		if refresh.postRevisions.enabled || refresh.postRevisions.catalog != nil {
 			r = r.WithContext(context.WithValue(r.Context(), postRevisionsContext{}, refresh.postRevisions))
 		}
+		if refresh.chatThread.effectiveJoinVerified {
+			r = r.WithContext(context.WithValue(r.Context(), chatThreadContextKey{}, refresh.chatThread))
+		}
 		privateMediaID, privateMedia := privateMediaContentSegment(r.URL.EscapedPath())
 		if privateMedia {
 			w.Header().Set("Cache-Control", "private, no-store")

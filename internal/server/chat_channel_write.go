@@ -131,7 +131,9 @@ func (s OracleSessions) WriteChatChannel(ctx context.Context, user, id int64, ch
 		}
 	}
 	if !change.remove {
-		channel, err = scanChatChannel(tx.QueryRowContext(ctx, chatThreadLegacyChannelSQL(chatChannelByIDSQL, threaded), userBind, groupBind, channelBind))
+		view := threadViewer(ctx, user)
+		query := chatThreadLegacyChannelSQL(chatChannelByIDSQL, threaded, view)
+		channel, err = scanChatChannel(tx.QueryRowContext(ctx, query, view.binds(query, userBind, groupBind, channelBind)...))
 		if err != nil {
 			return chatChannel{}, errSessionStore
 		}

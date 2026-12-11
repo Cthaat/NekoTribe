@@ -85,13 +85,17 @@ func (s OracleSessions) SetChatChannelRead(ctx context.Context, user, channel, t
 	if err != nil {
 		return out, err
 	}
+	view := threadViewer(ctx, user)
 	targetSQL, resultSQL := chatReadTargetSQL, chatReadResultSQL
 	if threaded {
-		targetSQL = strings.Replace(targetSQL, "FROM n_chat_messages", "FROM n_chat_messages m", 1) + chatThreadRootGuard("m")
-		resultSQL = strings.Replace(resultSQL, "m.is_deleted=0", "m.is_deleted=0"+chatThreadRootGuard("m"), 1)
+		targetSQL = strings.Replace(targetSQL, "FROM n_chat_messages", "FROM n_chat_messages m", 1) + view.guard("m")
+		resultSQL = strings.Replace(resultSQL, "m.is_deleted=0", "m.is_deleted=0"+view.guard("m"), 1)
+	}
+	if threaded {
+		resultSQL = strings.Replace(resultSQL, "SELECT r.last_read_message_id,", `SELECT (SELECT mr.message_id FROM n_chat_messages mr WHERE mr.message_id=r.last_read_message_id AND mr.channel_id=r.channel_id AND mr.is_deleted=0`+view.guard("mr")+"),", 1)
 	}
 	var candidate, current sql.NullInt64
-	if err := tx.QueryRowContext(ctx, targetSQL, channelBind, sql.Named("target", target)).Scan(&candidate); err != nil {
+	if err := tx.QueryRowContext(ctx, targetSQL, view.binds(targetSQL, channelBind, sql.Named("target", target))...).Scan(&candidate); err != nil {
 		return out, errSessionStore
 	}
 	if target != 0 && !candidate.Valid {
@@ -100,7 +104,7 @@ func (s OracleSessions) SetChatChannelRead(ctx context.Context, user, channel, t
 	if _, err := tx.ExecContext(ctx, mergeChatReadSQL, channelBind, userBind, sql.Named("message_id", candidate)); err != nil {
 		return out, errSessionStore
 	}
-	if err := tx.QueryRowContext(ctx, resultSQL, channelBind, userBind).Scan(&current, &out.Unread); err != nil || tx.Commit() != nil {
+	if err := tx.QueryRowContext(ctx, resultSQL, view.binds(resultSQL, channelBind, userBind)...).Scan(&current, &out.Unread); err != nil || tx.Commit() != nil {
 		return out, errSessionStore
 	}
 	unreadCommitted(ctx, user)

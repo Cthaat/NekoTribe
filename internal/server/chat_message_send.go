@@ -97,11 +97,12 @@ func (s OracleSessions) SendChatMessage(ctx context.Context, user, channel int64
 			return message, err
 		}
 	} else if input.reply != nil {
+		view := threadViewer(ctx, user)
 		query := chatSendReplySQL
 		if threaded {
-			query = chatThreadLegacyLockSQL(query)
+			query = chatThreadLegacyLockSQL(query, view)
 		}
-		err := tx.QueryRowContext(ctx, query, sql.Named("message_id", *input.reply), channelBind).Scan(&found)
+		err := tx.QueryRowContext(ctx, query, view.binds(query, sql.Named("message_id", *input.reply), channelBind)...).Scan(&found)
 		if errors.Is(err, sql.ErrNoRows) {
 			return message, errChatReply
 		}
@@ -268,7 +269,10 @@ func sendChatMessage(w http.ResponseWriter, r *http.Request, repository SessionR
 	case err != nil:
 		respond(w, 500, 50001, "服务器内部错误", nil)
 	default:
-		publisher, ok := config.NotificationPublisher.(chatMessagePublisher)
+		publisher, ok := config.ChatChannelEvents.(chatMessagePublisher)
+		if !ok {
+			publisher, ok = config.NotificationPublisher.(chatMessagePublisher)
+		}
 		if !ok || publisher.PublishChatMessage(context.WithoutCancel(r.Context()), message) != nil {
 			log.Print("chat message delivery unavailable")
 		}
@@ -296,40 +300,70 @@ func (p *UserEventPublisher) PublishChatMessage(ctx context.Context, message cha
 }
 
 func (p *UserEventPublisher) PublishChatRoomEvent(ctx context.Context, event chatRoomEvent) error {
-	if p == nil || p.client == nil || p.clock == nil || p.serverID == "" ||
-		event.channel < 1 || event.channel > maxSocketID {
+	if p == nil || p.clock == nil {
 		return errNotificationEvent
 	}
-	data := map[string]any{"channel_id": event.channel, "server_id": p.serverID}
+	payload, err := encodeChatRoomEvent(event, p.serverID, p.clock().UnixMilli())
+	if err != nil {
+		return err
+	}
+	return p.publishChatRoomPayload(ctx, event.channel, payload)
+}
+
+func encodeChatRoomEvent(event chatRoomEvent, serverID string, timestamp int64) ([]byte, error) {
+	if serverID == "" || !usableChatReadID(event.channel) || !usableChatReadID(event.messageID) {
+		return nil, errNotificationEvent
+	}
+	data := map[string]any{"channel_id": event.channel, "server_id": serverID}
 	if event.message != nil {
 		message := *event.message
-		if message.ChannelID != event.channel {
-			return errNotificationEvent
+		if message.ChannelID != event.channel || message.ID != event.messageID {
+			return nil, errNotificationEvent
 		}
-		message.CanDelete, message.CanPin = false, false
-		message.Author.Relationship = SelfRelationship{Relation: "none"}
-		message.Reactions = slices.Clone(message.Reactions)
-		for i := range message.Reactions {
-			message.Reactions[i].Reacted = false
-		}
+		message = neutralChatMessage(message)
 		data["message"] = message
 		data["viewer_neutral"] = true
 	} else {
 		data["message_id"] = event.messageID
 	}
-	return p.publishChatRoomData(ctx, event.channel, event.kind, data)
+	return encodeChatRoomData(event.channel, event.kind, data, timestamp)
+}
+
+func neutralChatMessage(message chatMessage) chatMessage {
+	message.CanDelete, message.CanPin = false, false
+	message.Author.Relationship = SelfRelationship{Relation: "none"}
+	message.Reactions = slices.Clone(message.Reactions)
+	for i := range message.Reactions {
+		message.Reactions[i].Reacted = false
+	}
+	return message
 }
 
 func (p *UserEventPublisher) publishChatRoomData(ctx context.Context, channel int64, kind string, data map[string]any) error {
 	if p == nil || p.client == nil || p.clock == nil || p.serverID == "" || channel < 1 || channel > maxSocketID {
 		return errNotificationEvent
 	}
-	frame := map[string]any{"type": kind, "timestamp": p.clock().UnixMilli(), "data": data}
+	payload, err := encodeChatRoomData(channel, kind, data, p.clock().UnixMilli())
+	if err != nil {
+		return err
+	}
+	return p.publishChatRoomPayload(ctx, channel, payload)
+}
+
+func encodeChatRoomData(channel int64, kind string, data map[string]any, timestamp int64) ([]byte, error) {
+	frame := map[string]any{"type": kind, "timestamp": timestamp, "data": data}
 	if !isTypingEvent(kind) {
 		frame["room"] = chatSocketRoom(channel)
 	}
 	payload, err := json.Marshal(frame)
 	if err != nil || len(payload) > 262144 || !validChatSocketEvent(channel, payload) {
+		return nil, errNotificationEvent
+	}
+	return payload, nil
+}
+
+func (p *UserEventPublisher) publishChatRoomPayload(ctx context.Context, channel int64, payload []byte) error {
+	if p == nil || p.client == nil {
 		return errNotificationEvent
 	}
 	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)

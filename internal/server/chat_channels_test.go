@@ -275,6 +275,7 @@ type chatChannelConnector struct {
 	statusCurrent  driver.Value
 	historyEnrich  bool
 	historyFail    bool
+	historyEmpty   bool
 	historyQueries []listQueryCall
 	sendStatus     string
 	accountMuted   bool
@@ -299,12 +300,9 @@ func (f *chatChannelConnector) Connect(context.Context) (driver.Conn, error) {
 }
 func (c *chatChannelConn) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	var result []driver.Value
-	for _, statement := range []string{chatMessageCountSQL, chatMessagePageSQL} {
-		if strings.HasPrefix(query, statement) {
-			c.fixture.historyQueries = append(c.fixture.historyQueries, listQueryCall{query, args})
-			query = statement
-			break
-		}
+	if strings.HasPrefix(query, chatMessagePageSQL) {
+		c.fixture.historyQueries = append(c.fixture.historyQueries, listQueryCall{query, args})
+		query = chatMessagePageSQL
 	}
 	switch query {
 	case chatThreadLegacySchemaSQL:
@@ -377,14 +375,17 @@ func (c *chatChannelConn) QueryContext(_ context.Context, query string, args []d
 		result = []driver.Value{int64(8)}
 	case chatMessageAccessSQL:
 		result = []driver.Value{int64(1)}
-	case chatMessageCountSQL:
-		result = []driver.Value{int64(2)}
 	case chatMessagePageSQL, chatMessageByIDSQL:
 		result = []driver.Value{int64(8), int64(7), int64(6), int64(42), "text", "hello",
 			int64(0), int64(0), nil, nil, nil, nil, "reader", nil, nil, nil, nil, nil,
 			int64(0), int64(0), int64(0), int64(0), int64(0), "self", nil, "hidden", "hidden"}
 		if query == chatMessagePageSQL {
-			result = append(result, int64(1))
+			if c.fixture.historyEmpty {
+				result = make([]driver.Value, len(result)+1)
+			} else {
+				result = append(result, int64(1))
+			}
+			result = append(result, int64(2))
 		}
 	case readChatChannelSQL:
 		result = []driver.Value{int64(1)}
@@ -617,6 +618,17 @@ func TestChatMessageHistoryLoadsDetailsBeforeAdvancingCursor(t *testing.T) {
 			message.Media[0].MediaID != 77 || len(message.Reactions) != 1 || !message.Reactions[0].Reacted {
 			t.Fatalf("unexpected message: %+v", message)
 		}
+	}
+}
+
+func TestChatMessageHistoryRetainsTotalOnEmptyPage(t *testing.T) {
+	f := &chatChannelConnector{historyEmpty: true}
+	db := sql.OpenDB(f)
+	defer db.Close()
+	items, total, err := (OracleSessions{DB: db}).ListChatMessages(context.Background(), 42, 7,
+		SessionPage{Page: 2, Start: 21, End: 40}, chatMessageSearch{}, StorageURLPolicy{})
+	if err != nil || len(items) != 0 || total != 2 || f.writes != 0 || len(f.historyQueries) != 1 {
+		t.Fatalf("items=%d total=%d writes=%d queries=%d err=%v", len(items), total, f.writes, len(f.historyQueries), err)
 	}
 }
 
