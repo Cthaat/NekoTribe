@@ -18,7 +18,8 @@ export async function searchModule(entry, overrides = {}) {
   const {outputFiles} = await build({stdin:{contents:entry,resolveDir:root},bundle:true,write:false,format:'esm',
     platform:'node',plugins:[{name:'search-fixtures',setup(builder) {
       builder.onResolve({filter:/.*/},args=>Object.hasOwn(mocks,args.path)
-        ? {path:args.path,namespace:'fixture'} : undefined);
+        ? {path:args.path,namespace:'fixture'}
+        : args.path.startsWith('~/') ? builder.resolve('./'+args.path.slice(2),{resolveDir:root,kind:args.kind}) : undefined);
       builder.onLoad({filter:/.*/,namespace:'fixture'},args=>({contents:mocks[args.path]}));
     }}]});
   return import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].text).toString('base64'));
