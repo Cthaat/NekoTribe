@@ -157,6 +157,7 @@ func run() (err error) {
 		return errors.New("listener unavailable")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx = config.Refresh.WithSchemaCatalog(ctx)
 	callHistoryDone := make(chan struct{})
 	go func() { defer close(callHistoryDone); localPresence.RunCallHistory(ctx, repo, config.Refresh) }()
 	sweeperDone := make(chan struct{})

@@ -28,6 +28,7 @@ type RefreshRepository interface {
 }
 
 type RefreshConfig struct {
+	b23Schema                     *b23SchemaChoice
 	searchPreview                 []byte
 	unreadSummary                 bool
 	unreadCacheEnabled            bool

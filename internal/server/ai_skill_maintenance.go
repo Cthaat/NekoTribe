@@ -132,6 +132,13 @@ func RunSkillMaintenance(ctx context.Context, args []string, lookup func(string)
 	if err != nil {
 		return nil, errors.New("SKILL_CONFIG_CONFIGURATION_INVALID")
 	}
+	scope, _ := lookup("NEKO_B23_SCHEMA_COMBINATION")
+	catalogFile, _ := lookup("NEKO_B23_SCHEMA_CATALOG_FILE")
+	config.Refresh.b23Schema, err = loadB23SchemaChoice(scope, catalogFile)
+	if err != nil {
+		return nil, errors.New("SKILL_CONFIG_CONFIGURATION_INVALID")
+	}
+	ctx = config.Refresh.WithSchemaCatalog(ctx)
 	db, err := OpenOracle(config)
 	if err != nil {
 		return nil, errors.New("SKILL_CONFIG_OPERATION_FAILED")

@@ -41,6 +41,10 @@ func LoadConfig(lookup func(string) (string, bool)) (Config, error) {
 		port = get("PORT")
 	}
 	var err error
+	c.Refresh.b23Schema, err = loadB23SchemaChoice(get("NEKO_B23_SCHEMA_COMBINATION"), get("NEKO_B23_SCHEMA_CATALOG_FILE"))
+	if err != nil {
+		return Config{}, err
+	}
 	if c.Port, err = configInt(port, 30006, 1, 65535); err != nil {
 		return Config{}, err
 	}
