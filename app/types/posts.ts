@@ -48,6 +48,12 @@ export interface PostAuthorVM {
 
 export type PostMediaType = 'image' | 'video';
 
+export interface PostMediaVariantsVM {
+  thumb: string;
+  medium: string;
+  original: string;
+}
+
 export interface PostMediaVM {
   id: number;
   type: PostMediaType;
@@ -57,6 +63,8 @@ export interface PostMediaVM {
   description: string | null;
   fileName?: string;
   privateFileName?: string;
+  blurhash?: string | null;
+  variants?: PostMediaVariantsVM | null;
 }
 
 export interface PostCountsVM {

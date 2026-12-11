@@ -1,3 +1,4 @@
+import { searchRequestKey } from '../utils/global-search-context';
 import { defineNitroPlugin } from '#imports';
 import { startCallHistoryWorker } from '~/server/services/v2/call-history-worker';
 import {
@@ -14,11 +15,10 @@ export default defineNitroPlugin(nitroApp => {
   nitroApp.hooks.hook('request', event => {
     Object.defineProperty(event.context, 'getOracleConnection', {
       get() {
-        return async () =>
-          attachOracleQueryCache(
-            event,
-            await getOracleConnection()
-          );
+        return async () => {
+          const connection = await getOracleConnection();
+          return searchRequestKey(event) ? connection : attachOracleQueryCache(event, connection);
+        };
       },
       configurable: true
     });
