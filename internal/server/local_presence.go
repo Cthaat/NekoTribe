@@ -187,7 +187,7 @@ func (h *LocalPresenceEvents) remote(ctx context.Context, sub *localPresenceSubs
 				if !socketEventMatchesChannel(channel, fmt.Sprintf("ws:user:%d", user), body) {
 					continue
 				}
-				if (isDirectRealtimeEvent(frame.Type) || frame.Type == directReadUpdatedEvent || isTypingEvent(frame.Type) || isWebRTCBrokerEvent(frame.Type)) &&
+				if (frame.Type == unreadHint || isDirectRealtimeEvent(frame.Type) || frame.Type == directReadUpdatedEvent || isTypingEvent(frame.Type) || isWebRTCBrokerEvent(frame.Type)) &&
 					frame.Data.ServerID == h.serverID {
 					h.mu.Lock()
 					until := sub.echoes[sha256.Sum256(body)]
