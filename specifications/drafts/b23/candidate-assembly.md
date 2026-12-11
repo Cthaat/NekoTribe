@@ -33,11 +33,39 @@ Nuxt 替换 `specifications/requirements/observability.json`，Go 和 Rust 替�
 ```bash
 node specifications/drafts/b23/assemble-candidate.mjs ledger "$REPO" b21-b22
 node specifications/drafts/b23/assemble-candidate.mjs ledger "$REPO" b13-b21-b22
+node specifications/drafts/b23/assemble-candidate.mjs catalog "$REPO" b21-b22
+node specifications/drafts/b23/assemble-candidate.mjs catalog "$REPO" b13-b21-b22
 ```
 
-原 B2.1+B2.2 的联合目录共 80 条，增三步 B2.3 投影为 83。加入固定 B1.3 R3 目录后是 89 条，含三条 B1.1 搜索和六条 B1.3 特有记录，投影为 92。两种交集均为 64 条，重叠 checksum 原样。现场按实际安装历史选择对应目录，数字只用于离线对照。输出中 B2.3 三条 `sqlSha256` 固定提案 SQL 原字节，与迁移系统按描述对象计算的 applied checksum 各自登记。
+生成器从三个固定 Git blob 读取原目录，对每个重叠 ID 比较 checksum，并按 ASCII ID 排序写出历史映射。历史映射的摘要输入是逐条 `ID<TAB>checksum<LF>` 的 UTF-8 原字节。现场按实际安装历史选择目录。
 
-未来候选需让 Nuxt schema 解析及字典比较支持明确的 BYTE、TIMESTAMP(6)、ASC/DESC 与序列 MAX_VALUE，给 Go/Rust 读取保持同一物理要求。保持旧条目的描述、校验和和未知记录拒绝行为，完成后单列联合账本候选步骤摘要。真实管理员 apply、Oracle 字典对照、二次零新增和请求无 DDL 都留独立服务器。
+| 现场历史 | 原条目 | 候选总数 | 历史映射 SHA-256 | 候选 JSON 原字节 SHA-256 |
+| --- | ---: | ---: | --- | --- |
+| [B2.1 + B2.2](knowledge-docs-schema-catalog.b21-b22.json) | 80 | 83 | `a42ea01611d3ff00c3bc666242b2785999c1b273ff574a4211d5d5541c6705d3` | `64d499fb4872b7c75878530a765fce9f01f7bd44e546f9c8a4feea150e74d911` |
+| [B1.3 + B2.1 + B2.2](knowledge-docs-schema-catalog.b13-b21-b22.json) | 89 | 92 | `68e47acece7ce7e051169d4878b7c4076b7825d04d8f0d9568d3c7fcf4420690` | `2f588dfcb99cd43456e9fbb23f8b309709a79721fa6ecac7606b95fe3df9870d` |
+
+两套目录原有共同条目均为 64 条。第二套另含三条 B1.1 搜索和六条 B1.3 特有记录。完整逐 ID 对照在生成目录的 `migrationChecksums` 及 `ledger` 命令的 `historical`。
+
+| 新迁移 ID | SQL 原字节 SHA-256 | 迁移器计划及落账 checksum |
+| --- | --- | --- |
+| `b23-group-knowledge-doc-table-v1` | `b81592dfca50758eef1de5f88d6b80fdf75b2562a80a1a3d2ef233e1a84fff37` | `1f6414cab9d64c136073c22c2c7aa8123aaca70932aea8c7e7d705fa73dfcff8` |
+| `b23-group-knowledge-doc-sequence-v1` | `a910fd4c9d566867c2305918b464ebd255cbd293fbe2eddc23fcd756f744edeb` | `7ef954ae4bd615c0590f2f3a6e6ee1fa9bd5ea20a25bae34b25580c06ee54c8c` |
+| `b23-group-knowledge-doc-list-v1` | `2dba29066525c5cb9cea9173c09a95e342c5ef093d327eb509a99e2af85d5c20` | `b689a9dace68da1919736e3231e7de1ad81c772bf0a35c99342da067408e451a` |
+
+[候选迁移定义及检查器](knowledge-docs-migrator.mjs) 使用原定义解析器的列和约束形状，显式补全 B23 的新字段。迁移器按 `SHA256(JSON.stringify(step))` 计算完整描述的落账值。候选 CLI 复用现有连接、命令参数和只读执行守卫。下列连接操作只用于独立服务器上的隔离库。先选适合该库的 `SCOPE`，提供受保护的现有 Oracle 配置，并部署能严格接受联合目录的所有旧功能读者。
+
+```bash
+node scripts/b23-migrate-db.mjs "$SCOPE" --plan
+node scripts/b23-migrate-db.mjs "$SCOPE" --apply
+node scripts/b23-migrate-db.mjs "$SCOPE" --check
+node scripts/b23-migrate-db.mjs "$SCOPE" --apply
+```
+
+候选入口以现有有效 `N_SCHEMA_MIGRATIONS` 和当前 schema 的 `N_GROUPS` 为前置，只安装三步新对象。在原迁移互斥锁内检查所有已记历史 ID 和 checksum，保留此前正常完成的连续前缀。既有对象无记录、已记账缺对象、未知记录或字典偏差均需 DBA 查明后再继续。Oracle DDL 会自动提交，需保留每步 DDL 与落账完成的顺序。序列首次创建固定从 1 开始，因此缺序列但已有文档数据时停止；不会读 `LAST_NUMBER` 来认领无记录的序列。全新候选的首个 `--apply` 应报告三个 `applied` ID，`--check` 应报告三个已记账的 `ready`，第二次 `--apply` 应报告 `applied: []`。迁移前后需留存旧 ID/checksum 一致、未知记录拒绝，以及带记录的偏差库没有新增写入的独立见证。
+
+- Nuxt 在候选请求中以固定 scope 装入 `loadKnowledgeDocsMigrator(scope)`，在所属连接上调用 `assertSchemaReady({ execute })`，由连接适配器返回 Oracle 大写键的对象行。兼容构建中的原 route readiness 也要读取已选联合目录，三份原账本历史继续逐 ID 严格核验。
+- Go 和 Rust 从相同候选目录读取 `ledger`、`migrationChecksums`、`feature.steps`。旧条目保留原比较规则。新列 `charUsed: "B"` 核 `CHAR_USED=B` 及 `DATA_LENGTH=256`，显式时间类型核 `TIMESTAMP(6)`。序列核 `MAX_VALUE=999999999999999`、`INCREMENT_BY=1` 和 `CYCLE_FLAG=N`。索引按顺序核 `directions`，降序隐藏列通过该列位的表达式核原列。三个新对象均验 schema owner、符号别名、物理结构及落账，外键验当前 owner 的父列与 `DELETE CASCADE`。
+- 整棒保留同名本地对象及 PUBLIC 同义词、BYTE/CHAR 互换、时间精度、索引方向和序列上限的负对照。管理员迁移与请求只读分开留证，后者无 DDL、业务 DML 或 `NEXTVAL`。Oracle 字典字段参考 [列](https://docs.oracle.com/en/database/oracle/oracle-database/19/refrn/ALL_TAB_COLUMNS.html)、[索引](https://docs.oracle.com/en/database/oracle/oracle-database/19/refrn/USER_INDEXES.html)、[索引表达式](https://docs.oracle.com/en/database/oracle/oracle-database/19/refrn/ALL_IND_EXPRESSIONS.html)、[序列](https://docs.oracle.com/en/database/oracle/oracle-database/19/refrn/ALL_SEQUENCES.html)。
 
 ## CI 与待核
 
