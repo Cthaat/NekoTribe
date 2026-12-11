@@ -41,6 +41,7 @@ type RefreshConfig struct {
 	Storage                       StorageURLPolicy
 	bookmarkCatalog               *schemaCatalog
 	bookmarkCollections           bool
+	postRevisions                 postRevisionsConfig
 	LocalStorage                  LocalStorageConfig
 	NotificationEvents            NotificationEventSource
 	ChatChannelEvents             chatChannelSource

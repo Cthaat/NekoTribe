@@ -85,6 +85,7 @@ func LoadConfig(lookup func(string) (string, bool)) (Config, error) {
 	c.Refresh.Storage = storageURLConfig(lookup)
 	c.Refresh.bookmarkCatalog = loadBookmarkCatalog(get("NEKOTRIBE_BOOKMARK_CATALOG"))
 	c.Refresh.bookmarkCollections = get("NEKOTRIBE_BOOKMARK_COLLECTIONS") == "1"
+	c.Refresh.postRevisions = loadPostRevisions(lookup)
 	c.Refresh.LocalStorage = localStorageConfig(lookup)
 	c.Refresh.ModerationAllowAll = get("MODERATION_ALLOW_ALL")
 	c.Refresh.ModerationAdminAccounts = get("MODERATION_ADMIN_ACCOUNTS")
