@@ -11,7 +11,7 @@ import {
 } from 'h3';
 import { useRuntimeConfig } from '#imports';
 import { touchActiveSession } from '../utils/auth-session';
-import { isChatThreadPath } from '../utils/chat-thread-route';
+import { chatSearchDraftEnabled, isChatSearchPath, isChatThreadPath } from '../utils/chat-discovery-routes';
 import { verifyV2SessionToken } from '../utils/auth-session-token';
 import { authorizeMediaSession } from '../utils/media-session';
 
@@ -133,7 +133,7 @@ function authError(
   });
 }
 
-function threadAuthUnavailable(): never {
+function discoveryAuthUnavailable(): never {
   throw createError({
     statusCode: 503,
     statusMessage: 'Service temporarily unavailable',
@@ -219,8 +219,10 @@ export default defineEventHandler(async event => {
   }
   if (!payload) throw authError(policy, 'Token无效或已过期');
 
-  const strictThreadAuth = process.env.NEKO_NUXT_CHAT_THREADS_DRAFT === '1' &&
-    (event.method === 'GET' || event.method === 'HEAD') && isChatThreadPath(pathname);
+  const strictDiscoveryAuth = (event.method === 'GET' || event.method === 'HEAD') && (
+    (process.env.NEKO_NUXT_CHAT_THREADS_DRAFT === '1' && isChatThreadPath(pathname)) ||
+    (chatSearchDraftEnabled() && isChatSearchPath(pathname))
+  );
   const context = event.context as unknown as AuthEventContext;
   let validatingSession = false;
   let verifiedPayload: CommonAuthPayload | null = null;
@@ -252,7 +254,7 @@ export default defineEventHandler(async event => {
     inactive = error instanceof InactiveAccessSession;
     if (summary && !inactive) v2ServiceUnavailable();
     if (searchRequest && !inactive) throw searchUnavailable();
-    if (strictThreadAuth && validatingSession && !inactive) threadAuthUnavailable();
+    if (strictDiscoveryAuth && validatingSession && !inactive) discoveryAuthUnavailable();
     throw authError(policy, 'Token无效或已过期');
   } finally {
     if (connection) {
@@ -260,7 +262,7 @@ export default defineEventHandler(async event => {
       catch {
         if (summary && !inactive) v2ServiceUnavailable();
         if (searchRequest) throw searchUnavailable();
-        if (strictThreadAuth && verifiedPayload) threadAuthUnavailable();
+        if (strictDiscoveryAuth && verifiedPayload) discoveryAuthUnavailable();
         throw authError(policy, 'Token无效或已过期');
       }
     }
