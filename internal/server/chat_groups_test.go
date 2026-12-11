@@ -50,7 +50,16 @@ func (*chatGroupConnector) Driver() driver.Driver { return testDriver{} }
 func (c *chatGroupConnector) Connect(context.Context) (driver.Conn, error) {
 	return &chatGroupConn{&testConn{&c.state}}, nil
 }
+func (c *chatGroupConn) BeginTx(_ context.Context, options driver.TxOptions) (driver.Tx, error) {
+	if !options.ReadOnly {
+		return nil, errors.New("expected a read-only snapshot")
+	}
+	return c.Begin()
+}
 func (*chatGroupConn) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	if query == chatThreadLegacySchemaSQL {
+		return &alertRows{values: []driver.Value{int64(0)}}, nil
+	}
 	if len(args) == 0 || args[0].Value != int64(42) {
 		return nil, errors.New("wrong viewer")
 	}

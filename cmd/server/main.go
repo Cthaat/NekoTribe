@@ -49,6 +49,19 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "post-revisions" {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		id, err := server.RunApprovedPostErasure(ctx, os.Args[2:], os.LookupEnv)
+		cancel()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"post_id": id, "erased": true}); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	if run() != nil {
 		fmt.Fprintln(os.Stderr, "backend startup or shutdown failed")
 		os.Exit(1)
@@ -112,7 +125,7 @@ func run() (err error) {
 	}
 	defer localPresence.Close()
 	config.Refresh.NotificationEvents = localPresence
-	config.Refresh.ChatChannelEvents = redisEvents
+	config.Refresh.ChatChannelEvents = localPresence
 	config.Refresh.DirectEvents = localPresence
 	config.Refresh.NotificationPublisher = redisPublisher
 	config.Refresh.PresencePublisher = localPresence
@@ -130,7 +143,11 @@ func run() (err error) {
 		}
 	}()
 	preflight, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	e = (server.OracleSessions{DB: db}).Preflight(preflight)
+	repo := server.OracleSessions{DB: db}
+	e = repo.Preflight(preflight)
+	if e == nil {
+		e = localPresence.ConfigureCallHistory(preflight, repo, config.Refresh)
+	}
 	cancel()
 	if e != nil {
 		return e
@@ -140,9 +157,19 @@ func run() (err error) {
 		return errors.New("listener unavailable")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	repo := server.OracleSessions{DB: db}
+	callHistoryDone := make(chan struct{})
+	go func() { defer close(callHistoryDone); localPresence.RunCallHistory(ctx, repo, config.Refresh) }()
 	sweeperDone := make(chan struct{})
 	draftSweeperDone := make(chan struct{})
+	revisionsSweeperDone := make(chan struct{})
+	multipartSweepDone := make(chan struct{})
+	mediaDeleteSweepDone := make(chan struct{})
+	go func() {
+		defer close(revisionsSweeperDone)
+		repo.RunPostRevisionSweep(ctx, config.Refresh)
+	}()
+	go func() { defer close(mediaDeleteSweepDone); repo.RunMediaDeleteSweep(ctx, config.Refresh) }()
+	go func() { defer close(multipartSweepDone); repo.RunMultipartSweep(ctx, config.Refresh) }()
 	go func() {
 		defer close(sweeperDone)
 		repo.RunBanExpiry(ctx)
@@ -155,6 +182,10 @@ func run() (err error) {
 		stop()
 		<-sweeperDone
 		<-draftSweeperDone
+		<-callHistoryDone
+		<-revisionsSweeperDone
+		<-multipartSweepDone
+		<-mediaDeleteSweepDone
 	}()
 	handler := server.NewHandlerWithConfig(codec, repo, config.Cors, config.Refresh)
 	handler = server.WithReadiness(handler, config.Cors, db.PingContext, redisEvents.Ping)

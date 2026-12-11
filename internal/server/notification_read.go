@@ -106,6 +106,7 @@ func (s OracleSessions) SetNotificationRead(ctx context.Context, user, id int64,
 	if changed == 0 {
 		return NotificationReadResult{}, false, nil
 	}
+	unreadCommitted(ctx, user)
 	var result NotificationReadResult
 	var readAt sql.NullTime
 	err = s.DB.QueryRowContext(ctx, `SELECT notification_id,is_read,read_at FROM n_notifications WHERE notification_id=:notification_id AND user_id=:user_id`, sql.Named("notification_id", id), sql.Named("user_id", user)).Scan(&result.NotificationID, &result.IsRead, &readAt)

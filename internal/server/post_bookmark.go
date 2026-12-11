@@ -64,6 +64,10 @@ func setPostBookmark(w http.ResponseWriter, r *http.Request, codec *auth.TokenMa
 	}
 	saved := r.Method == http.MethodPost
 	visible, err := store.SetPostBookmark(r.Context(), viewer, id, saved)
+	if errors.Is(err, errBookmarkSchema) {
+		bookmarkJSONWriter{w, r.URL.EscapedPath()}.writeError(503, 50301, "收藏夹暂不可用")
+		return
+	}
 	if err != nil {
 		respond(w, 500, 50001, "服务器内部错误", nil)
 		return
@@ -83,8 +87,14 @@ const insertBookmarkSQL = `INSERT INTO n_post_bookmarks (post_id,user_id) SELECT
 const deleteBookmarkSQL = `DELETE FROM n_post_bookmarks WHERE post_id=:post_id AND user_id=:user_id AND fn_can_view_post(:user_id,:post_id)=1`
 
 func (s OracleSessions) bookmarkVisible(ctx context.Context, viewer, id int64) (bool, error) {
+	return bookmarkVisible(ctx, s.DB, viewer, id)
+}
+
+func bookmarkVisible(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, viewer, id int64) (bool, error) {
 	var found int64
-	err := s.DB.QueryRowContext(ctx, bookmarkVisibilitySQL, sql.Named("post_id", id), sql.Named("user_id", viewer)).Scan(&found)
+	err := q.QueryRowContext(ctx, bookmarkVisibilitySQL, sql.Named("post_id", id), sql.Named("user_id", viewer)).Scan(&found)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -94,21 +104,54 @@ func (s OracleSessions) bookmarkVisible(ctx context.Context, viewer, id int64) (
 	return true, nil
 }
 
+func lockBookmarkOwner(ctx context.Context, tx *sql.Tx, viewer int64) error {
+	var locked int64
+	if err := tx.QueryRowContext(ctx, lockLoginUserSQL, sql.Named("user_id", viewer)).Scan(&locked); err != nil {
+		return errSessionStore
+	}
+	return nil
+}
+
 func (s OracleSessions) SetPostBookmark(ctx context.Context, viewer, id int64, saved bool) (bool, error) {
-	visible, err := s.bookmarkVisible(ctx, viewer, id)
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return false, errSessionStore
+	}
+	defer tx.Rollback()
+	if err := lockBookmarkOwner(ctx, tx, viewer); err != nil {
+		return false, err
+	}
+	visible, err := bookmarkVisible(ctx, tx, viewer, id)
 	if err != nil || !visible {
 		return visible, err
 	}
-	query := deleteBookmarkSQL
-	if saved {
-		query = insertBookmarkSQL
+	post, user := sql.Named("post_id", id), sql.Named("user_id", viewer)
+	query := insertBookmarkSQL
+	if !saved {
+		query = deleteBookmarkSQL
+		absent, err := bookmarkSchemaAbsent(ctx, tx)
+		if err != nil {
+			return false, err
+		}
+		if !absent {
+			if err := bookmarkSchemaReady(ctx, tx); err != nil {
+				return false, err
+			}
+			const removeItems = `DELETE FROM n_bookmark_collection_items WHERE post_id=:post_id AND owner_id=:user_id`
+			if _, err := tx.ExecContext(ctx, removeItems, post, user); err != nil {
+				return false, errBookmarkSchema
+			}
+		}
 	}
-	changed, err := s.execute(ctx, query, sql.Named("post_id", id), sql.Named("user_id", viewer))
-	if err != nil {
+	if _, err := postTxExecute(ctx, tx, query, post, user); err != nil {
 		return false, err
 	}
-	if changed == 0 {
-		return s.bookmarkVisible(ctx, viewer, id)
+	visible, err = bookmarkVisible(ctx, tx, viewer, id)
+	if err != nil || !visible {
+		return visible, err
+	}
+	if tx.Commit() != nil {
+		return false, errSessionStore
 	}
 	return true, nil
 }

@@ -33,11 +33,30 @@ func (s OracleSessions) ReadPrivateMedia(ctx context.Context, viewer, media int6
 		return "", "", err
 	}
 	defer conn.Close()
+	threaded, err := chatThreadColumn(ctx, conn)
+	if err != nil {
+		return "", "", err
+	}
 	var key, scope sql.NullString
 	args := []any{sql.Named("viewer_id", viewer), sql.Named("media_id", media)}
-	err = conn.QueryRowContext(ctx, directExtrasContract.SQL["private_media_read"], args...).Scan(&key, &scope)
+	view := threadViewer(ctx, viewer)
+	query := func(base string) string {
+		if !threaded {
+			return base
+		}
+		const channelPredicate = "cm.media_id = a.media_id AND m.is_deleted = 0"
+		return strings.Replace(base, channelPredicate, channelPredicate+view.guard("m"), 1)
+	}
+	read := func(base string) error {
+		statement := query(base)
+		if threaded && statement == base {
+			return errChatThreadUnavailable
+		}
+		return conn.QueryRowContext(ctx, statement, view.binds(statement, args...)...).Scan(&key, &scope)
+	}
+	err = read(directExtrasContract.SQL["private_media_read"])
 	if directExtrasAbsent(ctx, conn, "attachment_table_present", err) {
-		err = conn.QueryRowContext(ctx, privateMediaReadQuery, args...).Scan(&key, &scope)
+		err = read(privateMediaReadQuery)
 	}
 	return key.String, scope.String, err
 }
@@ -63,7 +82,7 @@ func normalizePrivateMediaStorageKey(raw, scope string) (string, error) {
 }
 
 func privateMediaSchemaMissing(err error) bool {
-	return oracleErrorCode(err, "ORA-00904") || oracleErrorCode(err, "ORA-00942")
+	return errors.Is(err, errChatThreadUnavailable) || oracleErrorCode(err, "ORA-00904") || oracleErrorCode(err, "ORA-00942")
 }
 
 func oracleErrorCode(err error, code string) bool {
@@ -120,6 +139,15 @@ func readPrivateMediaContent(w http.ResponseWriter, r *http.Request, codec *auth
 	}
 	if config.Unsupported {
 		respondPrivateMediaError(w, http.StatusServiceUnavailable)
+		return
+	}
+	if reservedMediaKey(key) {
+		publication, valid := parsePublishedKey(rawKey)
+		if !valid || rawKey != key || publication.mediaID != media || publication.scope != scope {
+			respondPrivateMediaError(w, http.StatusNotFound)
+			return
+		}
+		serveVerifiedMedia(w, r, repository, config, key, true)
 		return
 	}
 	serveStorageObject(w, r, config, key, true)

@@ -55,6 +55,9 @@ func TestPrivateMediaReadLocal(t *testing.T) {
 		{name: "multiple ranges", method: "GET", key: "private/chat/a.html", scope: "chat", byteRange: "bytes=0-1,3-4", status: 416, contentRange: "bytes */6", lookup: true},
 		{name: "no access or missing row", method: "GET", err: sql.ErrNoRows, status: 404, lookup: true},
 		{name: "scope mismatch", method: "GET", key: "private/chat/a.html", scope: "post", status: 404, lookup: true},
+		{name: "reserved GET for another row", method: "GET", key: "private/chat/b13/v1/42/21/01234567-1234-4234-8234-123456789abc/original", scope: "chat", status: 404, lookup: true},
+		{name: "reserved HEAD for another row", method: "HEAD", key: "private/chat/b13/v1/42/21/01234567-1234-4234-8234-123456789abc/original", scope: "chat", status: 404, lookup: true},
+		{name: "reserved Range for noncanonical row key", method: "GET", byteRange: "bytes=0-1", key: `private\chat\b13\v1\42\20\01234567-1234-4234-8234-123456789abc\original`, scope: "chat", status: 404, lookup: true},
 		{name: "case mismatch", method: "GET", key: "private/Chat/a.html", scope: "chat", status: 404, lookup: true},
 		{name: "public key", method: "GET", key: "posts/a.html", scope: "chat", status: 404, lookup: true},
 		{name: "unsafe key", method: "GET", key: "private/chat/../post/a.html", scope: "chat", status: 404, lookup: true},
@@ -252,6 +255,8 @@ func (*privateMediaQueryFixture) Driver() driver.Driver                         
 func (s *privateMediaQueryFixture) QueryContext(_ context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
 	s.calls = append(s.calls, listQueryCall{q, args})
 	switch q {
+	case chatThreadLegacySchemaSQL:
+		return &alertRows{values: []driver.Value{int64(0)}}, nil
 	case directExtrasContract.SQL["private_media_read"]:
 		switch s.mode {
 		case "unauthorized":
@@ -291,10 +296,10 @@ func TestPrivateMediaReadRepository(t *testing.T) {
 	if err != nil || key != "private/chat/42/file.txt" || scope != "chat" {
 		t.Fatal(key, scope, err)
 	}
-	if len(dbFixture.calls) != 1 || dbFixture.calls[0].sql != directExtrasContract.SQL["private_media_read"] {
+	if len(dbFixture.calls) != 2 || dbFixture.calls[1].sql != directExtrasContract.SQL["private_media_read"] {
 		t.Fatal("expected the shared authorization query")
 	}
-	args := dbFixture.calls[0].args
+	args := dbFixture.calls[1].args
 	if len(args) != 2 || args[0].Name != "viewer_id" || args[0].Value != int64(42) ||
 		args[1].Name != "media_id" || args[1].Value != int64(20) {
 		t.Fatal(args)
@@ -307,7 +312,7 @@ func TestPrivateMediaLegacyReadRequiresProvenMissingTable(t *testing.T) {
 		calls   int
 		success bool
 	}{
-		{"legacy", 4, true}, {"unauthorized", 1, false}, {"missing-column", 1, false}, {"present-but-unreadable", 3, false}, {"different-schema", 2, false},
+		{"legacy", 5, true}, {"unauthorized", 2, false}, {"missing-column", 2, false}, {"present-but-unreadable", 4, false}, {"different-schema", 3, false},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			fixture := &privateMediaQueryFixture{testConn: &testConn{state: &driverState{}}, mode: tc.mode}
@@ -317,7 +322,7 @@ func TestPrivateMediaLegacyReadRequiresProvenMissingTable(t *testing.T) {
 			if len(fixture.calls) != tc.calls || (err == nil) != tc.success || (tc.success && (key != "private/chat/42/file.txt" || scope != "chat")) || (!tc.success && key != "") {
 				t.Fatal(len(fixture.calls), key, scope, err)
 			}
-			if tc.success && fixture.calls[3].sql != privateMediaReadQuery {
+			if tc.success && fixture.calls[4].sql != privateMediaReadQuery {
 				t.Fatal("confirmed legacy tenant did not use legacy ACL")
 			}
 		})
