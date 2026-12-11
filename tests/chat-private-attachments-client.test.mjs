@@ -23,6 +23,9 @@ async function compileComponent(path) {
         path: fileURLToPath(new URL('../app/composables/useMessageArrivals.ts', import.meta.url))
       }));
       builder.onResolve({ filter: /^file:/ }, args => ({ path: args.path, external: true }));
+      builder.onResolve({ filter: /^@\/composables\/useMediaGallery$/ }, () => ({
+        path: fileURLToPath(new URL('../app/composables/useMediaGallery.ts', import.meta.url))
+      }));
       builder.onResolve({ filter: /^@\/utils\/private-media$/ }, () => ({
         path: fileURLToPath(new URL('../app/utils/private-media.ts', import.meta.url))
       }));

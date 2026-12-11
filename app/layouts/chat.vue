@@ -9,7 +9,7 @@ const { t } = useAppLocale();
 
 <template>
   <div class="flex h-dvh min-h-dvh w-full flex-col overflow-hidden bg-[var(--shell-frame)] text-foreground">
-    <header class="flex h-[54px] shrink-0 items-center justify-between bg-background/70 px-4 backdrop-blur-xl md:hidden">
+    <header class="glass-bar-scrim flex h-[54px] shrink-0 items-center justify-between bg-background/70 px-4 backdrop-blur-xl md:hidden">
       <h1 class="text-base font-semibold tracking-tight">{{ t('nav.main.chat') }}</h1>
       <div class="flex items-center gap-1.5">
         <LanguageTriggerIcon />
@@ -19,7 +19,7 @@ const { t } = useAppLocale();
     <div class="flex min-h-0 w-full flex-1">
       <AppSidebar class="hidden h-dvh shrink-0 md:flex" />
 
-      <main class="min-h-0 min-w-0 flex-1 overflow-hidden bg-background pb-20 md:my-2 md:mr-2 md:h-[calc(100dvh-16px)] md:rounded-[28px] md:p-3">
+      <main data-page-content class="min-h-0 min-w-0 flex-1 overflow-hidden bg-background pb-20 md:my-2 md:mr-2 md:h-[calc(100dvh-16px)] md:rounded-[28px] md:p-3">
         <slot />
       </main>
     </div>

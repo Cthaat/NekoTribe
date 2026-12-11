@@ -1598,7 +1598,7 @@
       },
       {
         "path": "server/plugins/05-security-headers.ts",
-        "sha256": "89bd0cd37ce33ffa88841ce53eb98b4487f79d989347b8bd58dacf8ba7bba2ab"
+        "sha256": "7a444c5dac3b21caa31fb4ce5d086d8a76ed9fdfc2f1e4d792e53449e764b9fb"
       },
       {
         "path": "server/routes/_ws.ts",

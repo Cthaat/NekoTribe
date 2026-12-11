@@ -3,6 +3,7 @@ import { computed, ref, useId, watch } from 'vue';
 import { useEventListener } from '@vueuse/core';
 import { ArrowUpRight, Search } from 'lucide-vue-next';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { useSelectionRail } from '@/composables/useSelectionRail';
 import LiquidGlassLayer from '@/components/glass/LiquidGlassLayer.vue';
 import { CARD_SHADOW, SURFACE_OPTICS } from '@/lib/liquid-glass/constants';
 import { useCommandChatSearch } from '@/composables/useCommandChatSearch';
@@ -24,6 +25,7 @@ const colorMode = useColorMode();
 const preferences = usePreferenceStore();
 const auth = authQueueFor(useNuxtApp());
 const chatSearch = useCommandChatSearch();
+const { list, style: railStyle } = useSelectionRail('[aria-selected="true"]');
 const field = ref<HTMLInputElement>();
 const query = ref('');
 const selected = ref(0);
@@ -138,7 +140,7 @@ const paletteGlass = SURFACE_OPTICS.popover;
   <Dialog v-model:open="open">
     <DialogContent
       data-glass-host=""
-      class="gap-2 !overflow-visible sm:max-w-xl"
+      class="glass-command gap-2 !overflow-visible sm:max-w-xl"
       @open-auto-focus.prevent="field?.focus()"
       @close-auto-focus="restoreFocus"
     >
@@ -177,7 +179,7 @@ const paletteGlass = SURFACE_OPTICS.popover;
           @keydown="navigateOptions"
         >
       </div>
-      <ul :id="listId" role="listbox" :aria-label="t('commandPalette.title')" class="relative z-10 max-h-[50dvh] space-y-1 overflow-y-auto">
+      <ul ref="list" :style="railStyle" :id="listId" role="listbox" :aria-label="t('commandPalette.title')" class="selection-rail relative z-10 isolate max-h-[50dvh] space-y-1 overflow-y-auto">
         <li
           v-for="(item, index) in commands"
           :id="optionId(item)"
@@ -185,7 +187,7 @@ const paletteGlass = SURFACE_OPTICS.popover;
           role="option"
           :aria-selected="selected === index"
           class="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm"
-          :class="selected === index ? 'bg-accent text-accent-foreground' : undefined"
+          :class="selected === index ? 'text-accent-foreground' : undefined"
           @mousedown.prevent
           @click="execute(item)"
           @pointermove="selected = index"

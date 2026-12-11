@@ -31,17 +31,41 @@ function syncEngineAttribute(): void {
 }
 
 let rtMedia: MediaQueryList | null = null;
+let stopTrackingScroll: (() => void) | undefined;
 
 onMounted(() => {
   syncEngineAttribute();
-  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+  if (typeof window === 'undefined') return;
+  if (typeof window.matchMedia === 'function') {
     rtMedia = window.matchMedia('(prefers-reduced-transparency: reduce)');
     rtMedia.addEventListener('change', syncEngineAttribute);
   }
+  const root = document.documentElement;
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce)');
+  let idleTimer: number | undefined;
+  function onScroll() {
+    if (root.dataset.glassIntensity === 'subtle' || reduced?.matches) return;
+    if (idleTimer === undefined) root.dataset.glassScrolling = '';
+    window.clearTimeout(idleTimer);
+    idleTimer = window.setTimeout(() => {
+      delete root.dataset.glassScrolling;
+      idleTimer = undefined;
+    }, 150);
+  }
+
+  // Capture includes independently scrolling panes such as the mailbox.
+  document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+  stopTrackingScroll = () => {
+    document.removeEventListener('scroll', onScroll, true);
+    window.clearTimeout(idleTimer);
+    delete root.dataset.glassScrolling;
+    delete root.dataset.glassEngine;
+  };
 });
 
 onBeforeUnmount(() => {
   rtMedia?.removeEventListener('change', syncEngineAttribute);
+  stopTrackingScroll?.();
 });
 </script>
 
