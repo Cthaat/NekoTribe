@@ -52,6 +52,7 @@ pub(crate) async fn edit(
             PostUpdate::Invalid => return Err(ApiError::server_error("服务器内部错误")),
             PostUpdate::PublishForbidden => return Err(ApiError::forbidden(crate::moderation::publish_policy::message())),
             PostUpdate::MarkdownUnavailable => return Err(crate::posts::markdown::unavailable()),
+            PostUpdate::RevisionsUnavailable => return Err(super::post_revisions::unavailable()),
             PostUpdate::MarkdownNotAllowed => return Err(crate::posts::markdown::not_allowed()),
         }
         let post = state
