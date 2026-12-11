@@ -26,7 +26,7 @@ const chatSearchChannelCTE = `channel_audience AS (
 
 // Same participant and two-way block policy as the existing direct_typing_peer
 // query, applied to the authorized set within this Oracle snapshot.
-const chatSearchDirectCTE = `direct_audience AS (
+const chatReadDirectAudienceCTE = `direct_audience AS (
  SELECT c.conversation_id,c.user_low_id,c.user_high_id
  FROM n_direct_conversations c
  JOIN n_users lo ON lo.user_id=c.user_low_id AND lo.is_active=1 AND lo.status='active'
@@ -37,7 +37,9 @@ const chatSearchDirectCTE = `direct_audience AS (
      WHERE (b.user_id=c.user_low_id AND b.target_user_id=c.user_high_id)
         OR (b.user_id=c.user_high_id AND b.target_user_id=c.user_low_id)
    )
-), direct_hits AS (
+)`
+
+const chatSearchDirectCTE = chatReadDirectAudienceCTE + `, direct_hits AS (
  SELECT 'direct' AS kind,1 AS source_rank,dm.message_id,dm.conversation_id AS resource_id,
         dm.sender_id,dm.content,SYS_EXTRACT_UTC(FROM_TZ(dm.created_at,:direct_offset)) AS created_utc
  FROM n_direct_messages dm JOIN direct_audience a ON a.conversation_id=dm.conversation_id
@@ -48,8 +50,8 @@ const chatSearchFilterSQL = `
 SELECT hit.kind,hit.message_id,hit.resource_id,hit.sender_id,hit.content,
  TO_CHAR(hit.created_utc,'` + chatThreadOracleTimestamp + `')
 FROM hits hit WHERE (:search_sender=0 OR hit.sender_id=:search_sender)
- AND (:search_start IS NULL OR hit.created_utc >= SYS_EXTRACT_UTC(TO_TIMESTAMP_TZ(:search_start,'YYYY-MM-DD"T"HH24:MI:SS.FF3TZH:TZM')))
- AND (:search_end IS NULL OR hit.created_utc < SYS_EXTRACT_UTC(TO_TIMESTAMP_TZ(:search_end,'YYYY-MM-DD"T"HH24:MI:SS.FF3TZH:TZM')))
+ AND (:search_start IS NULL OR hit.created_utc >= TO_TIMESTAMP(:search_start,'` + chatThreadOracleTimestamp + `'))
+ AND (:search_end IS NULL OR hit.created_utc < TO_TIMESTAMP(:search_end,'` + chatThreadOracleTimestamp + `'))
  AND (:before_rank=0 OR hit.created_utc < TO_TIMESTAMP(:before_at,'` + chatThreadOracleTimestamp + `')
   OR (hit.created_utc=TO_TIMESTAMP(:before_at,'` + chatThreadOracleTimestamp + `') AND (
     hit.source_rank < :before_rank OR (hit.source_rank=:before_rank AND hit.message_id < :before_id)

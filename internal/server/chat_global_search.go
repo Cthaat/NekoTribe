@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
@@ -58,6 +59,21 @@ type chatGlobalSearchQuery struct {
 	before chatGlobalSearchCursor
 }
 
+// Preserve the R2 microseconds without altering the legacy conversation filters.
+func normalizeChatGlobalSearchBound(value string) string {
+	if !chatSearchTimePattern.MatchString(value) || strings.HasPrefix(value, "0000") {
+		return ""
+	}
+	if dot := strings.IndexByte(value, '.'); dot >= 0 && strings.IndexAny(value[dot+1:], "Z+-") > 6 {
+		return ""
+	}
+	ts, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil || ts.UTC().Year() < 1 || ts.UTC().Year() > 9999 {
+		return ""
+	}
+	return ts.UTC().Format(chatThreadCursorLayout)
+}
+
 func parseChatGlobalSearch(raw string) (chatGlobalSearchQuery, bool) {
 	query := chatGlobalSearchQuery{scope: "all", limit: 20}
 	values, err := url.ParseQuery(raw)
@@ -96,7 +112,7 @@ func parseChatGlobalSearch(raw string) (chatGlobalSearchQuery, bool) {
 				cursorParts++
 			}
 		case "start_at", "end_at":
-			at := normalizeChatSearchTime(value)
+			at := normalizeChatGlobalSearchBound(value)
 			if at == "" {
 				return query, false
 			}

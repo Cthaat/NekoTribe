@@ -2,16 +2,11 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
-	"database/sql"
-	"encoding/hex"
-	"encoding/json"
-	"os"
 	"regexp"
 	"strconv"
 )
 
-const chatThreadCatalogSHA = "d4dee579d6bb96d7f23aebffc52151dd48183c0d5a57f9d683a59938498dbe94"
+const chatThreadCatalogSHA = "d9903011e1fe379bd0745c8f6b5feececdff2b90aa2895dad6df62839fe9a368"
 
 type chatThreadConfig struct {
 	enabled                         bool
@@ -31,15 +26,7 @@ func loadChatThreadConfig(lookup func(string) (string, bool), usedBySearch bool)
 	joinBasis, _ := lookup("NEKOTRIBE_CHAT_THREAD_JOIN_BASIS")
 	cfg := chatThreadConfig{enabled: flag == "1", messageOffset: messageOffset, membershipOffset: membershipOffset,
 		effectiveJoinVerified: joinBasis == "verified-effective-joined-at"}
-	if path == "" {
-		return cfg
-	}
-	raw, err := os.ReadFile(path)
-	sum := sha256.Sum256(raw)
-	var catalog schemaCatalog
-	if err == nil && hex.EncodeToString(sum[:]) == chatThreadCatalogSHA && json.Unmarshal(raw, &catalog) == nil {
-		cfg.catalog = &catalog
-	}
+	cfg.catalog = loadB22Catalog(path, chatThreadCatalogSHA)
 	return cfg
 }
 
@@ -58,29 +45,10 @@ func validChatThreadOffset(value string) bool {
 	return offset >= -12*60 && offset <= 14*60
 }
 
-const chatThreadLedgerSQL = `SELECT step_id,checksum FROM n_schema_migrations
-WHERE step_id IN ('b22-chat-thread-root','b22-chat-thread-roster')`
-
 func readyChatThread(ctx context.Context, q schemaQueryer, cfg chatThreadConfig) error {
-	if cfg.catalog == nil || !cfg.effectiveJoinVerified ||
-		!validChatThreadOffset(cfg.messageOffset) || !validChatThreadOffset(cfg.membershipOffset) ||
-		validateFeatureSchema(ctx, q, *cfg.catalog, "chat-threads") != nil {
+	if !cfg.effectiveJoinVerified || !validChatThreadOffset(cfg.messageOffset) || !validChatThreadOffset(cfg.membershipOffset) ||
+		readyB22Catalog(ctx, q, cfg.catalog, "chat-threads") != nil {
 		return errChatThreadUnavailable
-	}
-	ledger, err := schemaRows(ctx, q, `SELECT table_name AS NAME FROM user_tables WHERE table_name = :name`,
-		sql.Named("name", cfg.catalog.Ledger.Table))
-	if err != nil || len(ledger) != 1 {
-		return errChatThreadUnavailable
-	}
-	steps, err := schemaRows(ctx, q, chatThreadLedgerSQL)
-	if err != nil || len(steps) != len(cfg.catalog.Feature.Steps) {
-		return errChatThreadUnavailable
-	}
-	for _, step := range steps {
-		id := schemaText(step["STEP_ID"])
-		if checksum := cfg.catalog.MigrationChecksums[id]; checksum == "" || checksum != schemaText(step["CHECKSUM"]) {
-			return errChatThreadUnavailable
-		}
 	}
 	return nil
 }
