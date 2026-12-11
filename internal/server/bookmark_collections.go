@@ -138,7 +138,7 @@ func bookmarkCollectionsRoute(w http.ResponseWriter, r *http.Request, codec *aut
 		collection = parts[6]
 	}
 	var id int64
-	if collection != "" || item {
+	if nested || item {
 		raw, err := url.PathUnescape(collection)
 		id, ok = bookmarkID(raw)
 		if err != nil || !ok {

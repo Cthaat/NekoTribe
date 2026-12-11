@@ -41,6 +41,7 @@ func TestBookmarkCollectionRoutesAndPrivateEnvelope(t *testing.T) {
 		status, code        int
 		id, post            int64
 	}{
+		{"GET", bookmarkCollectionsPath, "", false, false, nil, 200, 200, 0, 0},
 		{"GET", bookmarkCollectionsPath + "?post_id=7", "", false, false, nil, 200, 200, 0, 7},
 		{"POST", bookmarkCollectionsPath, `{"name":" later "}`, false, false, nil, 200, 200, 0, 0},
 		{"PATCH", bookmarkCollectionsPath + "/20", `{"description":null}`, false, false, nil, 200, 200, 20, 0},
@@ -52,6 +53,7 @@ func TestBookmarkCollectionRoutesAndPrivateEnvelope(t *testing.T) {
 		{"GET", bookmarkCollectionsPath, "", false, true, nil, 401, 40101, 0, 0},
 		{"GET", bookmarkCollectionsPath, "", true, false, nil, 404, 40401, 0, 0},
 		{"GET", bookmarkCollectionsPath + "?post_id=7&post_id=8", "", false, false, nil, 400, 40001, 0, 0},
+		{"PATCH", bookmarkCollectionsPath + "/invalid", `{"name":"later"}`, false, false, nil, 400, 40001, 0, 0},
 	} {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
 			repo := &collectionRouteFixture{memorySessions: store(), err: tc.err}
@@ -74,7 +76,8 @@ func TestBookmarkCollectionRoutesAndPrivateEnvelope(t *testing.T) {
 			} else if !tc.disabled && (response["code"] != float64(tc.code) || response["meta"] != nil) {
 				t.Fatal(response)
 			}
-			if repo.id != tc.id || repo.post != tc.post || repo.owner != 0 && repo.owner != 42 {
+			if repo.id != tc.id || repo.post != tc.post ||
+				(repo.owner != 42 && (tc.status == 200 || repo.owner != 0)) {
 				t.Fatal(repo)
 			}
 			if tc.path == item && tc.status == 200 {

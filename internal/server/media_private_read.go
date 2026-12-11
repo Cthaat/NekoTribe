@@ -122,5 +122,14 @@ func readPrivateMediaContent(w http.ResponseWriter, r *http.Request, codec *auth
 		respondPrivateMediaError(w, http.StatusServiceUnavailable)
 		return
 	}
+	if reservedMediaKey(key) {
+		publication, valid := parsePublishedKey(rawKey)
+		if !valid || rawKey != key || publication.mediaID != media || publication.scope != scope {
+			respondPrivateMediaError(w, http.StatusNotFound)
+			return
+		}
+		serveVerifiedMedia(w, r, repository, config, key, true)
+		return
+	}
 	serveStorageObject(w, r, config, key, true)
 }

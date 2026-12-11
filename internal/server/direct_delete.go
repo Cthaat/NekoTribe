@@ -82,6 +82,7 @@ func (s OracleSessions) DeleteDirectMessage(ctx context.Context, actor, conversa
 	if _, err := tx.ExecContext(ctx, directDeleteSQL.RedactNotification, messageID, userID); err != nil || tx.Commit() != nil {
 		return 0, errSessionStore
 	}
+	unreadCommitted(ctx, recipient)
 	return recipient, nil
 }
 
