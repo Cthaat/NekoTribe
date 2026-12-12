@@ -185,6 +185,35 @@ jobs:
           toolchain: 1.95.0
       - uses: Swatinem/rust-cache@v2
         if: matrix.target == 'rust'
+      - name: Ensure unzip is available on Windows
+        if: matrix.target == 'flutter-windows'
+        run: |
+          if ! command -v unzip >/dev/null 2>&1; then
+            mkdir -p "$RUNNER_TEMP/unzip-shim"
+            cat <<'EOF' > "$RUNNER_TEMP/unzip-shim/unzip"
+          #!/usr/bin/env bash
+          set -euo pipefail
+          dest="."
+          archive=""
+          while [[ $# -gt 0 ]]; do
+            case "$1" in
+              -d) dest="$2"; shift 2 ;;
+              -*) shift ;;
+              *) archive="$1"; shift ;;
+            esac
+          done
+          mkdir -p "$dest"
+          if command -v 7z >/dev/null 2>&1; then
+            7z x -y "-o$(cygpath -w "$dest")" "$(cygpath -w "$archive")" >/dev/null
+          elif [[ -x "/c/Program Files/7-Zip/7z.exe" ]]; then
+            "/c/Program Files/7-Zip/7z.exe" x -y "-o$(cygpath -w "$dest")" "$(cygpath -w "$archive")" >/dev/null
+          else
+            tar -xf "$(cygpath -w "$archive")" -C "$(cygpath -w "$dest")"
+          fi
+          EOF
+            chmod +x "$RUNNER_TEMP/unzip-shim/unzip"
+            cygpath -w "$RUNNER_TEMP/unzip-shim" >> "$GITHUB_PATH"
+          fi
       - uses: subosito/flutter-action@v2
         if: startsWith(matrix.target, 'flutter-')
         with:
