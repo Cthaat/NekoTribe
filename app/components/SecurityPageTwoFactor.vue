@@ -8,6 +8,8 @@ import {
   Smartphone
 } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
+import AppButton from '@/components/app/AppButton.vue';
+import { useCopyFeedback } from '@/composables/useCopyFeedback';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -33,6 +35,7 @@ const setup = ref<TwoFactorSetupVM | null>(null);
 const recoveryCodes = ref<string[]>([]);
 const preferenceStore = usePreferenceStore();
 const ownerRevision = preferenceStore.authRevision();
+const { isCopied, markCopied, reset: resetCopyFeedback } = useCopyFeedback();
 let disposed = false;
 function isCurrent(): boolean { return !disposed && preferenceStore.isAuthCurrent(ownerRevision); }
 onUnmounted(() => {
@@ -159,6 +162,11 @@ async function copySecret(value: string): Promise<void> {
   toast.success(t('account.security.twoFactor.feedback.copied'));
 }
 
+const handleCopySecret = async (value: string): Promise<void> => {
+  await copySecret(value);
+  if (canCopySecret(value)) markCopied('secret');
+};
+
 onMounted(loadStatus);
 </script>
 
@@ -234,15 +242,17 @@ onMounted(loadStatus);
               readonly
               class="h-9 font-mono text-xs shadow-xs"
             />
-            <Button
+            <AppButton
               type="button"
               variant="outline"
-              class="h-9 shrink-0 rounded-md shadow-xs"
-              @click="copySecret(setup.secret)"
+              :state="isCopied('secret') ? 'success' : 'idle'"
+              :success-label="t('common.copied')"
+              class="h-9 min-w-[6.5rem] shrink-0 rounded-md shadow-xs"
+              @click="handleCopySecret(setup.secret)"
             >
               <Copy class="h-3.5 w-3.5" />
               {{ t('common.copy') }}
-            </Button>
+            </AppButton>
           </div>
           <p class="break-all rounded-md bg-background/60 px-2 py-1 font-mono text-[11px] text-muted-foreground">
             {{ setup.otpauthUrl }}

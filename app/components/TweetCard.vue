@@ -52,6 +52,7 @@ import {
   Bookmark,
   BookmarkCheck,
   BookmarkPlus,
+  Check,
   MessageSquareQuote,
   PlayCircle,
   Flag,
@@ -70,6 +71,7 @@ import { useTweetStore } from '@/stores/tweetStore'; // 1. 引入 store
 import TweetContent from '@/components/TweetContent.vue';
 import PostPollPanel from '@/components/PostPollPanel.vue';
 import PostMarkdown from '@/components/PostMarkdown.vue';
+import { useCopyFeedback } from '@/composables/useCopyFeedback';
 
 const preferenceStore = usePreferenceStore();
 const tweetStore = useTweetStore(); // 2. 获取 store 实例
@@ -235,11 +237,14 @@ async function handleShare(): Promise<void> {
   const url = import.meta.client ? new URL(path, window.location.origin).href : path;
   try {
     await navigator.clipboard.writeText(url);
+    markShareCopied('share');
     toast.success(t('post.actionsExtra.linkCopied'));
   } catch {
     toast.info(url);
   }
 }
+
+const { isCopied: isShareCopied, markCopied: markShareCopied } = useCopyFeedback();
 
 function handleBookmark() {
   if (bookmarkIntent.value !== undefined) return;
@@ -890,7 +895,14 @@ const relatedExcerpt = computed(() => {
               :aria-label="t('post.actionsExtra.share')"
               @click.stop="handleShare"
             >
-              <Share class="size-5" :stroke-width="1.75" />
+              <span class="stateful-btn-stack">
+                <span class="stateful-btn-layer" :data-active="isShareCopied('share') ? 'false' : 'true'" :aria-hidden="isShareCopied('share')">
+                  <Share class="size-5" :stroke-width="1.75" />
+                </span>
+                <span class="stateful-btn-layer" :data-active="isShareCopied('share') ? 'true' : 'false'" :aria-hidden="!isShareCopied('share')">
+                  <Check class="size-5 text-emerald-500" :stroke-width="2" />
+                </span>
+              </span>
             </button>
           </div>
         </template>
@@ -962,7 +974,14 @@ const relatedExcerpt = computed(() => {
               @click.stop="handleShare"
             >
               <span class="inline-flex size-8 items-center justify-center rounded-full transition-colors group-hover/btn:bg-primary/10">
-                <Share class="size-[17px]" :stroke-width="1.75" />
+                <span class="stateful-btn-stack">
+                  <span class="stateful-btn-layer" :data-active="isShareCopied('share') ? 'false' : 'true'" :aria-hidden="isShareCopied('share')">
+                    <Share class="size-[17px]" :stroke-width="1.75" />
+                  </span>
+                  <span class="stateful-btn-layer" :data-active="isShareCopied('share') ? 'true' : 'false'" :aria-hidden="!isShareCopied('share')">
+                    <Check class="size-[17px] text-emerald-500" :stroke-width="2" />
+                  </span>
+                </span>
               </span>
             </button>
           </div>

@@ -39,7 +39,7 @@ import { cn } from '@/lib/utils';
 import * as z from 'zod/v3';
 import { toTypedSchema } from '@vee-validate/zod';
 import { useForm } from 'vee-validate';
-import { toast } from 'vue-sonner';
+import { toast as rawToast } from 'vue-sonner';
 import {
   v2CreateOtp,
   v2Register,
@@ -144,8 +144,36 @@ let otpRequestVersion = 0;
 let otpDisposed = false;
 
 const isCaptchaSending = ref(false);
+const isOtpRequestBusy = ref(false);
 const countdown = ref(60);
+const otpError = ref('');
+const otpShakeKey = ref(0);
 let timer: ReturnType<typeof setInterval> | null = null;
+
+const toast = Object.assign(
+  (...args: Parameters<typeof rawToast>) => rawToast(...args),
+  {
+    success: (...args: Parameters<typeof rawToast.success>) => rawToast.success(...args),
+    error: (title: string, opts?: { description?: string }) => {
+      const msg = opts?.description || title;
+      if (msg && msg !== t('auth.signUp.emailInvalid')) {
+        otpError.value = msg;
+        otpShakeKey.value++;
+      }
+      return rawToast.error(title, opts);
+    }
+  }
+);
+
+const handleSendCaptcha = async () => {
+  otpError.value = '';
+  isOtpRequestBusy.value = true;
+  try {
+    await sendCaptcha();
+  } finally {
+    isOtpRequestBusy.value = false;
+  }
+};
 
 function resetVerification(): void {
   otpRequestVersion++;
@@ -739,8 +767,9 @@ watch(agreeToTermsValue, newValue => {
                         id="captcha"
                         v-model="value"
                         placeholder="○"
+                        @update:model-value="otpError = ''"
                       >
-                        <PinInputGroup>
+                        <PinInputGroup :invalid="Boolean(otpError)" :shake-key="otpShakeKey">
                           <PinInputSlot
                             v-for="(id, index) in 6"
                             :key="id"
@@ -752,12 +781,13 @@ watch(agreeToTermsValue, newValue => {
                     <AppButton
                       type="button"
                       variant="secondary"
-                      @click="sendCaptcha"
-                      :disabled="isCaptchaSending || isLoading"
-                      :loading="isCaptchaSending"
-                      class="h-11 w-full rounded-full sm:w-auto"
+                      @click="handleSendCaptcha"
+                      :disabled="isOtpRequestBusy || isCaptchaSending || isLoading"
+                      :loading="isOtpRequestBusy"
+                      :loading-label="t('auth.signUp.sendCaptcha')"
+                      class="h-11 w-full rounded-full tabular-nums sm:w-auto sm:min-w-[8.75rem]"
                     >
-                      <span v-if="isCaptchaSending">
+                      <span v-if="isCaptchaSending" class="tabular-nums">
                         {{
                           t('auth.signUp.captchaSecondsLeft', {
                             count: countdown
@@ -769,6 +799,9 @@ watch(agreeToTermsValue, newValue => {
                       </span>
                     </AppButton>
                   </div>
+                  <p v-if="otpError" role="alert" class="mt-1.5 text-xs font-medium text-destructive">
+                    {{ otpError }}
+                  </p>
                   <FormMessage />
                 </FormItem>
               </FormField>

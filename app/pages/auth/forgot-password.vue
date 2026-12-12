@@ -41,7 +41,7 @@ import {
   CardTitle
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { toast } from 'vue-sonner';
+import { toast as rawToast } from 'vue-sonner';
 import {
   v2CreateOtp,
   v2PasswordReset
@@ -77,9 +77,39 @@ const isPasswordVisible = ref(false);
 const isLoading = ref(false);
 
 const isCaptchaSending = ref(false);
+const isOtpRequestBusy = ref(false);
 const countdown = ref(60);
+const otpError = ref('');
+const otpShakeKey = ref(0);
 let timer: ReturnType<typeof setInterval> | null = null;
 const email = ref('');
+
+const toast = Object.assign(
+  (...args: Parameters<typeof rawToast>) => rawToast(...args),
+  {
+    success: (...args: Parameters<typeof rawToast.success>) => rawToast.success(...args),
+    error: (title: string, opts?: { description?: string }) => {
+      if (title !== t('auth.forgotPassword.emailInvalid')) {
+        const msg = opts?.description || title;
+        if (msg) {
+          otpError.value = msg;
+          otpShakeKey.value++;
+        }
+      }
+      return rawToast.error(title, opts);
+    }
+  }
+);
+
+const handleSendCaptcha = async () => {
+  otpError.value = '';
+  isOtpRequestBusy.value = true;
+  try {
+    await sendCaptcha();
+  } finally {
+    isOtpRequestBusy.value = false;
+  }
+};
 
 function resetVerification(): void {
   otpRequestVersion++;
@@ -457,8 +487,9 @@ const onSubmit = handleSubmit(
                             v-model="value"
                             class="justify-center sm:flex-1 sm:justify-start"
                             placeholder="○"
+                            @update:model-value="otpError = ''"
                           >
-                            <PinInputGroup>
+                            <PinInputGroup :invalid="Boolean(otpError)" :shake-key="otpShakeKey">
                               <PinInputSlot
                                 v-for="(id, index) in 6"
                                 :key="id"
@@ -470,12 +501,13 @@ const onSubmit = handleSubmit(
                         <AppButton
                           type="button"
                           variant="secondary"
-                          @click="sendCaptcha"
-                          :disabled="isCaptchaSending || isLoading"
-                          :loading="isCaptchaSending"
-                          class="h-11 w-full rounded-full bg-card hover:bg-accent sm:w-auto"
+                          @click="handleSendCaptcha"
+                          :disabled="isOtpRequestBusy || isCaptchaSending || isLoading"
+                          :loading="isOtpRequestBusy"
+                          :loading-label="t('auth.forgotPassword.sendCaptcha')"
+                          class="h-11 w-full rounded-full bg-card hover:bg-accent tabular-nums sm:w-auto sm:min-w-[8.75rem]"
                         >
-                          <span v-if="isCaptchaSending">
+                          <span v-if="isCaptchaSending" class="tabular-nums">
                             {{ countdown }}
                             {{
                               t(
@@ -488,6 +520,9 @@ const onSubmit = handleSubmit(
                           </span>
                         </AppButton>
                       </div>
+                      <p v-if="otpError" role="alert" class="mt-1.5 text-xs font-medium text-destructive">
+                        {{ otpError }}
+                      </p>
                       <FormMessage />
                     </div>
                   </FormItem>

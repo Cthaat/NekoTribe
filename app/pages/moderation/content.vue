@@ -21,6 +21,7 @@ import { v2BulkModeratePosts } from '@/api/v2/moderation';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
+import AnimatedNumber from '@/components/motion/AnimatedNumber.vue';
 
 const { t } = useAppLocale();
 const queue = authQueueFor(useNuxtApp());
@@ -344,13 +345,39 @@ onUnmounted(() => {
       @view-detail="handleViewDetail"
       @refresh="handleRefresh"
       @load-more="handleLoadMore"
-    >
-      <template #selection-actions>
-        <Button v-if="selectedIds.size" :disabled="loading || applyingAction" size="sm" @click="openBulkDialog">
+    />
+
+    <Transition name="hud-pill">
+      <div
+        v-if="selectedIds.size"
+        role="region"
+        aria-live="polite"
+        :aria-label="t('moderation.bulk.title')"
+        data-testid="moderation-floating-hud"
+        class="floating-context-hud fixed bottom-6 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2.5 px-3.5 py-2 text-sm"
+      >
+        <span class="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-primary/15 px-2 text-xs font-semibold tabular-nums text-primary">
+          <AnimatedNumber :value="selectedIds.size" />
+        </span>
+        <Button
+          size="sm"
+          class="rounded-full tabular-nums"
+          :disabled="loading || applyingAction"
+          @click="openBulkDialog"
+        >
           {{ t('moderation.bulk.selected', { count: selectedIds.size }) }}
         </Button>
-      </template>
-    </ModerationList>
+        <Button
+          size="sm"
+          variant="ghost"
+          class="rounded-full"
+          :disabled="applyingAction"
+          @click="clearBulkSelection"
+        >
+          {{ t('common.cancel') }}
+        </Button>
+      </div>
+    </Transition>
 
     <Dialog :open="bulkOpen" @update:open="value => { if (!applyingAction) bulkOpen = value }">
       <DialogContent>

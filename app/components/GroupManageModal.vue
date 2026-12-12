@@ -60,6 +60,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'vue-sonner';
+import { useCopyFeedback } from '@/composables/useCopyFeedback';
 import GroupAvatarCropDialog from './GroupAvatarCropDialog.vue';
 import GroupDraftPanel from './GroupDraftPanel.vue';
 import GroupKnowledgeDocsPanel from './b23/GroupKnowledgeDocsPanel.vue';
@@ -681,11 +682,14 @@ function inviteUrl(invite: V2GroupInvite): string | null {
   return new URL(path, window.location.origin).toString();
 }
 
-async function copyText(value: string): Promise<void> {
+const { isCopied: isInviteCopied, markCopied: markInviteCopied } = useCopyFeedback();
+
+async function copyText(value: string): Promise<boolean> {
   if (typeof navigator === 'undefined' || !navigator.clipboard) {
-    return;
+    return false;
   }
   await navigator.clipboard.writeText(value);
+  return true;
 }
 
 async function saveSettings(): Promise<void> {
@@ -865,7 +869,9 @@ async function copyInvite(invite: V2GroupInvite): Promise<void> {
   if (!invite.is_valid || invite.invitee) return;
   const url = inviteUrl(invite);
   if (!url) return;
-  await copyText(url);
+  if (await copyText(url)) {
+    markInviteCopied(`invite:${invite.invite_id}`);
+  }
   toast.success(t('groups.feedback.inviteCopied'));
 }
 
@@ -1654,7 +1660,14 @@ onBeforeUnmount(() => {
                         :disabled="!invite.is_valid || !!invite.invitee || !invite.invite_code"
                         @click="copyInvite(invite)"
                       >
-                        <Copy class="h-3.5 w-3.5" />
+                        <span class="stateful-btn-stack">
+                          <span class="stateful-btn-layer" :data-active="isInviteCopied(`invite:${invite.invite_id}`) ? 'false' : 'true'" :aria-hidden="isInviteCopied(`invite:${invite.invite_id}`)">
+                            <Copy class="h-3.5 w-3.5" />
+                          </span>
+                          <span class="stateful-btn-layer" :data-active="isInviteCopied(`invite:${invite.invite_id}`) ? 'true' : 'false'" :aria-hidden="!isInviteCopied(`invite:${invite.invite_id}`)">
+                            <Check class="h-3.5 w-3.5 text-emerald-500" />
+                          </span>
+                        </span>
                       </button>
                     </div>
                   </div>

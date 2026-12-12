@@ -54,7 +54,7 @@ const handleViewDetail = (tweet: ModerationTweet) =>
         <p class="text-sm font-semibold tracking-tight">
           {{ t('moderation.tabs.content') }}
         </p>
-        <p class="text-xs text-muted-foreground">
+        <p class="text-xs tabular-nums text-muted-foreground">
           {{
             t('moderation.list.count', {
               count: tweets.length
