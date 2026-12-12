@@ -37,6 +37,15 @@ impl SessionRepository for Store {
             }
         })
     }
+    fn preflight_media_preview_columns(&self) -> StoreFuture<'_, ()> {
+        Box::pin(async move {
+            if self.mode == "old-schema" || self.mode == "schema" {
+                Err(SessionStoreError)
+            } else {
+                Ok(())
+            }
+        })
+    }
     fn create_media_atomic<'a>(
         &'a self,
         input: &'a MediaUpload,

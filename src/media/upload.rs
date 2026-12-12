@@ -181,8 +181,11 @@ async fn upload_inner(
     }else{None};
     let (derivatives,thumbnail_url,preview)=if let Some(pixels)=pixels {
         // Only a decoded preview needs these additive columns; ordinary uploads keep their schema.
-        let pool=parts.extensions.get::<crate::db::pool::OraclePool>().ok_or_else(private_read::unavailable)?;
-        pool.run_blocking(crate::auth::readiness::check_preview_columns).await.map_err(|_|private_read::unavailable())?;
+        state
+            .repository
+            .preflight_media_preview_columns()
+            .await
+            .map_err(|_| private_read::unavailable())?;
         let (objects,url,preview)=super::preview::store(&config,&state.storage_urls,&key,pixels).await.map_err(|_|private_read::unavailable())?;
         (objects,Some(url),Some(preview))
     }else{(Vec::new(),None,None)};

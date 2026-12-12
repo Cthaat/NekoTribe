@@ -604,6 +604,9 @@ pub trait SessionRepository: Send + Sync {
     fn preflight_private_media_upload(&self) -> StoreFuture<'_, ()> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    fn preflight_media_preview_columns(&self) -> StoreFuture<'_, ()> {
+        Box::pin(async { Err(SessionStoreError) })
+    }
     // An error means the commit outcome may be unknown; callers must retain the object.
     fn create_media_atomic<'a>(
         &'a self,
