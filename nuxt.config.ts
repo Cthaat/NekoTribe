@@ -1,5 +1,7 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 import { fileURLToPath } from 'node:url';
+const posixPath = (relativePath: string) =>
+  fileURLToPath(new URL(relativePath, import.meta.url)).replace(/\\/g, '/');
 import { searchDraftRoutes } from './config/search-draft';
 import tailwindcss from '@tailwindcss/vite';
 import publicTermsCatalog from './specifications/requirements/ai-public-terms-catalog.json';
@@ -90,12 +92,8 @@ export default defineNuxtConfig({
   },
 
   alias: {
-    '~/server': fileURLToPath(
-      new URL('./server', import.meta.url)
-    ),
-    '@/server': fileURLToPath(
-      new URL('./server', import.meta.url)
-    )
+    '~/server': posixPath('./server'),
+    '@/server': posixPath('./server')
   },
 
   modules: [
@@ -174,7 +172,7 @@ export default defineNuxtConfig({
 
   nitro: {
     ...(mediaDraft && {
-      tasks: { 'media:reconcile-expired': { handler: fileURLToPath(new URL('./server/handlers/media-maintenance.ts', import.meta.url)) } }
+      tasks: { 'media:reconcile-expired': { handler: posixPath('./server/handlers/media-maintenance.ts') } }
     }),
     replace: {
       'process.env.NEKO_UNREAD_DRAFT_COMPILED': JSON.stringify(unreadDraft ? '1' : '0'),
@@ -189,94 +187,94 @@ export default defineNuxtConfig({
         ? searchDraftRoutes.map(({ route, method, entry }) => ({
             route,
             method,
-            handler: fileURLToPath(new URL('./server/handlers/global-search/' + entry + '.ts', import.meta.url))
+            handler: posixPath('./server/handlers/global-search/' + entry + '.ts')
           }))
         : []),
       ...(unreadDraft
         ? [{ route: '/api/v2/sync/unread-summary', method: 'get' as const,
-            handler: fileURLToPath(new URL('./server/handlers/unread-summary.get.ts', import.meta.url)) }]
+            handler: posixPath('./server/handlers/unread-summary.get.ts') }]
         : []),
       ...(mediaDraft
         ? [
             { route: '/api/v2/media/uploads/init', method: 'post' as const,
-              handler: fileURLToPath(new URL('./server/handlers/media-init.post.ts', import.meta.url)) },
+              handler: posixPath('./server/handlers/media-init.post.ts') },
             { route: '/api/v2/media/uploads/:upload_id/complete', method: 'post' as const,
-              handler: fileURLToPath(new URL('./server/handlers/media-complete.post.ts', import.meta.url)) }
+              handler: posixPath('./server/handlers/media-complete.post.ts') }
           ]
         : []),
       ...(bookmarkCollectionsDraft
         ? [
             { route: '/api/v2/users/me/bookmark-collections', method: 'get' as const,
-              handler: fileURLToPath(new URL('./server/handlers/bookmark-collections/list.get.ts', import.meta.url)) },
+              handler: posixPath('./server/handlers/bookmark-collections/list.get.ts') },
             { route: '/api/v2/users/me/bookmark-collections', method: 'post' as const,
-              handler: fileURLToPath(new URL('./server/handlers/bookmark-collections/create.post.ts', import.meta.url)) },
+              handler: posixPath('./server/handlers/bookmark-collections/create.post.ts') },
             { route: '/api/v2/users/me/bookmark-collections/:id', method: 'patch' as const,
-              handler: fileURLToPath(new URL('./server/handlers/bookmark-collections/update.patch.ts', import.meta.url)) },
+              handler: posixPath('./server/handlers/bookmark-collections/update.patch.ts') },
             { route: '/api/v2/users/me/bookmark-collections/:id', method: 'delete' as const,
-              handler: fileURLToPath(new URL('./server/handlers/bookmark-collections/delete.delete.ts', import.meta.url)) },
+              handler: posixPath('./server/handlers/bookmark-collections/delete.delete.ts') },
             { route: '/api/v2/posts/:id/bookmark-collections/:collection_id', method: 'put' as const,
-              handler: fileURLToPath(new URL('./server/handlers/bookmark-collections/item.put.ts', import.meta.url)) },
+              handler: posixPath('./server/handlers/bookmark-collections/item.put.ts') },
             { route: '/api/v2/posts/:id/bookmark-collections/:collection_id', method: 'delete' as const,
-              handler: fileURLToPath(new URL('./server/handlers/bookmark-collections/item.delete.ts', import.meta.url)) }
+              handler: posixPath('./server/handlers/bookmark-collections/item.delete.ts') }
           ]
         : []),
       ...(postRevisionsDraft
         ? [
             { route: '/api/v2/posts/:id/revisions', method: 'get' as const,
-              handler: fileURLToPath(new URL('./server/handlers/post-revisions/list.get.ts', import.meta.url)) }
+              handler: posixPath('./server/handlers/post-revisions/list.get.ts') }
           ]
         : []),
       ...(chatThreadsDraft
         ? [
             { route: '/api/v2/chat/channels/:channel_id/messages/:message_id/thread', method: 'get' as const,
-              handler: fileURLToPath(new URL('./server/handlers/chat-threads/thread.get.ts', import.meta.url)) }
+              handler: posixPath('./server/handlers/chat-threads/thread.get.ts') }
           ]
         : []),
       ...(chatSearchDraft
         ? [
             { route: '/api/v2/chat/messages/search', method: 'get' as const,
-              handler: fileURLToPath(new URL('./server/handlers/chat-search/search.get.ts', import.meta.url)) }
+              handler: posixPath('./server/handlers/chat-search/search.get.ts') }
           ]
         : []),
       ...(callHistoryDraft
         ? [
             { route: '/api/v2/calls/history', method: 'get' as const,
-              handler: fileURLToPath(new URL('./server/handlers/call-history/history.get.ts', import.meta.url)) }
+              handler: posixPath('./server/handlers/call-history/history.get.ts') }
           ]
         : []),
       ...(translationDraftEnabled()
         ? [{ route: translationDraftPath, method: 'post' as const,
-            handler: fileURLToPath(new URL('./server/handlers/ai-translation/translate.post.ts', import.meta.url)) }]
+            handler: posixPath('./server/handlers/ai-translation/translate.post.ts') }]
         : []),
       ...(postSummaryDraftEnabled()
         ? [{ route: '/api/v2/ai/posts/:id/summarize', method: 'post' as const,
-            handler: fileURLToPath(new URL('./server/handlers/ai-post-summary/summarize.post.ts', import.meta.url)) }]
+            handler: posixPath('./server/handlers/ai-post-summary/summarize.post.ts') }]
         : []),
       ...(channelDigestDraftEnabled()
         ? [{ route: '/api/v2/ai/chat/channels/:id/digest', method: 'post' as const,
-            handler: fileURLToPath(new URL('./server/handlers/ai-channel-digest/digest.post.ts', import.meta.url)) }]
+            handler: posixPath('./server/handlers/ai-channel-digest/digest.post.ts') }]
         : []),
       ...(groupDocsDraftEnabled()
         ? [
             { route: '/api/v2/groups/:id/knowledge-docs', method: 'get' as const,
-              handler: fileURLToPath(new URL('./server/handlers/group-knowledge-docs/collection.get.ts', import.meta.url)) },
+              handler: posixPath('./server/handlers/group-knowledge-docs/collection.get.ts') },
             { route: '/api/v2/groups/:id/knowledge-docs', method: 'post' as const,
-              handler: fileURLToPath(new URL('./server/handlers/group-knowledge-docs/collection.post.ts', import.meta.url)) },
+              handler: posixPath('./server/handlers/group-knowledge-docs/collection.post.ts') },
             { route: '/api/v2/groups/:id/knowledge-docs/:doc_id', method: 'get' as const,
-              handler: fileURLToPath(new URL('./server/handlers/group-knowledge-docs/document.get.ts', import.meta.url)) },
+              handler: posixPath('./server/handlers/group-knowledge-docs/document.get.ts') },
             { route: '/api/v2/groups/:id/knowledge-docs/:doc_id', method: 'patch' as const,
-              handler: fileURLToPath(new URL('./server/handlers/group-knowledge-docs/document.patch.ts', import.meta.url)) },
+              handler: posixPath('./server/handlers/group-knowledge-docs/document.patch.ts') },
             { route: '/api/v2/groups/:id/knowledge-docs/:doc_id', method: 'delete' as const,
-              handler: fileURLToPath(new URL('./server/handlers/group-knowledge-docs/document.delete.ts', import.meta.url)) }
+              handler: posixPath('./server/handlers/group-knowledge-docs/document.delete.ts') }
           ]
         : [])
     ])),
     ...((plugins => (plugins.length ? { plugins } : {}))([
       ...(searchDraft
-        ? [fileURLToPath(new URL('./server/handlers/global-search/startup.ts', import.meta.url))]
+        ? [posixPath('./server/handlers/global-search/startup.ts')]
         : []),
       ...(unreadDraft
-        ? [fileURLToPath(new URL('./server/handlers/unread-delivery.ts', import.meta.url))]
+        ? [posixPath('./server/handlers/unread-delivery.ts')]
         : [])
     ])),
     debug: false,

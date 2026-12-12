@@ -6,7 +6,7 @@ export function b32OgNitroHandlers(baseUrl: string | URL) {
     {
       route: '/api/v2/public/og-meta',
       method: 'get' as const,
-      handler: fileURLToPath(new URL('./server/handlers/b32/og-meta.get.ts', baseUrl))
+      handler: fileURLToPath(new URL('./server/handlers/b32/og-meta.get.ts', baseUrl)).replace(/\\/g, '/')
     }
   ];
 }

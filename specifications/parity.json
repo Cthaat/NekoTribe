@@ -570,7 +570,7 @@
       },
       {
         "path": "server/api/v2/auth/sessions/[id].delete.ts",
-        "sha256": "768540be9b8c37f40dcf578c3b4cc532d7bba34b967d83829477771aecdcc5ad"
+        "sha256": "4de44d64d4023dcaacdcd809ef2b524249c8ed54f099c18a5a5f7ed6c2045dbe"
       },
       {
         "path": "server/api/v2/auth/sessions/index.get.ts",
@@ -578,7 +578,7 @@
       },
       {
         "path": "server/api/v2/auth/sessions/others.delete.ts",
-        "sha256": "2b2aa913f40a65b05458491b58997affb2b0e04d049858d2a2d7f74ca0cfebab"
+        "sha256": "fd40565a5d704955d16746bac6eb8ad7ae8ccc9eca1554b33d4877d624b9ff5f"
       },
       {
         "path": "server/api/v2/auth/tokens.post.ts",
@@ -1506,7 +1506,7 @@
       },
       {
         "path": "server/handlers/chat-threads/thread.get.ts",
-        "sha256": "38bd2172e328c79597d0df715c009738a86aaba2710d59af512d66e1d3c1c5b0"
+        "sha256": "305ea3c36476c1a3f4f5779b8f93edb01455eda56643721e022cab2be5568ccd"
       },
       {
         "path": "server/handlers/global-search/delete-history.ts",
@@ -1522,7 +1522,7 @@
       },
       {
         "path": "server/handlers/global-search/startup.ts",
-        "sha256": "7218943745959429989084fb0d7da0829039dca565147b5ab7e149357ed6cff5"
+        "sha256": "3d22c761d75e8b2553be314a39bfc07595c7667fd0133a68f2edb6e062466433"
       },
       {
         "path": "server/handlers/global-search/suggestions.ts",
@@ -1566,7 +1566,7 @@
       },
       {
         "path": "server/middleware/auth.ts",
-        "sha256": "1e6be133c48cc96651f35f7a5789373dbd0a7dd49c75e96acabbd3d483ee2874"
+        "sha256": "5300f81ea99c7eec3f89af63b579b1c87b259c730b42e2be0672f44abeebf437"
       },
       {
         "path": "server/middleware/rate-limit.ts",
@@ -1618,7 +1618,7 @@
       },
       {
         "path": "server/routes/upload/[...segments].get.ts",
-        "sha256": "b8546b0b6100c3c073ebd8eaa4d0ab0b8e932854226e8138b232b640faa11031"
+        "sha256": "618be61c4ee0c78ce4819cd6e0646ebff9232dc5e2806358539362b3c1820453"
       },
       {
         "path": "server/routes/upload/[...segments].head.ts",
@@ -1626,7 +1626,7 @@
       },
       {
         "path": "server/routes/uploads/[...segments].get.ts",
-        "sha256": "477b5ac9358470c90d3e05b1ae634bf687999b4589949b9920dfb232e8d03fea"
+        "sha256": "a5dc2de9066c130a137e5bc316d7b59257aecb1b1825a67ad7eb90259f352d9f"
       },
       {
         "path": "server/routes/uploads/[...segments].head.ts",
@@ -1906,7 +1906,7 @@
       },
       {
         "path": "server/services/v2/call-redis-wire.ts",
-        "sha256": "9c2ee5e409815a49460e8d7f747699ab1b75e41929edc3f2d63e0ea699d1cc2f"
+        "sha256": "be563e7f3e3d75eac4a86dcf19803caf5741af9300faef1f601ba6b9d0e61cf9"
       },
       {
         "path": "server/services/v2/call-terminal-fact.ts",
@@ -1942,7 +1942,7 @@
       },
       {
         "path": "server/services/v2/chat-thread-write.ts",
-        "sha256": "f4483d2216b3ab595ba241ac75d38b9f5d90c741f8824449426a4d17af38fc8c"
+        "sha256": "5f863a222f138527b1d038ef1f50bd67c2524333eb3dd6ffc2dbd2b62854b7d3"
       },
       {
         "path": "server/services/v2/chat.ts",
@@ -2290,11 +2290,11 @@
       },
       {
         "path": "server/utils/b31-draft.ts",
-        "sha256": "2dbe735609353a0c89c0a4a94fa1055c2320a254d8899b414462e3ab5df73e8a"
+        "sha256": "3f583dabc97a7d754c4907dba9953b56964ba80e06e8f06cda0fb910a380e356"
       },
       {
         "path": "server/utils/b32-draft.ts",
-        "sha256": "3162b58c44aac87c564e90848740644411bb7804fa2030f7372c74aad03d62a2"
+        "sha256": "5e301fe9d55e44480fe72b4b997dd0e4ebb3145b73716f9471803d94a507eeee"
       },
       {
         "path": "server/utils/bounded-body.ts",
@@ -2314,7 +2314,7 @@
       },
       {
         "path": "server/utils/chat-discovery-routes.ts",
-        "sha256": "aff106c99ffca695f5abb1be1e2b0128ecf21f7c2cf01ca16b39976e6a9fa080"
+        "sha256": "d47b0bf12aad2d10a1321b4b19ba6a485ea1ea170f6738325b755f1c013036f4"
       },
       {
         "path": "server/utils/chat-realtime-details.ts",

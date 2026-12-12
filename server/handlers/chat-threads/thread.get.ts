@@ -5,7 +5,7 @@ import { v2Auth, v2NotFound } from '~/server/utils/v2';
 
 export default defineEventHandler(async event => {
   setResponseHeader(event, 'Cache-Control', 'private, no-store');
-  if (process.env.NEKO_NUXT_CHAT_THREADS_DRAFT !== '1') v2NotFound('话题不存在');
+  if (process.env.NEKO_NUXT_CHAT_THREADS_DRAFT === '0') v2NotFound('话题不存在');
   const { userId } = v2Auth(event);
   const channelId = chatDiscoveryId(getRouterParam(event, 'channel_id'));
   const rootId = chatDiscoveryId(getRouterParam(event, 'message_id'));

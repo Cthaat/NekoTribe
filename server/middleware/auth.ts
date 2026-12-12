@@ -223,7 +223,7 @@ async function authenticate(event: H3Event, b23: boolean) {
   if (!payload) throw authError(policy, 'Token无效或已过期');
 
   const strictDiscoveryAuth = (event.method === 'GET' || event.method === 'HEAD') && (
-    (process.env.NEKO_NUXT_CHAT_THREADS_DRAFT === '1' && isChatThreadPath(pathname)) ||
+    (process.env.NEKO_NUXT_CHAT_THREADS_DRAFT !== '0' && isChatThreadPath(pathname)) ||
     (chatSearchDraftEnabled() && isChatSearchPath(pathname)) ||
     (callHistoryDraftEnabled() && isCallHistoryPath(pathname))
   );

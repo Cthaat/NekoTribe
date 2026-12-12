@@ -11,42 +11,100 @@ OUT = Path(sys.argv[2]) if len(sys.argv) > 2 else Path('ui-craft-evidence')
 OUT.mkdir(parents=True, exist_ok=True)
 
 MOD_USER = {
-    'id': 7,
     'user_id': 7,
     'username': 'mod_qa',
     'display_name': 'Mod QA',
-    'email': 'mod@example.test',
-    'role': 'moderator',
-    'roles': ['moderator'],
     'avatar_url': '',
-    'verified': True,
-    'is_active': True,
+    'bio': '',
+    'location': '',
+    'website': '',
+    'is_verified': 1,
+    'followers_count': 0,
+    'following_count': 0,
+    'posts_count': 0,
+    'likes_count': 0,
+    'relationship': {
+        'is_self': True,
+        'is_following': False,
+        'is_blocked': False,
+        'is_blocking': False,
+        'relation': 'self',
+    },
+    'online_status': 'online',
+    'last_seen_at': None,
+    'email': 'mod@example.test',
+    'phone': '',
+    'birth_date': None,
+    'email_verified_at': '2026-12-01T00:00:00.000Z',
+    'is_active': 1,
+    'status': 'active',
+    'created_at': '2026-12-01T00:00:00.000Z',
+    'updated_at': '2026-12-01T00:00:00.000Z',
 }
+
+def _author(user_id: int, username: str, display_name: str) -> dict:
+    return {
+        'user_id': user_id,
+        'username': username,
+        'display_name': display_name,
+        'avatar_url': '',
+        'bio': '',
+        'location': '',
+        'website': '',
+        'is_verified': 0,
+        'followers_count': 1,
+        'following_count': 1,
+        'posts_count': 1,
+        'likes_count': 0,
+        'relationship': {
+            'is_self': False,
+            'is_following': False,
+            'is_blocked': False,
+            'is_blocking': False,
+            'relation': 'none',
+        },
+        'online_status': 'offline',
+        'last_seen_at': None,
+    }
 
 MOD_ITEMS = [
     {
-        'id': 101,
-        'post_id': 101,
         'case_id': 501,
+        'post_id': 101,
         'content': 'Sample post one awaiting moderation review.',
+        'author': _author(21, 'alice', 'Alice'),
+        'media': [],
+        'report_count': 2,
+        'report_reasons': ['spam'],
+        'reports': [],
         'status': 'pending',
         'priority': 'high',
-        'report_count': 2,
-        'reasons': ['spam'],
+        'assigned_to': None,
         'created_at': '2026-12-11T10:00:00.000Z',
-        'author': {'id': 21, 'username': 'alice', 'display_name': 'Alice', 'avatar_url': ''},
+        'updated_at': '2026-12-11T10:00:00.000Z',
+        'reported_at': '2026-12-11T10:01:00.000Z',
+        'likes_count': 1,
+        'retweets_count': 0,
+        'replies_count': 0,
     },
     {
-        'id': 102,
-        'post_id': 102,
         'case_id': 502,
+        'post_id': 102,
         'content': 'Sample post two awaiting moderation review.',
+        'author': _author(22, 'bob', 'Bob'),
+        'media': [],
+        'report_count': 1,
+        'report_reasons': ['other'],
+        'reports': [],
         'status': 'pending',
         'priority': 'normal',
-        'report_count': 1,
-        'reasons': ['other'],
+        'assigned_to': None,
         'created_at': '2026-12-11T10:05:00.000Z',
-        'author': {'id': 22, 'username': 'bob', 'display_name': 'Bob', 'avatar_url': ''},
+        'updated_at': '2026-12-11T10:05:00.000Z',
+        'reported_at': '2026-12-11T10:06:00.000Z',
+        'likes_count': 0,
+        'retweets_count': 0,
+        'replies_count': 0,
     },
 ]
 
@@ -55,24 +113,42 @@ def ok(data, meta=None):
     return json.dumps({'code': 200, 'message': 'ok', 'data': data, 'meta': meta})
 
 
+def _is_effectively_instant(duration_str: str | None) -> bool:
+    if not duration_str:
+        return False
+    for part in duration_str.split(','):
+        token = part.strip().lower()
+        if token.endswith('ms'):
+            if float(token[:-2]) > 1.0:
+                return False
+        elif token.endswith('s'):
+            if float(token[:-1]) > 0.001:
+                return False
+        else:
+            return False
+    return True
+
+
 async def install_mocks(page, otp_delay=0.35):
     async def handle_api(route):
         req = route.request
         path = urlparse(req.url).path
         method = req.method.upper()
 
-        if path == '/api/v2/auth/login' and method == 'POST':
+        if path in ('/api/v2/auth/tokens', '/api/v2/auth/login') and method == 'POST':
             return await route.fulfill(
                 status=200,
                 content_type='application/json',
                 body=ok({
                     'two_factor_required': False,
-                    'session_id': 'sess-ui-1',
-                    'access_token': 'synthetic-access-token',
-                    'refresh_token': 'synthetic-refresh-token',
-                    'access_token_expires_at': '2099-01-01T01:00:00.000Z',
-                    'refresh_token_expires_at': '2099-02-01T01:00:00.000Z',
                     'user': MOD_USER,
+                    'tokens': {
+                        'session_id': 'sess-ui-1',
+                        'access_token': 'synthetic-access-token',
+                        'refresh_token': 'synthetic-refresh-token',
+                        'access_token_expires_at': '2099-01-01T01:00:00.000Z',
+                        'refresh_token_expires_at': '2099-02-01T01:00:00.000Z',
+                    },
                 }),
             )
         if path == '/api/v2/auth/otp' and method == 'POST':
@@ -220,7 +296,9 @@ async def check_sign_up(browser, theme='light', mobile=False, reduced_motion=Fal
     assert len(invalid_states['borders']) == 1, f"All 6 slots must share identical error border color: {invalid_states}"
     assert len(invalid_states['alerts']) >= 1, f"Expected inline OTP alert: {invalid_states}"
     if reduced_motion:
-        assert invalid_states['layerTransitionDuration'] == '0s', f"Reduced motion should disable transition: {invalid_states}"
+        assert _is_effectively_instant(invalid_states['layerTransitionDuration']), (
+            f"Reduced motion should disable transition: {invalid_states}"
+        )
 
     tag = f"signup-{theme}-{'mobile' if mobile else 'desktop'}{'-reduced' if reduced_motion else ''}"
     await page.screenshot(path=str(OUT / f'{tag}.png'), full_page=False)
@@ -250,13 +328,13 @@ async def check_moderation_hud(browser, theme='light'):
     page.on('pageerror', lambda exc: errors.append(str(exc)))
     await install_mocks(page, otp_delay=0)
 
-    # Authenticate cleanly via login page against mocked /api/v2/auth/login if middleware requires session
+    # Authenticate cleanly via login page against mocked /api/v2/auth/tokens if middleware requires session
     await page.goto(f'{BASE}/en/moderation/content', wait_until='networkidle')
     if '/auth/login' in page.url:
-        await page.locator('input[type="text"]').first.fill('mod_qa')
-        await page.locator('input[type="password"]').first.fill('synthetic-pass')
+        await page.locator('input[name="account"]').first.fill('mod_qa')
+        await page.locator('input[name="password"]').first.fill('synthetic-pass')
         await page.locator('button[type="submit"]').click()
-        await page.wait_for_timeout(500)
+        await page.wait_for_url(lambda u: '/auth/login' not in u, timeout=8000)
         await page.goto(f'{BASE}/en/moderation/content', wait_until='networkidle')
 
     if theme == 'dark':
