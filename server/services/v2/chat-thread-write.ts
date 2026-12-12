@@ -20,8 +20,8 @@ export function threadRootFromBody(body: Record<string, unknown>): number | null
   if (typeof root !== 'number' || !Number.isSafeInteger(root) || root <= 0) {
     v2BadRequest('thread_root_id 参数错误');
   }
-  if (process.env.NEKO_NUXT_CHAT_THREADS_WRITE_DRAFT !== '1' ||
-      process.env.NEKO_NUXT_CHAT_THREADS_DRAFT !== '1') v2ServiceUnavailable();
+  if (process.env.NEKO_NUXT_CHAT_THREADS_WRITE_DRAFT === '0' ||
+      process.env.NEKO_NUXT_CHAT_THREADS_DRAFT === '0') v2ServiceUnavailable();
   return root;
 }
 

@@ -53,7 +53,7 @@ let checkedScript: string | undefined;
 function authorityScript(): string {
   if (checkedScript) return checkedScript;
   const path = process.env.NEKO_NUXT_CALL_REDIS_LUA_FILE;
-  if (process.env.NEKO_NUXT_CALL_HISTORY_DRAFT !== '1' ||
+  if (process.env.NEKO_NUXT_CALL_HISTORY_DRAFT === '0' ||
       process.env.NEKO_NUXT_CALL_REDIS_DURABILITY !== 'verified' || !path || !isAbsolute(path)) {
     throw new Error('Durable call history configuration unavailable');
   }

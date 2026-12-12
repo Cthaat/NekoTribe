@@ -1,5 +1,5 @@
 export function callHistoryDraftEnabled(): boolean {
-  return process.env.NEKO_NUXT_CALL_HISTORY_DRAFT === '1';
+  return process.env.NEKO_NUXT_CALL_HISTORY_DRAFT !== '0';
 }
 
 export function isCallHistoryPath(path: string): boolean {
@@ -7,7 +7,7 @@ export function isCallHistoryPath(path: string): boolean {
 }
 
 export function chatSearchDraftEnabled(): boolean {
-  return process.env.NEKO_NUXT_CHAT_SEARCH_DRAFT === '1';
+  return process.env.NEKO_NUXT_CHAT_SEARCH_DRAFT !== '0';
 }
 
 export function isChatSearchPath(path: string): boolean {

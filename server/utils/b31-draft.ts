@@ -14,7 +14,7 @@ export function b31HandlerGate(event: H3Event): void {
 
 export function b31PushPrefsNitroHandlers(baseUrl: string | URL) {
   if (!b31DraftEnabled()) return [];
-  const handler = (relativePath: string) => fileURLToPath(new URL(relativePath, baseUrl));
+  const handler = (relativePath: string) => fileURLToPath(new URL(relativePath, baseUrl)).replace(/\\/g, '/');
   return [
     { route: '/api/v2/push/subscriptions', method: 'get' as const, handler: handler('./server/handlers/b31/push-subscriptions.get.ts') },
     { route: '/api/v2/push/subscriptions', method: 'post' as const, handler: handler('./server/handlers/b31/push-subscriptions.post.ts') },
@@ -26,7 +26,7 @@ export function b31PushPrefsNitroHandlers(baseUrl: string | URL) {
 
 export function b31SocialNitroHandlers(baseUrl: string | URL) {
   if (!b31DraftEnabled()) return [];
-  const handler = (relativePath: string) => fileURLToPath(new URL(relativePath, baseUrl));
+  const handler = (relativePath: string) => fileURLToPath(new URL(relativePath, baseUrl)).replace(/\\/g, '/');
   return [
     { route: '/api/v2/posts/threads', method: 'post' as const, handler: handler('./server/handlers/b31/posts-threads.post.ts') },
     { route: '/api/v2/posts/:id/thread', method: 'get' as const, handler: handler('./server/handlers/b31/post-thread.get.ts') },
