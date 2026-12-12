@@ -727,6 +727,9 @@ pub trait SessionExecutor: Send + Sync {
         Box::pin(async { Err(SessionStoreError) })
     }
     fn preflight(&self, sql: &'static str) -> StoreFuture<'_, ()>;
+    fn preflight_media_preview_columns(&self) -> StoreFuture<'_, ()> {
+        Box::pin(async { Err(SessionStoreError) })
+    }
     fn query(&self, _sql: &'static str, _binds: BindMap) -> StoreFuture<'_, Vec<DbRow>> {
         Box::pin(async { Err(SessionStoreError) })
     }
@@ -1710,6 +1713,9 @@ impl<E: SessionExecutor> SessionRepository for OracleSessions<E> {
     fn preflight_private_media_upload(&self) -> StoreFuture<'_, ()> {
         self.executor
             .preflight(crate::media::upload_transaction::PRIVATE_SCOPE_PREFLIGHT_SQL)
+    }
+    fn preflight_media_preview_columns(&self) -> StoreFuture<'_, ()> {
+        self.executor.preflight_media_preview_columns()
     }
     fn create_media_atomic<'a>(
         &'a self,
@@ -4410,6 +4416,13 @@ impl SessionExecutor for OraclePool {
             self.query_rows(sql, BindMap::new())
                 .await
                 .map(|_| ())
+                .map_err(|_| SessionStoreError)
+        })
+    }
+    fn preflight_media_preview_columns(&self) -> StoreFuture<'_, ()> {
+        Box::pin(async move {
+            self.run_blocking(crate::auth::readiness::check_preview_columns)
+                .await
                 .map_err(|_| SessionStoreError)
         })
     }
