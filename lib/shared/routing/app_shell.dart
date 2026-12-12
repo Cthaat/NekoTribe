@@ -10,6 +10,7 @@ import '../../features/notifications/domain/notification_models.dart';
 import '../../features/notifications/presentation/unread_summary_controller.dart';
 import '../../features/realtime/data/realtime_service.dart';
 import '../i18n/app_localizations.dart';
+import '../motion/animated_count.dart';
 import '../providers/providers.dart';
 import '../theme/tokens.dart';
 import '../widgets/glass/liquid_glass_bars.dart';
@@ -656,7 +657,10 @@ class _NavItem extends StatelessWidget {
             social.surfaceCard,
           ),
           textColor: scheme.primary,
-          label: Text(count > 99 ? '99+' : '$count'),
+          label: AnimatedCount(
+            count: count,
+            format: (n) => n > 99 ? '99+' : '$n',
+          ),
           child: iconWidget,
         );
       },

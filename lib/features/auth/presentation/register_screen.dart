@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../../shared/i18n/app_localizations.dart';
 import '../../../shared/providers/providers.dart';
+import '../../../shared/theme/tokens.dart';
 import '../../../shared/widgets/status_views.dart';
+import '../../../shared/widgets/ui/otp_slot_input.dart';
 import '../../../core/utils/auth_input.dart';
 import '../domain/otp_send_cooldown.dart';
 
@@ -30,12 +32,21 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   bool _agreeToTerms = false;
   bool _busy = false;
   bool _sending = false;
+  bool _otpError = false;
+  int _otpShakeCount = 0;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     _account.addListener(_accountChanged);
+    _otp.addListener(_otpChanged);
+  }
+
+  void _otpChanged() {
+    if (_otpError && mounted) {
+      setState(() => _otpError = false);
+    }
   }
 
   void _accountChanged() {
@@ -49,6 +60,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       _verificationId = null;
       _verificationAccount = null;
       _sending = false;
+      _otpError = false;
     });
   }
 
@@ -60,6 +72,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     _displayName.dispose();
     _password.dispose();
     _confirmPassword.dispose();
+    _otp.removeListener(_otpChanged);
     _otp.dispose();
     super.dispose();
   }
@@ -80,6 +93,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       _sending = true;
       _verificationId = null;
       _verificationAccount = null;
+      _otpError = false;
     });
     try {
       final otp = await ref
@@ -142,7 +156,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     if (verificationId == null ||
         verificationId.isEmpty ||
         _verificationAccount != account) {
-      setState(() => _error = l10n.t('auth.otp_required'));
+      setState(() {
+        _error = l10n.t('auth.otp_required');
+        _otpError = true;
+        _otpShakeCount++;
+      });
       return;
     }
     if (password != confirmPassword) {
@@ -161,6 +179,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       _busy = true;
       _error = null;
     });
+    var otpVerified = false;
     try {
       final verified = await ref
           .read(authRepositoryProvider)
@@ -174,6 +193,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       if (!verified.verified || verified.account != account) {
         throw const FormatException('Invalid OTP verification');
       }
+      otpVerified = true;
       await ref
           .read(authRepositoryProvider)
           .register(
@@ -192,7 +212,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       context.go('/auth/login');
     } catch (e) {
       if (!mounted || revision != _otpRevision) return;
-      setState(() => _error = ErrorView.describe(context, e));
+      setState(() {
+        _error = ErrorView.describe(context, e);
+        if (!otpVerified) {
+          _otpError = true;
+          _otpShakeCount++;
+        }
+      });
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -255,38 +281,57 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     const SizedBox(height: 12),
                     LayoutBuilder(
                       builder: (context, constraints) {
-                        final otpField = TextField(
+                        final reduced = AppMotion.reduced(context);
+                        final otpField = OtpSlotInput(
                           controller: _otp,
-                          decoration: InputDecoration(
-                            labelText: l10n.t('auth.otp'),
-                            prefixIcon: const Icon(Icons.pin_outlined),
-                          ),
+                          labelText: l10n.t('auth.otp'),
+                          hasError: _otpError,
+                          errorShakeKey: _otpShakeCount,
                         );
-                        final sendButton = SizedBox(
-                          height: 48,
+                        final sendButton = ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minWidth: 124,
+                            minHeight: 48,
+                          ),
                           child: OutlinedButton(
                             onPressed: _sending || _otpCooldown.remaining > 0
                                 ? null
                                 : _sendOtp,
-                            child: _sending
-                                ? const SizedBox(
-                                    height: 16,
-                                    width: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
+                            child: AnimatedSwitcher(
+                              duration: reduced
+                                  ? Duration.zero
+                                  : AppMotion.fast,
+                              child: _sending
+                                  ? const SizedBox(
+                                      key: ValueKey('sending'),
+                                      height: 16,
+                                      width: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : Text(
+                                      _otpCooldown.remaining > 0
+                                          ? l10n
+                                                .t('auth.otp_retry_seconds')
+                                                .replaceAll(
+                                                  '{seconds}',
+                                                  _otpCooldown.remaining
+                                                      .toString(),
+                                                )
+                                          : l10n.t('auth.send_otp'),
+                                      key: ValueKey(
+                                        _otpCooldown.remaining > 0
+                                            ? 'cooldown-${_otpCooldown.remaining}'
+                                            : 'idle',
+                                      ),
+                                      style: const TextStyle(
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
                                     ),
-                                  )
-                                : Text(
-                                    _otpCooldown.remaining > 0
-                                        ? l10n
-                                              .t('auth.otp_retry_seconds')
-                                              .replaceAll(
-                                                '{seconds}',
-                                                _otpCooldown.remaining
-                                                    .toString(),
-                                              )
-                                        : l10n.t('auth.send_otp'),
-                                  ),
+                            ),
                           ),
                         );
                         if (constraints.maxWidth < 360) {
@@ -300,6 +345,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                           );
                         }
                         return Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Expanded(child: otpField),
                             const SizedBox(width: 12),

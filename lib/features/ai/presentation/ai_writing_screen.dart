@@ -115,6 +115,8 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
   bool _expired = false;
   bool _explicitSkill = false;
   CancelToken? _generation;
+  String? _copiedMessageId;
+  Timer? _copyFeedbackTimer;
   String _preview = '';
   VoidCallback? _stopListening;
   Route<Object?>? _dialog;
@@ -168,17 +170,26 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
     );
   }
 
-  Future<void> _copyReply(String text) async {
+  Future<void> _copyReply(String messageId, String text) async {
     if (!_active || ref.read(tokenStoreProvider).isSessionChanging) return;
     final l10n = AppLocalizations.of(context);
     String feedback;
+    var copied = false;
     try {
       await Clipboard.setData(ClipboardData(text: text));
       feedback = 'ai.writing.reply_copied';
+      copied = true;
     } catch (_) {
       feedback = 'ai.writing.copy_failed';
     }
     if (_active) {
+      if (copied) {
+        _copyFeedbackTimer?.cancel();
+        setState(() => _copiedMessageId = messageId);
+        _copyFeedbackTimer = Timer(const Duration(milliseconds: 1800), () {
+          if (mounted) setState(() => _copiedMessageId = null);
+        });
+      }
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(l10n.t(feedback))));
@@ -305,6 +316,7 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
 
   @override
   void dispose() {
+    _copyFeedbackTimer?.cancel();
     _generation?.cancel();
     _stopListening?.call();
     _dismissDialog();
@@ -1365,10 +1377,59 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
                                             visualDensity:
                                                 VisualDensity.compact,
                                           ),
-                                          onPressed: () =>
-                                              _copyReply(message.content),
-                                          child: Text(
-                                            l10n.t('ai.writing.copy_reply'),
+                                          onPressed: () => _copyReply(
+                                            message.id,
+                                            message.content,
+                                          ),
+                                          child: Builder(
+                                            builder: (context) {
+                                              final copied =
+                                                  _copiedMessageId ==
+                                                  message.id;
+                                              final dur = AppMotion.resolve(
+                                                context,
+                                                AppMotion.fast,
+                                              );
+                                              return Stack(
+                                                alignment: Alignment.center,
+                                                children: [
+                                                  AnimatedOpacity(
+                                                    opacity: copied ? 0 : 1,
+                                                    duration: dur,
+                                                    child: Text(
+                                                      l10n.t(
+                                                        'ai.writing.copy_reply',
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  AnimatedOpacity(
+                                                    opacity: copied ? 1 : 0,
+                                                    duration: dur,
+                                                    child: Row(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: [
+                                                        const Icon(
+                                                          Icons.check_rounded,
+                                                          size: 16,
+                                                          color: Color(
+                                                            0xFF10B981,
+                                                          ),
+                                                        ),
+                                                        const SizedBox(
+                                                          width: 4,
+                                                        ),
+                                                        Text(
+                                                          l10n.t(
+                                                            'ai.writing.reply_copied',
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ],
+                                              );
+                                            },
                                           ),
                                         ),
                                         if (!widget.knowledge &&
