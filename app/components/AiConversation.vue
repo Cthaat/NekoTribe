@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue';
-import { Bot, Copy, Hash, History, Loader2, Plus, Send, Trash2 } from 'lucide-vue-next';
+import { Bot, Check, Copy, Hash, History, Loader2, Plus, Send, Trash2 } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
+import { useCopyFeedback } from '@/composables/useCopyFeedback';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
@@ -40,6 +41,7 @@ const controller = createWritingController(
 );
 const writingModes = ['draft', 'polish', 'tags', 'summary'] as const;
 const writingMode = ref<typeof writingModes[number]>('draft');
+const { isCopied, markCopied, reset: resetCopyFeedback } = useCopyFeedback();
 const instruction = computed(() => props.purpose === 'writing' && writingMode.value !== 'draft'
   ? label(`instructions.${writingMode.value}`)
   : undefined);
@@ -95,14 +97,18 @@ function closeSession() {
   controller.close();
   deleteOpen.value = false;
   closed.value = true;
+  resetCopyFeedback();
 }
 
-async function copyReply(text: string): Promise<void> {
+async function copyReply(text: string, messageId?: number | string): Promise<void> {
   if (closed.value || auth.isIdentityChanging) return;
   const revision = auth.revision;
   try {
     await navigator.clipboard.writeText(text);
-    if (revision === auth.revision && !closed.value) toast.success(t('aiWriting.replyCopied'));
+    if (revision === auth.revision && !closed.value) {
+      if (messageId !== undefined) markCopied(`reply:${messageId}`);
+      toast.success(t('aiWriting.replyCopied'));
+    }
   } catch {
     if (revision === auth.revision && !closed.value) toast.error(t('aiWriting.copyFailed'));
   }
@@ -269,8 +275,15 @@ async function submit() {
             <div class="mb-1 text-xs font-medium opacity-70">{{ message.role === 'user' ? label('you') : label('assistant') }}</div>
             <p class="whitespace-pre-wrap break-words text-sm leading-relaxed">{{ message.content }}</p>
             <div v-if="message.role === 'assistant' && message.content.trim()" class="mt-2.5 flex flex-wrap items-center gap-1.5">
-              <Button variant="ghost" size="icon" class="size-8 text-muted-foreground hover:text-foreground" :aria-label="t('aiWriting.copyReply')" :title="t('aiWriting.copyReply')" @click="copyReply(message.content)">
-                <Copy class="size-4" aria-hidden="true" />
+              <Button variant="ghost" size="icon" class="size-8 text-muted-foreground hover:text-foreground" :aria-label="t('aiWriting.copyReply')" :title="t('aiWriting.copyReply')" @click="copyReply(message.content, message.message_id)">
+                <span class="stateful-btn-stack">
+                  <span class="stateful-btn-layer" :data-active="isCopied(`reply:${message.message_id}`) ? 'false' : 'true'" :aria-hidden="isCopied(`reply:${message.message_id}`)">
+                    <Copy class="size-4" aria-hidden="true" />
+                  </span>
+                  <span class="stateful-btn-layer" :data-active="isCopied(`reply:${message.message_id}`) ? 'true' : 'false'" :aria-hidden="!isCopied(`reply:${message.message_id}`)">
+                    <Check class="size-4 text-emerald-500" aria-hidden="true" />
+                  </span>
+                </span>
               </Button>
               <Button
                 v-if="purpose === 'writing' && message.content.length <= 280"

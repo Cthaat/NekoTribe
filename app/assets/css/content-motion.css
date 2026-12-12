@@ -1,3 +1,7 @@
+:root {
+  --ease-tactile: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 /* Keep outgoing and incoming states in the same layout cell. */
 .skeleton-swap { display: grid; grid-template-columns: minmax(0, 1fr); }
 .skeleton-swap > * { grid-area: 1 / 1; min-width: 0; }
@@ -6,11 +10,48 @@
 .w3-list-leave-active { position: absolute; inset-inline: 0; pointer-events: none; }
 .odometer-out, .odometer-in { position: absolute; inset: 0; }
 
+/* Lock stateful button geometry (0 CLS) by overlaying idle, loading, and success layers in one grid cell. */
+.stateful-btn-stack { display: grid; place-items: center; }
+.stateful-btn-layer {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  transition: opacity 160ms var(--ease-tactile), transform 160ms var(--ease-tactile), filter 160ms var(--ease-tactile);
+}
+.stateful-btn-layer[data-active='false'] {
+  opacity: 0;
+  transform: scale(0.96);
+  filter: blur(1.5px);
+  pointer-events: none;
+}
+.stateful-btn-layer[data-active='true'] {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  .odometer-in { animation: w3-roll-in 210ms ease-out both; }
-  .odometer-out { animation: w3-roll-out 210ms ease-out both; }
-  @keyframes w3-roll-in { from { transform: translateY(var(--roll)); } }
-  @keyframes w3-roll-out { to { transform: translateY(calc(-1 * var(--roll))); } }
+  .odometer-in { animation: w3-roll-in 190ms var(--ease-tactile) both; }
+  .odometer-out { animation: w3-roll-out 190ms var(--ease-tactile) both; }
+  @keyframes w3-roll-in {
+    from { opacity: 0; filter: blur(2px); transform: translate3d(0, var(--roll), 0); }
+    to { opacity: 1; filter: none; transform: none; }
+  }
+  @keyframes w3-roll-out {
+    from { opacity: 1; filter: none; transform: none; }
+    to { opacity: 0; filter: blur(2px); transform: translate3d(0, calc(-1 * var(--roll)), 0); }
+  }
+
+  @keyframes otp-error-shake {
+    0%, 100% { transform: translate3d(0, 0, 0); }
+    20% { transform: translate3d(-5px, 0, 0); }
+    40% { transform: translate3d(4px, 0, 0); }
+    60% { transform: translate3d(-3px, 0, 0); }
+    80% { transform: translate3d(2px, 0, 0); }
+  }
+  .otp-shake-active { animation: otp-error-shake 300ms var(--ease-tactile); }
 
   .w3-list-move, .w3-list-enter-active, .w3-list-leave-active {
     transition: transform 240ms cubic-bezier(.2,.75,.25,1), opacity 180ms ease-out;
@@ -30,6 +71,9 @@
   .odometer-out { display: none; }
   .w3-highlight:focus { outline: 2px solid var(--ring); outline-offset: -2px; }
   .skeleton-crossfade-enter-active, .skeleton-crossfade-leave-active { transition: none; }
+  .stateful-btn-layer { transition: none; filter: none; }
+  .stateful-btn-layer[data-active='false'] { transform: none; }
+  .otp-shake-active { animation: none; }
 }
 .w3-cursor { display: inline-block; width: .4em; height: 1em; margin-inline-start: .15em; vertical-align: -.1em; background: currentColor; }
 @media (prefers-reduced-motion: no-preference) and (prefers-reduced-transparency: no-preference) {
