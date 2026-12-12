@@ -14,6 +14,7 @@ import '../../../shared/widgets/app_avatar.dart';
 import '../../../shared/widgets/glass/liquid_glass_bars.dart';
 import '../../../shared/widgets/safe_back_button.dart';
 import '../../../shared/widgets/status_views.dart';
+import '../../../shared/widgets/ui/floating_context_hud.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../../ai/presentation/moderation_advice_dialog.dart';
 import '../../auth/data/auth_repository.dart';
@@ -894,28 +895,26 @@ class _ContentTabState extends ConsumerState<_ContentTab>
             ],
           ),
         ),
-        if (_selectedPosts.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: FilledButton(
-              onPressed: _applying || _loading ? null : _resolveBulk,
-              child: Text(
-                '${l10n.t('moderation.bulk.selected')} ${_selectedPosts.length}',
-              ),
-            ),
-          ),
         Expanded(
-          child: _loading
-              ? const LoadingView()
-              : _error != null
-              ? ErrorView(error: _error!, onRetry: _load)
-              : _items.isEmpty
-              ? EmptyView(message: l10n.t('moderation.content.empty'))
-              : RefreshIndicator(
-                  onRefresh: _load,
-                  child: ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                    itemCount: _items.length + (_hasNext ? 1 : 0),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: _loading
+                    ? const LoadingView()
+                    : _error != null
+                    ? ErrorView(error: _error!, onRetry: _load)
+                    : _items.isEmpty
+                    ? EmptyView(message: l10n.t('moderation.content.empty'))
+                    : RefreshIndicator(
+                        onRefresh: _load,
+                        child: ListView.builder(
+                          padding: EdgeInsets.fromLTRB(
+                            16,
+                            4,
+                            16,
+                            _selectedPosts.isNotEmpty ? 96 : 16,
+                          ),
+                          itemCount: _items.length + (_hasNext ? 1 : 0),
                     itemBuilder: (_, i) {
                       if (i >= _items.length) {
                         if (!_loadingMore) {
@@ -1171,6 +1170,33 @@ class _ContentTabState extends ConsumerState<_ContentTab>
                     },
                   ),
                 ),
+              ),
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 16,
+                child: Center(
+                  child: FloatingContextHud(
+                    visible: _selectedPosts.isNotEmpty,
+                    count: _selectedPosts.length,
+                    clearLabel: l10n.t('common.cancel'),
+                    onClear: _applying
+                        ? null
+                        : () => setState(_selectedPosts.clear),
+                    action: FilledButton(
+                      onPressed: _applying || _loading ? null : _resolveBulk,
+                      child: Text(
+                        '${l10n.t('moderation.bulk.selected')} ${_selectedPosts.length}',
+                        style: const TextStyle(
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );

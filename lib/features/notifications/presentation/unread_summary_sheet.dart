@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/i18n/app_localizations.dart';
+import '../../../shared/motion/animated_count.dart';
 import '../../../shared/providers/providers.dart';
 import '../data/unread_summary.dart';
 import 'unread_summary_controller.dart';
@@ -32,7 +33,9 @@ class UnreadSummarySheet extends ConsumerWidget {
                       ListTile(
                         title: Text(l10n.t(category.label)),
                         trailing: Badge(
-                          label: Text('${sample.counts[category]}'),
+                          label: AnimatedCount(
+                            count: sample.counts[category] ?? 0,
+                          ),
                         ),
                       ),
                   ],

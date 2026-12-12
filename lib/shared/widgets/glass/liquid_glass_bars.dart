@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
+import '../../motion/animated_count.dart';
 import '../../theme/tokens.dart';
 import '../safe_back_button.dart';
 import 'liquid_glass_surface.dart';
@@ -521,7 +522,10 @@ class _NavDockItemButton extends StatelessWidget {
       iconWidget = Badge(
         backgroundColor: scheme.primary,
         textColor: scheme.onPrimary,
-        label: Text(item.badgeCount > 99 ? '99+' : '${item.badgeCount}'),
+        label: AnimatedCount(
+          count: item.badgeCount,
+          format: (n) => n > 99 ? '99+' : '$n',
+        ),
         child: iconWidget,
       );
     }
