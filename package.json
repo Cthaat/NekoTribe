@@ -44,7 +44,7 @@
     "@intlify/message-compiler": "^11.4.24",
     "@intlify/shared": "^11.4.24",
     "@nuxt/fonts": "0.11.4",
-    "@nuxt/icon": "1.15.0",
+    "@nuxt/icon": "2.6.5",
     "@nuxt/image": "2.2.1",
     "@nuxt/ui": "3.3.7",
     "@nuxtjs/i18n": "10.6.0",
