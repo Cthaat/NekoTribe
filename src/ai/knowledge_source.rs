@@ -1,4 +1,7 @@
 //! Revalidate search candidates against the current business source and conversation scope.
+// 知识来源检索、权限校验与实时水合模块。
+// 负责在公开、个人、群组三种会话作用域下发现帖子、评论、社区条款及群组文档，计算内容版本指纹，
+// 并在推理前/后回源 Oracle 与权威条款目录重校验可见性、成员资格与内容版本一致性。
 use super::{knowledge_document::{self, Identity}, public_terms_authority, public_terms_source};
 use crate::db::{
     oracle::{BindMap, bind_refs, bind_values},
@@ -11,21 +14,33 @@ use std::{
     sync::OnceLock,
 };
 
+/// 数据库业务主键上界（15 位正整数）。
 const MAX_ID: i64 = 999_999_999_999_999;
+/// 用户与群组 ID 安全整数上界（IEEE 754 `Number.MAX_SAFE_INTEGER`）。
 const MAX_USER: i64 = 9_007_199_254_740_991;
+/// 公开帖子实时水合 SQL：强制校验作者活跃、公开可见、未删除、长度区间及 `fn_can_view_post` 访问控制。
 const POST_SQL: &str = "SELECT p.post_id AS source_id,p.post_id AS post_id,p.content AS content FROM n_posts p JOIN n_users post_author ON post_author.user_id=p.author_id AND post_author.is_active=1 WHERE p.post_id=:source_id AND p.post_id BETWEEN 1 AND :max_id AND p.visibility='public' AND p.is_deleted=0 AND DBMS_LOB.GETLENGTH(p.content) BETWEEN 1 AND 65536 AND fn_can_view_post(:viewer_id,p.post_id)=1";
+/// 公开评论实时水合 SQL：额外校验所属帖子公开可见、评论作者活跃以及查看者与评论作者间无双向拉黑。
 const COMMENT_SQL: &str = "SELECT c.comment_id AS source_id,p.post_id AS post_id,c.content AS content FROM n_comments c JOIN n_posts p ON p.post_id=c.post_id JOIN n_users post_author ON post_author.user_id=p.author_id AND post_author.is_active=1 JOIN n_users comment_author ON comment_author.user_id=c.user_id AND comment_author.is_active=1 WHERE c.comment_id=:source_id AND p.post_id BETWEEN 1 AND :max_id AND c.is_deleted=0 AND DBMS_LOB.GETLENGTH(c.content) BETWEEN 1 AND 65536 AND p.visibility='public' AND p.is_deleted=0 AND fn_can_view_post(:viewer_id,p.post_id)=1 AND NOT EXISTS (SELECT 1 FROM n_user_blocks b WHERE (b.user_id=:viewer_id AND b.target_user_id=c.user_id) OR (b.target_user_id=:viewer_id AND b.user_id=c.user_id))";
+/// 公开帖子精确子串检索 SQL：按 `post_id DESC` 截断返回最新匹配记录。
 const DISCOVER_POST_SQL: &str = "SELECT p.post_id AS source_id,p.post_id AS post_id,p.content AS content FROM n_posts p JOIN n_users post_author ON post_author.user_id=p.author_id AND post_author.is_active=1 WHERE p.post_id BETWEEN 1 AND :max_id AND p.visibility='public' AND p.is_deleted=0 AND fn_can_view_post(:viewer_id,p.post_id)=1 AND DBMS_LOB.GETLENGTH(p.content) BETWEEN 1 AND 65536 AND DBMS_LOB.INSTR(p.content,:term)>0 ORDER BY p.post_id DESC FETCH FIRST :row_limit ROWS ONLY";
+/// 公开评论精确子串检索 SQL：按 `comment_id DESC` 截断返回最新匹配记录。
 const DISCOVER_COMMENT_SQL: &str = "SELECT c.comment_id AS source_id,p.post_id AS post_id,c.content AS content FROM n_comments c JOIN n_posts p ON p.post_id=c.post_id JOIN n_users post_author ON post_author.user_id=p.author_id AND post_author.is_active=1 JOIN n_users comment_author ON comment_author.user_id=c.user_id AND comment_author.is_active=1 WHERE c.comment_id BETWEEN 1 AND :max_id AND p.post_id BETWEEN 1 AND :max_id AND c.is_deleted=0 AND p.visibility='public' AND p.is_deleted=0 AND fn_can_view_post(:viewer_id,p.post_id)=1 AND NOT EXISTS (SELECT 1 FROM n_user_blocks b WHERE (b.user_id=:viewer_id AND b.target_user_id=c.user_id) OR (b.target_user_id=:viewer_id AND b.user_id=c.user_id)) AND DBMS_LOB.GETLENGTH(c.content) BETWEEN 1 AND 65536 AND DBMS_LOB.INSTR(c.content,:term)>0 ORDER BY c.comment_id DESC FETCH FIRST :row_limit ROWS ONLY";
 
+/// 知识来源读写与校验错误类型。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
+    /// 输入参数、搜索词、引用格式或作用域组合不合法。
     Invalid,
+    /// 当前用户无权访问目标群组或作用域。
     Forbidden,
+    /// 写事务获取群组/成员行锁时遇到并发冲突（Oracle ORA-00054）。
     Contended,
+    /// 数据库查询失败、返回结构违背不变量或契约缺失。
     Store,
 }
 
+/// 接口层使用的会话作用域名称枚举（不含具体 `group_id`）。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ScopeName {
@@ -36,6 +51,7 @@ pub enum ScopeName {
 }
 
 impl ScopeName {
+    /// 将小写作用域字符串解析为枚举值。
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "public" => Some(Self::Public),
@@ -45,6 +61,7 @@ impl ScopeName {
         }
     }
 
+    /// 返回对应的规范化小写名称。
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Public => "public",
@@ -53,6 +70,7 @@ impl ScopeName {
         }
     }
 
+    /// 将作用域名称与可选 `group_id` 组合成运行时 `Scope`：仅 `Group` 必须且只能携带有效 `group_id`。
     pub(crate) fn resolve(self, group_id: Option<i64>) -> Option<Scope> {
         match (self, group_id) {
             (Self::Public, None) => Some(Scope::Public),
@@ -63,6 +81,7 @@ impl ScopeName {
     }
 }
 
+/// 运行时知识检索与水合作用域，决定允许访问的知识源类型与群组隔离边界。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
     Public,
@@ -71,6 +90,7 @@ pub enum Scope {
 }
 
 impl Scope {
+    /// 返回该作用域在普通检索中默认覆盖的知识源类型集合。
     fn kinds(self) -> &'static [&'static str] {
         match self {
             Self::Public => &["post", "comment", "terms", "group_post", "group_comment"],
@@ -79,11 +99,13 @@ impl Scope {
         }
     }
 
+    /// 判断给定来源类型是否允许出现在当前作用域内（群组作用域额外允许群组文档类型）。
     pub(crate) fn allows_kind(self, kind: &str) -> bool {
         self.kinds().contains(&kind)
             || matches!(self, Self::Group(_)) && kind == knowledge_document::KIND
     }
 
+    /// 校验完整 `Source` 的类型与 `group_id` 归属是否满足当前作用域隔离约束。
     pub(crate) fn allows_source(self, source: &Source) -> bool {
         self.allows_kind(&source.kind)
             && match self {
@@ -93,6 +115,8 @@ impl Scope {
             }
     }
 }
+/// 知识源候选引用，用于持久化引用列表、检索命中与推理前后版本一致性比对。
+/// 反序列化时通过 `CandidateWire` 区分普通引用与群组文档引用，并强制执行 `validate` 格式校验。
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 #[serde(try_from = "CandidateWire")]
 pub struct Candidate {
@@ -102,6 +126,7 @@ pub struct Candidate {
     pub document: Option<Identity>,
 }
 
+/// 候选引用的无标签线格式变体，按字段集合自动匹配群组文档引用或传统三元组引用。
 #[derive(serde::Deserialize)]
 #[serde(untagged)]
 enum CandidateWire {
@@ -109,6 +134,7 @@ enum CandidateWire {
     Legacy(LegacyReference),
 }
 
+/// 群组文档引用的线格式结构（含 `group_id`、`doc_id` 与 `revision`）。
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DocumentReference {
@@ -119,6 +145,7 @@ struct DocumentReference {
     version: String,
 }
 
+/// 帖子、评论、条款等传统知识源引用的线格式结构。
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LegacyReference {
@@ -166,6 +193,7 @@ impl serde::Serialize for Candidate {
         wire.end()
     }
 }
+/// 水合或检索得到的完整知识资料实体，序列化时自动省略零值的 `post_id`/`group_id` 与空 `revision`。
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Source {
     pub kind: String,
@@ -180,6 +208,7 @@ pub struct Source {
     pub version: String,
 }
 impl Source {
+    /// 提取当前资料对应的轻量候选引用，供一致性校验与持久化使用。
     pub(super) fn reference(&self) -> Candidate {
         Candidate {
             kind: self.kind.clone(),
@@ -192,9 +221,11 @@ impl Source {
 fn is_zero(value: &i64) -> bool {
     *value == 0
 }
+/// 按单条候选引用回源读取最新业务数据的同步读取接口。
 pub trait Reader {
     fn get(&self, viewer: i64, candidate: &Candidate) -> Result<Option<Source>, Error>;
 }
+/// 按知识源类型和检索词执行精确词法发现的同步读取接口。
 pub trait DiscoveryReader {
     fn search(
         &self,
@@ -206,6 +237,7 @@ pub trait DiscoveryReader {
 }
 
 /// Internal exact text search. Callers must revalidate sources before and after generation.
+/// 在公开作用域下执行精确文本发现；调用方仍须在推理前后重校验资料版本与可见性。
 pub fn discover(
     reader: &impl DiscoveryReader,
     viewer: i64,
@@ -215,6 +247,7 @@ pub fn discover(
     discover_in_scope(reader, viewer, Scope::Public, query, limit, Scope::Public.kinds())
 }
 
+/// 清洗并校验检索短语：执行 JS 风格空白裁剪，拒绝空串、超 256 字节或含控制字符的输入。
 pub(super) fn search_term(query: &str) -> Result<&str, Error> {
     let term = crate::auth::login::js_trim(query);
     if term.is_empty() || term.len() > 256 || term.chars().any(|ch| ch <= '\u{1f}' || ch == '\u{7f}') {
@@ -223,6 +256,8 @@ pub(super) fn search_term(query: &str) -> Result<&str, Error> {
     Ok(term)
 }
 
+/// 在指定作用域与允许的类型集合内执行跨类型发现：
+/// 逐类检索并校验元数据/长度后生成版本指纹，最后按轮询交错合并各类型结果至 `limit` 上限，避免单一来源类型垄断配额。
 fn discover_in_scope(
     reader: &impl DiscoveryReader,
     viewer: i64,
@@ -246,6 +281,7 @@ fn discover_in_scope(
         let mut seen = HashSet::new();
         let mut valid = Vec::new();
         for mut row in rows {
+            // 严格验证底层返回的每一行：类型一致、属于作用域、ID 合法、位置关系自洽且无重复 ID。
             if row.kind != kind
                 || !scope.allows_source(&row)
                 || !valid_id(row.id)
@@ -269,6 +305,7 @@ fn discover_in_scope(
             if row.content.is_empty() || row.content.len() > 65536 {
                 continue;
             }
+            // 条款自带目录计算的版本指纹，其他数据库内容在此按正文重新计算 SHA-256 指纹。
             if kind != "terms" {
                 row.version = source_version(kind, row.id, row.post_id, &row.content);
             }
@@ -276,6 +313,7 @@ fn discover_in_scope(
         }
         lists.push(valid);
     }
+    // 轮询交错抽取各类型结果，保证多种知识源在有限配额内均衡曝光。
     let mut output = Vec::with_capacity(limit);
     for index in 0..limit {
         for list in &lists {
@@ -290,6 +328,7 @@ fn discover_in_scope(
 }
 
 /// Search bundled rule texts, checking authority only when there are matches.
+/// 检索内置社区规则条款文本；仅在命中条款时查询数据库权威发布态以减少无效数据库访问。
 pub fn discover_terms_sources(
     reader: &impl public_terms_authority::Reader,
     viewer: i64,
@@ -303,6 +342,7 @@ pub fn discover_terms_sources(
     let catalog = public_terms_source::parse(raw).map_err(|_| Error::Store)?;
     let matches =
         public_terms_source::discover(&catalog, query, limit).map_err(|_| Error::Invalid)?;
+    // 有命中时再校验条款权威状态，防止内置目录与数据库当前启用版本不一致。
     if !matches.is_empty() {
         public_terms_authority::read(reader, viewer, raw).map_err(|_| Error::Store)?;
     }
@@ -323,6 +363,7 @@ pub fn discover_terms_sources(
         .collect())
 }
 
+/// 计算单条知识资料的 SHA-256 版本指纹（带固定协议前缀与 `\0` 分隔符防碰撞）。
 pub fn source_version(kind: &str, id: i64, post_id: i64, content: &str) -> String {
     let mut hash = Sha256::new();
     hash.update(format!("neko-ai-source-v1\0{kind}\0{id}\0{post_id}\0").as_bytes());
@@ -332,6 +373,7 @@ pub fn source_version(kind: &str, id: i64, post_id: i64, content: &str) -> Strin
 fn valid_id(id: i64) -> bool {
     (1..=MAX_ID).contains(&id)
 }
+/// 从公开群组知识源契约 JSON 懒加载对应类型的查询 SQL。
 fn group_source_query(kind: &str) -> Option<&'static str> {
     static QUERIES: OnceLock<HashMap<String, String>> = OnceLock::new();
     QUERIES
@@ -346,6 +388,7 @@ fn group_source_query(kind: &str) -> Option<&'static str> {
         .filter(|query| !query.is_empty())
 }
 
+/// 从受限作用域契约 JSON 懒加载成员校验、加锁及受限源查询 SQL。
 fn scoped_query(kind: &str) -> Result<&'static str, Error> {
     static QUERIES: OnceLock<HashMap<String, String>> = OnceLock::new();
     QUERIES
@@ -363,6 +406,7 @@ fn scoped_query(kind: &str) -> Result<&'static str, Error> {
         .ok_or(Error::Store)
 }
 
+/// 校验查看者是否为指定群组的有效活跃成员（且群组处于正常未删除状态）。
 pub(crate) fn check_membership(
     connection: &oracle::Connection,
     viewer: i64,
@@ -378,6 +422,7 @@ pub(crate) fn check_membership(
     )
 }
 
+/// 在写事务内依次对群组行和成员状态行加 `FOR UPDATE NOWAIT` 锁，防止保存会话期间成员被移出或群组被停用。
 pub(crate) fn lock_group_membership(
     connection: &oracle::Connection,
     viewer: i64,
@@ -395,6 +440,7 @@ pub(crate) fn lock_group_membership(
     )
 }
 
+/// 执行断言恰好返回 1 行的 SQL：0 行表示无权限（`Forbidden`），超过 1 行视为存储异常（`Store`）。
 fn require_row(
     connection: &oracle::Connection,
     sql: &str,
@@ -408,6 +454,7 @@ fn require_row(
     }
 }
 
+/// 将 Oracle 错误码 54（`NOWAIT` 锁已被占用）映射为并发冲突 `Contended`，其余映射为 `Store`。
 fn row_error(error: oracle::Error) -> Error {
     if error.db_error().is_some_and(|detail| detail.code() == 54) {
         Error::Contended
@@ -415,12 +462,14 @@ fn row_error(error: oracle::Error) -> Error {
         Error::Store
     }
 }
+/// 批量校验候选引用列表：限制最多 20 条、类型/ID 范围合法、版本为 64 位小写十六进制 SHA-256，且 `(kind, id)` 不重复。
 pub(crate) fn validate(viewer: i64, candidates: &[Candidate]) -> Result<(), Error> {
     if !(1..=MAX_USER).contains(&viewer) || candidates.len() > 20 {
         return Err(Error::Invalid);
     }
     let mut seen = HashSet::new();
     for c in candidates {
+        // 群组文档必须携带有效的 `(group_id, revision)`；其他来源不得携带文档身份字段。
         let supported = match c.document {
             Some(d) => c.kind == knowledge_document::KIND && valid_id(d.group_id) && valid_id(d.revision),
             None => matches!(c.kind.as_str(), "post" | "comment" | "terms" | "group_post" | "group_comment"),
@@ -439,6 +488,7 @@ pub(crate) fn validate(viewer: i64, candidates: &[Candidate]) -> Result<(), Erro
     }
     Ok(())
 }
+/// 在公开作用域下水合并校验候选知识源列表。
 pub fn hydrate(
     reader: &impl Reader,
     viewer: i64,
@@ -447,6 +497,8 @@ pub fn hydrate(
     hydrate_in_scope(reader, viewer, Scope::Public, candidates)
 }
 
+/// 逐条水合候选引用并核验作用域归属、内容体积上限与版本指纹一致性；
+/// 权限不符、已删除或版本已漂移的条目被静默过滤，底层返回结构损坏时报错 `Error::Store`。
 fn hydrate_in_scope(
     reader: &impl Reader,
     viewer: i64,
@@ -479,6 +531,7 @@ fn hydrate_in_scope(
         if row.content.is_empty() || row.content.len() > max_content {
             continue;
         }
+        // 文档需额外核验 `(group_id, revision)` 与候选一致；普通帖子/评论在此现场重算内容版本指纹。
         let version = if row.kind == knowledge_document::KIND {
             if row.reference().document != candidate.document {
                 continue;
@@ -497,6 +550,7 @@ fn hydrate_in_scope(
     Ok(output)
 }
 
+/// 校验知识源主键与关联位置字段（`post_id`、`group_id`）之间的领域不变量。
 pub(super) fn valid_location(kind: &str, id: i64, post_id: i64, group_id: i64) -> bool {
     if kind == knowledge_document::KIND {
         return valid_id(id) && post_id == 0 && valid_id(group_id);
@@ -514,6 +568,7 @@ pub(super) fn valid_location(kind: &str, id: i64, post_id: i64, group_id: i64) -
 }
 
 /// The caller supplies an authenticated viewer; the authority is read for every use.
+/// 按单条 `terms` 候选引用校验条款权威发布态并水合条款全文；每次读取均实时校验权威表。
 pub fn read_terms_source(
     reader: &impl public_terms_authority::Reader,
     viewer: i64,
@@ -549,7 +604,9 @@ pub fn read_terms_source(
         version: row.version,
     }))
 }
+/// 绑定单个 Oracle 连接与目标作用域的读写适配器。
 struct OracleReader<'a>(&'a oracle::Connection, Scope);
+/// 构造公开作用域下的发现 SQL 与绑定参数（帖子、评论及公开群组帖子/评论）。
 fn discovery_query_parts(
     viewer: i64,
     kind: &str,
@@ -574,6 +631,7 @@ fn discovery_query_parts(
     ))
 }
 
+/// 按当前作用域（公开/个人/群组）分发发现 SQL 与命名绑定参数。
 fn scoped_discovery_query_parts(
     scope: Scope,
     viewer: i64,
@@ -669,6 +727,7 @@ impl DiscoveryReader for OracleReader<'_> {
     }
 }
 /// Callers must authenticate the viewer before passing their identity.
+/// 在 Oracle 连接上执行公开作用域知识发现；调用方需预先认证 `viewer` 身份。
 pub fn discover_sources(
     connection: &oracle::Connection,
     viewer: i64,
@@ -678,6 +737,7 @@ pub fn discover_sources(
     discover_scoped_sources(connection, viewer, Scope::Public, query, limit)
 }
 
+/// 在指定作用域内通过 Oracle 执行知识发现；群组作用域会先核验活跃成员资格。
 pub(crate) fn discover_scoped_sources(
     connection: &oracle::Connection,
     viewer: i64,
@@ -698,6 +758,7 @@ pub(crate) fn discover_scoped_sources(
     )
 }
 
+/// 仅在群组文档运行配置批准的群组源类型子集内执行词法发现（用于补足群组文档检索配额）。
 pub(super) fn discover_approved_group_sources(
     connection: &oracle::Connection,
     viewer: i64,
@@ -713,6 +774,7 @@ pub(super) fn discover_approved_group_sources(
     discover_in_scope(&OracleReader(connection, scope), viewer, scope, query, limit, &kinds)
 }
 
+/// 构造公开作用域单条候选引用的水合 SQL 与绑定参数。
 fn query_parts(viewer: i64, candidate: &Candidate) -> Result<(&'static str, BindMap), Error> {
     let query = match candidate.kind.as_str() {
         "post" => POST_SQL,
@@ -730,6 +792,7 @@ fn query_parts(viewer: i64, candidate: &Candidate) -> Result<(&'static str, Bind
     Ok((query, binds))
 }
 
+/// 按作用域构造单条候选引用的实时水合 SQL 与绑定参数。
 fn scoped_query_parts(
     scope: Scope,
     viewer: i64,
@@ -816,6 +879,7 @@ impl Reader for OracleReader<'_> {
     }
 }
 /// Callers must authenticate the viewer before passing their identity.
+/// 在 Oracle 连接上按公开作用域水合并重校验候选引用列表。
 pub fn hydrate_sources(
     connection: &oracle::Connection,
     viewer: i64,
@@ -824,6 +888,7 @@ pub fn hydrate_sources(
     hydrate_scoped_sources(connection, viewer, Scope::Public, candidates)
 }
 
+/// 在指定作用域下通过 Oracle 水合候选引用：群组作用域前置校验成员资格，含群组文档时确认文档表结构已就绪。
 pub(crate) fn hydrate_scoped_sources(
     connection: &oracle::Connection,
     viewer: i64,

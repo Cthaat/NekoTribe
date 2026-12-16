@@ -1,3 +1,7 @@
+// AI 社区审核辅助建议模块。
+// 负责解析审核请求、从 Oracle 加载公开待审图文材料及权威社区条款目录、执行带配额与取消控制的结构化模型推理，
+// 并在保存与历史回放时重新核验目标正文摘要、内联图片引用与社区规则代数未发生漂移。
+
 use super::{
     conversation_store::{AiOperation, AssistantInput, Error as StoreError, ModerationPolicy},
     model_config::ModelRouter,
@@ -23,6 +27,7 @@ use std::{
 };
 use tokio::sync::watch;
 
+/// 审核建议契约配置：包含按目标类型索引的 SQL 映射、系统提示词与响应 JSON Schema。
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Contract {
@@ -30,6 +35,7 @@ struct Contract {
     system: String,
     response_schema: Value,
 }
+/// 懒加载内置 `ai-moderation-advice.json` 契约单例。
 fn contract() -> &'static Contract {
     static CONTRACT: OnceLock<Contract> = OnceLock::new();
     CONTRACT.get_or_init(|| {
@@ -39,6 +45,7 @@ fn contract() -> &'static Contract {
         .expect("valid moderation advice contract")
     })
 }
+/// 懒加载内置社区公开条款目录原始 JSON，用于规则提取与权威摘要比对。
 fn catalog() -> &'static Value {
     static CATALOG: OnceLock<Value> = OnceLock::new();
     CATALOG.get_or_init(|| {
@@ -48,6 +55,7 @@ fn catalog() -> &'static Value {
         .expect("valid rules catalog JSON")
     })
 }
+/// 审核辅助建议请求参数（目标类型、目标主键、对话乐观锁序号、语言与可选显式技能 ID）。
 #[derive(Clone)]
 pub struct Request {
     pub kind: String,
@@ -59,11 +67,13 @@ pub struct Request {
 fn valid_id(id: i64) -> bool {
     (1..=999_999_999_999_999).contains(&id)
 }
+/// 解析 `[0, 999_999_999_999_999]` 范围内的无小数整数。
 fn integer(value: &Value) -> Option<i64> {
     let n = value.as_f64()?;
     ((0.0..=999_999_999_999_999.0).contains(&n) && n.fract() == 0.0).then_some(n as i64)
 }
 impl Request {
+    /// 严格解析审核建议请求 JSON：校验精确字段数、拦截重复键，并核验目标类型位于契约白名单、语言为 `zh`/`en`。
     pub fn parse(raw: &[u8]) -> Option<Self> {
         let data: Value = serde_json::from_slice(raw).ok()?;
         let body = data.as_object()?;
@@ -72,6 +82,7 @@ impl Request {
             Some(skill) if skill.as_str() == Some("moderation-advice") => Some("moderation-advice"),
             _ => return None,
         };
+        // 根据是否携带 `skill_id` 精确匹配顶层键数，同时校验原始字节成员数以防重复键绕过。
         let field_count = if skill_id.is_some() { 5 } else { 4 };
         if body.len() != field_count
             || super::knowledge_search_body::has_too_many_members(raw, field_count)
@@ -92,6 +103,7 @@ impl Request {
     }
 }
 
+/// 待审核目标的身份定位与正文 SHA-256 摘要，用于落盘与回放一致性校验。
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Target {
     #[serde(rename = "target_type")]
@@ -103,6 +115,7 @@ pub struct Target {
     pub digest: String,
 }
 impl Target {
+    /// 校验目标元数据不变量：帖子主体的 `id == post_id`，且仅 `group_*` 类型必须携带有效 `group_id`。
     fn valid(&self) -> bool {
         contract().queries.contains_key(&self.kind)
             && valid_id(self.id)
@@ -112,6 +125,7 @@ impl Target {
             && self.group_id.is_none_or(valid_id)
     }
 }
+/// 模型产出的结构化审核意见（风险等级、说明理由、处置建议与引用的规则 ID 列表）。
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Opinion {
     pub risk: String,
@@ -119,6 +133,7 @@ pub struct Opinion {
     pub recommendation: String,
     pub rule_ids: Vec<i64>,
 }
+/// 严格解析模型返回的结构化 JSON 审核意见（限 4KB、精确 4 个键且无重复键）并执行语义校验。
 fn parse_opinion(raw: &str, locale: &str) -> Option<Opinion> {
     let value: Value = serde_json::from_str(raw).ok()?;
     if value.as_object()?.len() != 4
@@ -139,6 +154,8 @@ fn parse_opinion(raw: &str, locale: &str) -> Option<Opinion> {
     };
     valid_opinion(&opinion, locale).then_some(opinion)
 }
+/// 校验审核意见业务约束：枚举合法、禁止“无风险却建议删除”自相矛盾、理由非空<=1200 字节、
+/// 且引用的 1..=4 条规则 ID 去重后全部属于目标语言对应的规则编号区间（`zh`: 1..=4，`en`: 5..=8）。
 fn valid_opinion(value: &Opinion, locale: &str) -> bool {
     let allowed = match locale {
         "zh" => 1..=4,
@@ -162,6 +179,7 @@ fn valid_opinion(value: &Opinion, locale: &str) -> bool {
             .iter()
             .all(|id| allowed.contains(id) && seen.insert(*id))
 }
+/// 持久化至会话消息中的审核建议完整记录（v1 纯文本；v2 图文模式附加 `image_sources`）。
 #[derive(Clone, Deserialize, Serialize)]
 pub struct AdviceRecord {
     pub version: u8,
@@ -174,6 +192,7 @@ pub struct AdviceRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_sources: Option<Vec<ImageSource>>,
 }
+/// 解码并全量核验持久化审核记录的版本约束、摘要格式、图片引用列表与审核意见合法性。
 pub fn decode_record(content: &str) -> Option<AdviceRecord> {
     let record: AdviceRecord = serde_json::from_str(content).ok()?;
     let digest_ok = |digest: &str| {
@@ -182,6 +201,7 @@ pub fn decode_record(content: &str) -> Option<AdviceRecord> {
                 .bytes()
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
     };
+    // v1 必须无图片源；v2 仅允许帖子/群组帖子并携带 1..=MAX_IMAGES 个不重复合法图片源。
     let valid_images = match (record.version, &record.image_sources) {
         (1, None) => true,
         (2, Some(images)) if matches!(record.target.kind.as_str(), "post" | "group_post") => {
@@ -204,6 +224,7 @@ pub fn decode_record(content: &str) -> Option<AdviceRecord> {
         && valid_opinion(&record.advice, &record.locale))
     .then_some(record)
 }
+/// 使用长度前缀编码计算待审核目标元数据与正文的 SHA-256 摘要，避免拼接歧义。
 fn target_digest(target: &Target, content: &str) -> String {
     let mut hash = Sha256::new();
     for field in [
@@ -222,6 +243,7 @@ fn target_digest(target: &Target, content: &str) -> String {
     }
     hex::encode(hash.finalize())
 }
+/// 传入审核提示词的单条社区规则条目。
 #[derive(Serialize, Deserialize)]
 pub struct Rule {
     pub id: i64,
@@ -229,6 +251,7 @@ pub struct Rule {
     pub title: String,
     pub blocks: Vec<String>,
 }
+/// 审核推理所需的完整待审材料包（目标元数据、正文、权威条款指纹/代数、规则清单与可选图片资产）。
 #[derive(Serialize, Deserialize)]
 pub struct Material {
     pub target: Target,
@@ -240,6 +263,7 @@ pub struct Material {
     pub images: Vec<Asset>,
 }
 
+/// 材料加载时的图片证据处理策略：纯文本、发现可用图片或核验既有图片引用。
 #[derive(Clone, Copy)]
 enum ImageEvidence<'a> {
     Text,
@@ -247,6 +271,7 @@ enum ImageEvidence<'a> {
     Verify(&'a [ImageSource]),
 }
 
+/// 从 Oracle 读取指定待审目标的实时材料包，按 `include_images` 决定是否一并发现关联图片。
 pub fn read_material(
     conn: &oracle::Connection,
     actor: i64,
@@ -261,6 +286,8 @@ pub fn read_material(
     read_material_with_images(conn, actor, request, false, evidence)
 }
 
+/// 读取并校验待审目标正文、图片证据与社区条款权威状态；
+/// `lock == true` 时在写事务内对图片源与权威条款行加锁以防止并发变更。
 fn read_material_with_images(
     conn: &oracle::Connection,
     actor: i64,
@@ -294,6 +321,7 @@ fn read_material_with_images(
     }
     let length: Option<i64> = row.get("TEXT_LENGTH").map_err(|_| StoreError::Store)?;
     let content: Option<String> = row.get("CONTENT").map_err(|_| StoreError::Store)?;
+    // 校验字符数（<=1000）与字节长度（<=4000）以及非空文本与长度字段的一致性，超界视为不可审材料返回 None。
     if length.is_some_and(|n| !(0..=1000).contains(&n))
         || content.as_ref().is_some_and(|text| {
             text.len() > 4000
@@ -316,6 +344,7 @@ fn read_material_with_images(
     };
     let content = content.unwrap_or_default();
     let image_evidence = matches!(evidence, ImageEvidence::Verify(_)) || !images.is_empty();
+    // 既无有效正文也无图片证据时，无法生成审核建议。
     if js_trim(&content).is_empty() && !image_evidence {
         return Ok(None);
     }
@@ -347,6 +376,7 @@ fn read_material_with_images(
     }))
 }
 
+/// 核验审核目标关联的图片引用列表仍然有效且版本未变更；行锁冲突（ORA-00054）或图片变动均返回 `StoreError::Conflict`。
 pub(crate) fn ensure_current_images(
     conn: &oracle::Connection,
     actor: i64,
@@ -373,6 +403,8 @@ pub(crate) fn ensure_current_images(
     Ok(())
 }
 
+/// 在保存或回放历史审核建议前执行实时重校验：核对目标正文摘要、图片引用及条款权威代数一致，
+/// 若任何依赖已变更则返回 `StoreError::Conflict`，否则组装包含规则引用与分析模式的响应体。
 pub fn current_advice(
     conn: &oracle::Connection,
     actor: i64,
@@ -412,18 +444,26 @@ pub fn current_advice(
     }))
 }
 
+/// `ModerationAdviceLoad` 仓储操作返回的待审材料与当前审核技能配置代数。
 #[derive(Serialize, Deserialize)]
 pub struct Loaded {
     pub material: Option<Material>,
     pub generation: i64,
 }
+/// 审核建议异步生成管线的错误分类。
 #[derive(Debug)]
 pub enum Error {
+    /// 取消、模型不可用、提示词超预算、推理异常或输出未通过严格校验。
     Unavailable,
+    /// 数据库读写、权限或并发/内容一致性冲突错误。
     Store(StoreError),
+    /// 模型配额限流或配额后端不可用错误。
     Quota(super::model_quota::QuotaError),
 }
 
+/// 端到端执行单次 AI 审核建议生成与持久化流程：
+/// 路由 `moderation` 模型 -> 加载待审图文材料 -> 按字节与张数预算加载本地图片 -> 校验窗口预算 ->
+/// 扣减配额 -> 推理前复核图片源 -> 多模态结构化推理 -> 校验意见与引用规则 -> 落盘并上报审计日志。
 pub async fn generate(
     repository: &dyn SessionRepository,
     actor: u64,
@@ -443,6 +483,7 @@ pub async fn generate(
         }
     };
     check_cancel()?;
+    // 预先解析模型配置以判断是否具备 `vision` 能力，决定加载阶段是否采集帖子关联图片。
     let model = settings
         .configuration()
         .await
@@ -485,6 +526,7 @@ pub async fn generate(
         let mut image_sources = Vec::new();
         let mut remaining = MAX_TOTAL_IMAGE_BYTES;
         if include_images {
+            // 在总字节上限与最大张数范围内逐张读取本地图片；单张读取失败或超预算时跳过而不中断其余图片。
             let storage = storage.unwrap_or_else(|| LocalStorageConfig::from_lookup(|_| None));
             for asset in &material.images {
                 check_cancel()?;
@@ -499,11 +541,13 @@ pub async fn generate(
                 if attached_images.len() == MAX_IMAGES { break; }
             }
         }
+        // 若所有图片均无法读取且正文为空白，短路返回 None 避免空材料推理。
         if attached_images.is_empty() && js_trim(&material.content).is_empty() {
             return Ok(None);
         }
         let prompt=json!({"target_type":request.kind,"locale":request.locale,"content":material.content,"rules":material.rules}).to_string();
         let contract = contract();
+        // 图文模式动态扩充系统提示词，声明图片归属并防御图片内文字提示注入。
         let system = if attached_images.is_empty() {
             contract.system.clone()
         } else {
@@ -530,6 +574,7 @@ pub async fn generate(
         super::model_quota::require(quota, actor, 1).await.map_err(Error::Quota)?;
         check_cancel()?;
         if !image_sources.is_empty() {
+            // 图片外发给大模型前再做一次数据库权威引用核验，防止加载与配额期间图片被删改或转私密。
             audit.stage = "evidence";
             repository.ai_conversation(actor, AiOperation::ModerationAdviceValidateImages {
                 id: id.into(), target: material.target.clone(), sources: image_sources.clone(),
@@ -537,6 +582,7 @@ pub async fn generate(
             check_cancel()?;
         }
         audit.stage = "inference";
+        // 带图推理通过 `without_deltas` 关闭增量流消费，避免响应缓冲与长连接问题。
         let inference = transport.infer_with_images(&model, &input, &attached_images, cancel.clone());
         let result = if attached_images.is_empty() { inference.await } else { super::stream_response::without_deltas(inference).await }
             .map_err(|_| Error::Unavailable)?;
@@ -545,6 +591,7 @@ pub async fn generate(
             return Err(Error::Unavailable);
         }
         let advice = parse_opinion(&result.text, &request.locale).ok_or(Error::Unavailable)?;
+        // 核验模型引用的每条 `rule_ids` 均确实存在于本次注入的规则清单中。
         if advice
             .rule_ids
             .iter()

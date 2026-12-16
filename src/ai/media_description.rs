@@ -1,4 +1,7 @@
 //! Account-scoped media suggestions. The client supplies an ID and language only.
+// 账号级图片描述与话题建议处理模块。
+// 客户端仅传入自持有的 `media_id` 与目标语言（`zh`/`en`）；服务端负责归属鉴权、加载本地图片、
+// 路由带 `vision` 能力的写作模型、扣减配额，并在推理前后重复核验媒体记录未变更以防越权与陈旧交付。
 use super::{
     model_config::ModelRouter,
     model_quota::{self, AiModelQuota},
@@ -24,6 +27,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::HashSet, sync::Arc};
 
+/// 图片描述接口入参，禁止未知字段。
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DescribeRequest {
@@ -31,6 +35,7 @@ struct DescribeRequest {
     locale: String,
 }
 
+/// 模型生成的图片替代文本与推荐话题结构，禁止未知字段。
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Suggestion {
@@ -38,6 +43,8 @@ struct Suggestion {
     tags: Vec<String>,
 }
 
+/// 解析并规范化模型输出的 JSON 建议：校验替代文本合法性，剥离标签前导 `#`、
+/// 过滤空白/控制字符并按出现顺序去重，最终最多保留 5 个合法话题标签。
 fn parse_suggestion(raw: &str) -> Option<Suggestion> {
     if raw.len() > 8192 || !raw.trim_start().starts_with('{') {
         return None;
@@ -50,6 +57,7 @@ fn parse_suggestion(raw: &str) -> Option<Suggestion> {
         let tag = js_trim(tag)
             .strip_prefix('#')
             .unwrap_or_else(|| js_trim(tag));
+        // 单个标签长度限定 1..=40 个 Unicode 字符，且禁止空白、控制字符、额外 `#` 及 BOM。
         if !(1..=40).contains(&tag.chars().count())
             || tag
                 .chars()
@@ -67,6 +75,7 @@ fn parse_suggestion(raw: &str) -> Option<Suggestion> {
     })
 }
 
+/// 按语言构造多模态提示词载荷；模型具备 `structured-output` 能力时附加严格 JSON Schema。
 fn prompt(locale: &str, structured: bool) -> Value {
     let text = if locale == "zh" {
         "用简体中文描述这张图片，并提供相关话题。"
@@ -85,6 +94,7 @@ fn prompt(locale: &str, structured: bool) -> Value {
     input
 }
 
+/// 构造统一的服务暂不可用（50301）错误响应。
 fn unavailable() -> ApiError {
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
@@ -93,6 +103,7 @@ fn unavailable() -> ApiError {
     )
 }
 
+/// 图片描述 Axum HTTP 处理器：完成鉴权、媒体归属查询、图片读取、模型路由、配额扣减、视觉推理与结果审计。
 pub(crate) async fn describe(
     State(state): State<NativeState>,
     config: Option<Extension<LocalStorageConfig>>,
@@ -108,6 +119,7 @@ pub(crate) async fn describe(
         let invalid = || ApiError::bad_request("图片描述参数错误");
         let missing = || ApiError::not_found("媒体不存在");
         let raw = to_bytes(body, 4096).await.map_err(|_| invalid())?;
+        // 仅接受顶层 JSON 对象，防止非对象载荷进入反序列化。
         if raw.iter().find(|value| !value.is_ascii_whitespace()) != Some(&b'{') {
             return Err(invalid());
         }
@@ -116,6 +128,7 @@ pub(crate) async fn describe(
             return Err(invalid());
         }
         let run = audit.insert(AiRunAudit::new("image_description", 0));
+        // 构造可复用的归属查询闭包，供加载前、推理前、推理后三次核验媒体一致性。
         let lookup = || {
             state
                 .repository
@@ -136,6 +149,7 @@ pub(crate) async fn describe(
                 ImageRead::Unsupported => invalid(),
                 ImageRead::Unavailable => unavailable(),
             })?;
+        // 路由选择绑定到 `writing` 角色且具备 `vision` 能力的模型配置。
         let model_settings = settings.map(|Extension(value)| value).unwrap_or_default();
         let configuration = model_settings
             .configuration()
@@ -152,6 +166,7 @@ pub(crate) async fn describe(
             std::env::var(reference).map_err(|_| TransportError("MISSING_CREDENTIAL"))
         });
         let transport = Transport::new(Some(resolver), None).map_err(|_| unavailable())?;
+        // 扣减配额与发起推理前二次确认媒体归属与元数据未变动。
         if lookup().await.map_err(|_| unavailable())?.as_ref() != Some(&asset) {
             return Err(missing());
         }
@@ -166,6 +181,7 @@ pub(crate) async fn describe(
             .infer_with_images(&model, &prompt(&input.locale, structured), &[image], None)
             .await
             .map_err(|_| unavailable())?;
+        // 推理完成后再次核验媒体未被删除或替换，避免交付失效结果。
         if lookup().await.map_err(|_| unavailable())?.as_ref() != Some(&asset) {
             return Err(missing());
         }
@@ -179,6 +195,7 @@ pub(crate) async fn describe(
         .into_response())
     }
     .await;
+    // 统一在响应返回前落盘运行审计；若发生配额错误则优先转换为 429/503 专用响应（含 Retry-After）。
     if let Some(mut audit) = audit {
         audit.finish(&result.as_ref().map(Some), false, |_| quota_error);
     }

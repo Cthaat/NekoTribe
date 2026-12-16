@@ -1,3 +1,7 @@
+// AI 运维可观测性聚合接口模块。
+// 面向已鉴权的审核/运维人员提供只读诊断快照：并发探测各角色绑定模型健康状态、外部知识索引服务同步进度与全局配额消耗，
+// 同时汇总 Oracle 中的审核反馈准确率统计与技能注册配置状态。
+
 use super::{
     conversation_http::ModerationSettings,
     model_config::{self, ModelRouter, SelectionSnapshot},
@@ -17,6 +21,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{sync::OnceLock, time::Duration};
 
+/// AI 运维诊断契约配置（待探测用途列表、超时阈值、索引状态端点与反馈统计 SQL）。
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Contract {
@@ -27,6 +32,7 @@ struct Contract {
     feedback_sql: String,
 }
 
+/// 懒加载内置 `ai-operations.json` 运维契约单例。
 fn contract() -> &'static Contract {
     static VALUE: OnceLock<Contract> = OnceLock::new();
     VALUE.get_or_init(|| {
@@ -37,10 +43,12 @@ fn contract() -> &'static Contract {
     })
 }
 
+/// 导出审核反馈聚合查询 SQL，供数据库仓储执行。
 pub(crate) fn feedback_sql() -> &'static str {
     &contract().feedback_sql
 }
 
+/// 将审核反馈统计行转换为接口响应结构；准确率仅以 `helpful + incorrect` 为分母（排除 `insufficient` 票），无有效票时为 `null`。
 fn feedback(rows: Vec<DbRow>) -> Vec<Value> {
     rows.iter().map(|row| {
         let helpful = row_number(row, "HELPFUL");
@@ -56,6 +64,7 @@ fn feedback(rows: Vec<DbRow>) -> Vec<Value> {
     }).collect()
 }
 
+/// 解码技能配置表行并输出当前代数与用户侧技能启停摘要。
 fn skill_status(rows: &[DbRow]) -> Option<Value> {
     let config = skill_config_store::decode_config(rows).ok().flatten()?;
     let items = config.registry.user_availability().skills().map(|skill| json!({
@@ -64,6 +73,7 @@ fn skill_status(rows: &[DbRow]) -> Option<Value> {
     Some(json!({ "generation": config.generation, "items": items }))
 }
 
+/// 发送带毫秒超时与可选 Bearer 令牌的 HTTP GET 请求并解析 JSON；非 2xx 或解码异常均静默返回 `None`。
 async fn get<T: DeserializeOwned>(
     client: &reqwest::Client,
     url: String,
@@ -81,6 +91,7 @@ async fn get<T: DeserializeOwned>(
     response.json().await.ok()
 }
 
+/// 外部知识向量索引服务的运行状态摘要。
 #[derive(Deserialize, Serialize)]
 struct IndexStatus {
     point_count: u64,
@@ -89,6 +100,7 @@ struct IndexStatus {
     next_at: Option<u64>,
 }
 
+/// 探测外部知识索引服务状态：校验 URL 合法性与服务令牌长度（>=32 字节），仅接受 `version == 1 && ready == true` 的响应并白名单过滤 `phase`。
 async fn index_status(client: &reqwest::Client) -> Option<IndexStatus> {
     let address = std::env::var("AI_KNOWLEDGE_INDEX_URL").ok()?;
     let token = std::env::var("AI_INDEX_SERVICE_TOKEN").ok()?;
@@ -126,6 +138,8 @@ async fn index_status(client: &reqwest::Client) -> Option<IndexStatus> {
     Some(status)
 }
 
+/// 按适配器协议探测单个上游模型就绪状态（`ollama` 查 `/api/tags`，`openai-compatible` 查 `/models`），
+/// 依次区分凭证缺失（`missing_credential`）、端点不可达（`unreachable`）、模型就绪（`ready`）与模型未加载（`model_unavailable`）。
 async fn probe_model(client: &reqwest::Client, model: &SelectionSnapshot) -> &'static str {
     let key = if let Some(reference) = &model.api_key_env {
         match std::env::var(reference) {
@@ -161,6 +175,7 @@ async fn probe_model(client: &reqwest::Client, model: &SelectionSnapshot) -> &'s
     }
 }
 
+/// 并发探测契约声明的全部业务用途模型状态，并收集去重后的供应商节点列表与当前模型配置修订号。
 async fn model_status(
     client: &reqwest::Client,
     settings: writing::Settings,
@@ -173,6 +188,7 @@ async fn model_status(
     let mut revision = None;
     let mut bound = Vec::new();
     for purpose in &contract().roles {
+        // 运维面板中的 `"group"` 用途复用路由器内的 `"agent"` 角色绑定。
         let role = if purpose == "group" { "agent" } else { purpose };
         let model = router
             .as_ref()
@@ -199,6 +215,7 @@ async fn model_status(
     (futures_util::future::join_all(bound).await, nodes, revision)
 }
 
+/// AI 运维状态聚合 Axum 处理器：校验审核/管理权限、禁用缓存与 HTTP 重定向，并并发汇聚模型、索引、配额及库内统计数据。
 pub(crate) async fn read(
     State(state): State<NativeState>,
     moderation: Option<Extension<ModerationSettings>>,
@@ -209,6 +226,7 @@ pub(crate) async fn read(
     private(async {
         authorized(&state, &headers, moderation).await?;
         let (feedback_rows, skills) = state.repository.ai_operations_data().await.map_err(|_| server_error())?;
+        // 禁止自动跟随重定向，防止恶意或误配的上游地址借重定向探测内网服务。
         let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none())
             .build().map_err(|_| server_error())?;
         let ((models, nodes, revision), index, global_quota) = tokio::join!(
