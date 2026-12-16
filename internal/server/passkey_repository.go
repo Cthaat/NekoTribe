@@ -1,3 +1,6 @@
+// 本文件实现 Passkey 的 Oracle 数据持久化层（oraclePasskeys）与通用认证事务包装（authTransaction）。
+// 核心职责：校验 passkey-auth 功能表结构完整性、原子存取并一次性消费挑战状态、在行级锁事务内完成凭证登记与登录验签、
+// 自动解封已过期封禁账号，以及在删除最后一个 Passkey 时校验是否保留密码或 GitHub 登录方式以防账号锁死。
 package server
 
 import (
@@ -11,11 +14,14 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
 
+// passkeyChallengeKey 唯一标识一条 Passkey 挑战及其绑定上下文（注册挑战绑定到发起会话）。
 type passkeyChallengeKey struct {
 	id, purpose string
 	owner       auth.Claims
 }
 
+// binds 构造挑战存取与消费 SQL 的命名绑定参数；
+// 注册挑战将 owner_user_id 与 owner_session_id 钉死在发起者当前会话，登录挑战则保持为 NULL（可发现登录）。
 func (key passkeyChallengeKey) binds() []any {
 	var owner, session any
 	if key.purpose == passkeyRegister {
@@ -27,8 +33,10 @@ func (key passkeyChallengeKey) binds() []any {
 	}
 }
 
+// passkeyState 封装持久化保存的挑战原文与序列化后的 go-webauthn SessionData。
 type passkeyState struct{ challenge, data string }
 
+// passkeyPersistence 抽象单次请求内 Passkey 所需的全部数据库读写操作。
 type passkeyPersistence interface {
 	owner(context.Context, int64) (passkeyOwner, error)
 	list(context.Context, int64) ([]passkeyCredentialInfo, error)
@@ -39,12 +47,16 @@ type passkeyPersistence interface {
 	remove(context.Context, int64, string) error
 }
 
+// passkeyStore 由 SessionRepository 可选实现，用于按需打开已通过 Schema 校验的 Passkey 仓储会话。
 type passkeyStore interface {
 	openPasskeys(context.Context) (passkeyPersistence, func(), error)
 }
 
+// oraclePasskeys 基于单条独占 *sql.Conn 实现 passkeyPersistence。
 type oraclePasskeys struct{ conn *sql.Conn }
 
+// openPasskeys 申请独占连接并校验 passkey-auth 功能 Schema 目录；
+// 若数据库未完成 Passkey 迁移则立即关闭连接并返回 errPasskeyUnavailable（HTTP 503）。
 func (s OracleSessions) openPasskeys(ctx context.Context) (passkeyPersistence, func(), error) {
 	conn, err := s.DB.Conn(ctx)
 	if err != nil {
@@ -60,10 +72,13 @@ func (s OracleSessions) openPasskeys(ctx context.Context) (passkeyPersistence, f
 	return oraclePasskeys{conn}, closeConn, nil
 }
 
+// authTxStarter 抽象支持开启事务的连接或连接池，便于复用与单测替换。
 type authTxStarter interface {
 	BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
 }
 
+// authTransaction 泛型事务包装器：执行 work 并在成功时提交；
+// 失败时显式回滚，若回滚本身返回非 ErrTxDone 错误则升级为 errSessionStore，确保不隐藏连接异常。
 func authTransaction[T any](ctx context.Context, conn authTxStarter, work func(*sql.Tx) (T, error)) (T, error) {
 	var zero T
 	tx, err := conn.BeginTx(ctx, nil)
@@ -84,6 +99,7 @@ func authTransaction[T any](ctx context.Context, conn authTxStarter, work func(*
 	return value, nil
 }
 
+// readPasskeyOwner 按 user_id 读取账号基础认证信息（含活跃标记、状态与密码哈希），不校验账号是否可用。
 func readPasskeyOwner(ctx context.Context, db publicProfileQueryer, id int64) (passkeyOwner, error) {
 	var owner passkeyOwner
 	var password, display sql.NullString
@@ -100,6 +116,7 @@ func readPasskeyOwner(ctx context.Context, db publicProfileQueryer, id int64) (p
 	return owner, nil
 }
 
+// owner 读取 Passkey 持有者信息并校验其处于活跃正常状态（Active && status == "active"）。
 func (s oraclePasskeys) owner(ctx context.Context, id int64) (passkeyOwner, error) {
 	user, err := readPasskeyOwner(ctx, s.conn, id)
 	if err == nil && (!user.Active || user.Status != "active") {
@@ -108,6 +125,7 @@ func (s oraclePasskeys) owner(ctx context.Context, id int64) (passkeyOwner, erro
 	return user, err
 }
 
+// readPasskeyList 查询指定用户已登记的全部 Passkey 摘要列表，并格式化创建与最近使用时间。
 func readPasskeyList(ctx context.Context, db schemaQueryer, owner int64) ([]passkeyCredentialInfo, error) {
 	rows, err := db.QueryContext(ctx, passkeyAuth.SQL["credentialList"], sql.Named("user_id", owner))
 	if err != nil {
@@ -130,10 +148,12 @@ func readPasskeyList(ctx context.Context, db schemaQueryer, owner int64) ([]pass
 	return items, nil
 }
 
+// list 返回指定用户的 Passkey 列表。
 func (s oraclePasskeys) list(ctx context.Context, owner int64) ([]passkeyCredentialInfo, error) {
 	return readPasskeyList(ctx, s.conn, owner)
 }
 
+// storeChallenge 在同一事务内先清理过期挑战行，再插入新挑战及 TTL，控制挑战表体积并保证写入原子性。
 func (s oraclePasskeys) storeChallenge(ctx context.Context, key passkeyChallengeKey, state passkeyState) error {
 	_, err := authTransaction(ctx, s.conn, func(tx *sql.Tx) (struct{}, error) {
 		var zero struct{}
@@ -147,6 +167,7 @@ func (s oraclePasskeys) storeChallenge(ctx context.Context, key passkeyChallenge
 	return err
 }
 
+// consumeChallenge 通过行锁读取匹配未过期挑战并立即删除，保证同一 challenge_id 在并发请求下至多被消费一次。
 func (s oraclePasskeys) consumeChallenge(ctx context.Context, key passkeyChallengeKey) (passkeyState, error) {
 	return authTransaction(ctx, s.conn, func(tx *sql.Tx) (passkeyState, error) {
 		var state passkeyState
@@ -164,6 +185,7 @@ func (s oraclePasskeys) consumeChallenge(ctx context.Context, key passkeyChallen
 	})
 }
 
+// lockActiveAuthOwner 在事务内锁定活跃用户行并返回其密码哈希，用于串行化凭证注册与删除时的安全校验。
 func lockActiveAuthOwner(ctx context.Context, tx *sql.Tx, id int64) (string, error) {
 	var hash sql.NullString
 	var found int64
@@ -177,6 +199,7 @@ func lockActiveAuthOwner(ctx context.Context, tx *sql.Tx, id int64) (string, err
 	return hash.String, nil
 }
 
+// lockPasskeyCredential 在事务内按 credential_id 读取并锁定单条 Passkey 凭证记录。
 func lockPasskeyCredential(ctx context.Context, tx *sql.Tx, id string) (passkeyCredential, error) {
 	var c passkeyCredential
 	var created, used sql.NullTime
@@ -194,6 +217,7 @@ func lockPasskeyCredential(ctx context.Context, tx *sql.Tx, id string) (passkeyC
 	return c, nil
 }
 
+// passkeyFlag 将布尔标志转换为 Oracle 数值型 1/0。
 func passkeyFlag(value bool) int {
 	if value {
 		return 1
@@ -201,6 +225,8 @@ func passkeyFlag(value bool) int {
 	return 0
 }
 
+// storeCredential 在事务内落库新注册的 Passkey 凭证：
+// 先锁活跃用户并二次 Touch 校验当前会话未被并发吊销，再插入凭证（ORA-00001 唯一键冲突映射为 409），最后回读数据库生成的时间戳。
 func (s oraclePasskeys) storeCredential(ctx context.Context, claims auth.Claims, c passkeyCredential) (passkeyCredentialInfo, error) {
 	return authTransaction(ctx, s.conn, func(tx *sql.Tx) (passkeyCredentialInfo, error) {
 		var zero passkeyCredentialInfo
@@ -208,6 +234,7 @@ func (s oraclePasskeys) storeCredential(ctx context.Context, claims auth.Claims,
 			return zero, err
 		}
 		user := sql.Named("user_id", claims.UserID)
+		// 事务内再次核验会话未失效且待写入凭证归属当前用户，防止会话登出与注册并发竞态。
 		touched, err := postTxExecute(ctx, tx, TouchSQL, user, sql.Named("session_id", claims.SessionID), sql.Named("access_jti", claims.JTI))
 		if err != nil || touched > 1 {
 			return zero, errSessionStore
@@ -235,6 +262,8 @@ func (s oraclePasskeys) storeCredential(ctx context.Context, claims auth.Claims,
 	})
 }
 
+// useCredential 在事务内以固定加锁顺序（先用户行、再凭证行，避免死锁）验证并消费一次 Passkey 登录断言：
+// 核对归属后执行回调 verify 验证签名与 SignCount，检查账号状态（含过期封禁自动恢复），并原子更新最新计数器与备份标志。
 func (s oraclePasskeys) useCredential(ctx context.Context, owner int64, id string, verify func(passkeyCredential) (passkeyUse, error)) (LoginAccount, error) {
 	return authTransaction(ctx, s.conn, func(tx *sql.Tx) (LoginAccount, error) {
 		user := sql.Named("user_id", owner)
@@ -267,11 +296,13 @@ func (s oraclePasskeys) useCredential(ctx context.Context, owner int64, id strin
 	})
 }
 
+// readVerifiedAuthAccount 读取已完成认证的用户状态；若账号处于 suspended 且封禁已到期则自动恢复后再二次核验。
 func readVerifiedAuthAccount(ctx context.Context, tx *sql.Tx, owner int64) (LoginAccount, error) {
 	account, err := readPasskeyOwner(ctx, tx, owner)
 	if err != nil {
 		return LoginAccount{}, err
 	}
+	// 对暂时封禁的账号尝试按过期封禁策略解封，然后重新读取最新状态。
 	if !account.Active && account.Status == "suspended" {
 		if err := restoreExpiredBanLocked(ctx, tx, sql.Named("user_id", owner)); err != nil {
 			return LoginAccount{}, err
@@ -287,6 +318,8 @@ func readVerifiedAuthAccount(ctx context.Context, tx *sql.Tx, owner int64) (Logi
 	return account.LoginAccount, nil
 }
 
+// remove 在事务内删除指定用户的 Passkey 凭证：
+// 加锁校验凭证归属后，若待删除凭证是用户最后一把 Passkey，则必须存在可用密码或 GitHub 绑定，否则拒绝删除（409）。
 func (s oraclePasskeys) remove(ctx context.Context, owner int64, id string) error {
 	_, err := authTransaction(ctx, s.conn, func(tx *sql.Tx) (struct{}, error) {
 		var zero struct{}
@@ -301,6 +334,7 @@ func (s oraclePasskeys) remove(ctx context.Context, owner int64, id string) erro
 		if !slices.ContainsFunc(items, func(item passkeyCredentialInfo) bool { return item.ID == id }) {
 			return zero, errPasskeyMissing
 		}
+		// 仅剩最后一把 Passkey 且未设置合法密码哈希时，检查是否绑定了 GitHub 作为兜底登录手段。
 		if len(items) == 1 && !passkeyPasswordHash.MatchString(hash) {
 			link, err := readGitHubLinkForUser(ctx, tx, owner, true)
 			if err != nil {

@@ -1,3 +1,6 @@
+// 本文件实现帖子详情读取端点（getPostDetail）、详情/列表/发帖共用的帖子水合管道（hydratePost）
+// 以及媒体资源多规格预览 URL 归一化逻辑（normalizePostMedia）。
+// 支持匿名访问公开帖子与登录态读取浏览者交互状态；仅详情端点在成功水合后递增帖子阅读计数。
 package server
 
 import (
@@ -10,11 +13,14 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
 
+// mediaVariants 描述就绪态图片媒体的三档渐进式加载地址（缩略图、中等尺寸、原图）。
 type mediaVariants struct {
 	Thumb    string `json:"thumb"`
 	Medium   string `json:"medium"`
 	Original string `json:"original"`
 }
+
+// PostMedia 表示帖子关联的单条媒体资源 DTO；mediumKey/originalKey 为内部存储键校验字段不对外序列化。
 type PostMedia struct {
 	BlurHash     string         `json:"blurhash,omitempty"`
 	Variants     *mediaVariants `json:"variants,omitempty"`
@@ -35,6 +41,8 @@ type PostMedia struct {
 	Status       string   `json:"status"`
 	CreatedAt    string   `json:"created_at"`
 }
+
+// PostStats 汇总帖子的点赞、评论、回复、转发、浏览数及综合互动分。
 type PostStats struct {
 	LikesCount      float64 `json:"likes_count"`
 	CommentsCount   float64 `json:"comments_count"`
@@ -43,11 +51,15 @@ type PostStats struct {
 	ViewsCount      float64 `json:"views_count"`
 	EngagementScore float64 `json:"engagement_score"`
 }
+
+// PostViewerState 表示当前浏览者针对该帖子的点赞、收藏与删除权限状态。
 type PostViewerState struct {
 	IsLiked      bool `json:"is_liked"`
 	IsBookmarked bool `json:"is_bookmarked"`
 	CanDelete    bool `json:"can_delete"`
 }
+
+// PostDetail 是帖子详情、信息流列表与发帖接口统一返回的完整帖子结构。
 type PostDetail struct {
 	PostID         int64           `json:"post_id"`
 	Author         PublicUser      `json:"author"`
@@ -69,6 +81,8 @@ type PostDetail struct {
 	Poll           *postPoll       `json:"poll,omitempty"`
 	Markdown       *string         `json:"markdown,omitempty"`
 }
+
+// postDetailStore 抽象帖子主记录及关联作者、媒体、标签、提及和阅读数递增所需的仓储接口。
 type postDetailStore interface {
 	ReadVisiblePost(context.Context, *int64, int64) (PostDetail, bool, error)
 	ReadPostAuthor(context.Context, *int64, int64) (PublicUser, bool, error)
@@ -79,6 +93,7 @@ type postDetailStore interface {
 	IncrementPostViews(context.Context, int64) error
 }
 
+// postSegment 提取 /api/v2/posts/<segment> 的单段后缀，排除嵌套子路径以及静态路由 "trending"。
 func postSegment(path string) (string, bool) {
 	const prefix = "/api/v2/posts/"
 	if !strings.HasPrefix(path, prefix) {
@@ -87,11 +102,16 @@ func postSegment(path string) (string, bool) {
 	id := strings.TrimPrefix(path, prefix)
 	return id, id != "" && !strings.Contains(id, "/") && id != "trending"
 }
+
+// getPostDetail 处理 GET /api/v2/posts/{id} 请求：
+// 支持匿名查看公开帖（但非数字段匿名请求先返回 401 以保护私有子路由语义）与登录态查看；
+// 完整水合帖子所有关联字段后递增一次阅读量并返回。
 func getPostDetail(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repository SessionRepository, config RefreshConfig, raw string) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	token := accessToken(r)
 	var viewer *int64
 	if token == "" {
+		// 匿名访问仅放行合法数字 ID 段，非数字路径段统一按未登录 401 响应。
 		if !publicID.MatchString(raw) {
 			respond(w, 401, 40101, "请先登录", nil)
 			return
@@ -137,6 +157,7 @@ func getPostDetail(w http.ResponseWriter, r *http.Request, codec *auth.TokenMana
 		respond(w, failure.status, failure.status*100+1, failure.message, nil)
 		return
 	}
+	// 仅在详情水合完全成功后才递增阅读量，避免错误请求或列表展示虚增 views_count。
 	if err = store.IncrementPostViews(r.Context(), id); err != nil {
 		respond(w, 500, 50001, "服务器内部错误", nil)
 		return
@@ -144,12 +165,15 @@ func getPostDetail(w http.ResponseWriter, r *http.Request, codec *auth.TokenMana
 	respond(w, 200, 200, "success", post)
 }
 
+// postFailure 封装帖子水合与草稿/投票/长文子模块的 HTTP 状态码与用户提示文案。
 // Shared mapper for list and detail; only detail increments the view counter.
 type postFailure struct {
 	status  int
 	message string
 }
 
+// hydratePost 按固定顺序补全帖子的作者资料、媒体列表（含 URL 与多规格预览校验）、标签、@提及列表，
+// 以及按接口能力断言可选加载的投票（postPollHydrator）和长文（postMarkdownHydrator）。
 func hydratePost(ctx context.Context, store postDetailStore, viewer *int64, post PostDetail, storage StorageURLPolicy) (PostDetail, *postFailure) {
 	author, found, err := store.ReadPostAuthor(ctx, viewer, post.Author.UserID)
 	if err != nil {
@@ -163,6 +187,7 @@ func hydratePost(ctx context.Context, store postDetailStore, viewer *int64, post
 		return post, &postFailure{500, "服务器内部错误"}
 	}
 	post.Author = author
+	// 读取媒体前先确认媒体表结构就绪，未就绪时统一返回 503 降级。
 	if err = store.CheckMediaSchema(ctx); err != nil {
 		return post, &postFailure{503, "服务暂不可用，请稍后重试。"}
 	}
@@ -189,6 +214,7 @@ func hydratePost(ctx context.Context, store postDetailStore, viewer *int64, post
 			return post, &postFailure{500, "服务器内部错误"}
 		}
 	}
+	// 通过可选接口断言按需挂载投票与长文内容，保持对精简测试桩与旧版仓储的兼容。
 	if polls, ok := store.(postPollHydrator); ok {
 		post.Poll, err = polls.ReadAttachedPostPoll(ctx, viewer, post.PostID)
 		if err != nil {
@@ -204,9 +230,13 @@ func hydratePost(ctx context.Context, store postDetailStore, viewer *int64, post
 	return post, nil
 }
 
+// normalizePostMedia 规整单条媒体的公开访问地址与渐进式预览集（BlurHash + thumb/medium/original）：
+// 1. 私有媒体代理路径保留原路径并清空缩略图/变体，防止绕过鉴权暴露存储路径；
+// 2. 公开媒体仅在状态为 ready 且原图/缩略图/中图存储键通过 validPreviewSet 一致性校验时才下发 BlurHash 与 Variants。
 func normalizePostMedia(storage StorageURLPolicy, media *PostMedia) error {
 	hash := media.BlurHash
 	media.BlurHash, media.Variants = "", nil
+	// 私有媒体走受鉴权内容代理接口，直接短路返回并不输出公开缩略图或直链变体。
 	if media.MediaID > 0 && media.PublicURL == privateMediaContentPath(media.MediaID) {
 		media.ThumbnailURL = nil
 		return nil
@@ -220,6 +250,7 @@ func normalizePostMedia(storage StorageURLPolicy, media *PostMedia) error {
 		media.ThumbnailURL = nil
 		return nil
 	}
+	// 存在 BlurHash 或中图键时严格核对预览组完整性；任一键不匹配或未就绪则撤回缩略图，回退为原图展示。
 	if hash != "" || media.mediumKey != "" {
 		thumb, err := mediaManagedKey(storage, *media.ThumbnailURL)
 		original, origErr := mediaManagedKey(storage, public)

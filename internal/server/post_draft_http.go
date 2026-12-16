@@ -1,3 +1,6 @@
+// 本文件实现帖子草稿箱与定时发布的 HTTP 路由分发、查询/载荷解析与错误映射（/api/v2/users/me/drafts*）。
+// 支持 7 类操作：列表查询（list）、新建（create）、编辑（edit）、删除（remove）、设定定时（schedule）、
+// 取消定时（unschedule）与立即发布（publish）；持久化与状态机流转交由 postDraftStore 实现。
 package server
 
 import (
@@ -13,11 +16,13 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
 
+// postDraftStore 抽象草稿列表查询与草稿变更/发布执行接口。
 type postDraftStore interface {
 	ListPostDrafts(context.Context, int64, postDraftQuery) (postDraftList, error)
 	ChangePostDraft(context.Context, int64, postDraftAction, RefreshConfig) (*postDraftRecord, error)
 }
 
+// parsePostDraftQuery 解析草稿列表查询串中的游标 before_id、群组过滤 group_id（允许 0 表示非群组普通草稿）及 limit 上限。
 func parsePostDraftQuery(raw string) (postDraftQuery, error) {
 	query := postDraftQuery{limit: postDrafts.DefaultLimit}
 	values := parseSessionQuery(raw)
@@ -28,6 +33,7 @@ func parsePostDraftQuery(raw string) (postDraftQuery, error) {
 			if len(value) != 1 {
 				return query, errPostDraftInvalid
 			}
+			// group_id=0 为约定哨兵值，专门筛选不属于任何群组的普通发帖草稿。
 			if value[0] == "0" && field == "group_id" {
 				var ordinary int64
 				*dest = &ordinary
@@ -51,6 +57,7 @@ func parsePostDraftQuery(raw string) (postDraftQuery, error) {
 	return query, nil
 }
 
+// postDraftDecimal 将严格十进制正整数字符串解析为 JS 安全整数范围内的 int64（<= maxSocketID）。
 func postDraftDecimal(value string) (int64, bool) {
 	if !publicID.MatchString(value) {
 		return 0, false
@@ -59,6 +66,7 @@ func postDraftDecimal(value string) (int64, bool) {
 	return n, err == nil && n <= maxSocketID
 }
 
+// parsePostDraftSchedule 解析定时发布请求体：严格要求为仅包含 scheduled_at 单键的 JSON 对象且时间格式为有效 UTC ISO 字符串。
 func parsePostDraftSchedule(raw []byte) (time.Time, error) {
 	var body map[string]any
 	if json.Unmarshal(raw, &body) != nil || len(body) != 1 {
@@ -75,6 +83,7 @@ func parsePostDraftSchedule(raw []byte) (time.Time, error) {
 	return at, nil
 }
 
+// postDraftFailure 将草稿、定时、投票、长文、媒体及群组成员校验产生的各类哨兵错误映射为标准 HTTP 状态与提示。
 func postDraftFailure(err error) postFailure {
 	var group *groupMembershipFailure
 	switch {
@@ -111,6 +120,8 @@ func postDraftFailure(err error) postFailure {
 	}
 }
 
+// postDraftRoute 作为草稿子路由入口：匹配 /api/v2/users/me/drafts 及其子动作路径后返回 true，
+// 完成登录鉴权、草稿 ID 校验、限长请求体解析与仓储分发，并按操作类型返回对应成功提示文案。
 func postDraftRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repo SessionRepository, config RefreshConfig) bool {
 	const path = "/api/v2/users/me/drafts"
 	relative, ok := strings.CutPrefix(r.URL.EscapedPath(), path)
@@ -119,6 +130,7 @@ func postDraftRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenMan
 	}
 	var action postDraftAction
 	var rawID string
+	// 根据相对路径与 HTTP 方法分派草稿集合操作与单条草稿子动作（edit/remove/schedule/unschedule/publish）。
 	if relative == "" {
 		switch r.Method {
 		case http.MethodGet:
@@ -177,6 +189,7 @@ func postDraftRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenMan
 		respond(w, failure.status, failure.status*100+1, failure.message, nil)
 		return true
 	}
+	// 创建、编辑与定时三类写操作按 MaxPayload 上限读取请求体（多读 1 字节探测超长）并解析对应载荷。
 	if action.kind == "create" || action.kind == "edit" || action.kind == "schedule" {
 		raw, err := io.ReadAll(io.LimitReader(r.Body, int64(postDrafts.MaxPayload+1)))
 		if err == nil && len(raw) <= postDrafts.MaxPayload {

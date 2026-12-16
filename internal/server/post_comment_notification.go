@@ -1,3 +1,5 @@
+// 本文件实现评论通知上下文查询与落库的 Oracle 仓储方法（供 post_comment_create.go 调用）。
+// 负责汇总评论者展示名、帖子作者、新评论/父评论/原帖摘要（CLOB 截取并格式化为 JSON 摘要），以及委托写入通知记录。
 package server
 
 import (
@@ -7,6 +9,8 @@ import (
 	"errors"
 )
 
+// CommentNoticeContext 查询构造评论通知所需的触发者显示名、帖子作者 ID 以及新评论与原帖的内容摘要；
+// 若用户或帖子已被并发删除，各字段优雅降级为默认名 "有人" 或 JSON null，不中断主流程。
 func (s OracleSessions) CommentNoticeContext(ctx context.Context, actor, post, comment int64) (commentNoticeContext, error) {
 	result := commentNoticeContext{ActorName: "有人", CommentExcerpt: json.RawMessage("null"), PostExcerpt: json.RawMessage("null")}
 	var name sql.NullString
@@ -41,6 +45,7 @@ func (s OracleSessions) CommentNoticeContext(ctx context.Context, actor, post, c
 	return result, nil
 }
 
+// commentExcerpt 读取未删除评论的作者 ID 与截断摘要；评论不存在时返回 (0, null, nil)。
 func (s OracleSessions) commentExcerpt(ctx context.Context, id int64) (int64, json.RawMessage, error) {
 	var user, post sql.NullInt64
 	var content sql.NullString
@@ -54,6 +59,8 @@ func (s OracleSessions) commentExcerpt(ctx context.Context, id int64) (int64, js
 	return user.Int64, postLikeExcerpt(content), nil
 }
 
+// CommentParentNotice 查询父评论作者及父评论摘要以生成楼中楼回复通知；
+// 若父评论作者就是帖子作者，直接短路跳过摘要读取（调用方已向帖子作者发过评论通知，避免重复打扰）。
 func (s OracleSessions) CommentParentNotice(ctx context.Context, id, postAuthor int64) (commentParentNotice, error) {
 	result := commentParentNotice{Excerpt: json.RawMessage("null")}
 	var author sql.NullInt64
@@ -78,6 +85,7 @@ func (s OracleSessions) CommentParentNotice(ctx context.Context, id, postAuthor 
 	return result, nil
 }
 
+// StoreCommentNotification 委托通用通知写入逻辑，应用自通知过滤、拉黑屏蔽与用户通知偏好设置。
 func (s OracleSessions) StoreCommentNotification(ctx context.Context, input notificationInput) (*notificationStored, error) {
 	return s.storeNotification(ctx, input)
 }
