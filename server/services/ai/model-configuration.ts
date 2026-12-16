@@ -1,10 +1,19 @@
+// AI 模型配置解析、校验与角色路由器（`AiModelRouter`）。
+// 负责验证提供商、模型 Profile 与四大业务角色（knowledge/writing/agent/moderation）的能力绑定不变量，
+// 提供冻结不可变的 `AiModelSelection` 快照及带乐观版本检查的配置热替换，同时导出基础 URL 规范化器。
+
+/** 平台支持的四个 AI 业务角色。 */
 export type AiRole = 'knowledge' | 'writing' | 'agent' | 'moderation';
+/** 模型可声明的扩展能力标记。 */
 export type AiCapability = 'tools' | 'structured-output' | 'vision';
+/** 受支持的底层模型接口适配器类型。 */
 export type AiAdapter = 'openai-compatible' | 'ollama';
+/** 数据库消息表 `config_revision` 字段允许存储的最大修订号（15 位十进制正整数）。 */
 export const MAX_STORED_MODEL_REVISION = 999999999999999;
 export type AiConfigurationErrorCode = 'INVALID_CONFIGURATION' | 'UNKNOWN_ROLE' |
   'UNSUPPORTED_CAPABILITY' | 'STALE_CONFIGURATION' | 'REVISION_REUSED';
 
+/** 模型配置解析、角色路由或热更新失败时抛出的结构化错误。 */
 export class AiConfigurationError extends Error {
   readonly code: AiConfigurationErrorCode;
   constructor(code: AiConfigurationErrorCode) {
@@ -20,12 +29,15 @@ export class AiConfigurationError extends Error {
   }
 }
 
+/** 规范化后的单个模型提供商配置。 */
 interface Provider {
   readonly id: string;
   readonly adapter: AiAdapter;
   readonly baseUrl: string;
   readonly apiKeyEnv: string | null;
 }
+
+/** 规范化后的单个模型 Profile 配置。 */
 interface Model {
   readonly id: string;
   readonly providerId: string;
@@ -35,12 +47,16 @@ interface Model {
   readonly contextWindowTokens: number;
   readonly maxOutputTokens: number;
 }
+
+/** 校验通过且深度冻结的完整配置快照。 */
 interface Configuration {
   readonly revision: number;
   readonly providers: readonly Provider[];
   readonly models: readonly Model[];
   readonly bindings: Readonly<Record<AiRole, string>>;
 }
+
+/** 路由选型产出的冻结模型执行快照，直接传入 `AiInferenceTransport`。 */
 export interface AiModelSelection {
   readonly configurationRevision: number;
   readonly role: AiRole;
@@ -58,6 +74,8 @@ export interface AiModelSelection {
 
 const roles: readonly AiRole[] = ['knowledge', 'writing', 'agent', 'moderation'];
 const identifier = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+/** 校验可选的模型版本标识字符串（不含空白，最长 128 字符）。 */
 export function validAiModelVersion(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/.test(value) && !/\s/.test(value);
 }
@@ -90,6 +108,11 @@ function capabilities(value: unknown, code: AiConfigurationErrorCode = 'INVALID_
   if (new Set(result).size !== result.length) fail(code);
   return Object.freeze(result.sort());
 }
+
+/**
+ * 严格校验并规范化 HTTP/HTTPS 基础 URL（移除尾部斜杠）。
+ * 拒绝空白/控制字符、查询串、锚点、反斜杠、内嵌用户名密码，并对数字尾段主机强制标准 4 段无前导零 IPv4 校验。
+ */
 export function normalizeAiHttpBaseUrl(value: unknown): string {
   const result = text(value);
   if (!/^https?:\/\//.test(result) || /[\p{White_Space}\uFEFF\u0000-\u0020\u007f]/u.test(result) ||
@@ -104,6 +127,7 @@ export function normalizeAiHttpBaseUrl(value: unknown): string {
     const dns = host.endsWith('.') ? host.slice(0, -1) : host;
     const labels = dns.split('.');
     if (host.length > 253 || labels.some(label => !/^[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?$/.test(label))) fail();
+    // 末段为纯数字或十六进制数时，阻止八进制/整型 IP 等歧义写法，仅接受标准四段十进制 IPv4。
     const last = labels[labels.length - 1] ?? '';
     if (/^(?:\d+|0x[0-9a-f]+)$/i.test(last)) {
       if (host.endsWith('.') || labels.length !== 4 || labels.some(label =>
@@ -116,6 +140,8 @@ export function normalizeAiHttpBaseUrl(value: unknown): string {
   } catch { fail(); }
   return result.replace(/\/+$/, '');
 }
+
+/** 校验并冻结单个模型提供商配置（允许省略或置空 `apiKeyEnv` 以支持本地无密钥服务）。 */
 function provider(value: unknown): Provider {
   const entry = record(value);
   keys(entry, ['id', 'adapter', 'baseUrl'], ['apiKeyEnv']);
@@ -127,6 +153,8 @@ function provider(value: unknown): Provider {
   }
   return Object.freeze({ id: id(entry.id), adapter: entry.adapter, baseUrl: normalizeAiHttpBaseUrl(entry.baseUrl), apiKeyEnv: reference });
 }
+
+/** 校验并冻结单个模型 Profile，要求 `maxOutputTokens < contextWindowTokens`。 */
 function model(value: unknown): Model {
   const entry = record(value);
   keys(entry, ['id', 'providerId', 'model', 'capabilities', 'contextWindowTokens', 'maxOutputTokens'], ['modelVersion']);
@@ -141,6 +169,12 @@ function model(value: unknown): Model {
     ...(version != null ? { modelVersion: version } : {}),
     capabilities: capabilities(entry.capabilities), contextWindowTokens: context, maxOutputTokens: output });
 }
+
+/**
+ * 解析完整 AI 模型配置对象并验证跨实体不变量：
+ * 1) schemaVersion=1 且修订号不超过存储上限；2) 提供商与模型 ID 全局唯一且引用有效；
+ * 3) 四大角色均已绑定模型，其中 `agent` 必具 `tools` 能力、`moderation` 必具 `structured-output` 能力。
+ */
 function parse(value: unknown): Configuration {
   const entry = record(value);
   keys(entry, ['schemaVersion', 'revision', 'providers', 'models', 'bindings']);
@@ -166,10 +200,12 @@ function parse(value: unknown): Configuration {
 
 // Server-internal configuration only: this component never reads credentials,
 // invokes a provider, or approves a URL for network access.
+/** AI 模型配置内存路由器，提供角色选型、受审批 Profile 直选及带版本守卫的配置替换。 */
 export class AiModelRouter {
   #configuration: Configuration;
   constructor(configuration: unknown) { this.#configuration = parse(configuration); }
 
+  /** 按业务角色及调用方要求的附加能力选出冻结模型配置快照。 */
   select(role: string, requiredCapabilities: readonly string[] = []): AiModelSelection {
     if (!roles.includes(role as AiRole)) fail('UNKNOWN_ROLE');
     const selectedRole = role as AiRole;
@@ -181,6 +217,7 @@ export class AiModelRouter {
     return this.selectModel(profileId, 'writing', []);
   }
 
+  /** 按 Profile ID 组装冻结选型对象并核验能力集合满足 `requiredCapabilities`。 */
   private selectModel(profileId: string, selectedRole: AiRole, requiredCapabilities: readonly string[]): AiModelSelection {
     const required = capabilities(requiredCapabilities, 'UNSUPPORTED_CAPABILITY');
     const configuration = this.#configuration;
@@ -196,6 +233,7 @@ export class AiModelRouter {
       contextWindowTokens: selected.contextWindowTokens, maxOutputTokens: selected.maxOutputTokens });
   }
 
+  /** 以乐观锁方式原子替换内部配置，要求预期版本号匹配且新版本号严格大于当前版本。 */
   replace(configuration: unknown, expectedRevision: number): void {
     if (expectedRevision !== this.#configuration.revision) fail('STALE_CONFIGURATION');
     const next = parse(configuration);

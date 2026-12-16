@@ -1,3 +1,7 @@
+// AI 审核建议生成编排服务。
+// 在短连接中预检审核会话权限、乐观序号、技能代次及被审文本/规则材料，释放连接后按模型视觉能力
+// 可选拉取并校验帖子图片，执行受 JSON Schema 约束的推理并将 v1/v2 审核建议持久化至会话。
+
 import { generationDeltas } from './stream-response';
 import type { H3Event } from 'h3';
 import type { Connection } from 'oracledb';
@@ -14,15 +18,21 @@ import { selectConfiguredConversationSkill } from './skill-conversation';
 import { prepareModerationImages, readModerationImageMedia } from './vision-images';
 import { moderationImagesCurrent } from './vision-image-record';
 
+/** 借用单次数据库连接执行短操作并在 finally 归还连接，避免推理期间占用连接池。 */
 async function withConnection<T>(event:H3Event, action:(connection:Connection)=>Promise<T>):Promise<T> {
   const connection = await v2Connection(event);
   try {return await action(connection);}
   finally {await connection.close();}
 }
 
+/**
+ * AI 审核建议生成主入口：完成会话与序号校验、技能选择与审核材料预读，
+ * 随后驱动 `generateApprovedAdvice` 并通过 `AiRunAudit` 记录完整审计状态。
+ */
 export async function generateModerationAdvice(event:H3Event,id:string,request:ModerationRequest,signal:AbortSignal) {
   const actor = v2Auth(event);
   signal.throwIfAborted();
+  // 1. 短连接预检审核会话、校验期望消息序号并读取待审对象与条款目录。
   const loaded = await withConnection(event,async connection=>{
     const conversation = await readConversation(event,connection,id);
     if (conversation.purpose !== 'moderation') v2BadRequest('审核建议参数错误');
@@ -44,6 +54,10 @@ export async function generateModerationAdvice(event:H3Event,id:string,request:M
   }
 }
 
+/**
+ * 执行通过预检的审核建议推理与持久化：
+ * 按模型能力可选装载帖子图片并校验图片未并发变更 -> 扣减配额并调用结构化输出模型 -> 校验建议并按 v1/v2 落库。
+ */
 async function generateApprovedAdvice(
   event: H3Event, id: string, request: ModerationRequest, signal: AbortSignal, actor: number,
   {material,generation}: {material: Awaited<ReturnType<typeof readModerationMaterial>>; generation: number},
@@ -59,6 +73,7 @@ async function generateApprovedAdvice(
     selection = (await configuredModelRouter()).select('moderation',['structured-output']);
     audit.configRevision = selection.configurationRevision;
     const kind = request.target_type;
+    // 模型支持 vision 且目标为帖子/群帖时，下载并编码帖子图片后立即复核数据库图片引用防止并发编辑。
     if (selection.capabilities.includes('vision') && (kind === 'post' || kind === 'group_post')) {
       const media = await withConnection(event,connection=>readModerationImageMedia(connection,actor,kind,request.target_id));
       vision = await prepareModerationImages(media, signal);
@@ -69,6 +84,7 @@ async function generateApprovedAdvice(
         }
       }
     }
+    // 既无可分析图片又无有效正文时直接判定证据不足，避免无效扣减模型配额。
     const includesImages = !!vision?.images.length;
     if (!includesImages && !material.content.trim()) return {status:'insufficient_evidence',message:null} as const;
     const prompt = JSON.stringify({target_type:kind,locale:request.locale,content:material.content,rules:material.rules});
@@ -81,6 +97,7 @@ async function generateApprovedAdvice(
     await requireAiModelQuota(event, actor, 1);
     signal.throwIfAborted();
     audit.stage = 'inference';
+    // 纯文本审核支持流式增量透传；附带多模态图片时采用整包推理后再统一解析校验。
     const result = await transport.infer(selection, {responseSchema:moderationResponseSchema,
       ...(includesImages ? {images:vision!.images} : {}),messages:[
         {role:'system',content:system},{role:'user',content:prompt}
@@ -88,11 +105,13 @@ async function generateApprovedAdvice(
     if (result.finishReason !== 'stop' || result.toolCalls.length) throw new Error();
     advice = parseModelAdvice(result.text,material.rules.map(rule=>rule.id));
   } catch (error) {
+    // 透传配额耗尽错误与 409 图片变更冲突，其余推理/配置异常统一收敛为不可用领域错误。
     if (error instanceof AiQuotaError) throw error;
     if (typeof error === 'object' && error !== null && 'statusCode' in error && error.statusCode === 409) throw error;
     throw new ModerationAdviceUnavailable();
   }
   signal.throwIfAborted();
+  // 持久化阶段按是否参与了图像分析写入 v2（含 `image_sources`）或 v1 记录。
   audit.stage = 'persist';
   const message = await withConnection(event,connection=>appendModerationAdvice(event,connection,id,{
     expectedSequence:request.expected_sequence,modelId:selection.profileId,configRevision:selection.configurationRevision,signal,

@@ -1,3 +1,7 @@
+// 知识库资料词法发现与实时水合模块。
+// 覆盖公开帖子/评论、站务条款、个人帖子、群组帖子/评论及群组知识文档六类来源，
+// 统一执行活跃作者与拉黑关系过滤、跨后端一致的 SHA-256 版本指纹校验以及多路轮询归并。
+
 import { createHash } from 'node:crypto';
 import type { H3Event } from 'h3';
 import oracledb from 'oracledb';
@@ -12,12 +16,17 @@ import { discoverKnowledgeDocuments, hydrateKnowledgeDocument } from './knowledg
 import { requireGroupKnowledgeDocsSchema } from '~/server/database/readiness';
 import { publicKnowledge, scopedKnowledgeSql, type KnowledgeFilter } from './knowledge-scope';
 
+/** 存储在业务帖子/评论表中的基础来源类型。 */
 type SourceKind = 'post' | 'comment' | 'group_post' | 'group_comment';
+/** 知识库支持的全部来源枚举（在帖子/评论基础上增加站务条款与群知识文档）。 */
 type KnowledgeKind = SourceKind | 'terms' | 'group_knowledge_doc';
+/** 索引与引用层使用的最小化带版本来源标识。 */
 export interface IndexedSource { kind: KnowledgeKind; id: number; version: string; group_id?: number; revision?: number }
+/** 水合后附带定位字段与正文的完整知识来源。 */
 export interface KnowledgeSource extends IndexedSource { post_id?: number; group_id?: number; content: string }
 const MAX_ID = 999_999_999_999_999;
 const validId = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= MAX_ID;
+// 公共 SQL 片段：仅纳入活跃作者内容，并排除当前查看者与评论作者间存在双向拉黑的记录。
 const activePostAuthor = 'JOIN n_users post_author ON post_author.user_id=p.author_id AND post_author.is_active=1';
 const activeCommentAuthor = 'JOIN n_users comment_author ON comment_author.user_id=c.user_id AND comment_author.is_active=1';
 const visibleCommentAuthor = `AND NOT EXISTS (
@@ -32,11 +41,13 @@ export function sourceVersion(kind: SourceKind, id: number, postId: number, cont
 }
 
 /** Internal exact-text discovery; revalidate results immediately before and after generation. */
+// 按作用域构造对应 SQL 集合执行精确子串词法检索，补充群文档/公开条款，最后对多类结果做轮询交错合并。
 export async function discoverKnowledgeSources(event: H3Event, connection: oracledb.Connection, query: unknown, limit: unknown, scope = publicKnowledge): Promise<KnowledgeSource[]> {
   const actor = v2Auth(event);
   if (typeof query !== 'string' || !query.isWellFormed() || typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 20) v2BadRequest('知识检索参数错误');
   const term = query.trim();
   if (!term || /[\u0000-\u001f\u007f]/.test(term) || Buffer.byteLength(term, 'utf8') > 256) v2BadRequest('知识检索参数错误');
+  // 按作用域选择对应的词法查询 SQL：个人仅查个人帖，群组查指定群帖/评论，公开查社区帖/评论与公开群内容。
   const queries: [SourceKind, string][] = scope.kind === 'personal'
     ? [['post', scopedKnowledgeSql.search_personal_post]]
     : scope.kind === 'group'
@@ -58,6 +69,7 @@ export async function discoverKnowledgeSources(event: H3Event, connection: oracl
     ['group_comment', groupSourceQueries.search_group_comment],
   ];
   const lists: KnowledgeSource[][] = [];
+  // 审批群组模式下先复核当前成员会话，若审批与请求头均允许则优先将群知识文档加入候选队列首位。
   if (scope.kind === 'group' && scope.groupId !== null && scope.categories) {
     await requireCurrentKnowledgeActor(event, connection, scope.groupId);
     if (scope.categories.has('group-knowledge-document') && canReadKnowledgeDocuments(event)) {
@@ -87,9 +99,11 @@ export async function discoverKnowledgeSources(event: H3Event, connection: oracl
     }
     lists.push(sources);
   }
+  // 公开模式下额外检索站务条款并校验条款目录权威状态，将其插在帖子/评论之后参与轮询混合。
   const terms=scope.kind === 'public' ? discoverPublicTerms(parseTermsCatalog(termsCatalog),term,limit) : [];
   if(terms.length) await readTermsAuthority(event,connection,termsCatalog);
   lists.splice(2, 0, terms.map<KnowledgeSource>(row=>({kind:'terms',id:row.id,version:row.version,content:[row.title,...row.blocks].join('\n')})).filter(row=>Buffer.byteLength(row.content,'utf8')<=65536));
+  // 跨所有来源类别轮询（round-robin）抽取，避免单一类别占满前 `limit` 个候选槽位。
   const output: KnowledgeSource[] = [];
   for (let i = 0; output.length < limit && lists.some(list=>i<list.length); i++) {
     for (const list of lists) if (list[i] && output.length < limit) output.push(list[i]!);
@@ -98,10 +112,12 @@ export async function discoverKnowledgeSources(event: H3Event, connection: oracl
 }
 
 /** Reload index candidates from live business tables; stale or invisible rows are omitted. */
+// 校验并过滤候选来源列表后从实时业务表/条款权威回查最新正文，仅保留权限可见且内容指纹完全匹配的条目。
 export async function hydrateKnowledgeSources(event: H3Event, connection: oracledb.Connection, input: unknown, options:{lockTerms?:boolean; scope?:KnowledgeFilter}={}): Promise<KnowledgeSource[]> {
   const actor = v2Auth(event);
   const scope = options.scope ?? publicKnowledge;
   if (!Array.isArray(input) || input.length > 20) v2BadRequest('知识来源参数错误');
+  // 1. 解析并去重候选引用，静默过滤不符合当前作用域或审批类别白名单的条目。
   const candidates: IndexedSource[] = [];
   const seen = new Set<string>();
   for (const value of input) {
@@ -122,12 +138,14 @@ export async function hydrateKnowledgeSources(event: H3Event, connection: oracle
     await requireCurrentKnowledgeActor(event, connection, scope.groupId);
     if (candidates.some(item => item.kind === 'group_knowledge_doc')) await requireGroupKnowledgeDocsSchema(connection);
   }
+  // 2. 批量校验并水合站务条款候选（写事务复核时通过 `lockTerms` 对条款权威行加锁）。
   const terms=candidates.filter(candidate=>candidate.kind==='terms');
   let hydratedTerms:ReturnType<typeof hydratePublicTerms>=[];
   if(terms.length) {
     await readTermsAuthority(event,connection,termsCatalog,{lock:options.lockTerms===true});
     hydratedTerms=hydratePublicTerms(parseTermsCatalog(termsCatalog),terms.map(ref=>({kind:'terms',id:ref.id,version:ref.version})));
   }
+  // 3. 逐条从业务表回查最新记录并重新计算 SHA-256 指纹，仅版本严格一致的条目进入最终结果。
   const output: KnowledgeSource[] = [];
   for (const candidate of candidates) {
     if (candidate.kind === 'group_knowledge_doc') {
