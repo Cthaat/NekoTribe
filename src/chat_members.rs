@@ -1,3 +1,7 @@
+// 群组聊天成员列表与在线状态查询模块。
+// 核心流程：在单条 SQL 中先校验调用者属于目标活跃群组，再联表读取全部有效成员资料、角色及在线状态；
+// 在 SQL 与应用层双重执行在线隐私保护（隐藏在线状态时强制屏蔽 `last_seen_at`），并按存储策略规范化头像 URL。
+
 use crate::{
     auth::{
         session_repository::{nullable_text, profile_date, row_text},
@@ -20,6 +24,9 @@ use axum::{
 };
 use serde_json::{json, Value};
 
+/// 群组成员列表与在线状态查询 SQL：
+/// 以 `viewer` 行驱动鉴权（非群成员或群组失效时返回空集），依据 `n_user_settings.show_online_status` 与
+/// 最近 90 秒内未撤销的会话活跃时间计算 `online`/`offline`/`hidden`，并按角色权重、入群时间与用户 ID 排序。
 const MEMBERS: &str = "SELECT gm.user_id,gm.username,COALESCE(gm.nickname,gm.display_name,gm.username) AS display_name,
 gm.avatar_url,gm.role,gm.status,
 CASE WHEN NVL(us.show_online_status,1)=0 THEN 'hidden'
@@ -37,6 +44,8 @@ WHERE viewer.group_id=:group_id AND viewer.user_id=:user_id AND viewer.status IN
 ORDER BY CASE gm.role WHEN 'owner' THEN 1 WHEN 'admin' THEN 2 WHEN 'moderator' THEN 3 ELSE 4 END,
 gm.joined_at ASC,gm.user_id ASC";
 
+/// 将单行成员查询结果映射为对外 JSON；若为 `LEFT JOIN` 产生的空成员行则返回 `Ok(None)` 跳过。
+/// 当 `online_status` 为 `"hidden"` 时在应用层二次强制清空 `last_seen_at`，并规范化非空头像 URL。
 fn map_member(row: &DbRow, storage: &StorageUrlPolicy) -> Result<Option<Value>, DbError> {
     let Some(id) = row.get("USER_ID").and_then(DbValue::as_i64) else {
         return Ok(None);
@@ -46,6 +55,7 @@ fn map_member(row: &DbRow, storage: &StorageUrlPolicy) -> Result<Option<Value>, 
         "hidden" => "hidden",
         _ => "offline",
     };
+    // 防御性隐私兜底：即使底层行携带了时间值，只要状态为 hidden 就禁止暴露最后活跃时间。
     let seen = if online == "hidden" {
         None
     } else {
@@ -66,6 +76,7 @@ fn map_member(row: &DbRow, storage: &StorageUrlPolicy) -> Result<Option<Value>, 
     })))
 }
 
+/// 查询指定群组的有效成员列表；返回 `Ok(None)` 表示调用者无权访问该群组或群组已失效。
 pub(crate) fn execute(
     conn: &oracle::Connection,
     user: u64,
@@ -85,6 +96,7 @@ pub(crate) fn execute(
             ("user_id".into(), bind(user)?),
         ]),
     )?;
+    // 驱动表 `viewer` 未命中任何行说明鉴权失败或群组不可用，直接交由上层返回 403。
     if rows.is_empty() {
         return Ok(None);
     }
@@ -97,6 +109,7 @@ pub(crate) fn execute(
     Ok(Some(members))
 }
 
+/// 获取群组聊天成员列表的 Axum 路由处理器；无权访问返回 403 并禁止响应缓存。
 pub(crate) async fn list(
     State(state): State<NativeState>,
     Path(raw): Path<String>,

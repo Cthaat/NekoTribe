@@ -1,3 +1,7 @@
+// 私信已读状态管理模块：负责查询会话双方已读游标与未读数、单调推进已读游标以及下发实时已读回执。
+// 核心流程：写路径先锁定会话行并校验目标消息存活，再通过条件 MERGE 保证游标只进不退；提交成功后触发本地未读变更与对端推送。
+// 上下游关系：上游承接 `GET/PUT` 已读状态路由，并被 `direct_send` 复用以自动推进发送者自身游标；下游依赖契约 SQL 与通知发布器。
+
 use crate::{
     auth::{session_repository::row_number, sessions::NativeState},
     db::{
@@ -22,12 +26,14 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::OnceLock;
 
+/// 聊天实时细节契约配置，包含输入状态节流间隔及私信输入态/已读相关 SQL。
 #[derive(Deserialize)]
 pub(crate) struct Contract {
     pub typing_min_interval_ms: u64,
     pub sql: Sql,
 }
 
+/// 私信实时已读与输入状态相关的契约 SQL 集合。
 #[derive(Deserialize)]
 pub(crate) struct Sql {
     pub direct_typing_peer: String,
@@ -36,6 +42,7 @@ pub(crate) struct Sql {
     advance_read: String,
 }
 
+/// 懒加载并缓存 `chat-realtime-details.json` 契约配置。
 pub(crate) fn contract() -> &'static Contract {
     static CONTRACT: OnceLock<Contract> = OnceLock::new();
     CONTRACT.get_or_init(|| {
@@ -46,11 +53,13 @@ pub(crate) fn contract() -> &'static Contract {
     })
 }
 
+/// 描述一次真实发生的已读游标推进事件，用于事务提交后向对端推送已读回执。
 pub struct ReadAdvance {
     pub recipient: u64,
     pub message: u64,
 }
 
+/// 已读状态读写事务结果：区分无权访问、游标无效以及成功返回最新状态快照与可选推进事件。
 pub enum Outcome {
     Forbidden,
     InvalidCursor,
@@ -60,6 +69,7 @@ pub enum Outcome {
     },
 }
 
+/// 校验 ID 落在 `[1, MAX_SOCKET_ID]` 有效区间后安全转换为 Oracle 绑定所需的有符号 `i64`。
 pub(crate) fn signed_id(id: u64) -> Result<i64, DbError> {
     if (1..=MAX_SOCKET_ID).contains(&id) {
         Ok(id as i64)
@@ -68,6 +78,7 @@ pub(crate) fn signed_id(id: u64) -> Result<i64, DbError> {
     }
 }
 
+/// 构造包含当前操作者与会话 ID 的公共绑定参数表。
 pub(crate) fn actor_binds(user: i64, conversation: i64) -> BindMap {
     BindMap::from([
         ("user_id".into(), DbValue::I64(user)),
@@ -75,6 +86,7 @@ pub(crate) fn actor_binds(user: i64, conversation: i64) -> BindMap {
     ])
 }
 
+/// 单调推进指定用户在会话中的 `last_read_message_id`；仅当新游标严格大于旧值时返回 `true`。
 pub(crate) fn advance(
     tx: &impl Transaction,
     reader: i64,
@@ -86,6 +98,7 @@ pub(crate) fn advance(
         "last_read_message_id".into(),
         DbValue::I64(signed_id(message)?),
     );
+    // 契约 SQL 通过 `WHERE NVL(r.last_read_message_id, 0) < s.last_read_message_id` 防止并发回退游标。
     match tx.execute(&contract().sql.advance_read, binds)? {
         0 => Ok(false),
         1 => Ok(true),
@@ -93,6 +106,7 @@ pub(crate) fn advance(
     }
 }
 
+/// 将已读状态查询行映射为接口 JSON，把零值或越界游标规范化为 `null`。
 fn map_status(row: &DbRow) -> Value {
     let cursor = |key| {
         u64::try_from(row_number(row, key))
@@ -107,6 +121,7 @@ fn map_status(row: &DbRow) -> Value {
     })
 }
 
+/// 在事务内执行已读状态查询或游标推进；写路径会先锁会话并校验消息归属，再读取双方最新已读快照。
 fn transact(
     tx: &impl Transaction,
     user: i64,
@@ -115,9 +130,11 @@ fn transact(
 ) -> Result<Outcome, DbError> {
     let mut changed = None;
     if let Some(message) = cursor {
+        // 写路径先锁定会话行以校验成员资格并取得对端 ID，同时串行化同一会话的并发更新。
         let Some(recipient) = crate::direct_send::locked_recipient(tx, user, conversation)? else {
             return Ok(Outcome::Forbidden);
         };
+        // 禁止将已读游标推进到不存在、不属于本会话或已软删除的消息。
         if !message_exists(tx, conversation, signed_id(message)?)? {
             return Ok(Outcome::InvalidCursor);
         }
@@ -127,6 +144,7 @@ fn transact(
     }
     let rows = tx.query(&contract().sql.read_status, actor_binds(user, conversation))?;
     let Some(row) = rows.first() else {
+        // 写路径此前已确认会话存在且用户有权访问，此时状态行缺失说明 schema 或数据完整性异常。
         if cursor.is_some() {
             return Err(DbError::SchemaNotReady);
         }
@@ -138,6 +156,7 @@ fn transact(
     })
 }
 
+/// 管理已读状态操作的事务生命周期：纯读直接返回，写路径仅在 `Outcome::Found` 时提交，其余分支显式回滚。
 pub(crate) fn execute(
     connection: &oracle::Connection,
     user: u64,
@@ -164,6 +183,7 @@ pub(crate) fn execute(
     }
 }
 
+/// 在游标发生真实前移后刷新阅读者本地未读状态，并异步向对端推送实时已读回执（失败仅记日志不阻断主流程）。
 pub(crate) async fn publish(
     state: &NativeState,
     reader: u64,
@@ -183,6 +203,7 @@ pub(crate) async fn publish(
     }
 }
 
+/// 严格解析已读游标更新请求体，拒绝未知字段及非安全正整数 `last_read_message_id`。
 fn parse_cursor(bytes: &[u8]) -> Result<u64, ApiError> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -196,6 +217,7 @@ fn parse_cursor(bytes: &[u8]) -> Result<u64, ApiError> {
         .ok_or_else(invalid)
 }
 
+/// 统一处理已读状态查询与更新请求：鉴权、解析会话 ID 与可选游标、调用仓储并在推进成功后推送实时事件。
 async fn handle(
     state: &NativeState,
     path: &str,
@@ -227,6 +249,7 @@ async fn handle(
     }
 }
 
+/// 为私信已读状态响应添加 `Cache-Control: private, no-store`，避免旧未读数或游标被缓存复用。
 fn no_store(mut response: Response) -> Response {
     response
         .headers_mut()
@@ -234,6 +257,7 @@ fn no_store(mut response: Response) -> Response {
     response
 }
 
+/// HTTP 路由入口：读取当前用户在指定私聊会话中的双方已读游标与未读消息数。
 pub(crate) async fn get(
     State(state): State<NativeState>,
     Path(path): Path<String>,
@@ -242,6 +266,7 @@ pub(crate) async fn get(
     no_store(handle(&state, &path, &headers, None).await.into_response())
 }
 
+/// HTTP 路由入口：提交并单调推进当前用户在指定私聊会话中的 `last_read_message_id`。
 pub(crate) async fn put(
     State(state): State<NativeState>,
     Path(path): Path<String>,
@@ -260,6 +285,7 @@ mod tests {
     use super::*;
     use std::cell::Cell;
 
+    /// 模拟私信已读游标事务的测试桩，验证单调推进条件 SQL 与拒绝路径零写入不变量。
     struct ReadTx {
         participant: bool,
         valid: bool,

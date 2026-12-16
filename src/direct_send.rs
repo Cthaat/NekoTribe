@@ -1,3 +1,8 @@
+// 私信发送核心模块：负责入参校验（正文/附件/回复）、会话锁与收件人隐私/拉黑校验、事务内原子落库与站内通知创建，
+// 以及事务提交后的实时私信、已读回执和通知事件分发。
+// 上下游关系：上游承接私信发送 HTTP 路由，下游协同 `direct_extras`、`direct_read`、`moderation::publish_policy` 与通知发布器。
+// 关键不变量：正文与附件不能同时为空；纯附件消息在库内正文以单空格 `" "` 占位；任一校验失败均在事务提交前回滚且不发推送。
+
 use crate::{
     auth::{
         login::{js_trim, request_body, scalar},
@@ -25,6 +30,7 @@ use axum::{
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
+/// 私信发送事务执行结果，细粒度区分权限、风控、收件人策略、附件/回复校验失败及创建成功后的推送上下文。
 pub enum DirectSend {
     Forbidden,
     PublishForbidden,
@@ -41,6 +47,7 @@ pub enum DirectSend {
     },
 }
 
+/// 经校验后的私信发送载荷，包含裁剪后的文本、去重且保序的附件 ID 列表以及可选的引用回复消息 ID。
 pub struct Input {
     content: String,
     media: Vec<i64>,
@@ -48,6 +55,7 @@ pub struct Input {
 }
 
 impl Input {
+    /// 构造仅包含文本内容的私信输入，不携带附件与引用回复。
     pub(crate) fn text(content: &str) -> Self {
         Self {
             content: content.to_owned(),
@@ -56,6 +64,7 @@ impl Input {
         }
     }
 
+    /// 校验并解析私信发送 JSON 请求体：限制正文字节数、附件个数与唯一性、回复 ID 合法性，并要求正文与附件至少其一非空。
     fn parse(body: &Value) -> Result<Self, ApiError> {
         let contract = direct_extras::contract();
         let raw_content = scalar(body.get("content"));
@@ -71,6 +80,7 @@ impl Input {
                     .as_array()
                     .filter(|ids| ids.len() <= contract.max_media)
                     .ok_or_else(media_error)?;
+                // 保持客户端传入的附件展示顺序，同时拒绝重复 ID 或超出安全整数范围的值。
                 let mut unique = HashSet::new();
                 ids.iter()
                     .map(|value| {
@@ -99,14 +109,17 @@ impl Input {
         })
     }
 
+    /// 判断本条私信是否依赖扩展表能力（附件或引用回复）。
     fn has_extras(&self) -> bool {
         !self.media.is_empty() || self.reply.is_some()
     }
 
+    /// 若为不带附件与回复的纯文本私信则返回正文引用，供兼容逻辑快速判断。
     pub(crate) fn plain_content(&self) -> Option<&str> {
         (!self.has_extras()).then_some(&self.content)
     }
 
+    /// 返回写入 `n_direct_messages.content` 的持久化文本；纯附件消息使用单空格 `" "` 满足数据库非空列约束。
     fn stored_content(&self) -> &str {
         if self.content.is_empty() {
             " "
@@ -116,10 +129,12 @@ impl Input {
     }
 }
 
+/// 锁定未删除私聊会话行并校验当前用户为参与者，返回会话另一端的用户 ID。
 const ACCESS: &str =
     "SELECT CASE WHEN user_low_id=:user_id THEN user_high_id ELSE user_low_id END AS recipient
 FROM n_direct_conversations WHERE conversation_id=:conversation_id AND is_deleted=0
 AND (user_low_id=:user_id OR user_high_id=:user_id) FOR UPDATE";
+/// 查询收件人活跃状态、陌生人私信开关、双方社交关系及共同活跃群组数量，用于判定是否允许投递私信。
 const RECIPIENT: &str = "SELECT NVL(us.allow_dm_from_strangers,0) AS allow_strangers,
 fn_get_user_relationship(:sender_id,u.user_id) AS relation,
 (SELECT COUNT(*) FROM n_group_members sender
@@ -130,19 +145,23 @@ fn_get_user_relationship(:sender_id,u.user_id) AS relation,
  AND g.is_active=1 AND g.is_deleted=0) AS shared_groups
 FROM n_users u LEFT JOIN n_user_settings us ON us.user_id=u.user_id
 WHERE u.user_id=:target_user_id AND u.is_active=1";
+/// 回读刚创建的私信记录及其发送者公开资料（视角为发送者本人，关系固定为 `'self'`）。
 const MESSAGE: &str = "SELECT dm.message_id,dm.conversation_id,dm.sender_id AS user_id,dm.content,dm.is_deleted,
 dm.created_at,dm.updated_at,dm.edited_at,dm.deleted_at,u.username,u.avatar_url,u.display_name,u.bio,u.location,u.website,
 u.is_verified,u.followers_count,u.following_count,u.posts_count,u.likes_count,'self' AS relation
 FROM n_direct_messages dm JOIN v_user_profile_public u ON u.user_id=dm.sender_id
 WHERE dm.message_id=:message_id AND dm.sender_id=:sender_id";
+/// 查询收件人全局推送开关与 `direct_message` 类型通知偏好（未配置时默认开启）。
 const DELIVERY: &str = "SELECT NVL(us.push_notification_enabled,1) AS push_enabled,NVL(np.is_enabled,1) AS type_enabled
 FROM n_users u LEFT JOIN n_user_settings us ON us.user_id=u.user_id
 LEFT JOIN n_notification_preferences np ON np.user_id=u.user_id AND np.notification_type='direct_message'
 WHERE u.user_id=:target_user_id AND u.is_active=1";
+/// 向 `n_notifications` 插入私信站内通知记录。
 const NOTICE: &str = "INSERT INTO n_notifications
 (notification_id,user_id,actor_id,type,title,message,resource_type,resource_id,priority,metadata_json)
 VALUES (:notification_id,:target_user_id,:sender_id,'direct_message',:title,:preview,'direct_message',:message_id,'normal',:metadata)";
 
+/// 在事务中以 `FOR UPDATE` 锁定会话行并解析对端用户 ID；若发现非正数、自发自收或越界 ID 则判定 schema/数据异常。
 pub(crate) fn locked_recipient(
     tx: &impl Transaction,
     sender: i64,
@@ -168,6 +187,7 @@ pub(crate) fn locked_recipient(
     Ok(Some(recipient as u64))
 }
 
+/// 执行 Oracle 序列 `NEXTVAL` 查询并校验返回主键处于安全正整数区间。
 pub(crate) fn next_id(connection: &oracle::Connection, sql: &str) -> Result<i64, DbError> {
     query(connection, sql, BindMap::new())?
         .first()
@@ -176,6 +196,7 @@ pub(crate) fn next_id(connection: &oracle::Connection, sql: &str) -> Result<i64,
         .ok_or(DbError::SchemaNotReady)
 }
 
+/// 收件人私信接收策略校验失败原因。
 #[derive(Debug, PartialEq, Eq)]
 pub enum RecipientDenial {
     Missing,
@@ -183,6 +204,7 @@ pub enum RecipientDenial {
     Strangers,
 }
 
+/// 校验目标收件人是否允许接收来自 `sender` 的私信：拉黑必拒；互关或被对方关注放行；陌生人需对方开启开关或存在共同活跃群组。
 pub(crate) fn check_recipient(
     connection: &oracle::Connection,
     sender: i64,
@@ -209,6 +231,7 @@ pub(crate) fn check_recipient(
     })
 }
 
+/// 执行预期恰好影响 1 行的 DML 语句，行数不符时按 schema/数据异常终止事务。
 fn execute_one(tx: &OracleTx<'_>, sql: &str, binds: BindMap) -> Result<(), DbError> {
     if tx.execute(sql, binds)?.rows_affected != 1 {
         return Err(DbError::SchemaNotReady);
@@ -216,6 +239,7 @@ fn execute_one(tx: &OracleTx<'_>, sql: &str, binds: BindMap) -> Result<(), DbErr
     Ok(())
 }
 
+/// 生成私信通知摘要：按 JS 空白规则折叠连续空白为单个空格，并在超过 80 个 UTF-16 码元时截断追加 `...`。
 fn preview(content: &str) -> String {
     let normalized = content
         .split(|ch: char| {
@@ -235,6 +259,7 @@ fn preview(content: &str) -> String {
     normalized
 }
 
+/// 在单个 Oracle 事务内完成私信发送的完整校验、落库、会话元数据与已读游标更新以及站内通知生成。
 pub(crate) fn execute(
     connection: &oracle::Connection,
     sender: u64,
@@ -248,6 +273,7 @@ pub(crate) fn execute(
     let text = |key: &str, value: &str| (key.to_owned(), DbValue::String(value.into()));
     let tx = OracleTx::new(connection);
     let result = (|| {
+        // 1. 锁定会话行确认参与者身份，再依次校验收件人策略与发送者内容发布风控策略。
         let Some(recipient) = locked_recipient(&tx, sender, conversation)? else {
             return Ok(DirectSend::Forbidden);
         };
@@ -263,6 +289,7 @@ pub(crate) fn execute(
         })? {
             return Ok(DirectSend::PublishForbidden);
         }
+        // 2. 探测扩展表就绪状态（纯文本可兼容旧库）；携带回复或附件时先完成父消息检查与媒体资产有序加锁。
         let metadata_ready = direct_extras::metadata_ready(connection, !input.has_extras())?;
         if input.has_extras() {
             if let Some(reply) = input.reply {
@@ -274,6 +301,7 @@ pub(crate) fn execute(
                 return Ok(DirectSend::AttachmentMissing);
             }
         }
+        // 3. 写入主消息、按序绑定附件（1-based 位置）与回复关联，并更新会话末条消息统计及发送者自身已读游标。
         let id = next_id(
             connection,
             "SELECT seq_direct_message_id.NEXTVAL AS id FROM dual",
@@ -319,6 +347,7 @@ pub(crate) fn execute(
                 recipient,
                 message: id as u64,
             });
+        // 4. 在同事务内回读新建消息，并在扩展表就绪时补全附件/回复等元数据并规范化作者存储链接。
         let rows = query(
             connection,
             MESSAGE,
@@ -329,6 +358,7 @@ pub(crate) fn execute(
             direct_extras::enrich(&tx, sender, std::slice::from_mut(&mut message))?;
         }
         normalize_author(&mut message, storage)?;
+        // 5. 按收件人通知偏好决定是否落库站内通知及后续推送；纯附件消息预览显示为 `[附件]`。
         let delivery = query(
             connection,
             DELIVERY,
@@ -382,6 +412,7 @@ pub(crate) fn execute(
             read_advance,
         })
     })();
+    // 仅消息创建成功时提交事务，提交失败或任何业务拒绝/错误路径一律回滚。
     match result {
         Ok(created @ DirectSend::Created { .. }) => match tx.commit() {
             Ok(()) => Ok(created),
@@ -397,6 +428,7 @@ pub(crate) fn execute(
     }
 }
 
+/// HTTP 路由入口：发送私信并为响应强制注入 `Cache-Control: private, no-store`。
 pub(crate) async fn send(
     State(state): State<NativeState>,
     Path(raw): Path<String>,
@@ -409,6 +441,7 @@ pub(crate) async fn send(
     response
 }
 
+/// 私信发送主处理逻辑：鉴权、解析载荷、执行仓储落库，并在提交后异步分发未读变更、私信、已读与通知事件。
 async fn send_inner(
     state: &NativeState,
     raw: &str,
@@ -448,6 +481,7 @@ async fn send_inner(
             return Err(ApiError::bad_request("reply_to_message_id 参数错误"));
         }
     };
+    // 事务已提交：先通知收件人未读聚合变更，再尽力异步推送私信本体、发送者已读回执与站内通知。
     crate::unread_events::owner_changed(recipient);
     if let Some(publisher) = &state.notification_publisher {
         if publisher
@@ -459,6 +493,7 @@ async fn send_inner(
         }
         direct_read::publish(state, sender, conversation, read_advance).await;
         if let Some(id) = notice {
+            // 按收件人视角回读并水合站内通知后再推送，推送通道故障仅打日志不影响主响应。
             let result = async {
                 let mut item = state
                     .repository

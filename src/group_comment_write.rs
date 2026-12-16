@@ -1,3 +1,8 @@
+// 群组帖子评论写操作模块：实现评论发表、软删除、点赞/取消点赞以及新评论创建后的站内通知投递。
+// 核心流程：写事务先锁群组并验证帖子存在与拉黑可见性，按动作校验成员/版主权限、父评论与风控策略，
+// 写库后在提交前再次复核双方拉黑可见性以抵御并发拉黑竞态；新建评论提交后异步向帖子作者与父评论作者投递通知。
+// 关键不变量：删除允许作者本人或版主执行且不受拉黑隐藏限制；发表与点赞若目标作者不可见则统一返回不存在避免泄露拉黑关系。
+
 use crate::{
     auth::{
         session_repository::{row_number, row_text, SessionExecutor},
@@ -28,6 +33,7 @@ use axum::{
 };
 use serde_json::{json, Value};
 
+/// 群组帖子评论支持的写操作：发表新评论、软删除评论、点赞或取消点赞。
 pub enum Action {
     Create {
         content: String,
@@ -37,12 +43,16 @@ pub enum Action {
     Delete,
     Like(bool),
 }
+
+/// 群组评论写操作请求参数，携带目标群组/帖子/评论 ID 与具体动作。
 pub struct Request {
     pub group: u64,
     pub post: u64,
     pub comment: u64,
     pub action: Action,
 }
+
+/// 评论写事务执行结果，区分成功载荷、资源缺失、内容发布风控拦截及权限/业务校验失败。
 pub enum Outcome {
     Saved(Value),
     MissingGroup,
@@ -52,22 +62,30 @@ pub enum Outcome {
     Forbidden(&'static str),
 }
 
+/// 检查用户在指定群组内是否具备 `member` 权限（活跃成员）。
 const MEMBER: &str =
     "SELECT fn_has_group_permission(:user_id,:group_id,'member') AS allowed FROM dual";
+/// 查询指定帖子下未删除评论的作者 ID，用于校验父评论归属与目标评论权限。
 const COMMENT_AUTHOR: &str = "SELECT author_id FROM n_group_comments WHERE post_id=:post_id AND comment_id=:comment_id AND is_deleted=0";
+/// 向 `n_group_comments` 插入一条群组帖子评论。
 const INSERT: &str = "INSERT INTO n_group_comments (comment_id,post_id,author_id,parent_comment_id,reply_to_user_id,content)
 VALUES (:comment_id,:post_id,:user_id,:parent_comment_id,:reply_to_user_id,:content)";
+/// 回读刚创建的评论行，作者本人默认具备删除权且未点赞。
 const READ_CREATED: &str = "SELECT comment_id,post_id,author_id,parent_comment_id,reply_to_user_id,content,likes_count,created_at,updated_at,
 0 AS is_liked_by_me,1 AS can_delete_by_me FROM n_group_comments
 WHERE post_id=:post_id AND comment_id=:comment_id AND is_deleted=0";
+/// 软删除指定评论并记录删除操作者。
 const DELETE: &str = "UPDATE n_group_comments SET is_deleted=1,deleted_by=:user_id
 WHERE post_id=:post_id AND comment_id=:comment_id AND is_deleted=0";
+/// 幂等插入评论点赞记录，避免重复点赞触发唯一约束错误。
 const LIKE: &str = "INSERT INTO n_group_comment_likes (comment_id,user_id)
 SELECT :comment_id,:user_id FROM dual WHERE NOT EXISTS
 (SELECT 1 FROM n_group_comment_likes WHERE comment_id=:comment_id AND user_id=:user_id)";
+/// 删除评论点赞记录（幂等取消点赞）。
 const UNLIKE: &str =
     "DELETE FROM n_group_comment_likes WHERE comment_id=:comment_id AND user_id=:user_id";
 
+/// 查询目标帖子下未删除评论的作者 ID；评论不存在或不属于该帖时返回 `None`。
 fn comment_author(
     conn: &oracle::Connection,
     post: i64,
@@ -82,6 +100,7 @@ fn comment_author(
 }
 
 
+/// 复核操作者对帖子作者和目标评论作者的双向可见性（拉黑关系），不可见时映射为对应的资源缺失结果。
 fn hidden_target(
     conn: &oracle::Connection,
     actor: i64,
@@ -97,6 +116,7 @@ fn hidden_target(
     Ok(None)
 }
 
+/// 在单个 Oracle 事务内执行评论创建、软删除或点赞操作；仅 `Outcome::Saved` 提交，其余分支及提交失败均回滚。
 pub(crate) fn execute(
     conn: &oracle::Connection,
     viewer: u64,
@@ -112,6 +132,7 @@ pub(crate) fn execute(
     );
     let tx = OracleTx::new(conn);
     let result = (|| {
+        // 先锁定群组并校验访问可见性，再确认帖子未删除；非删除动作还需校验操作者与帖子作者无双向拉黑。
         if !lock_group(conn, group, actor)? {
             return Ok(Outcome::MissingGroup);
         }
@@ -136,6 +157,7 @@ pub(crate) fn execute(
             if !permission(conn, MEMBER, group, actor)? {
                 return Ok(Outcome::Forbidden("只有群组成员可以评论"));
             }
+            // 解析回复目标作者：有父评论时指向父评论作者（需同属本帖且未被拉黑隐藏），否则指向帖子作者。
             let target = if let Some(parent_id) = parent {
                 let Some(user) = comment_author(conn, post, parent_id)? else {
                     return Ok(Outcome::MissingComment);
@@ -147,6 +169,7 @@ pub(crate) fn execute(
             } else {
                 post_author
             };
+            // 若客户端显式传入 `reply_to_user_id`，必须与实际目标作者一致；回复父评论时自动补齐该字段。
             if reply.is_some_and(|user| user != target) {
                 return Ok(Outcome::Forbidden("回复用户与目标不匹配"));
             }
@@ -180,6 +203,7 @@ pub(crate) fn execute(
             let rows = query(conn, READ_CREATED, read_binds)?;
             let row = rows.first().ok_or(DbError::SchemaNotReady)?;
             let mapped = group_content::hydrate_comment(conn, actor, row, storage);
+            // 提交前二次复核可见性，防止并发拉黑发生后仍将评论提交落库。
             if let Some(missing) = hidden_target(conn, actor, post_author, target)? {
                 return Ok(missing);
             }
@@ -191,6 +215,7 @@ pub(crate) fn execute(
         let mut binds = BindMap::from([number("comment_id", comment), number("user_id", actor)]);
         let data = match input.action {
             Action::Delete => {
+                // 评论作者本人或具备群内容管理权限的角色均可软删除评论。
                 if author != actor && !permission(conn, MODERATE, group, actor)? {
                     return Ok(Outcome::Forbidden("无权删除评论"));
                 }
@@ -209,6 +234,7 @@ pub(crate) fn execute(
                     BindMap::from([number("comment_id", comment)]),
                 )?;
                 let row = rows.first().ok_or(DbError::SchemaNotReady)?;
+                // 同样在提交前复核拉黑可见性，若期间发生拉黑则回滚点赞变更。
                 if let Some(missing) = hidden_target(conn, actor, post_author, author)? {
                     return Ok(missing);
                 }
@@ -233,6 +259,7 @@ pub(crate) fn execute(
     }
 }
 
+/// 解析并校验发表评论的 JSON 请求体：正文裁剪后需在 1..=1000 字节内，可选父评论与回复用户 ID 需为安全正整数。
 fn parse(raw: &[u8]) -> Result<Action, ApiError> {
     let bad = || ApiError::bad_request("请求体必须是 JSON 对象");
     let value: Value = serde_json::from_slice(raw).map_err(|_| bad())?;
@@ -258,6 +285,7 @@ fn parse(raw: &[u8]) -> Result<Action, ApiError> {
     })
 }
 
+/// 群组评论写操作公共路由处理器：鉴权、解析路径与请求体、执行仓储落库并在新评论创建后尽力投递通知。
 async fn route(
     state: NativeState,
     headers: HeaderMap,
@@ -271,6 +299,7 @@ async fn route(
         let (actor, group) =
             crate::posts::bookmark::interaction_identity(&state, &group, &headers).await?;
         let post = group_content::parse_post_id(&post)?;
+        // 仅删除/点赞路由携带路径 `comment_id`；创建路由此处为 `0` 并在落库后用于触发通知分支。
         let comment = comment
             .as_deref()
             .map(|raw| group_content::parse_content_id(raw, "comment_id"))
@@ -316,6 +345,7 @@ async fn route(
             }
             Outcome::Forbidden(message) => return Err(ApiError::unprocessable(message)),
         };
+        // 仅在新建评论成功（`comment == 0`）后异步通知相关作者，通知失败仅记日志不回滚评论。
         if comment == 0 && notify(&state, actor, group, post, &value).await.is_err() {
             eprintln!("group comment notification unavailable");
         }
@@ -329,6 +359,7 @@ async fn route(
     response
 }
 
+/// HTTP 路由入口：在指定群组帖子下发表评论或回复已有评论。
 pub(crate) async fn create(
     State(state): State<NativeState>,
     Path((group, post)): Path<(String, String)>,
@@ -337,6 +368,8 @@ pub(crate) async fn create(
 ) -> Response {
     route(state, headers, group, post, None, body, None).await
 }
+
+/// HTTP 路由入口：软删除指定群组帖子评论。
 pub(crate) async fn delete(
     State(state): State<NativeState>,
     Path((group, post, comment)): Path<(String, String, String)>,
@@ -353,6 +386,8 @@ pub(crate) async fn delete(
     )
     .await
 }
+
+/// HTTP 路由入口：根据请求方法（`POST` 点赞 / `DELETE` 取消点赞）更新评论点赞状态。
 pub(crate) async fn like(
     State(state): State<NativeState>,
     Path((group, post, comment)): Path<(String, String, String)>,
@@ -371,6 +406,8 @@ pub(crate) async fn like(
     .await
 }
 
+/// 查询应接收新评论通知的目标用户集合（帖子作者与父评论作者的去重并集），
+/// 自动过滤评论者本人、关闭该群通知偏好者、与评论者或帖子作者存在双向拉黑者，以及非公开群中的非活跃成员。
 const RECIPIENTS: &str = "WITH current_reply AS (
   SELECT c.comment_id,c.post_id,c.parent_comment_id,p.author_id AS post_author,g.group_id,g.name,g.privacy
   FROM n_group_comments c
@@ -399,6 +436,7 @@ WHERE t.user_id<>:actor_id AND NVL(pref.is_enabled,1)=1
     WHERE m.group_id=r.group_id AND m.user_id=t.user_id AND m.status='active'))
 ORDER BY t.user_id";
 
+/// 异步查询新评论的有效通知接收者列表，并转换为 `Recipient` 结构集合。
 pub(crate) async fn recipients<E: SessionExecutor>(
     executor: &E,
     actor: u64,
@@ -429,6 +467,7 @@ pub(crate) async fn recipients<E: SessionExecutor>(
         .collect()
 }
 
+/// 为新发表的群组评论逐一投递站内与实时通知；单个接收者投递失败仅记录日志，不中断其余接收者分发。
 async fn notify(
     state: &NativeState,
     actor: u64,

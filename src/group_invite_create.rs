@@ -1,3 +1,8 @@
+// 群组邀请创建业务逻辑与 HTTP POST 路由模块，支持两类邀请：
+// 1) 定向邀请（指定 `invitee_id`）：不生成邀请码、强制单次使用，并在用户偏好允许时写入站内通知与实时推送；
+// 2) 链接邀请（未指定 `invitee_id`）：生成 128 位大写十六进制随机邀请码并支持自定义最大使用次数与有效期。
+// 事务提交后才执行未读变更广播与实时通知投递，推送失败降级为日志告警而不影响邀请创建结果。
+
 use crate::{
     auth::{
         session_repository::{nullable_text, row_number, row_text},
@@ -23,6 +28,8 @@ use axum::{
 };
 use serde_json::{json, Value};
 
+/// 经校验后的创建邀请请求参数。
+/// 当 `target` 为 `Some`（定向邀请）时，`max_uses` 会在解析阶段被强制收敛为 `1`。
 pub struct Input {
     pub target: Option<i64>,
     pub max_uses: i64,
@@ -30,6 +37,8 @@ pub struct Input {
     pub message: Option<String>,
 }
 
+/// 群组邀请创建结果枚举。
+/// `Created.push` 在定向邀请生成了站内通知且目标开启推送时携带 `(target_user_id, notification_id)`，供事务提交后异步投递。
 pub enum Outcome {
     Created {
         data: Value,
@@ -42,28 +51,40 @@ pub enum Outcome {
     AlreadyMember,
 }
 
+/// 插入群组邀请记录 SQL，过期时间以数据库当前时间 `SYSTIMESTAMP` 加上 `:expire_hours` 小时计算。
 const INSERT: &str = "INSERT INTO n_group_invites (invite_id,group_id,inviter_id,invitee_id,invite_code,max_uses,message,expires_at)\nVALUES (:invite_id,:group_id,:inviter_id,:invitee_id,:invite_code,:max_uses,:message,SYSTIMESTAMP+NUMTODSINTERVAL(:expire_hours,'HOUR'))";
+/// 回查邀请到期时间并标准化为 ISO-8601 UTC 字符串，保证接口返回与数据库落库时间完全一致。
 const EXPIRY: &str = "SELECT TO_CHAR(SYS_EXTRACT_UTC(FROM_TZ(expires_at,TO_CHAR(SYSTIMESTAMP,'TZH:TZM'))),'YYYY-MM-DD\"T\"HH24:MI:SS.FF3\"Z\"') AS expires_at FROM n_group_invites WHERE invite_id=:invite_id";
+/// 校验定向被邀请用户存在且处于启用活跃状态。
 const TARGET: &str =
     "SELECT user_id FROM n_users WHERE user_id=:target AND is_active=1 AND status='active'";
+/// 查询目标用户在指定群组维度的独立通知开关。
 const PREFERENCE: &str = "SELECT is_enabled FROM n_group_notification_preferences WHERE group_id=:group_id AND user_id=:user_id";
+/// 联查群组名称与邀请者展示名（优先 `display_name`，回退 `username`），用于构造站内通知标题。
 const NAMES: &str = "SELECT g.name,COALESCE(u.display_name,u.username) AS inviter_name FROM n_groups g JOIN n_users u ON u.user_id=:inviter_id WHERE g.group_id=:group_id";
+/// 查询目标用户的全局推送开关与 `group_invite` 类型通知偏好（未显式配置时通过 `NVL` 默认启用）。
 const DELIVERY:&str="SELECT NVL(us.push_notification_enabled,1) AS push_enabled,NVL(np.is_enabled,1) AS type_enabled
 FROM n_users u LEFT JOIN n_user_settings us ON us.user_id=u.user_id
 LEFT JOIN n_notification_preferences np ON np.user_id=u.user_id AND np.notification_type='group_invite'
 WHERE u.user_id=:user_id AND u.is_active=1";
+/// 写入 `group_invite` 类型的站内通知记录。
 const NOTICE:&str="INSERT INTO n_notifications
 (notification_id,user_id,actor_id,type,title,message,resource_type,resource_id,priority,metadata_json)
 VALUES (:notification_id,:user_id,:inviter_id,'group_invite',:title,:message,'group_invite',:invite_id,'normal',:metadata)";
 
+/// 构造 `i64` SQL 绑定键值对的便捷函数。
 fn number(key: &str, n: i64) -> (String, DbValue) {
     (key.into(), DbValue::I64(n))
 }
 
+/// 解析并严格校验创建邀请的 JSON 请求体。
+/// `max_uses` 默认 1（上限 99,999），`expire_hours` 默认 168（7 天，上限 8760 即 1 年），`message` 上限 200 字节；
+/// 若指定 `invitee_id`（定向邀请），强制忽略用户传入的 `max_uses` 并锁定为 1。
 fn parse(raw: &[u8]) -> Result<Input, ApiError> {
     let invalid = || ApiError::bad_request("请求体必须是 JSON 对象");
     let value: Value = serde_json::from_slice(raw).map_err(|_| invalid())?;
     let fields = value.as_object().ok_or_else(invalid)?;
+    // 校验无小数部分的正整数，避免浮点截断或超出 JS 安全整数 / 业务上限
     let integer = |key: &str, value: &Value, max: i64| {
         value
             .as_f64()
@@ -104,6 +125,8 @@ fn parse(raw: &[u8]) -> Result<Input, ApiError> {
     })
 }
 
+/// 在当前事务内为定向邀请写入站内通知，并依据用户推送偏好决定是否返回实时推送凭证。
+/// 若目标用户关闭了该群组通知或关闭了 `group_invite` 类型通知，则静默跳过通知落库并返回 `Ok(None)`。
 fn notice(
     conn: &oracle::Connection,
     tx: &OracleTx<'_>,
@@ -119,12 +142,14 @@ fn notice(
         PREFERENCE,
         BindMap::from([number("group_id", group), number("user_id", target)]),
     )?;
+    // 群组级通知偏好显式关闭时，不写入站内通知也不触发推送
     if prefs
         .first()
         .is_some_and(|r| row_number(r, "IS_ENABLED") == 0)
     {
         return Ok(None);
     }
+    // 校验用户处于活跃状态且未关闭 group_invite 类型通知
     let preferences = query(conn, DELIVERY, target_binds.clone())?;
     let Some(pref) = preferences
         .first()
@@ -143,6 +168,7 @@ fn notice(
         row_text(names, "INVITER_NAME"),
         row_text(names, "NAME")
     );
+    // 按字符边界安全截断至 200 字节以内，适配数据库列长度约束且不破坏多字节 UTF-8 字符
     while title.len() > 200 {
         title.pop();
     }
@@ -171,9 +197,12 @@ fn notice(
         ),
     ]);
     write_one(tx, NOTICE, binds)?;
+    // 仅当用户开启全局推送开关时，向调用方返回 (target_user_id, notification_id) 用于事务提交后实时推送
     Ok((row_number(pref, "PUSH_ENABLED") != 0).then_some((target as u64, id as u64)))
 }
 
+/// 在单个 Oracle 事务内完成权限与目标校验、邀请入库、UTC 过期时间回查及定向站内通知写入。
+/// 只有 `Outcome::Created` 会提交事务（提交失败则兜底回滚），其余业务拒绝与错误分支均回滚。
 pub(crate) fn execute(
     conn: &oracle::Connection,
     viewer: u64,
@@ -197,6 +226,7 @@ pub(crate) fn execute(
             binds.insert("user_id".into(), DbValue::I64(id));
             query(conn, MEMBER, binds)
         };
+        // 仅活跃群组的正式活跃成员（群主/管理员/版主/普通成员）有权创建邀请
         if !member(viewer)?.first().is_some_and(|r| {
             row_text(r, "STATUS") == "active"
                 && matches!(
@@ -207,6 +237,7 @@ pub(crate) fn execute(
             return Ok(Outcome::Forbidden);
         }
 
+        // 定向邀请校验自邀、目标账号存在及是否已有成员记录；公开邀请则生成 16 字节加密随机邀请码
         let code = if let Some(target) = input.target {
             if target == viewer {
                 return Ok(Outcome::SelfInvite);
@@ -214,6 +245,7 @@ pub(crate) fn execute(
             if query(conn, TARGET, BindMap::from([number("target", target)]))?.is_empty() {
                 return Ok(Outcome::TargetMissing);
             }
+            // 只要存在任意状态的成员记录（含待审批、禁言、封禁）均拒绝重复邀请
             if !member(target)?.is_empty() {
                 return Ok(Outcome::AlreadyMember);
             }
@@ -244,12 +276,14 @@ pub(crate) fn execute(
             ),
         ]);
         write_one(&tx, INSERT, binds)?;
+        // 回查数据库计算出的标准 UTC 过期时间，避免应用层与数据库时钟偏差
         let rows = query(conn, EXPIRY, BindMap::from([number("invite_id", id)]))?;
         let expires = rows
             .first()
             .and_then(|r| nullable_text(r, "EXPIRES_AT"))
             .filter(|s| !s.is_empty())
             .ok_or(DbError::SchemaNotReady)?;
+        // 仅定向邀请生成站内通知，公开邀请码不针对特定用户发通知
         let push = match input.target {
             Some(target) => notice(
                 conn,
@@ -268,6 +302,7 @@ pub(crate) fn execute(
             push,
         })
     })();
+    // 事务收尾：成功创建时提交并在提交失败时兜底回滚，其他业务拒绝/异常直接回滚
     match outcome {
         Ok(created @ Outcome::Created { .. }) => match tx.commit() {
             Ok(()) => Ok(created),
@@ -283,6 +318,8 @@ pub(crate) fn execute(
     }
 }
 
+/// 事务提交后的尽力而为实时推送：回读并水合通知详情后发布 `notification_created` 事件。
+/// 实时通道不可用或回读失败时仅打印 stderr 告警，不影响已落库的邀请与站内通知。
 async fn push_notice(state: &NativeState, target: u64, id: u64) {
     if let Some(publisher) = &state.notification_publisher {
         let result = async {
@@ -307,6 +344,8 @@ async fn push_notice(state: &NativeState, target: u64, id: u64) {
     }
 }
 
+/// HTTP 路由：为指定群组创建定向邀请或公开邀请码。
+/// 限制请求体不超过 1 MiB；创建成功后刷新定向受邀人的未读状态并按需触发实时推送，响应附带 `private, no-store`。
 pub(crate) async fn create(
     State(state): State<NativeState>,
     Path(id): Path<String>,
@@ -328,6 +367,7 @@ pub(crate) async fn create(
             .map_err(|_| ApiError::server_error("服务器内部错误"))?
         {
             Outcome::Created { data, push } => {
+                // 定向邀请会使被邀请人的收件箱未读数变化，通知未读事件总线刷新
                 if let Some(id) = invitee {
                     crate::unread_events::owner_changed(id as u64);
                 }

@@ -1,3 +1,7 @@
+// 群组帖子写操作与发帖通知分发模块。
+// 覆盖群内发帖、软删除、置顶切换及点赞/取消点赞四类事务写入，协同媒体行锁、投票与 Markdown 挂载、
+// 双向拉黑可见性校验以及发布风控策略，并在发帖提交后异步向符合条件的群成员投递新帖通知。
+
 use crate::{
     auth::{
         session_list::SessionPage,
@@ -28,7 +32,9 @@ use axum::{
 };
 use serde_json::{json, Value};
 
+/// 群组帖子写入动作枚举，对应四类 HTTP 写接口。
 pub enum Action {
+    /// 发布新群组帖子（可附带媒体、公告标记、投票草案及 Markdown 正文）。
     Create {
         content: String,
         media: String,
@@ -36,32 +42,48 @@ pub enum Action {
         poll: Option<polls::Draft>,
         markdown: Option<String>,
     },
+    /// 软删除群组帖子并记录可选删除原因。
     Delete {
         reason: String,
     },
+    /// 切换帖子置顶状态（true 置顶，false 取消置顶）。
     Pin(bool),
+    /// 切换帖子点赞状态（true 点赞，false 取消点赞）。
     Like(bool),
 }
 
+/// 群组帖子写事务请求载荷（创建场景下 `post` 为 0）。
 pub struct Request {
     pub group: u64,
     pub post: u64,
     pub action: Action,
 }
 
+/// 群组帖子写事务执行结果，供路由层映射具体 HTTP 错误码与提示。
 pub enum Outcome {
+    /// 写入成功并携带规范化返回数据（创建时为完整帖子详情，其余操作为对应状态快照）。
     Saved(Value),
+    /// 目标群组不存在、未激活、已删除或当前用户无权查看。
     MissingGroup,
+    /// 引用的托管附件不存在、未就绪或已被删除。
     MissingMedia,
+    /// 规范化后的媒体 URL 列表超出长度限制或包含非法逗号分隔符。
     InvalidMedia,
+    /// 账号触发全局发布限制策略（如禁言/封禁发布权限）。
     PublishForbidden,
+    /// 投票相关数据库表结构未就绪，无法附带投票。
     PollUnavailable,
+    /// 投票截止时间不晚于数据库当前时间，被拒绝挂载。
     PollCutoff,
+    /// Markdown 扩展表结构未就绪，无法附带 Markdown 正文。
     MarkdownUnavailable,
+    /// 目标帖子不存在、已删除或因作者拉黑/停用对当前用户不可见。
     MissingPost,
+    /// 缺少发帖、发公告、置顶或删帖权限，携带具体中文拒绝原因。
     Forbidden(&'static str),
 }
 
+/// 事务内建帖复用的规范化输入结构。
 #[derive(Clone)]
 pub(crate) struct PostInput {
     pub(crate) content: String,
@@ -71,40 +93,54 @@ pub(crate) struct PostInput {
     pub(crate) markdown: Option<String>,
 }
 
+/// 事务内建帖结果：返回新生成的 `post_id` 或业务拒绝原因。
 pub(crate) enum Creation {
     Created(i64),
     Rejected(Outcome),
 }
 
+/// 锁定活跃且未删除的群组主行（FOR UPDATE），串行化同群组写操作并防止并发解散。
 pub(crate) const LOCK: &str = "SELECT group_id FROM n_groups WHERE group_id=:group_id AND is_active=1 AND is_deleted=0 FOR UPDATE";
+/// 调用 Oracle 权限函数校验用户是否可查看群组。
 const VIEW: &str = "SELECT fn_can_view_group(:user_id,:group_id) AS allowed FROM dual";
+/// 调用 Oracle 权限函数校验用户是否可在群组内发帖。
 pub(crate) const POST: &str = "SELECT fn_can_post_in_group(:user_id,:group_id) AS allowed FROM dual";
+/// 调用 Oracle 权限函数校验用户是否具备版主（moderator）及以上管理权限。
 pub(crate) const MODERATE: &str =
     "SELECT fn_has_group_permission(:user_id,:group_id,'moderator') AS allowed FROM dual";
+/// 校验作者账号处于活跃状态，且与查看者之间不存在双向拉黑记录。
 const AUTHOR_VISIBLE: &str = "SELECT 1 AS visible FROM n_users u
 WHERE u.user_id=:author_id AND u.is_active=1
   AND NOT EXISTS (SELECT 1 FROM n_user_blocks b
     WHERE (b.user_id=:viewer_id AND b.target_user_id=u.user_id)
        OR (b.target_user_id=:viewer_id AND b.user_id=u.user_id))";
 
+/// 查询群组内未删除帖子的作者 ID。
 pub(crate) const AUTHOR: &str = "SELECT author_id FROM n_group_posts WHERE group_id=:group_id AND post_id=:post_id AND is_deleted=0";
+/// 写入新的群组帖子记录。
 const INSERT: &str =
     "INSERT INTO n_group_posts (post_id,group_id,author_id,content,media_urls,is_announcement)
 VALUES (:post_id,:group_id,:user_id,:content,:media_urls,:is_announcement)";
+/// 软删除帖子并记录操作者与删除原因，条件中限定仅未删除帖子可更新。
 const DELETE: &str =
     "UPDATE n_group_posts SET is_deleted=1,deleted_by=:user_id,delete_reason=:reason
 WHERE group_id=:group_id AND post_id=:post_id AND is_deleted=0";
+/// 更新未删除帖子的置顶标记。
 const PIN: &str = "UPDATE n_group_posts SET is_pinned=:is_pinned
 WHERE group_id=:group_id AND post_id=:post_id AND is_deleted=0";
+/// 幂等写入点赞记录（通过 NOT EXISTS 防止重复点赞触发主键冲突）。
 const LIKE: &str = "INSERT INTO n_group_post_likes (post_id,user_id)
 SELECT :post_id,:user_id FROM dual WHERE NOT EXISTS
 (SELECT 1 FROM n_group_post_likes WHERE post_id=:post_id AND user_id=:user_id)";
+/// 取消点赞并删除对应点赞记录。
 const UNLIKE: &str = "DELETE FROM n_group_post_likes WHERE post_id=:post_id AND user_id=:user_id";
 
+/// 构造整型 SQL 绑定参数键值对。
 pub(crate) fn number(key: &str, value: i64) -> (String, DbValue) {
     (key.into(), DbValue::I64(value))
 }
 
+/// 构造文本 SQL 绑定参数键值对，空字符串统一映射为 `DbValue::Null`。
 fn text(key: &str, value: String) -> (String, DbValue) {
     (
         key.into(),
@@ -116,6 +152,7 @@ fn text(key: &str, value: String) -> (String, DbValue) {
     )
 }
 
+/// 在连接上执行群组权限函数查询，判断 `ALLOWED == 1`。
 pub(crate) fn permission(
     conn: &oracle::Connection,
     sql: &str,
@@ -125,6 +162,7 @@ pub(crate) fn permission(
     permission_in_transaction(&OracleTx::new(conn), sql, group, actor)
 }
 
+/// 在给定事务上下文内执行群组权限查询，缺失返回行视为数据库结构未就绪。
 fn permission_in_transaction(tx: &impl Transaction, sql: &str, group: i64, actor: i64) -> Result<bool, DbError> {
     let rows = tx.query(
         sql,
@@ -134,6 +172,7 @@ fn permission_in_transaction(tx: &impl Transaction, sql: &str, group: i64, actor
     Ok(row_number(row, "ALLOWED") == 1)
 }
 
+/// 校验作者对当前查看者可见（作者账号活跃且双方无拉黑关系）。
 pub(crate) fn author_visible(conn: &oracle::Connection, viewer: i64, author: i64) -> Result<bool, DbError> {
     let rows = query(
         conn,
@@ -143,6 +182,7 @@ pub(crate) fn author_visible(conn: &oracle::Connection, viewer: i64, author: i64
     Ok(!rows.is_empty())
 }
 
+/// 锁定群组行并校验查看权限；群组不存在或无权查看统一返回 false 以避免泄露私密群存在性。
 pub(crate) fn lock_group(
     conn: &oracle::Connection,
     group: i64,
@@ -151,11 +191,13 @@ pub(crate) fn lock_group(
     lock_group_in_transaction(&OracleTx::new(conn), group, actor)
 }
 
+/// 在事务内先锁群组主行再核验查看权限。
 fn lock_group_in_transaction(tx: &impl Transaction, group: i64, actor: i64) -> Result<bool, DbError> {
     let rows = tx.query(LOCK, BindMap::from([number("group_id", group)]))?;
     Ok(!rows.is_empty() && permission_in_transaction(tx, VIEW, group, actor)?)
 }
 
+/// 执行建帖前置权限与风控检查：群组可见加锁 -> 发帖权 -> 公告所需的版主权 -> 全局发布策略。
 pub(crate) fn check_create_permissions(
     tx: &impl Transaction,
     actor: i64,
@@ -177,6 +219,8 @@ pub(crate) fn check_create_permissions(
     Ok(None)
 }
 
+/// 在调用方事务内完成群组帖子创建：校验权限与扩展表可用性、加锁规范化托管媒体、
+/// 写入主表并按需挂载投票与 Markdown 正文。
 pub(crate) fn create_in_transaction(
     tx: &impl Transaction,
     actor: i64,
@@ -187,20 +231,24 @@ pub(crate) fn create_in_transaction(
     if let Some(outcome) = check_create_permissions(tx, actor, group, input.announcement)? {
         return Ok(Creation::Rejected(outcome));
     }
+    // 若附带投票或 Markdown，先验证对应扩展表结构已在目标库就绪。
     if input.poll.is_some() && polls::require_schema(tx).is_err() {
         return Ok(Creation::Rejected(Outcome::PollUnavailable));
     }
     if input.markdown.is_some() && markdown::require_schema(tx).is_err() {
         return Ok(Creation::Rejected(Outcome::MarkdownUnavailable));
     }
+    // 锁定所有属于平台对象存储的媒体资产并替换为规范化公网 URL，防止并发删除或引用私密/临时文件。
     let mut urls: Vec<_> = input.media.split(',').map(str::to_owned).collect();
     if !crate::group_settings::lock_group_media_urls(tx, &mut urls, storage)? {
         return Ok(Creation::Rejected(Outcome::MissingMedia));
     }
     let media = urls.join(",");
+    // 二次防御：规范化后的 URL 拼接长度不得超过列上限，且单个 URL 不得含逗号分隔符。
     if media.len() > 2000 || urls.iter().any(|url| url.contains(',')) {
         return Ok(Creation::Rejected(Outcome::InvalidMedia));
     }
+    // 申请安全整数范围内的帖子主键。
     let rows = tx.query("SELECT seq_group_post_id.NEXTVAL AS id FROM dual", BindMap::new())?;
     let post = rows.first().and_then(|row| row.get("ID")).and_then(DbValue::as_i64)
         .filter(|id| (1..=9_007_199_254_740_991).contains(id))
@@ -210,6 +258,7 @@ pub(crate) fn create_in_transaction(
         text("content", input.content), text("media_urls", media),
         number("is_announcement", i64::from(input.announcement)),
     ]))?;
+    // 挂载投票时由数据库复核截止时间必须晚于当前时间。
     if let Some(poll) = input.poll {
         if !polls::attach(tx, polls::Target::Group { group_id: group, post_id: post }, &poll)? {
             return Ok(Creation::Rejected(Outcome::PollCutoff));
@@ -221,6 +270,8 @@ pub(crate) fn create_in_transaction(
     Ok(Creation::Created(post))
 }
 
+/// 群组帖子写操作统一事务入口：根据 `Action` 分派建帖、软删、置顶或点赞，
+/// 仅在返回 `Outcome::Saved` 时提交事务，其余业务拒绝与错误均显式回滚。
 pub(crate) fn execute(
     conn: &oracle::Connection,
     viewer: u64,
@@ -244,6 +295,7 @@ pub(crate) fn execute(
                 Creation::Created(post) => post,
                 Creation::Rejected(outcome) => return Ok(outcome),
             };
+            // 在同一未提交事务连接上立即回读完整帖子详情，确保返回结构与查询接口一致。
             let detail = group_content::execute(
                 conn,
                 viewer,
@@ -270,6 +322,7 @@ pub(crate) fn execute(
             };
         }
 
+        // 针对已有帖子的修改操作：先锁群组并核验帖子未删除，再根据动作执行作者可见性与管理权限校验。
         if !lock_group(conn, group, actor)? {
             return Ok(Outcome::MissingGroup);
         }
@@ -279,10 +332,12 @@ pub(crate) fn execute(
             return Ok(Outcome::MissingPost);
         };
         let author = row_number(row, "AUTHOR_ID");
+        // 置顶开启与点赞/取消点赞要求作者对操作者可见（未被停用且无双向拉黑）；取消置顶与删帖不受拉黑阻断。
         let check_visibility = matches!(&request.action, Action::Pin(true) | Action::Like(_));
         if check_visibility && !author_visible(conn, actor, author)? {
             return Ok(Outcome::MissingPost);
         }
+        // 置顶始终需要版主权限；删帖允许作者自删，非作者则要求版主权限。
         let denied = match request.action {
             Action::Pin(_) => Some("无权置顶帖子"),
             Action::Delete { .. } if row_number(row, "AUTHOR_ID") != actor => Some("无权删除帖子"),
@@ -310,6 +365,7 @@ pub(crate) fn execute(
                     if liked { LIKE } else { UNLIKE },
                     BindMap::from([number("post_id", post), number("user_id", actor)]),
                 )?;
+                // 写完点赞关系后读取数据库触发器/计数器维护的最新 likes_count。
                 let counts = query(
                     conn,
                     "SELECT likes_count FROM n_group_posts WHERE post_id=:post_id",
@@ -320,11 +376,13 @@ pub(crate) fn execute(
             }
             Action::Create { .. } => return Err(DbError::SchemaNotReady),
         };
+        // 提交前再次复核作者可见性，防止事务执行期间并发拉黑导致越权落库。
         if check_visibility && !author_visible(conn, actor, author)? {
             return Ok(Outcome::MissingPost);
         }
         Ok(Outcome::Saved(data))
     })();
+    // 仅在写入成功时提交，否则回滚释放群组与帖子相关锁。
     match result {
         Ok(value @ Outcome::Saved(_)) => {
             if let Err(error) = tx.commit() {
@@ -340,6 +398,7 @@ pub(crate) fn execute(
     }
 }
 
+/// 路由层内部操作类型标记，用于指导请求体解析与成功响应文案。
 #[derive(Clone, Copy)]
 enum Operation {
     Create,
@@ -348,6 +407,7 @@ enum Operation {
     Like(bool),
 }
 
+/// 解析并校验群组帖子写接口的 JSON 请求体；删除操作允许纯空白请求体视作未填写删除原因。
 fn parse(operation: Operation, raw: &[u8]) -> Result<Action, ApiError> {
     let error = |key| ApiError::bad_request(format!("{key} 参数错误"));
     if matches!(operation, Operation::Delete)
@@ -423,6 +483,8 @@ fn parse(operation: Operation, raw: &[u8]) -> Result<Action, ApiError> {
     }
 }
 
+/// 统一处理群组帖子四类写路由的 HTTP 流程：身份与路径 ID 校验、请求体读取解析、
+/// 执行数据库事务、错误映射及发帖后的异步群成员通知，最终附加 `private, no-store` 响应头。
 async fn route(
     state: NativeState,
     headers: HeaderMap,
@@ -478,6 +540,7 @@ async fn route(
         };
         let message = match operation {
             Operation::Create => {
+                // 发帖成功后尽力推送群成员通知，通知链路失败仅记录错误不影响主写入成功返回。
                 if notify(&state, actor, group, &data).await.is_err() {
                     eprintln!("group post notification unavailable");
                 }
@@ -497,6 +560,7 @@ async fn route(
     response
 }
 
+/// 发布群组帖子 HTTP 路由入口。
 pub(crate) async fn create(
     State(state): State<NativeState>,
     Path(group): Path<String>,
@@ -505,6 +569,8 @@ pub(crate) async fn create(
 ) -> Response {
     route(state, headers, group, None, Operation::Create, body).await
 }
+
+/// 软删除群组帖子 HTTP 路由入口。
 pub(crate) async fn delete(
     State(state): State<NativeState>,
     Path((group, post)): Path<(String, String)>,
@@ -513,6 +579,8 @@ pub(crate) async fn delete(
 ) -> Response {
     route(state, headers, group, Some(post), Operation::Delete, body).await
 }
+
+/// 切换群组帖子置顶状态 HTTP 路由入口。
 pub(crate) async fn pin(
     State(state): State<NativeState>,
     Path((group, post)): Path<(String, String)>,
@@ -521,6 +589,8 @@ pub(crate) async fn pin(
 ) -> Response {
     route(state, headers, group, Some(post), Operation::Pin, body).await
 }
+
+/// 群组帖子点赞/取消点赞 HTTP 路由入口（POST 表示点赞，其余如 DELETE 表示取消点赞）。
 pub(crate) async fn like(
     State(state): State<NativeState>,
     Path((group, post)): Path<(String, String)>,
@@ -538,12 +608,14 @@ pub(crate) async fn like(
     .await
 }
 
+/// 群发帖通知接收者信息（含展示用群名与发帖人名称）。
 pub struct Recipient {
     pub(crate) id: u64,
     pub(crate) group: String,
     pub(crate) actor: String,
 }
 
+/// 查询应接收新群帖通知的活跃成员：排除发帖人本人、已关闭该群通知偏好的成员，以及与作者存在双向拉黑的用户。
 const RECIPIENTS: &str = "SELECT m.user_id,g.name,COALESCE(u.display_name,u.username) AS actor_name
 FROM n_group_members m
 JOIN n_groups g ON g.group_id=m.group_id AND g.is_active=1 AND g.is_deleted=0
@@ -557,6 +629,7 @@ WHERE g.group_id=:group_id AND m.status='active' AND m.user_id<>:actor_id AND NV
        OR (b.target_user_id=m.user_id AND b.user_id=:actor_id))
 ORDER BY m.user_id";
 
+/// 查询指定群帖的通知接收者列表，并按 `user_id` 升序返回。
 pub(crate) async fn recipients<E: SessionExecutor>(
     executor: &E,
     actor: u64,
@@ -585,6 +658,7 @@ pub(crate) async fn recipients<E: SessionExecutor>(
         .collect()
 }
 
+/// 从建帖返回 JSON 提取 `post_id` 与正文，触发群新帖通知投递。
 async fn notify(
     state: &NativeState,
     actor: u64,
@@ -596,6 +670,7 @@ async fn notify(
     notify_with(&NotificationContext::from(state), actor, group, post, content).await
 }
 
+/// 逐一向符合条件的群成员投递 `group_post` 通知；单个接收者投递失败仅记录日志，不中断其余成员通知。
 pub(crate) async fn notify_with(
     context: &NotificationContext<'_>,
     actor: u64,
@@ -630,6 +705,8 @@ pub(crate) async fn notify_with(
     Ok(())
 }
 
+/// 按 UTF-16 码元截取最多 120 个单元作为通知摘要（与 JS 字符串截取语义一致）；
+/// 若末位恰好截断在 UTF-16 高代理项（0xD800..=0xDBFF），主动弹出以避免生成非法孤立代理字符。
 pub(crate) fn notice_excerpt(content: &str) -> String {
     let mut units: Vec<_> = content.encode_utf16().take(120).collect();
     if units
@@ -641,6 +718,7 @@ pub(crate) fn notice_excerpt(content: &str) -> String {
     String::from_utf16_lossy(&units)
 }
 
+/// 按 UTF-8 字节长度将通知标题截断至不超过 200 字节，逐字符 `pop()` 保证字符边界安全。
 pub(crate) fn notice_title(mut title: String) -> String {
     while title.len() > 200 {
         title.pop();

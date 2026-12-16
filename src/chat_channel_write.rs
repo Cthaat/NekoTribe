@@ -1,3 +1,8 @@
+// 聊天频道管理写操作模块：支持群组内频道的新建、局部更新与软删除。
+// 核心流程：统一先锁群组根行再锁操作者成员角色行以校验 `owner`/`admin`/`moderator` 权限，
+// 在 Oracle 事务内更新 `n_chat_channels` 并回查完整频道视图；对删频道或私密性翻转计算未读失效广播受众。
+// 上游由路由 `create` / `update` / `remove` 经仓储层调用，同时导出 `channel_boolean` 供其他聊天模块复用。
+
 use crate::{
     auth::{session_repository::row_number, sessions::NativeState},
     chat_channels::{channel_json, LOCK, MEMBERSHIP, SELECT},
@@ -19,27 +24,36 @@ use axum::{
 };
 use serde_json::Value;
 
+/// 频道写操作指令枚举，对应创建、局部补丁更新与软删除三种语义。
 pub enum Change {
+    /// 在指定群组下创建新频道；排序 `position` 由数据库按群内现有最大值 + 10 自动分配。
     Create {
         name: String,
         kind: String,
         category: String,
         private: bool,
     },
+    /// 局部更新频道元数据；值为 `None` 的字段在生成 UPDATE 语句时保持不变。
     Update {
         name: Option<String>,
         category: Option<String>,
         private: Option<bool>,
     },
+    /// 软删除频道（将 `is_deleted` 置为 1）。
     Delete,
 }
 
+/// 频道管理权限校验与基础快照查询 SQL：同时返回 `group_id` 与当前 `is_private` 状态，
+/// 要求频道未删除、群组活跃未删除且操作者为有效管理员角色。
 const ACCESS: &str = "SELECT c.group_id,c.is_private FROM n_chat_channels c
 JOIN n_groups g ON g.group_id=c.group_id AND g.is_active=1 AND g.is_deleted=0
 JOIN n_group_members gm ON gm.group_id=c.group_id AND gm.user_id=:user_id
 WHERE c.channel_id=:channel_id AND c.is_deleted=0 AND gm.status IN ('active','muted')
 AND gm.role IN ('owner','admin','moderator')";
 
+/// 在给定 `OracleTx` 内执行频道增删改核心逻辑。
+/// `id` 在 `Create` 时为目标 `group_id`，在 `Update`/`Delete` 时为目标 `channel_id`；
+/// 返回 `Ok(None)` 表示无管理权限或目标不存在，返回 `Ok(Some((json, audience)))` 包含更新后的频道视图与可选未读广播受众。
 fn write(
     conn: &oracle::Connection,
     tx: &OracleTx<'_>,
@@ -57,6 +71,7 @@ fn write(
         binds.insert("user_id".into(), user.clone());
         query(conn, ACCESS, binds)
     };
+    // 创建操作直接以路径参数为群组 ID；更新/删除先做无锁预查反推所属群组以确定加锁目标。
     let group = if create {
         id
     } else {
@@ -72,6 +87,7 @@ fn write(
         binds.insert("user_id".into(), user.clone());
         binds
     };
+    // 按固定顺序依次加群组行锁与操作者成员角色行锁，防止并发退群、降权或解散群组竞态。
     if query(conn, LOCK, group_binds())?.is_empty() {
         return Ok(None);
     }
@@ -86,6 +102,7 @@ fn write(
         return Ok(None);
     }
 
+    // 持锁后重查频道当前状态，确保频道未被并发删除，并判定是否需在提交后广播未读汇总失效受众。
     let audience = if create {
         None
     } else {
@@ -107,6 +124,7 @@ fn write(
     let mut channel_id = id;
     let changed = match change {
         Change::Create { name, kind, category, private } => {
+            // 预先从序列申请频道 ID 并校验未超出 JS 安全整数上限。
             let rows = query(conn, "SELECT seq_chat_channel_id.NEXTVAL AS id FROM dual", BindMap::new())?;
             channel_id = rows.first().map(|row| row_number(row, "ID")).ok_or(DbError::SchemaNotReady)?;
             if !(1..=9_007_199_254_740_991).contains(&channel_id) {
@@ -143,6 +161,7 @@ VALUES (:channel_id,:group_id,:name,:channel_type,:category,
                     binds.insert(key.into(), value);
                 }
             }
+            // 空补丁视作幂等成功（避免生成语法非法的空 SET 子句）。
             if clauses.is_empty() {
                 1
             } else {
@@ -152,12 +171,14 @@ VALUES (:channel_id,:group_id,:name,:channel_type,:category,
             }
         }
     };
+    // 严格要求单条写入精确影响 1 行，否则回滚并返回 schema/状态异常。
     if changed != 1 {
         return Err(DbError::SchemaNotReady);
     }
     if remove {
         return Ok(Some((Value::Null, audience)));
     }
+    // 新建或更新成功后通过统一的 `Visibility::query` + `SELECT` 回查完整频道对象（含未读数与最后消息预览）。
     let mut binds = member_binds();
     binds.insert("channel_id".into(), DbValue::I64(channel_id));
     let viewer = user.as_i64().ok_or(DbError::SchemaNotReady)?;
@@ -172,6 +193,7 @@ VALUES (:channel_id,:group_id,:name,:channel_type,:category,
     Ok(Some((channel_json(row)?, audience)))
 }
 
+/// 频道写操作事务包装入口：仅在 `write` 返回 `Ok(Some(_))` 时提交事务，无权限或错误分支统一回滚。
 pub(crate) fn execute(
     conn: &oracle::Connection,
     user: u64,
@@ -194,6 +216,7 @@ pub(crate) fn execute(
     }
 }
 
+/// 将 JSON 标量宽松转为字符串，非字符串/数字/布尔值统一回退到 `fallback`。
 fn text(value: &Value, fallback: &str) -> String {
     match value {
         Value::String(text) => text.clone(),
@@ -203,6 +226,7 @@ fn text(value: &Value, fallback: &str) -> String {
     }
 }
 
+/// 宽松解析聊天接口的布尔参数，兼容布尔值、数字 `1` 以及字符串 `"1"`/`"true"`/`"yes"`（忽略大小写）。
 pub(crate) fn channel_boolean(value: &Value) -> bool {
     match value {
         Value::Bool(value) => *value,
@@ -214,6 +238,8 @@ pub(crate) fn channel_boolean(value: &Value) -> bool {
     }
 }
 
+/// 解析并校验频道创建/更新请求体。
+/// 创建模式强制校验 `name`/`category`/`type` 并填充默认值；更新模式保留省略字段为 `None` 且忽略不可变字段 `type`。
 fn parse(body: Value, create: bool) -> Result<Change, ApiError> {
     let body = body
         .as_object()
@@ -263,6 +289,8 @@ fn parse(body: Value, create: bool) -> Result<Change, ApiError> {
     }
 }
 
+/// 频道创建、更新与删除共享的 Axum 处理流程：`body` 为 `None` 表示删除，否则按标志解析创建或补丁体，
+/// 统一将无权限返回映射为 403，并强制响应头 `Cache-Control: private, no-store`。
 async fn route(
     state: NativeState,
     raw: String,
@@ -304,6 +332,7 @@ async fn route(
     response
 }
 
+/// 创建群组聊天频道的 Axum 路由处理器（路径参数为 `group_id`）。
 pub(crate) async fn create(
     State(state): State<NativeState>,
     Path(raw): Path<String>,
@@ -313,6 +342,7 @@ pub(crate) async fn create(
     route(state, raw, headers, Some((body, true))).await
 }
 
+/// 局部更新聊天频道信息的 Axum 路由处理器（路径参数为 `channel_id`）。
 pub(crate) async fn update(
     State(state): State<NativeState>,
     Path(raw): Path<String>,
@@ -322,6 +352,7 @@ pub(crate) async fn update(
     route(state, raw, headers, Some((body, false))).await
 }
 
+/// 软删除聊天频道的 Axum 路由处理器（路径参数为 `channel_id`）。
 pub(crate) async fn remove(
     State(state): State<NativeState>,
     Path(raw): Path<String>,

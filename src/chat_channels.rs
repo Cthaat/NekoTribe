@@ -1,3 +1,8 @@
+// 群组聊天频道列表查询与默认频道懒初始化模块。
+// 核心流程：校验调用者群成员身份后，若群组尚无频道则在群组排他锁保护下执行双重检查并幂等创建
+// 「公告板」与「综合讨论」默认频道；再通过 `Visibility` 过滤话题可见性并返回含未读数与最新消息预览的列表。
+// 同时导出 `MEMBERSHIP`、`LOCK`、`SELECT` 与 `channel_json` 供频道写操作、状态变更等模块共用。
+
 use crate::{
     auth::{
         session_repository::{nullable_text, profile_date, row_number, row_text},
@@ -21,17 +26,27 @@ use axum::{
 };
 use serde_json::{json, Value};
 
+/// 群组成员有效性校验与管理权限判定 SQL（供本模块及频道写操作复用）。
 pub(crate) const MEMBERSHIP: &str =
     "SELECT CASE WHEN gm.role IN ('owner','admin','moderator') THEN 1 ELSE 0 END AS can_manage
 FROM n_group_members gm JOIN n_groups g ON g.group_id=gm.group_id
 WHERE gm.user_id=:user_id AND gm.group_id=:group_id AND gm.status IN ('active','muted')
 AND g.is_active=1 AND g.is_deleted=0";
+
+/// 统计群组内未删除频道总数的 SQL，用于触发与复核默认频道懒初始化。
 const COUNT: &str =
     "SELECT COUNT(*) AS total FROM n_chat_channels WHERE group_id=:group_id AND is_deleted=0";
+
+/// 群组级悲观行锁 SQL：所有频道/消息写事务统一先锁群组根行以保证锁序一致并避免并发竞态。
 pub(crate) const LOCK: &str = "SELECT owner_id FROM n_groups WHERE group_id=:group_id AND is_active=1 AND is_deleted=0 FOR UPDATE";
+
+/// 懒初始化默认频道使用的插入 SQL。
 const INSERT: &str = "INSERT INTO n_chat_channels
 (channel_id,group_id,name,channel_type,category,position,created_by)
 VALUES (seq_chat_channel_id.NEXTVAL,:group_id,:name,:channel_type,:category,:position,:created_by)";
+
+/// 频道列表核心查询 SQL：按角色过滤私密频道，联表计算静音状态、管理权限、单频道未读数及最新消息预览；
+/// 内含 `/* child:m */`、`/* latest */`、`/* child:lm */` 锚点供 `Visibility::query` 在话题模式下重写可见性条件。
 pub(crate) const SELECT: &str = "SELECT c.channel_id,c.group_id,c.name,c.channel_type,c.category,c.position,
 c.is_private,c.created_at,c.updated_at,CASE WHEN cm.user_id IS NULL THEN 0 ELSE 1 END AS is_muted_by_me,
 CASE WHEN gm.role IN ('owner','admin','moderator') THEN 1 ELSE 0 END AS can_manage,
@@ -47,8 +62,11 @@ LEFT JOIN n_chat_channel_mutes cm ON cm.channel_id=c.channel_id AND cm.user_id=:
 LEFT JOIN n_chat_messages lm ON lm.message_id=c.last_message_id /* latest */ AND lm.channel_id=c.channel_id AND lm.is_deleted=0/* child:lm */
 LEFT JOIN n_users lu ON lu.user_id=lm.author_id
 WHERE c.group_id=:group_id AND c.is_deleted=0 AND (c.is_private=0 OR gm.role IN ('owner','admin','moderator'))";
+
+/// 频道列表确定性排序：依次按分类、排序位、创建时间与频道 ID 升序排列。
 const ORDER: &str = " ORDER BY c.category ASC,c.position ASC,c.created_at ASC,c.channel_id ASC";
 
+/// 将频道查询结果行映射为对外 JSON 对象，校验频道类型合法性并按需组装 `last_message` 预览。
 pub(crate) fn channel_json(row: &DbRow) -> Result<Value, DbError> {
     let kind = row_text(row, "CHANNEL_TYPE");
     if !matches!(kind.as_str(), "text" | "announcement" | "voice" | "video") {
@@ -59,6 +77,7 @@ pub(crate) fn channel_json(row: &DbRow) -> Result<Value, DbError> {
             .map(|value| profile_date(&value))
             .unwrap_or_default()
     };
+    // 仅当存在有效的最新可见消息 ID 时才输出预览对象，否则序列化为 `null`。
     let last = row_number(row, "LAST_MESSAGE_ID");
     let preview = (last > 0).then(|| json!({
         "message_id": last, "content": row_text(row, "LAST_MESSAGE_CONTENT"),
@@ -74,6 +93,8 @@ pub(crate) fn channel_json(row: &DbRow) -> Result<Value, DbError> {
     }))
 }
 
+/// 在抽象查询/插入回调中执行频道列表查询与默认频道懒初始化（便于单元测试无数据库验证并发分支）。
+/// 返回 `Ok(None)` 表示用户无权访问该群组；返回 `Ok(Some(items))` 为当前用户可见频道列表。
 fn list_in_transaction(
     user: i64,
     group: i64,
@@ -94,17 +115,21 @@ fn list_in_transaction(
             .and_then(DbValue::as_i64)
             .ok_or(DbError::SchemaNotReady)
     };
+    // 无锁前置成员校验：非群成员直接拒绝，不触发锁竞争或初始化写入。
     if !member()? {
         return Ok(None);
     }
+    // 频道数为 0 时执行双重检查锁定（DCL），在群组行锁保护下安全补建默认频道。
     if count()? == 0 {
         let groups = query_rows(LOCK, group_binds())?;
         let Some(owner) = groups.first() else {
             return Ok(None);
         };
+        // 持锁后复核成员资格，防止等待锁期间用户已被移出群组。
         if !member()? {
             return Ok(None);
         }
+        // 持锁后复核计数，若其他并发请求已完成初始化则跳过写入。
         if count()? == 0 {
             for (name, kind, category, position) in [
                 ("公告板", "announcement", "公告", 10),
@@ -128,6 +153,7 @@ fn list_in_transaction(
         }
     }
     let rows = query_rows(&format!("{SELECT}{ORDER}"), member_binds())?;
+    // 列表为空时复核成员资格，区分“全为私密频道故无可见项”与“查询期间已失去群成员身份”。
     if rows.is_empty() && !member()? {
         return Ok(None);
     }
@@ -136,6 +162,7 @@ fn list_in_transaction(
     ))
 }
 
+/// 事务入口：执行频道列表查询并在发生懒初始化时提交新建的默认频道；错误或无权分支统一回滚。
 pub(crate) fn execute(
     connection: &oracle::Connection,
     user: u64,
@@ -148,6 +175,7 @@ pub(crate) fn execute(
         user,
         group,
         |sql, binds| {
+            // 仅包含 `/* latest */` 锚点的频道列表主查询需经过 `Visibility::query` 重写话题可见性条件。
             if sql.contains("/* latest */") {
                 Visibility::load(connection)?.query(connection, sql, binds, user, None)
             } else {
@@ -171,6 +199,7 @@ pub(crate) fn execute(
     }
 }
 
+/// 获取指定群组可见聊天频道列表的 Axum 路由处理器；无权访问返回 403 并禁止缓存。
 pub(crate) async fn list(
     State(state): State<NativeState>,
     Path(raw): Path<String>,

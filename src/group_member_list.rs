@@ -1,3 +1,8 @@
+// 群组成员分页列表查询与 HTTP 路由模块。
+// 在 SQL CTE 中实施三级访问控制（0=无权/被封禁，1=普通可见仅含 active/muted，2=管理可见含全部状态与全员禁言时间），
+// 并逐条按访问者上下文水合用户公开资料及规范化头像 URL。
+// 响应因包含用户视角资料与分级可见字段，统一附加 `Cache-Control: private, no-store`。
+
 use crate::{
     auth::{
         session_list::{session_pagination, SessionPage},
@@ -23,12 +28,14 @@ use axum::{
 };
 use serde_json::{json, Value};
 
+/// 群组成员分页查询参数，包含分页窗口以及可选的 `role`、`status` 过滤条件（空字符串表示不过滤）。
 pub struct Request {
     pub page: SessionPage,
     pub role: String,
     pub status: String,
 }
 
+/// 群组成员列表查询结果枚举，区分正常分页数据、无访问权限、群组不存在及关联用户资料缺失。
 pub enum Outcome {
     Found(Vec<Value>, u64),
     Forbidden,
@@ -36,6 +43,10 @@ pub enum Outcome {
     ProfileMissing,
 }
 
+/// 群组成员分级鉴权与分页查询 SQL。
+/// `group_scope` 校验群组活跃未删并计算访问级别 `access_level`（被封禁或非公开群非成员为 0；公开群访客/普通成员为 1；活跃管理员及以上为 2）；
+/// `eligible` 过滤非活跃用户、对非管理级别隐藏 `pending`/`banned` 成员及他人 `mute_until`，按角色等级>入群时间>成员 ID 排序；
+/// 外层经 `CROSS JOIN` + `LEFT JOIN` 确保空分页仍返回 `access_level` 与 `total`。
 const MEMBERS: &str = "WITH group_scope AS (
   SELECT g.group_id, CASE
     WHEN viewer.status='banned' THEN 0
@@ -64,6 +75,8 @@ CROSS JOIN (SELECT COUNT(*) AS total FROM eligible) c
 LEFT JOIN eligible m ON m.rn BETWEEN :start_row AND :end_row
 ORDER BY m.rn";
 
+/// 执行群组成员列表查询并逐条水合用户公开资料。
+/// `rows` 为空意味着群组不存在或已停用/删除；`ACCESS_LEVEL == 0` 返回 `Forbidden`；空 `nickname` 归一化为 `None`。
 pub(crate) fn execute(
     conn: &oracle::Connection,
     viewer: u64,
@@ -89,6 +102,7 @@ pub(crate) fn execute(
             ("end_row".into(), DbValue::F64(request.page.end)),
         ]),
     )?;
+    // 无首行说明 group_scope 未命中（群组不存在、未启用或已软删除）
     let Some(scope) = rows.first() else {
         return Ok(Outcome::Missing);
     };
@@ -98,9 +112,11 @@ pub(crate) fn execute(
     let total = u64::try_from(row_number(scope, "TOTAL")).map_err(|_| DbError::SchemaNotReady)?;
     let mut items = Vec::with_capacity(rows.len());
     for row in &rows {
+        // 跳过空结果页由 LEFT JOIN 产生的占位行
         let Some(member) = row.get("MEMBER_ID").and_then(DbValue::as_i64) else {
             continue;
         };
+        // 按当前访问者视角加载成员公开资料，并经存储策略规范化头像地址
         let profiles = query(
             conn,
             PUBLIC_PROFILE_SQL,
@@ -132,6 +148,7 @@ pub(crate) fn execute(
     Ok(Outcome::Found(items, total))
 }
 
+/// 解析并校验成员列表 URL 查询参数：提取分页配置，并强制 `role` 与 `status` 为单值且命中枚举白名单。
 fn parse_request(raw: &str) -> Result<Request, ApiError> {
     let url = reqwest::Url::parse(&format!("http://localhost/?{raw}")).expect("fixed URL");
     let filter = |key: &str, choices: &[&str]| {
@@ -149,6 +166,7 @@ fn parse_request(raw: &str) -> Result<Request, ApiError> {
     })
 }
 
+/// HTTP 路由：分页获取指定群组的成员列表，返回分页 `meta` 并附带 `Cache-Control: private, no-store`。
 pub(crate) async fn list(
     State(state): State<NativeState>,
     Path(raw_id): Path<String>,

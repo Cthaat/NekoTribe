@@ -1,3 +1,8 @@
+// 话题/标签（Tags）V2 HTTP 读接口模块。
+// 职责：提供单个话题统计分析接口（`tag_analytics`）以及标签分页列表与热门标签榜接口（`list_tags`）。
+// 核心流程：提取并验签 Access Token、刷新会话活跃状态后委托仓储查询，统一返回 V2 信封并附加 `private, no-store`。
+// 关键不变量：热门标签路径 `/api/v2/tags/trending` 忽略搜索词，普通列表将非空关键词包裹为 `%keyword%` 模糊查询。
+
 use crate::{
     auth::{
         session_list::SessionPage,
@@ -15,12 +20,15 @@ use axum::{
 };
 use serde_json::json;
 
+/// 标签分页查询参数：封装分页窗口、已包裹 `%` 的模糊搜索串及是否为热门榜单模式。
 #[derive(Debug, Clone, PartialEq)]
 pub struct TagListQuery {
     pub page: SessionPage,
     pub q: Option<String>,
     pub trending: bool,
 }
+
+/// 单个话题统计分析入口，统一为成功和错误响应附加 `Cache-Control: private, no-store`。
 pub(crate) async fn tag_analytics(
     State(state): State<NativeState>,
     Path(name): Path<String>,
@@ -35,6 +43,8 @@ pub(crate) async fn tag_analytics(
     );
     response
 }
+
+/// 话题统计分析核心逻辑：鉴权与会话保活后校验非空话题名，按当前查看者上下文查询话题统计。
 async fn tag_analytics_inner(
     state: NativeState,
     name: String,
@@ -62,6 +72,8 @@ async fn tag_analytics_inner(
         .ok_or_else(|| ApiError::not_found("话题不存在"))?;
     Ok(Json(json!({"code":200,"message":"success","data":result,"meta":null})).into_response())
 }
+
+/// 标签列表与热门标签共用处理器：鉴权后复用帖子列表查询解析器，根据请求路径切换热门榜或关键词过滤模式。
 pub(crate) async fn list_tags(
     State(state): State<NativeState>,
     OriginalUri(uri): OriginalUri,
@@ -79,6 +91,7 @@ pub(crate) async fn list_tags(
         return Err(ApiError::unauthorized("Token无效或已过期"));
     }
     let values = parse_post_list_query(uri.query().unwrap_or_default());
+    // 热门标签路由固定按热度排序，不启用关键词模糊匹配。
     let trending = uri.path() == "/api/v2/tags/trending";
     let q = if !trending && !values.search.is_empty() {
         Some(format!("%{}%", values.search))
