@@ -1,3 +1,6 @@
+// API v2 核心领域模型查询与 DTO 映射层。
+// 职责：封装用户资料（公开/本人及在线状态）、媒体资产（含私密访问隔离与分片预览变体）、
+// 帖子（聚合投票、Markdown、媒体、标签、提及与互动状态）、评论、通知和群组的 Oracle 查询与统一结构转换。
 import { requireFeatureSchema } from '~/server/database/readiness';
 import { readPostPoll } from '~/server/services/v2/post-polls';
 import { readPostMarkdown } from '~/server/services/v2/post-markdown';
@@ -23,6 +26,7 @@ import {
   normalizeStoragePublicUrl
 } from '~/server/storage';
 
+// 将数据库函数 fn_get_user_relationship 返回的关系枚举展开为前端布尔标记集合。
 function v2RelationObject(relation: string): V2Relationship {
   return {
     is_self: relation === 'self',
@@ -35,6 +39,7 @@ function v2RelationObject(relation: string): V2Relationship {
   };
 }
 
+// 将在线状态字段收窄为受支持的枚举值，未知或空值统一回退为 offline。
 function v2OnlineStatus(value: unknown): 'online' | 'offline' | 'hidden' {
   if (value === 'online' || value === 'hidden') {
     return value;
@@ -42,12 +47,14 @@ function v2OnlineStatus(value: unknown): 'online' | 'offline' | 'hidden' {
   return 'offline';
 }
 
+// 断言 n_media_assets.description 等媒体扩展列已就绪，供查询媒体资产前调用。
 export async function v2EnsureMediaDescriptionColumn(
   connection: oracledb.Connection
 ): Promise<void> {
   await requireFeatureSchema(connection, 'media');
 }
 
+// 将公开用户视图行映射为 V2PublicUser；若用户隐藏在线状态则同时屏蔽 last_seen_at。
 export function v2MapPublicUser(row: V2DbRecord): V2PublicUser {
   return {
     user_id: v2Number(row.USER_ID),
@@ -73,6 +80,7 @@ export function v2MapPublicUser(row: V2DbRecord): V2PublicUser {
   };
 }
 
+// 在公开用户 DTO 基础上附加邮箱、手机号、生日、账号状态等仅本人可见的私密字段。
 export function v2MapSelfUser(row: V2DbRecord): V2SelfUser {
   return {
     ...v2MapPublicUser(row),
@@ -87,6 +95,7 @@ export function v2MapSelfUser(row: V2DbRecord): V2SelfUser {
   };
 }
 
+// 按用户 ID 查询活跃公开资料，结合 n_user_settings.show_online_status 与 90 秒内活跃会话计算在线状态及观察者关系。
 export async function v2GetPublicUser(
   connection: oracledb.Connection,
   viewerId: number | null,
@@ -139,6 +148,7 @@ export async function v2GetPublicUser(
   return row ? v2MapPublicUser(row) : null;
 }
 
+// 获取公开用户资料，不存在或未激活时直接抛出 404 错误。
 export async function v2RequirePublicUser(
   connection: oracledb.Connection,
   viewerId: number | null,
@@ -153,6 +163,7 @@ export async function v2RequirePublicUser(
   return user;
 }
 
+// 查询当前登录用户自身的完整资料视图（固定标记在线状态为 online）。
 export async function v2GetSelfUser(
   connection: oracledb.Connection,
   userId: number
@@ -199,6 +210,7 @@ export async function v2GetSelfUser(
   return row ? v2MapSelfUser(row) : null;
 }
 
+// 获取当前登录用户的完整资料，不存在时抛出 404。
 export async function v2RequireSelfUser(
   connection: oracledb.Connection,
   userId: number
@@ -208,6 +220,7 @@ export async function v2RequireSelfUser(
   return user;
 }
 
+// 按 ID 列表批量查询公开用户资料并计算相对 viewerId 的社交关系（使用命名绑定防拼接注入）。
 export async function v2ListPublicUsersByIds(
   connection: oracledb.Connection,
   viewerId: number,
@@ -245,6 +258,8 @@ export async function v2ListPublicUsersByIds(
   return rows.map(v2MapPublicUser);
 }
 
+// 映射媒体资产记录：对私密作用域（chat/post）强制收敛到鉴权内容端点并隐藏缩略图直链；
+// 当启用分片媒体编译宏且公开图片已生成合规归属的 thumb/medium 变体与合法 blurhash 时，附加 variants 与 blurhash。
 export function v2MapMedia(row: V2DbRecord): V2MediaAsset {
   const id = v2Number(row.MEDIA_ID);
   const url = v2String(row.PUBLIC_URL);
@@ -253,6 +268,7 @@ export function v2MapMedia(row: V2DbRecord): V2MediaAsset {
   const thumb = privateContent ? null : normalizeNullableStoragePublicUrl(v2StringOrNull(row.THUMBNAIL_URL));
   const original = privateContent ? privateUrl : normalizeStoragePublicUrl(url);
   const medium = v2StringOrNull(row.MEDIUM_STORAGE_KEY), hash = v2StringOrNull(row.BLURHASH);
+  // 校验中图与缩略图存储键确实派生自同一原始 STORAGE_KEY，防止篡改或跨资产引用。
   const owned = ownedPreviewKeys(v2StringOrNull(row.STORAGE_KEY) ?? '');
   return {
     media_id: id,
@@ -277,6 +293,7 @@ export function v2MapMedia(row: V2DbRecord): V2MediaAsset {
   };
 }
 
+// 按 sort_order 顺序查询帖子关联的所有媒体资产（前置确保媒体扩展列就绪）。
 export async function v2GetPostMedia(
   connection: oracledb.Connection,
   postId: number
@@ -296,6 +313,7 @@ export async function v2GetPostMedia(
   return rows.map(v2MapMedia);
 }
 
+// 查询帖子关联的标签名列表（按标签名字典序排列）。
 export async function v2GetPostTags(
   connection: oracledb.Connection,
   postId: number
@@ -314,6 +332,7 @@ export async function v2GetPostTags(
   return rows.map(row => v2String(row.NAME));
 }
 
+// 查询帖子中 @提及 的公开用户列表并附带与当前观察者的社交关系。
 export async function v2GetPostMentions(
   connection: oracledb.Connection,
   viewerId: number | null,
@@ -347,6 +366,7 @@ export async function v2GetPostMentions(
   return rows.map(v2MapPublicUser);
 }
 
+// 将帖子视图行聚合装配为完整的 V2Post DTO：补充作者、投票、Markdown 原文、媒体、标签、提及与观察者交互状态。
 export async function v2MapPost(
   connection: oracledb.Connection,
   viewerId: number | null,
@@ -400,6 +420,8 @@ export async function v2MapPost(
   };
 }
 
+// 生成带可见性函数 fn_can_view_post 过滤、点赞/收藏标记及 ROW_NUMBER() 分页的帖子列表 SQL 模板；
+// 调用方需将占位符 __ORDER_BY__ 替换为 v2SortOrder() 输出的排序子句。
 export function v2PostSelectSql(extraWhere: string): string {
   return `
     SELECT *
@@ -444,6 +466,7 @@ export function v2PostSelectSql(extraWhere: string): string {
   `;
 }
 
+// 生成与 v2PostSelectSql 保持一致可见性过滤条件的帖子总数统计 SQL。
 export function v2PostCountSql(extraWhere: string): string {
   return `
     SELECT COUNT(*) AS total
@@ -453,6 +476,7 @@ export function v2PostCountSql(extraWhere: string): string {
   `;
 }
 
+// 将客户端 sort 参数白名单映射为安全的 ORDER BY 子句（默认按创建时间倒序）。
 export function v2SortOrder(sort: string): string {
   if (sort === 'oldest') return 'ORDER BY v.created_at ASC';
   if (sort === 'popular') {
@@ -461,6 +485,7 @@ export function v2SortOrder(sort: string): string {
   return 'ORDER BY v.created_at DESC';
 }
 
+// 将数据库可空数值字段转换为 number | null，空字符串视为 null。
 function v2NullableNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === '') {
     return null;
@@ -468,6 +493,7 @@ function v2NullableNumber(value: unknown): number | null {
   return v2Number(value);
 }
 
+// 在观察者可见性约束下按 postId 读取单条帖子并完成完整 DTO 装配。
 export async function v2GetPostById(
   connection: oracledb.Connection,
   viewerId: number | null,
@@ -489,6 +515,7 @@ export async function v2GetPostById(
   return row ? await v2MapPost(connection, viewerId, row) : null;
 }
 
+// 读取单条可见帖子，若不存在或无权查看则抛出 404。
 export async function v2RequirePostById(
   connection: oracledb.Connection,
   viewerId: number | null,
@@ -499,6 +526,7 @@ export async function v2RequirePostById(
   return post;
 }
 
+// 将评论视图行映射为 V2Comment DTO，加载评论作者资料并计算当前观察者的删除权限。
 export async function v2MapComment(
   connection: oracledb.Connection,
   viewerId: number,
@@ -529,6 +557,7 @@ export async function v2MapComment(
   };
 }
 
+// 帖子评论可见范围公共 SQL 片段：校验帖子作者与评论作者均活跃、帖子对观察者可见，并剔除双向拉黑用户的评论。
 export const v2VisiblePostCommentScope = `FROM v_post_comment_list_item c
   JOIN n_posts p ON p.post_id = c.post_id
   JOIN n_users post_author ON post_author.user_id = p.author_id AND post_author.is_active = 1
@@ -541,6 +570,7 @@ export const v2VisiblePostCommentScope = `FROM v_post_comment_list_item c
          OR (b.target_user_id = :viewer_id AND b.user_id = c.user_id)
     )`;
 
+// 统计指定帖子对当前观察者可见的评论总数。
 export async function v2CommentCount(
   connection: oracledb.Connection,
   postId: number,
@@ -556,6 +586,7 @@ export async function v2CommentCount(
   );
 }
 
+// 将通知记录与可选触发者资料组装为 V2Notification DTO，并解析 JSON 元数据列。
 export function v2MapNotification(
   row: V2DbRecord,
   actor: V2PublicUser | null
@@ -577,6 +608,7 @@ export function v2MapNotification(
   };
 }
 
+// 补充读取群组扩展分类与有序标签列表（不在基础 v_group_details 视图中的增量元数据）。
 async function v2GetGroupMetadata(
   connection: oracledb.Connection,
   groupId: number
@@ -611,6 +643,7 @@ async function v2GetGroupMetadata(
   };
 }
 
+// 将群组视图行装配为 V2Group DTO：加载扩展分类/标签、群主公开资料以及当前观察者的入群成员角色状态。
 export async function v2MapGroup(
   connection: oracledb.Connection,
   viewerId: number,
@@ -678,10 +711,12 @@ export async function v2MapGroup(
   };
 }
 
+// 将 undefined 归一为 null，避免向字段解析工具透传 undefined。
 function rowOrNull(value: unknown): unknown {
   return value ?? null;
 }
 
+// 查询未软删除的群组详情并映射为 V2Group，不存在时抛出 404。
 export async function v2RequireGroup(
   connection: oracledb.Connection,
   viewerId: number,
@@ -701,6 +736,7 @@ export async function v2RequireGroup(
   return await v2MapGroup(connection, viewerId, row);
 }
 
+// 将逗号分隔的旧式媒体 URL 字符串拆分为标准化后的公开存储 URL 数组。
 export function v2MediaUrlArray(value: unknown): string[] {
   const text = v2String(value);
   if (!text) return [];
@@ -710,4 +746,5 @@ export function v2MediaUrlArray(value: unknown): string[] {
     .filter(item => item.length > 0)
     .map(normalizeStoragePublicUrl);
 }
+// 媒体变体键推导辅助函数，供上方 v2MapMedia 校验 thumb/medium 归属一致性。
 import { ownedPreviewKeys } from '~/server/storage/variant-keys';

@@ -1,4 +1,9 @@
 // Reviewed feature schema authority. Recorded steps are immutable; add a new step for changes.
+// 数据库增量特性 Schema 权威定义清单。
+// 集中声明各业务模块（AI、双因素认证、群组、审核、媒体分片、收藏夹、修订历史、聊天线程、通话历史等）的不可变 DDL 与种子步骤；
+// 所有已写入 n_schema_migrations 账本的步骤严禁原地篡改（会触发校验和漂移），后续结构演进必须通过追加新步骤完成。
+
+// 递归深度冻结对象与数组，防止运行期代码意外修改导出的 Schema 定义或审核种子配置。
 function freeze(value) {
   if (value && typeof value === 'object') {
     Object.values(value).forEach(freeze);
@@ -6,6 +11,8 @@ function freeze(value) {
   }
   return value;
 }
+
+// 审核系统默认配置种子列表：迁移时会通过 MERGE 幂等写入 N_MODERATION_SETTINGS，已有配置不会被覆盖。
 export const moderationSettings = freeze([
   {
     "key": "auto_hide_report_threshold",
@@ -36,7 +43,9 @@ export const moderationSettings = freeze([
     "description": "Default number of hours for user mute actions."
   }
 ]);
+// 按特性分组的 Oracle 增量 DDL 清单（供 schema.mjs 解析校验和、执行字典比对与按序迁移）。
 const definitions = [
+  // AI 对话与消息主表、按拥有者索引，以及后续标题字符语义/群组 ID 精度/知识范围列演进。
   {
     "id": "ai-conversations",
     "steps": [
@@ -114,6 +123,7 @@ CONSTRAINT ck_ai_knowledge_scope CHECK (
       }
     ]
   },
+  // 双因素认证（2FA）：密钥、恢复码、受信任设备、登录挑战表及相关序列与索引。
   {
     "id": "two-factor",
     "steps": [
@@ -229,6 +239,7 @@ ON n_user_two_factor_trusted_devices(user_id, expires_at, revoked_at)`
       }
     ]
   },
+  // 群组扩展：分类列、群组标签表与群组通知偏好表。
   {
     "id": "groups",
     "steps": [
@@ -271,6 +282,7 @@ REFERENCES n_groups(group_id) ON DELETE CASCADE
       }
     ]
   },
+  // 用户设置扩展：AI 情感分析开关、模型 ID、概率/元数据返回选项及 top-k 配置列。
   {
     "id": "user-settings",
     "steps": [
@@ -320,6 +332,7 @@ CHECK (ai_sentiment_top_k BETWEEN 1 AND 10)
       }
     ]
   },
+  // 媒体资产描述列扩展。
   {
     "id": "media",
     "steps": [
@@ -331,6 +344,7 @@ CHECK (ai_sentiment_top_k BETWEEN 1 AND 10)
       }
     ]
   },
+  // 内容审核体系：举报、审核工单、审核动作日志、用户封禁/禁言限制与审核设置表及各自序列。
   {
     "id": "moderation",
     "steps": [
@@ -474,6 +488,7 @@ CONSTRAINT fk_mod_settings_user FOREIGN KEY (updated_by) REFERENCES n_users(user
       }
     ]
   },
+  // AI 公开术语目录生效版本单例表（singleton_id = 1）。
   {
     "id": "ai-terms",
     "steps": [
@@ -494,6 +509,7 @@ CONSTRAINT ck_ai_terms_enabled CHECK (enabled IN (0, 1))
       }
     ]
   },
+  // AI 技能开关配置单例表（singleton_id = 1）。
   {
     "id": "ai-skills",
     "steps": [
@@ -512,6 +528,7 @@ CONSTRAINT ck_ai_skill_generation CHECK (generation > 0)
       }
     ]
   },
+  // 推荐负反馈记录表（不感兴趣/减少推荐），按 (user_id, resource_type, resource_id) 联合主键去重。
   {
     "id": "recommendation-feedback",
     "steps": [
@@ -535,6 +552,7 @@ CONSTRAINT ck_rec_feedback_action CHECK (action IN ('not_interested', 'show_less
       }
     ]
   },
+  // AI 审核助手消息评分反馈表。
   {
     "id": "ai-moderation-feedback",
     "steps": [
@@ -552,6 +570,7 @@ CONSTRAINT ck_ai_mod_feedback_rating CHECK (rating IN ('helpful', 'incorrect', '
       }
     ]
   },
+  // 媒体资产访问作用域列（public / chat / post），用于隔离公开与鉴权私密媒体。
   {
     "id": "media-access-scope",
     "steps": [
@@ -565,6 +584,7 @@ access_scope VARCHAR2(16) DEFAULT 'public' NOT NULL CHECK (access_scope IN ('pub
       }
     ]
   },
+  // 用户自定义 AI 模型提供商配置与密文凭据表。
   {
     "id": "ai-user-provider",
     "steps": [
@@ -589,6 +609,7 @@ CONSTRAINT ck_ai_provider_revision CHECK (revision > 0)
       }
     ]
   },
+  // 私信扩展能力：消息媒体附件、消息引用回复与表情回应表。
   {
     "id": "direct-message-extras",
     "steps": [
@@ -634,6 +655,7 @@ CONSTRAINT fk_direct_react_user FOREIGN KEY (user_id) REFERENCES n_users(user_id
       }
     ]
   },
+  // 帖子/群组帖子投票体系：投票主表、选项、选票记录、具体投选明细与主键序列。
   {
     "id": "post-polls",
     "steps": [
@@ -706,6 +728,7 @@ START WITH 1 INCREMENT BY 1 NOCACHE NOCYCLE`,
       }
     ]
   },
+  // 帖子草稿与定时发布队列表、序列及按拥有者/到期时间索引。
   {
     "id": "post-drafts",
     "steps": [
@@ -750,6 +773,7 @@ START WITH 1 INCREMENT BY 1 NOCACHE NOCYCLE`,
       }
     ]
   },
+  // 个人主页置顶帖映射表（每名用户最多一条置顶记录）。
   {
     "id": "profile-pinned-post",
     "steps": [
@@ -766,6 +790,7 @@ CONSTRAINT fk_user_pin_post FOREIGN KEY (post_id) REFERENCES n_posts(post_id) ON
       }
     ]
   },
+  // 帖子与群组帖子的原始 Markdown 正文存储表（与主表二选一外键关联）。
   {
     "id": "post-markdown",
     "steps": [
@@ -786,6 +811,7 @@ CONSTRAINT ck_post_markdown_source CHECK ((post_id IS NOT NULL AND group_post_id
       }
     ]
   },
+  // WebAuthn Passkey 认证：公钥凭据表、一次性注册/登录挑战表及索引。
   {
     "id": "passkey-auth",
     "steps": [
@@ -840,6 +866,7 @@ CONSTRAINT ck_webauthn_challenge_use CHECK ((purpose='register' AND owner_user_i
       }
     ]
   },
+  // GitHub OAuth 账号绑定关系与防重放 OAuth 登录/绑定流程状态表。
   {
     "id": "github-oauth",
     "steps": [
@@ -886,6 +913,7 @@ CONSTRAINT ck_github_oauth_flow_status CHECK (status IN ('pending','checking','v
       }
     ]
   },
+  // 全局搜索历史表及按关键词唯一索引、按最近更新时间倒序索引。
   {
     "id": "global-search",
     "steps": [
@@ -915,6 +943,7 @@ CONSTRAINT fk_user_search_history_user FOREIGN KEY (user_id) REFERENCES n_users(
       }
     ]
   },
+  // 分片媒体上传与预览体系：blurhash/中图存储键列、上传会话状态表与异步删除发件箱表。
   {
     "id": "media-multipart",
     "steps": [
@@ -997,6 +1026,7 @@ CONSTRAINT ck_mdo_state CHECK (state IN ('pending','claimed','held','done'))
       }
     ]
   },
+  // 帖子收藏夹及其条目关联表、主键序列与按拥有者查询索引。
   {
     "id": "bookmark-collections",
     "steps": [
@@ -1055,6 +1085,7 @@ CONSTRAINT fk_bm_item_owner FOREIGN KEY (owner_id) REFERENCES n_users(user_id) O
       }
     ]
   },
+  // 帖子修订版本序列号列与历史快照归档表及过期清理索引。
   {
     "id": "post-revisions",
     "steps": [
@@ -1086,6 +1117,7 @@ CONSTRAINT fk_post_revisions_post FOREIGN KEY (post_id) REFERENCES n_posts(post_
       }
     ]
   },
+  // 聊天频道子线程：消息根线程外键列、禁止自引用约束与线程成员列表索引。
   {
     "id": "chat-threads",
     "steps": [
@@ -1107,6 +1139,7 @@ CONSTRAINT ck_b22_thread_self CHECK (thread_root_id IS NULL OR thread_root_id <>
       }
     ]
   },
+  // 音视频通话历史持久化表、按主叫/被叫/过期索引及通话 ID 防重放抑制表。
   {
     "id": "call-history",
     "steps": [
@@ -1167,6 +1200,7 @@ reject_until TIMESTAMP NOT NULL
     ]
   }
 ];
+// 将审核默认设置展开为幂等 seed 步骤追加至 moderation 特性尾部，并深度冻结导出供迁移引擎使用。
 definitions.find(feature => feature.id === 'moderation').steps.push(...moderationSettings.map(setting => ({
   kind: 'seed', name: setting.key, id: 't13-moderation-setting-' + setting.key, setting
 })));

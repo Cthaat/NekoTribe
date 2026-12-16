@@ -1,3 +1,8 @@
+// Nitro / crossws 实时 WebSocket 网关处理器（端点 /_ws）。
+// 职责：
+// 1. 握手阶段（upgrade）：校验 Origin 白名单/同源规则、执行无缓存 Oracle 活跃会话认证与节点容量准入；
+// 2. 建连阶段（open）：注册会话管理器、绑定频道/私信/输入态/已读/WebRTC 通话信令鉴权回调，建立 Redis 跨实例订阅并广播上线态；
+// 3. 消息与断开阶段（message/close/error）：实施 64KB 帧长与 16 条背压限制的串行入站派发、输入态节流扇出、会话清理及 95 秒宽限离线广播。
 import type { Peer } from 'crossws';
 import { v2VerifyAccessToken } from '~/server/services/v2/auth';
 import { v2CanAccessChatChannel, v2CanDeliverDirectMessage, v2CanDeliverDirectRead, v2DirectTypingPeer, v2ProjectChannelMessageEvent } from '~/server/services/v2/chat';
@@ -31,6 +36,7 @@ import { createWebRtcSocket } from '~/server/services/v2/webrtc-socket';
 import { correlationId, observeHttp } from '~/server/utils/observability';
 import { logInfo } from '~/server/utils/logging';
 
+// 在 crossws Peer 对象上附加的生命周期状态、串行入站队列、节流时间戳及实时/通话句柄。
 type ExtendedPeer = Peer & {
   sessionId?: string;
   connectionClosed?: boolean;
@@ -45,24 +51,29 @@ type ExtendedPeer = Peer & {
   call?: ReturnType<typeof createWebRtcSocket>;
 };
 
+// 兼容 Fetch Headers 与 Node IncomingHttpHeaders 的握手请求抽象。
 interface WsPeerRequest {
   url?: string;
   headers?: Headers | Record<string, string | string[] | undefined>;
 }
 
+// 解析后的客户端入站控制帧结构。
 interface ClientMessage {
   type: string;
   data?: unknown;
 }
 
+// 生成单节点内唯一的 WebSocket 会话标识。
 function generateSessionId(): string {
   return `ws_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
 }
 
+// 将数字聊天频道 ID 格式化为本地会话管理器使用的房间键。
 function chatRoomId(channelId: number): string {
   return `chat:channel:${channelId}`;
 }
 
+// 获取挂载了 Redis 协调查询缓存的 Oracle 连接，用于在线状态发布与断连活跃时间刷新等非鉴权路径。
 async function getCachedWsOracleConnection(options: {
   authUserId?: number | null;
   path?: string;
@@ -79,6 +90,7 @@ async function getCachedWsOracleConnection(options: {
   );
 }
 
+// 运行期类型守卫：判断未知值是否为非数组普通对象。
 function isRecord(value: unknown): value is Record<string, unknown> {
   return (
     typeof value === 'object' &&
@@ -87,6 +99,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   );
 }
 
+// 大小写无关地从 Web Headers 或普通对象头映射中读取单个请求头值。
 function headerValue(
   headers: WsPeerRequest['headers'],
   name: string
@@ -103,6 +116,7 @@ function headerValue(
   return Array.isArray(value) ? value[0] ?? '' : value ?? '';
 }
 
+// 从 Cookie 请求头中解析指定键的值，解码异常时回退为原始未解码片段。
 function cookieValue(cookieHeader: string, name: string): string {
   const item = cookieHeader
     .split(';')
@@ -117,10 +131,12 @@ function cookieValue(cookieHeader: string, name: string): string {
   }
 }
 
+// 从 crossws Peer 提取握手请求对象。
 function peerRequest(peer: Peer): WsPeerRequest {
   return peer.request as unknown as WsPeerRequest;
 }
 
+// 按优先级提取 WebSocket 握手访问令牌：查询参数 token > Authorization Bearer > access_token Cookie。
 function extractRequestToken(request: WsPeerRequest): string {
   const url = new URL(request?.url ?? '/_ws', 'http://localhost');
   const queryToken = url.searchParams.get('token');
@@ -137,6 +153,7 @@ function extractRequestToken(request: WsPeerRequest): string {
   );
 }
 
+// 验证握手请求的访问令牌并在 Oracle 中实时刷新会话活跃态（禁止经由查询缓存以保证登出/吊销即时生效）。
 async function authenticateRequest(request: WsPeerRequest): Promise<WSSessionAuthPayload | null> {
   const token = extractRequestToken(request);
   if (!token) return null;
@@ -162,16 +179,19 @@ async function authenticateRequest(request: WsPeerRequest): Promise<WSSessionAut
   }
 }
 
+// 对已建立或升级中的 Peer 执行会话认证（供 open 建连及定时会话复验回调使用）。
 function authenticatePeer(peer: Peer): Promise<WSSessionAuthPayload | null> {
   return authenticateRequest(peerRequest(peer));
 }
 
+// 构造握手拒绝时的标准 v2 JSON HTTP 响应（禁止缓存）。
 function handshakeError(status: number, code: number, message: string): Response {
   return new Response(JSON.stringify({code, message, data: null, meta: null}), {
     status, headers: {'content-type': 'application/json', 'cache-control': 'private, no-store'}
   });
 }
 
+// 解析客户端文本消息：输入态与 WebRTC 通话信令严格限定仅允许 { type, data } 两键，非 JSON 文本仅兼容包含 ping 的保活探测。
 function parseClientMessage(raw: string): ClientMessage | null {
   try {
     const parsed = JSON.parse(raw) as unknown;
@@ -188,6 +208,7 @@ function parseClientMessage(raw: string): ClientMessage | null {
   }
 }
 
+// 从频道加入/离开消息载荷中提取正整数频道 ID（兼容 camelCase 与 snake_case 字段）。
 function channelIdFromData(data: unknown): number | null {
   if (!isRecord(data)) return null;
   const raw = data.channelId ?? data.channel_id;
@@ -198,6 +219,7 @@ function channelIdFromData(data: unknown): number | null {
     : null;
 }
 
+// 直接向尚未注册会话管理器或即将关闭的原始 Peer 发送封装后的实时帧。
 function sendPeer(
   peer: Peer,
   type: WSMessage['type'],
@@ -212,15 +234,18 @@ function sendPeer(
   );
 }
 
+// 通过会话管理器向指定 sessionId 发送带时间戳的标准 WSMessage 事件帧。
 function sendSession(
   sessionId: string, type: WSMessage['type'], data: Record<string, unknown>
 ): Promise<void> {
   return sendWsEventToSession(sessionId, {type, data, timestamp: Date.now()} satisfies WSMessage);
 }
 
+// 按用户 ID 记录断连后的延迟离线广播定时器，95 秒宽限期略大于 90 秒在线判定窗口，避免页面刷新造成在线态抖动。
 const presenceOfflineTimers = new Map<number, ReturnType<typeof setTimeout>>();
 const PRESENCE_OFFLINE_GRACE_MS = 95_000;
 
+// 处理客户端加入聊天频道请求：查库校验频道访问权限、加入本地房间并订阅对应 Redis 频道，任一环节失败时回滚本地房间状态。
 async function handleJoinChatChannel(sessionId: string, data: unknown): Promise<void> {
   const session = sessionManager.getSession(sessionId);
   if (!session || session.closing) return;
@@ -238,6 +263,7 @@ async function handleJoinChatChannel(sessionId: string, data: unknown): Promise<
     await sendSession(sessionId, 'error', {message: '服务暂不可用'});
     return;
   }
+  // 异步查库返回后复查会话未替换且未关闭，避免向过期连接写状态。
   if (sessionManager.getSession(sessionId) !== session || session.closing) return;
   if (!canAccess) {
     await sendSession(sessionId, 'error', {message: '无权访问该聊天频道', channel_id: channelId});
@@ -248,6 +274,7 @@ async function handleJoinChatChannel(sessionId: string, data: unknown): Promise<
     await sendSession(sessionId, 'error', {message: '加入的聊天频道已达上限'});
     return;
   }
+  // 若 Redis 订阅未能成功挂载该频道，立即退出本地房间保持两边状态一致。
   if (!(session.peer as ExtendedPeer).realtime?.joinChat(channelId)) {
     sessionManager.leaveRoom(sessionId, roomId);
     await sendSession(sessionId, 'error', {message: '服务暂不可用'});
@@ -256,6 +283,7 @@ async function handleJoinChatChannel(sessionId: string, data: unknown): Promise<
   await sendSession(sessionId, 'system_notification', {message: 'chat channel joined', channel_id: channelId, room: roomId});
 }
 
+// 处理客户端离开聊天频道请求：同步从本地房间与 Redis 实时订阅中移除该频道。
 function handleLeaveChatChannel(sessionId: string, data: unknown): void {
   const session = sessionManager.getSession(sessionId);
   const channelId = channelIdFromData(data);
@@ -264,12 +292,14 @@ function handleLeaveChatChannel(sessionId: string, data: unknown): void {
   (session.peer as ExtendedPeer).realtime?.leaveChat(channelId);
 }
 
+// 处理私信/群频道输入态事件（typing_start / typing_stop）：按事件类型节流，实时鉴权后同时投递本节点连接与 Redis 跨实例频道。
 async function handleTyping(sessionId: string, type: TypingEvent, data: unknown): Promise<void> {
   const scope = typingInput(data);
   const session = sessionManager.getSession(sessionId);
   if (!scope || !session) return;
   const extended = session.peer as ExtendedPeer;
   const room = 'channel_id' in scope ? chatRoomId(scope.channel_id) : null;
+  // 频道输入态要求发送方当前已加入该房间，避免向未加入频道注入事件。
   if (room && !session.joinedRooms.has(room)) return;
   const now = Date.now();
   const last = extended.lastTyping ??= {};
@@ -299,6 +329,7 @@ async function handleTyping(sessionId: string, type: TypingEvent, data: unknown)
   } catch { /* Typing state expires on clients when delivery is unavailable. */ }
 }
 
+// 取消并移除指定用户挂起的延迟离线广播定时器（如用户重连时调用）。
 function clearPresenceOfflineTimer(userId: number): void {
   const timer = presenceOfflineTimers.get(userId);
   if (!timer) return;
@@ -306,6 +337,7 @@ function clearPresenceOfflineTimer(userId: number): void {
   presenceOfflineTimers.delete(userId);
 }
 
+// 在用户本地所有连接均关闭后安排延迟离线状态广播；限制 Map 上限 1024 条并淘汰最早条目以防高断连峰值导致内存膨胀。
 function schedulePresenceOfflinePublish(userId: number): void {
   clearPresenceOfflineTimer(userId);
   if (presenceOfflineTimers.size >= 1024) {
@@ -325,7 +357,9 @@ function schedulePresenceOfflinePublish(userId: number): void {
   presenceOfflineTimers.set(userId, timer);
 }
 
+// 导出 crossws WebSocket 路由处理器，覆盖 HTTP 升级握手与连接全生命周期回调。
 export default defineWebSocketHandler({
+  // HTTP Upgrade 握手门禁：核验 Origin（CORS 白名单或同源回退）、令牌有效性与节点会话容量，并统一记录 X-Request-Id 与指标。
   async upgrade(request) {
     const startedAt = performance.now();
     const requestId = correlationId(request.headers.get('x-request-id'));
@@ -339,6 +373,7 @@ export default defineWebSocketHandler({
       return response;
     };
     const origin = request.headers.get('origin');
+    // 若浏览器携带了 Origin 且不在 CORS 允许列表，则进一步校验是否严格匹配当前 BASE_URL（HTTPS）或 Host（HTTP）同源。
     if (origin !== null && !resolveCorsOrigin(origin)) {
       const host = request.headers.get('host');
       let sameOrigin = false;
@@ -363,6 +398,7 @@ export default defineWebSocketHandler({
     if (!sessionManager.hasCapacity()) return complete(handshakeError(503, 50301, '服务暂不可用，请稍后重试。'));
     return complete();
   },
+  // 连接建立阶段：幂等防重入，复验会话并向 sessionManager 注册各类下行事件鉴权钩子，装配通话与 Redis 实时订阅。
   async open(peer) {
     const extended = peer as ExtendedPeer;
     if (extended.opening || extended.connectionClosed || extended.failed) return;
@@ -379,6 +415,7 @@ export default defineWebSocketHandler({
     const sessionId = generateSessionId();
     const initialAuth = auth;
     const wasOnline = sessionManager.isUserOnline(auth.userId);
+    // 注册会话并注入运行期复验回调、清理回调以及下行事件（频道/私信/输入态/已读/通话）的实时权限验证器。
     const registered = sessionManager.addSession(sessionId, peer, initialAuth, async () => {
       const current = await authenticatePeer(peer);
       return !!current && current.userId === initialAuth.userId &&
@@ -427,6 +464,7 @@ export default defineWebSocketHandler({
     extended.sessionAuth = initialAuth;
     const active = () => !extended.connectionClosed && !extended.failed &&
       sessionManager.getSession(sessionId)?.peer === peer;
+    // 初始化该连接专属的 WebRTC 1v1 通话信令状态机。
     extended.call = createWebRtcSocket({
       userId: initialAuth.userId, sessionId, isActive: active,
       findPeer: async conversation => {
@@ -442,6 +480,7 @@ export default defineWebSocketHandler({
       message: 'WebSocket connected', session_id: sessionId, user_id: auth.userId
     });
     if (!active()) return;
+    // 订阅用户私信/通知及后续加入的聊天频道的 Redis 跨实例广播，状态变更和频道就绪时通知前端。
     const realtime = createRealtimeSubscription({
       userId: auth.userId,
       serverId: WS_SERVER_ID,
@@ -460,8 +499,10 @@ export default defineWebSocketHandler({
       }
     });
     extended.realtime = realtime;
+    // 若在建连异步等待期间连接已被关闭，立即回收刚创建的 Redis 订阅句柄。
     if (!active()) { realtime.close(); extended.realtime = undefined; return; }
     extended.ready = true;
+    // 若用户由离线转为首个在线连接，广播在线状态更新。
     if (!wasOnline) {
       try {
         const connection = await getCachedWsOracleConnection({authUserId: auth.userId, path: '/_ws/presence/online'});
@@ -471,6 +512,7 @@ export default defineWebSocketHandler({
     }
   },
 
+  // 入站消息处理：强制 64KB 载荷上限与 16 条队列背压保护，通过 inboundTail 串行化按序执行每条客户端指令。
   async message(peer, message) {
     const extended = peer as ExtendedPeer;
     const sessionId = extended.sessionId;
@@ -478,9 +520,11 @@ export default defineWebSocketHandler({
     let raw: string;
     try { raw = message.text(); }
     catch { disconnectWsSession(sessionId); return; }
+    // 同时校验 UTF-16 字符数与 UTF-8 字节长度，超大帧直接断连防护内存滥用。
     if (raw.length > 65536 || new TextEncoder().encode(raw).byteLength > 65536) {
       disconnectWsSession(sessionId); return;
     }
+    // 单个连接未完成处理的消息数达到 16 时触发背压断连，防止慢速异步调用堆积。
     const pending = extended.pendingInbound ?? 0;
     if (pending >= 16) { disconnectWsSession(sessionId); return; }
     extended.pendingInbound = pending + 1;
@@ -511,6 +555,7 @@ export default defineWebSocketHandler({
     await dispatch;
   },
 
+  // 连接关闭收尾：幂等释放会话注册、关闭 Redis 订阅与通话资源，刷新会话最后活跃时间并在无其余连接时调度离线广播。
   async close(peer) {
     const extended = peer as ExtendedPeer;
     if (extended.connectionClosed) return;
@@ -532,6 +577,7 @@ export default defineWebSocketHandler({
     if (!sessionManager.isUserOnline(auth.userId)) schedulePresenceOfflinePublish(auth.userId);
   },
 
+  // 底层传输错误回调：标记失败并幂等断开关联会话或直接关闭裸连接。
   error(peer) {
     const extended = peer as ExtendedPeer;
     if (extended.failed) return;

@@ -1,3 +1,7 @@
+// Nitro Redis 客户端生命周期插件（前缀 01-）。
+// 维护两套连接角色：
+// 1. 常规单例客户端（挂在 event.context.redis）：面向通用缓存与业务读写，开启惰性连接；
+// 2. 快速失败配额客户端（挂在 event.context.aiQuotaRedis）：禁用离线队列与重试并设定 2 秒超时，供限流与 AI 配额在 Redis 抖动时迅速判定不可用。
 import { defineNitroPlugin } from '#imports';
 import type { H3Event } from 'h3';
 import Redis from 'ioredis';
@@ -56,8 +60,10 @@ function getRedisInstance(): Redis {
   return redisInstance;
 }
 
+// 插件初始化入口：预热常规连接与配额专用连接，注册关闭断开钩子，并在每次请求时注入上下文属性。
 export default defineNitroPlugin(nitroApp => {
   const redis = getRedisInstance();
+  // 限流与 AI 配额专用客户端：关闭离线队列与重发、2 秒快速超时，防止 Redis 故障拖慢关键接口。
   const quotaRedis = new Redis({
     ...resolveRedisOptions(),
     lazyConnect: true,
@@ -76,6 +82,7 @@ export default defineNitroPlugin(nitroApp => {
     });
   });
 
+  // 为每个 HTTP 请求注入 aiQuotaRedis 与惰性 getter 形式的 redis 客户端。
   nitroApp.hooks.hook('request', (event: H3Event) => {
     event.context.aiQuotaRedis = quotaRedis;
     Object.defineProperty(

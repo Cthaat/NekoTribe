@@ -1,3 +1,8 @@
+// Nitro Oracle 数据库接入与后台周期任务插件（前缀 02-）。
+// 职责：
+// 1. 为每个请求按需提供 event.context.getOracleConnection（除全局搜索外自动装配 Oracle 查询缓存代理）；
+// 2. 启动通话历史持久化工作协程，以及过期封禁清扫、定时帖子草稿发布两个带防重入保护的后台定时任务；
+// 3. 在 Nitro 关闭阶段停止定时器、等待在途任务与 worker 完成并安全释放 Oracle 连接池。
 import { searchRequestKey } from '../utils/global-search-context';
 import { defineNitroPlugin } from '#imports';
 import { startCallHistoryWorker } from '~/server/services/v2/call-history-worker';
@@ -12,6 +17,7 @@ import { logWarn } from '~/server/utils/logging';
 import { getRedisClient } from '~/server/utils/redis';
 
 export default defineNitroPlugin(nitroApp => {
+  // 注入请求级连接工厂：全局搜索要求直连最新库状态，其余路由挂载按请求/Redis 协调的查询缓存包装器。
   nitroApp.hooks.hook('request', event => {
     Object.defineProperty(event.context, 'getOracleConnection', {
       get() {
@@ -24,7 +30,10 @@ export default defineNitroPlugin(nitroApp => {
     });
   });
 
+  // 启动通话历史异步落库 worker（具体是否启用由 worker 内部配置决定）。
   const stopCallHistoryWorker = startCallHistoryWorker();
+
+  // 定时清扫已过期的审核封禁/禁言记录：通过 sweep 引用防止前一次清扫未结束时重叠触发；unref 避免阻塞进程退出。
   let sweep: Promise<void> | undefined;
   const interval = setInterval(() => {
     if (sweep) return;
@@ -37,6 +46,7 @@ export default defineNitroPlugin(nitroApp => {
   }, banExpiryIntervalMs);
   interval.unref();
 
+  // 定时扫描并发布到期的定时帖子草稿：复用带 Redis 缓存失效能力的查询包装器，确保发布后清除关联查询缓存。
   let publication: Promise<void> | undefined;
   const draftInterval = setInterval(() => {
     if (publication) return;
@@ -50,6 +60,7 @@ export default defineNitroPlugin(nitroApp => {
   }, postDraftSweepIntervalMs);
   draftInterval.unref();
 
+  // 优雅停机钩子：先停定时器，再等待所有在途后台任务与 worker 收尾，最后关闭 Oracle 连接池。
   nitroApp.hooks.hook('close', async () => {
     clearInterval(interval);
     clearInterval(draftInterval);
