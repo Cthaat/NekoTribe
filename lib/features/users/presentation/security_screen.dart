@@ -1,3 +1,7 @@
+// 账号安全设置页面：提供双因素认证（2FA 启用/停用与恢复码）、通行密钥管理、GitHub 绑定、
+// 邮箱换绑（带 OTP 冷却与版本防串态）以及永久注销账号等高敏操作。
+// 通过外层 `_SecuritySessionGateState` 锁定初始会话版本，一旦会话切换即卸载表单并清空内存中的敏感凭证。
+
 import 'package:flutter/material.dart';
 import '../../../core/utils/auth_input.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -13,6 +17,7 @@ import '../../auth/domain/otp_send_cooldown.dart';
 import 'github_account_card.dart';
 import 'passkey_management_card.dart';
 
+/// 账号安全设置入口页面，外层包裹会话隔离闸门以保护敏感安全操作不被跨会话复用。
 class SecurityScreen extends ConsumerStatefulWidget {
   const SecurityScreen({super.key});
 
@@ -20,6 +25,8 @@ class SecurityScreen extends ConsumerStatefulWidget {
   ConsumerState<SecurityScreen> createState() => _SecuritySessionGateState();
 }
 
+/// 会话隔离闸门状态：监听 `AuthRepository` 实例及 `sessionRevision`。
+/// 一旦发生登出、切号或会话切换，立即置位 `_expired` 卸载内层安全表单并要求用户显式重新打开。
 class _SecuritySessionGateState extends ConsumerState<SecurityScreen> {
   late AuthRepository _owner;
   late int _ownerRevision;
@@ -36,6 +43,7 @@ class _SecuritySessionGateState extends ConsumerState<SecurityScreen> {
     _observe(_owner);
   }
 
+  /// 订阅最新认证仓库的会话变更回调；若仓库实例或会话版本偏离初始绑定则标记页面失效。
   void _observe(AuthRepository auth) {
     if (identical(_observed, auth)) return;
     _stopObserving?.call();
@@ -52,6 +60,7 @@ class _SecuritySessionGateState extends ConsumerState<SecurityScreen> {
     });
   }
 
+  /// 在当前会话稳定后，将闸门重新绑定到新的会话版本并重新挂载安全表单。
   void _reopen() {
     final auth = ref.read(authRepositoryProvider);
     if (auth.isSessionChanging) return;
@@ -72,6 +81,7 @@ class _SecuritySessionGateState extends ConsumerState<SecurityScreen> {
   Widget build(BuildContext context) {
     final auth = ref.watch(authRepositoryProvider);
     _observe(auth);
+    // 同步检查 provider 重建或会话版本跳变，确保同帧即拦截过期界面
     if (!identical(auth, _owner) ||
         auth.sessionRevision != _ownerRevision ||
         auth.isSessionChanging) {
@@ -100,6 +110,7 @@ class _SecuritySessionGateState extends ConsumerState<SecurityScreen> {
     );
   }
 
+  /// 在换绑邮箱登出或注销清会话完成后，凭 `SessionClearReceipt` 确认回执仍有效再跳转登录页。
   void _finishSessionClear(AuthRepository auth, SessionClearReceipt receipt) {
     if (!mounted ||
         !identical(ref.read(authRepositoryProvider), auth) ||
@@ -110,6 +121,7 @@ class _SecuritySessionGateState extends ConsumerState<SecurityScreen> {
   }
 }
 
+/// 账号安全设置主体组件，由会话闸门控制挂载周期，会话变化时随卸载自动清理表单状态。
 class _SecurityScreenBody extends ConsumerStatefulWidget {
   const _SecurityScreenBody({required this.onSessionCleared});
   final void Function(AuthRepository auth, SessionClearReceipt receipt)
@@ -118,6 +130,7 @@ class _SecurityScreenBody extends ConsumerStatefulWidget {
   ConsumerState<_SecurityScreenBody> createState() => _SecurityScreenState();
 }
 
+/// 账号安全主体状态机，管理 2FA 生命周期、邮箱 OTP 校验流与账号注销流程。
 class _SecurityScreenState extends ConsumerState<_SecurityScreenBody> {
   late AuthRepository _owner;
   late int _ownerRevision;
@@ -136,6 +149,7 @@ class _SecurityScreenState extends ConsumerState<_SecurityScreenBody> {
   String? _error;
   String? _twoFactorSecret;
   String? _qrUri;
+  // 邮箱换绑 OTP 绑定上下文：将 verificationId 与具体邮箱地址、会话版本及递增版本号强绑定
   String? _emailVerificationId;
   String? _emailVerificationAccount;
   int? _emailVerificationRevision;
@@ -154,6 +168,7 @@ class _SecurityScreenState extends ConsumerState<_SecurityScreenBody> {
     _loadStatus();
   }
 
+  /// 卸载时主动递增 OTP 版本、停止倒计时，并清空所有敏感密钥、恢复码与密码输入框内存。
   @override
   void dispose() {
     _emailOtpVersion++;
@@ -181,6 +196,7 @@ class _SecurityScreenState extends ConsumerState<_SecurityScreenBody> {
     super.dispose();
   }
 
+  /// 拉取当前账号的 2FA 启用状态，并重置临时密钥与恢复码展示。
   Future<void> _loadStatus() async {
     if (_loading || _busy || !_isSecurityCurrent(_owner, _ownerRevision)) {
       return;
@@ -211,6 +227,7 @@ class _SecurityScreenState extends ConsumerState<_SecurityScreenBody> {
     }
   }
 
+  /// 第一步开启 2FA：校验当前密码后向后端申请 TOTP 密钥与 `otpauth://` URI。
   Future<void> _startSetup() async {
     if (_twoFactorEnabled != false ||
         _busy ||
@@ -250,6 +267,7 @@ class _SecurityScreenState extends ConsumerState<_SecurityScreenBody> {
     }
   }
 
+  /// 第二步确认开启 2FA：提交验证器生成的动态码，成功后清理临时密钥并展示一次性恢复码。
   Future<void> _confirmSetup() async {
     if (_twoFactorEnabled != false ||
         _twoFactorSecret == null ||
@@ -290,6 +308,7 @@ class _SecurityScreenState extends ConsumerState<_SecurityScreenBody> {
     }
   }
 
+  /// 停用双因素认证：校验当前密码与动态码（或恢复码），成功后清空已展示的恢复码。
   Future<void> _disable2fa() async {
     if (_twoFactorEnabled != true ||
         _busy ||
@@ -331,6 +350,7 @@ class _SecurityScreenState extends ConsumerState<_SecurityScreenBody> {
     }
   }
 
+  /// 校验敏感安全操作上下文是否仍归属于初始挂载的认证仓库与稳定会话版本。
   bool _isSecurityCurrent(AuthRepository auth, int revision) =>
       mounted &&
       identical(_owner, auth) &&
@@ -339,6 +359,7 @@ class _SecurityScreenState extends ConsumerState<_SecurityScreenBody> {
       identical(ref.read(authRepositoryProvider), auth) &&
       auth.sessionRevision == revision;
 
+  /// 监听新邮箱输入框变更；一旦规范化后的地址改变，立即作废旧邮箱对应的验证码上下文。
   void _emailChanged() {
     final account = trimAuthInput(_email.text);
     if (account == _emailAccount) return;
@@ -346,6 +367,7 @@ class _SecurityScreenState extends ConsumerState<_SecurityScreenBody> {
     _invalidateEmailVerification();
   }
 
+  /// 作废当前邮箱验证码会话：递增版本号使在途 OTP 请求失效，并清空验证码输入与冷却计时器。
   void _invalidateEmailVerification() {
     _emailOtpVersion++;
     _emailOtpCooldown.cancel();
@@ -354,11 +376,13 @@ class _SecurityScreenState extends ConsumerState<_SecurityScreenBody> {
       _emailVerificationId = null;
       _emailVerificationAccount = null;
       _emailVerificationRevision = null;
+      // 若此时正有发送 OTP 的在途请求，同步解除 `_busy` 避免按钮卡死
       if (_emailOtpPendingVersion != null) _busy = false;
       _emailOtpPendingVersion = null;
     });
   }
 
+  /// 校验指定 OTP 批次是否仍匹配当前安全上下文、版本号以及输入框中的邮箱地址。
   bool _isEmailOtpCurrent(
     int version,
     String account,
@@ -372,6 +396,7 @@ class _SecurityScreenState extends ConsumerState<_SecurityScreenBody> {
         auth.sessionRevision == revision;
   }
 
+  /// 向新邮箱请求 `change_email` 用途的一次性验证码，并维护发送冷却与限流重试状态。
   Future<void> _sendEmailOtp() async {
     if (_busy ||
         _emailOtpCooldown.remaining > 0 ||
@@ -390,6 +415,7 @@ class _SecurityScreenState extends ConsumerState<_SecurityScreenBody> {
       setState(() => _error = l10n.t('auth.email_invalid'));
       return;
     }
+    // 保留同邮箱同会话下已下发的 `verificationId`，若本次因限流被拒可恢复供用户继续提交
     final previousId =
         _emailVerificationAccount == email &&
             _emailVerificationRevision == revision
@@ -410,6 +436,7 @@ class _SecurityScreenState extends ConsumerState<_SecurityScreenBody> {
         purpose: 'change_email',
       );
       if (!_isEmailOtpCurrent(version, email, auth, revision)) return;
+      // 防御响应邮箱与请求不一致或缺失校验 ID 的异常响应
       if (otp.account != email || otp.verificationId.trim().isEmpty) {
         throw const FormatException('Invalid OTP response');
       }
@@ -429,6 +456,7 @@ class _SecurityScreenState extends ConsumerState<_SecurityScreenBody> {
     } catch (e) {
       if (!_isEmailOtpCurrent(version, email, auth, revision)) return;
       final retry = otpRetryDelay(e);
+      // 非限流类错误清空已填验证码；命中限流时启动服务端建议的冷却时间并恢复既有 `previousId`
       if (retry == null) _emailCode.clear();
       setState(() {
         if (retry != null) {
@@ -449,10 +477,12 @@ class _SecurityScreenState extends ConsumerState<_SecurityScreenBody> {
     }
   }
 
+  /// 冷却秒数每秒递减时触发界面重绘。
   void _refreshEmailOtpCooldown() {
     if (mounted) setState(() {});
   }
 
+  /// 提交邮箱换绑请求；成功后执行登出并引导用户使用新邮箱重新登录。
   Future<void> _changeEmail() async {
     if (_busy || !_isSecurityCurrent(_owner, _ownerRevision)) return;
     final auth = ref.read(authRepositoryProvider),
@@ -470,6 +500,7 @@ class _SecurityScreenState extends ConsumerState<_SecurityScreenBody> {
       setState(() => _error = l10n.t('account.security.email_change_required'));
       return;
     }
+    // 严格核验 verificationId、绑定邮箱与会话版本，杜绝拿旧邮箱验证码换绑新邮箱
     if (verificationId == null ||
         verificationId.isEmpty ||
         _emailVerificationAccount != email ||
@@ -503,6 +534,7 @@ class _SecurityScreenState extends ConsumerState<_SecurityScreenBody> {
     }
   }
 
+  /// 提交永久注销账号请求；成功后按当前会话版本清理本地凭证并跳转登录页。
   Future<void> _deleteAccount() async {
     if (_busy || !_isSecurityCurrent(_owner, _ownerRevision)) return;
     final auth = ref.read(authRepositoryProvider),
@@ -526,6 +558,7 @@ class _SecurityScreenState extends ConsumerState<_SecurityScreenBody> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(l10n.t('account.security.account_deleted'))),
       );
+      // 凭证已被服务端吊销，调用 `clearAfterCredentialMutation` 仅做本地清理并取回执
       final finish = widget.onSessionCleared;
       final receipt = await auth.clearAfterCredentialMutation(sessionRevision);
       if (receipt != null) finish(auth, receipt);
@@ -537,6 +570,7 @@ class _SecurityScreenState extends ConsumerState<_SecurityScreenBody> {
     }
   }
 
+  /// 校验会话版本未变后调用登出，并通过外层闸门回执回调安全跳转至登录页。
   Future<void> _logoutAndReturnToLogin(
     AuthRepository repository,
     int expectedRevision,
@@ -649,6 +683,7 @@ class _SecurityScreenState extends ConsumerState<_SecurityScreenBody> {
   }
 }
 
+/// 安全页分组标题标签，支持危险操作区覆盖为错误警示色。
 class _SectionLabel extends StatelessWidget {
   const _SectionLabel({required this.text, this.color});
   final String text;
@@ -667,6 +702,7 @@ class _SectionLabel extends StatelessWidget {
   }
 }
 
+/// 顶部内联错误提示横幅，集中展示校验或接口失败信息。
 class _ErrorBanner extends StatelessWidget {
   const _ErrorBanner({required this.message});
   final String message;
@@ -696,6 +732,7 @@ class _ErrorBanner extends StatelessWidget {
   }
 }
 
+/// 双因素认证当前状态总览卡片（开启/关闭/未知），提供手动刷新按钮。
 class _TwoFactorStatusCard extends StatelessWidget {
   const _TwoFactorStatusCard({required this.enabled, required this.onReload});
   final bool? enabled;
@@ -783,6 +820,7 @@ class _TwoFactorStatusCard extends StatelessWidget {
   }
 }
 
+/// 2FA 启用后一次性展示的恢复码卡片，支持单项选择与一键复制全部恢复码。
 class _RecoveryCodesCard extends StatelessWidget {
   const _RecoveryCodesCard({required this.codes, required this.isCurrent});
   final List<String> codes;
@@ -859,6 +897,7 @@ class _RecoveryCodesCard extends StatelessWidget {
             alignment: Alignment.centerRight,
             child: OutlinedButton.icon(
               onPressed: () async {
+                // 复制前后均校验上下文有效性，防止切号或恢复码刷新后把旧码写入剪贴板或误弹提示
                 if (!context.mounted || !isCurrent()) return;
                 await Clipboard.setData(ClipboardData(text: codes.join('\n')));
                 if (!context.mounted || !isCurrent()) return;
@@ -880,6 +919,7 @@ class _RecoveryCodesCard extends StatelessWidget {
   }
 }
 
+/// 安全页通用表单外框卡片，统一圆角与边框视觉。
 class _FormCard extends StatelessWidget {
   const _FormCard({required this.child});
   final Widget child;
@@ -899,6 +939,7 @@ class _FormCard extends StatelessWidget {
   }
 }
 
+/// 启用双因素认证的两阶段表单：先验密获取密钥/URI，再提交 TOTP 动态码完成绑定。
 class _SetupTwoFactorForm extends StatelessWidget {
   const _SetupTwoFactorForm({
     required this.password,
@@ -1004,6 +1045,7 @@ class _SetupTwoFactorForm extends StatelessWidget {
   }
 }
 
+/// 停用双因素认证表单：要求输入当前密码以及动态码或备用恢复码。
 class _DisableTwoFactorForm extends StatelessWidget {
   const _DisableTwoFactorForm({
     required this.password,
@@ -1056,6 +1098,7 @@ class _DisableTwoFactorForm extends StatelessWidget {
   }
 }
 
+/// 邮箱换绑表单：包含新邮箱输入、OTP 验证码输入、带倒计时的发送按钮及重新登录提示。
 class _EmailChangeForm extends StatelessWidget {
   const _EmailChangeForm({
     required this.email,
@@ -1164,6 +1207,7 @@ class _EmailChangeForm extends StatelessWidget {
   }
 }
 
+/// 危险操作区账号注销表单：要求二次输入密码与确认文案，使用错误色高亮警示。
 class _DeleteAccountForm extends StatelessWidget {
   const _DeleteAccountForm({
     required this.password,

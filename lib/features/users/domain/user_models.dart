@@ -1,6 +1,11 @@
+// 用户域核心数据模型集合（领域层），并重导出 `user_settings.dart`。
+// 包含社交关系快照（`V2Relationship`）、公开与当前登录用户资料（`V2PublicUser` / `V2SelfUser`）、
+// 汇总及每日互动分析（`V2UserAnalytics` / `V2UserDailyAnalytics`）、头像回执、登录会话与账号合规声明模型。
+
 import '../../../core/utils/json_utils.dart';
 export 'user_settings.dart';
 
+/// 当前登录用户与目标用户之间的社交关系快照（关注、双向拉黑与综合关系标签）。
 class V2Relationship {
   V2Relationship({
     required this.isSelf,
@@ -12,8 +17,14 @@ class V2Relationship {
 
   final bool isSelf;
   final bool isFollowing;
+
+  /// 当前用户是否被目标用户拉黑。
   final bool isBlocked;
+
+  /// 当前用户是否已拉黑目标用户。
   final bool isBlocking;
+
+  /// 关系语义标签（如 `stranger`、`following`、`mutual`）。
   final String relation;
 
   factory V2Relationship.fromJson(Map<String, dynamic> json) {
@@ -26,6 +37,7 @@ class V2Relationship {
     );
   }
 
+  /// 解析关注/取关接口精简响应，兼容服务端只返回 `relationship` 字符串或 `is_following` 布尔值的场景。
   factory V2Relationship.fromFollowJson(Map<String, dynamic> json) {
     final relation = toStrOrNull(json['relationship']);
     final isFollowing = toBool(json['is_following']) || relation == 'following';
@@ -38,6 +50,7 @@ class V2Relationship {
     );
   }
 
+  /// 构造默认陌生人关系，用于游客态或接口省略 `relationship` 字段时的安全兜底。
   static V2Relationship empty() => V2Relationship(
     isSelf: false,
     isFollowing: false,
@@ -47,6 +60,7 @@ class V2Relationship {
   );
 }
 
+/// 对外可见的公开用户资料模型（广泛用于主页、搜索、粉丝/关注/黑名单/屏蔽列表）。
 class V2PublicUser {
   V2PublicUser({
     required this.userId,
@@ -82,8 +96,11 @@ class V2PublicUser {
   final V2Relationship relationship;
   final String onlineStatus;
   final String? lastSeenAt;
+
+  /// 仅在“屏蔽列表”响应中存在，表示临时屏蔽的到期时间（永久屏蔽时为 `null`）。
   final String? muteExpiresAt;
 
+  /// 是否已通过官方认证（后端使用整数 `1` 表示已认证）。
   bool get verified => isVerified == 1;
 
   factory V2PublicUser.fromJson(Map<String, dynamic> json) {
@@ -112,6 +129,7 @@ class V2PublicUser {
   }
 }
 
+/// 当前登录用户完整资料模型，继承 `V2PublicUser` 并补充私密联系方式、认证状态与账号生命周期时间戳。
 class V2SelfUser extends V2PublicUser {
   V2SelfUser({
     required super.userId,
@@ -178,6 +196,7 @@ class V2SelfUser extends V2PublicUser {
   }
 }
 
+/// 用户聚合维度发帖与互动分析指标（用于账号分析页顶部指标卡）。
 class V2UserAnalytics {
   V2UserAnalytics({
     required this.userId,
@@ -216,6 +235,7 @@ class V2UserAnalytics {
   }
 }
 
+/// 用户单日维度发帖与收发互动明细（用于账号分析页按天趋势条展示）。
 class V2UserDailyAnalytics {
   V2UserDailyAnalytics({
     required this.day,
@@ -237,8 +257,11 @@ class V2UserDailyAnalytics {
   final int commentsMade;
   final double engagementScore;
 
+  /// 当日收到的总互动次数（获赞 + 获评 + 获转发）。
   int get receivedInteractions =>
       likesReceived + commentsReceived + retweetsReceived;
+
+  /// 当日主动发出的总互动次数（点赞 + 评论）。
   int get outgoingInteractions => likesGiven + commentsMade;
 
   factory V2UserDailyAnalytics.fromJson(Map<String, dynamic> json) {
@@ -255,6 +278,7 @@ class V2UserDailyAnalytics {
   }
 }
 
+/// 头像上传成功后返回的资源地址与关联媒体 ID。
 class V2AvatarData {
   V2AvatarData({required this.avatarUrl, this.avatarMediaId});
 
@@ -269,6 +293,7 @@ class V2AvatarData {
   }
 }
 
+/// 账号活跃登录会话条目（含设备信息、IP、最近活跃时间及是否为当前会话标记）。
 class V2SessionItem {
   V2SessionItem({
     required this.sessionId,
@@ -298,6 +323,7 @@ class V2SessionItem {
   }
 }
 
+/// 账号合规/风控通知声明条目（支持用户确认处理或发起申诉）。
 class V2AccountStatement {
   V2AccountStatement({
     required this.statementId,

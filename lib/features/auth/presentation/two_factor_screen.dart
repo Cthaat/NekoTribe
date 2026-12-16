@@ -1,3 +1,7 @@
+// 双因素认证（2FA）核验页面，承接密码、Passkey 或 GitHub 登录返回 `V2TwoFactorRequired` 后的第二步验证。
+// 提交动态口令或恢复码并通过 `AuthRepository.completeTwoFactor` 持久化令牌与可信设备凭证后，
+// 负责刷新全局登录态、连接实时消息通道并恢复登录前携带的群组邀请或群帖深链路由。
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -10,7 +14,9 @@ import '../../../shared/widgets/status_views.dart';
 import '../../../core/utils/group_invite.dart';
 import '../../../core/utils/group_post_link.dart';
 
+/// 双因素认证输入页，绑定服务端下发的单次 2FA 挑战 ID 与待恢复的登录后目标路由上下文。
 class TwoFactorScreen extends ConsumerStatefulWidget {
+  /// 构造双因素认证页面，`challengeId` 与 `account` 由登录页通过路由 `extra` 传入。
   const TwoFactorScreen({
     super.key,
     required this.challengeId,
@@ -19,9 +25,16 @@ class TwoFactorScreen extends ConsumerStatefulWidget {
     this.groupPostLink,
   });
 
+  /// 服务端颁发的 2FA 挑战唯一标识。
   final String challengeId;
+
+  /// 当前正在完成验证的展示账号名。
   final String account;
+
+  /// 登录前透传的群组邀请码（可选，优先级高于 `groupPostLink`）。
   final String? inviteCode;
+
+  /// 登录前透传的群帖直达链接（可选）。
   final GroupPostLink? groupPostLink;
 
   @override
@@ -39,6 +52,7 @@ class _TwoFactorScreenState extends ConsumerState<TwoFactorScreen> {
     super.dispose();
   }
 
+  /// 提交 2FA 验证码完成登录，验证通过后激活会话状态、建立实时连接并按深链优先级跳转。
   Future<void> _submit() async {
     if (_busy) return;
     setState(() {
@@ -53,9 +67,11 @@ class _TwoFactorScreenState extends ConsumerState<TwoFactorScreen> {
             code: _code.text.trim(),
           );
       if (!mounted) return;
+      // 仓库层已落盘令牌与可信设备 Cookie，此处通知全局登录态并启动 WebSocket 实时订阅
       ref.read(authSessionProvider.notifier).markLoggedIn();
       unawaited(ref.read(realtimeServiceProvider).connect());
       final link = widget.groupPostLink;
+      // 按“群组邀请链接 > 群帖直达链接 > 默认信息流”优先级恢复登录后目标页
       context.go(
         groupInviteLocation(widget.inviteCode) ??
             (link == null ? '/feed' : groupPostLocation(link)),

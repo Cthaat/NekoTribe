@@ -1,3 +1,8 @@
+// B13 媒体展示与上传进度 UI 组件集合（表现层）。
+// 提供基于 `decodeBlurHashRgba` 的异步 GPU 纹理占位组件 `B13BlurHashPlaceholder`，
+// 以及 Liquid Glass 风格的上传进度浮岛横幅 `B13UploadProgressBanner` 和底部状态面板。
+// 关键不变量：GPU `ui.Image` 必须在替换与组件销毁时显式 `dispose`，防止显存泄漏与竞态覆写。
+
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -9,6 +14,9 @@ import '../../../shared/widgets/glass/liquid_glass_surface.dart';
 import '../../../shared/widgets/glass/liquid_glass_tokens.dart';
 import '../domain/b13_media_multipart.dart';
 
+/// 将 4x3 `blurhash` 字符串异步解码为 `ui.Image` 并渲染为模糊占位图。
+///
+/// 解码失败或尚未完成时自动回退至主题 `surfaceContainerHigh` 纯色块。
 class B13BlurHashPlaceholder extends StatefulWidget {
   const B13BlurHashPlaceholder({
     super.key,
@@ -32,6 +40,7 @@ class _B13BlurHashPlaceholderState extends State<B13BlurHashPlaceholder> {
   static const _decodeHeight = 24;
 
   ui.Image? _image;
+  // 递增代际号用于丢弃过期异步解码回调，避免列表复用时旧图覆盖新图。
   int _decodeEpoch = 0;
 
   @override
@@ -48,6 +57,7 @@ class _B13BlurHashPlaceholderState extends State<B13BlurHashPlaceholder> {
     }
   }
 
+  // 解码 BlurHash 像素并异步上传为 GPU `ui.Image` 纹理，严格管理新旧纹理生命周期。
   void _decode() {
     final epoch = ++_decodeEpoch;
     final pixels = decodeBlurHashRgba(
@@ -66,12 +76,14 @@ class _B13BlurHashPlaceholderState extends State<B13BlurHashPlaceholder> {
       _decodeHeight,
       ui.PixelFormat.rgba8888,
       (decoded) {
+        // 组件已卸载或已有更新的解码请求时立即释放当前纹理，避免孤儿纹理泄漏。
         if (!mounted || epoch != _decodeEpoch) {
           decoded.dispose();
           return;
         }
         final previous = _image;
         setState(() => _image = decoded);
+        // 先切换引用再释放旧纹理，防止渲染帧访问已释放的 `ui.Image`。
         previous?.dispose();
       },
     );
@@ -84,6 +96,7 @@ class _B13BlurHashPlaceholderState extends State<B13BlurHashPlaceholder> {
 
   @override
   void dispose() {
+    // 递增代际号使仍在队列中的解码回调失效，并释放当前持有的纹理。
     _decodeEpoch++;
     _disposeImage();
     super.dispose();
@@ -111,6 +124,10 @@ class _B13BlurHashPlaceholderState extends State<B13BlurHashPlaceholder> {
   }
 }
 
+/// B13 上传进度浮岛横幅。
+///
+/// 展示文件名、传输模式胶囊（S3/本地）、当前阶段与已发 MiB、平滑动画进度条，
+/// 并在可重试失败或未完成状态下按需暴露重试与取消按钮。
 class B13UploadProgressBanner extends StatelessWidget {
   const B13UploadProgressBanner({
     super.key,
@@ -123,6 +140,7 @@ class B13UploadProgressBanner extends StatelessWidget {
   final VoidCallback? onCancel;
   final VoidCallback? onRetry;
 
+  // 将上传阶段枚举映射为本地化文案（分片阶段注入 `completedParts`/`totalParts`）。
   String _stageText(AppLocalizations l10n) {
     return switch (progress.stage) {
       B13UploadStage.hashing => l10n.t('b13.media.stage_hashing'),
@@ -153,6 +171,7 @@ class B13UploadProgressBanner extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final pct = (progress.fraction * 100).round().clamp(0, 100);
+    // 遵循系统“减少动态效果”设置解析进度条过渡时长。
     final duration = AppMotion.resolve(
       context,
       const Duration(milliseconds: 220),
@@ -279,6 +298,7 @@ class B13UploadProgressBanner extends StatelessWidget {
   }
 }
 
+/// 包裹 `B13UploadProgressBanner` 的底部弹窗内容视图，提供标题栏与安全关闭按钮。
 class B13UploadStatusSheet extends StatelessWidget {
   const B13UploadStatusSheet({
     super.key,
@@ -334,6 +354,7 @@ class B13UploadStatusSheet extends StatelessWidget {
   }
 }
 
+/// 以 Liquid Glass 底部弹窗形式展示当前 B13 上传任务进度与操作入口。
 Future<void> showB13UploadStatusSheet(
   BuildContext context, {
   required B13UploadProgress progress,

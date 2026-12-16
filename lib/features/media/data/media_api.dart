@@ -1,3 +1,8 @@
+// 媒体资源 REST API 客户端（数据层）。
+// 提供媒体直传（文件/字节/流）、私有附件整包及 Range 分片下载、AI 图片描述生成、
+// 替代文本（alt_text）更新与媒体删除接口，同时供 `B13MediaUploadApi` 作为本地回退通道复用。
+// 关键不变量：所有私有下载强制校验 `application/octet-stream` 与精确字节范围，禁止跨路由重定向。
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -11,24 +16,33 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/utils/json_utils.dart';
 import '../../posts/domain/post_models.dart';
 
+/// AI 生成的图片描述结果记录：包含替代文本 `altText` 与去重后的话题标签列表 `tags`。
 typedef ImageDescription = ({String altText, List<String> tags});
 
+/// 媒体上传、下载、元数据更新与 AI 识图接口封装。
 class MediaApi {
   MediaApi(this._client);
 
   final ApiClient _client;
 
+  /// `alt_text` 允许的最大 UTF-8 字节长度。
   static const maxAltTextBytes = 500;
+
+  /// 禁止出现在替代文本和标签中的控制字符及孤立 UTF-16 代理项。
   static final _invalidText = RegExp(
     r'[\u0000-\u001f\u007f\uD800-\uDFFF]',
     unicode: true,
   );
+
+  /// 话题标签不允许包含 `#` 前缀或空白字符。
   static final _invalidTag = RegExp(r'[#\s]');
 
+  /// 校验替代文本不含非法控制字符且 UTF-8 编码长度不超限。
   static bool validAltText(String value) =>
       !_invalidText.hasMatch(value) &&
       utf8.encode(value).length <= maxAltTextBytes;
 
+  /// 判断媒体资产是否满足调用 AI 图片描述接口的前置条件（就绪态、4 MiB 以内的 JPEG/PNG/WebP）。
   static bool canDescribe(V2MediaAsset asset) =>
       _validId(asset.mediaId) &&
       asset.status == 'ready' &&
@@ -41,8 +55,12 @@ class MediaApi {
       asset.fileSize > 0 &&
       asset.fileSize <= 4 * 1024 * 1024;
 
+  /// 校验媒体 ID 处于正整数且不超过 JS 安全整数上限（2^53 - 1）。
   static bool _validId(int value) => value > 0 && value <= 9007199254740991;
 
+  /// 请求 AI 为指定图片生成替代文本与最多 5 个去重话题标签。
+  ///
+  /// 严格校验服务端返回字段数量、媒体 ID 一致性、文本合法性及每个标签的格式与唯一性。
   Future<ImageDescription> describeImage(
     int mediaId, {
     required String locale,
@@ -59,6 +77,7 @@ class MediaApi {
       decode: (raw) {
         final data = toMap(raw);
         final text = data['alt_text'], tags = data['tags'];
+        // 严格约束响应字段结构（仅允许 media_id / alt_text / tags 三项）防止协议漂移。
         if (data.length != 3 ||
             data['media_id'] is! int ||
             data['media_id'] != mediaId ||
@@ -71,6 +90,7 @@ class MediaApi {
         }
         final topics = <String>{};
         for (final tag in tags) {
+          // 标签须已去首尾空白、不超过 40 个 Unicode 码点、无非法字符且不重复。
           if (tag is! String ||
               tag.isEmpty ||
               tag.trim() != tag ||
@@ -86,6 +106,7 @@ class MediaApi {
     );
   }
 
+  /// 更新或清空指定媒体的替代文本（空字符串在回执中应对应 `null`）。
   Future<String?> updateAltText(
     int mediaId,
     String altText, {
@@ -115,6 +136,7 @@ class MediaApi {
     );
   }
 
+  /// 通过本地文件路径以 `multipart/form-data` 方式上传媒体。
   Future<V2MediaAsset> uploadFile({
     required File file,
     String mediaType = 'image',
@@ -142,6 +164,7 @@ class MediaApi {
     );
   }
 
+  /// 通过内存字节以 `multipart/form-data` 方式上传媒体，缺省 MIME 时借助前 16 字节探测。
   Future<V2MediaAsset> uploadBytes({
     required Uint8List bytes,
     required String fileName,
@@ -172,6 +195,7 @@ class MediaApi {
     );
   }
 
+  /// 以只读字节流方式上传媒体，消费每块数据前检查 `cancelToken` 以便及时中断读取。
   Future<V2MediaAsset> uploadStream({
     required Stream<List<int>> chunks,
     required int length,
@@ -204,6 +228,10 @@ class MediaApi {
     );
   }
 
+  /// 执行底层 multipart POST 上传并校验响应信封及公私路由边界。
+  ///
+  /// 当 `accessScope` 为 `chat` 或 `post` 时走私有上传端点并禁用重定向；
+  /// 401 状态转为 40101 异常提示上层重新发起带新凭证的上传（表单流不可重放）。
   Future<V2MediaAsset> _upload(
     MultipartFile file, {
     required String mediaType,
@@ -234,6 +262,7 @@ class MediaApi {
     final body = res.data;
     final status = res.statusCode ?? 0;
     if (status == 401) {
+      // multipart 请求体可能已消费完毕，不能依赖透明重试，要求调用方重建请求。
       throw ApiException(
         code: 40101,
         message: 'Upload requires a fresh request',
@@ -263,6 +292,7 @@ class MediaApi {
       throw const FormatException('Invalid uploaded attachment');
     }
     final asset = V2MediaAsset.fromJson(data);
+    // 校验返回资产的访问路径与请求的公私作用域匹配，防止私有附件泄漏缩略图或公开路径。
     if (isPrivate
         ? asset.privateContentPath == null ||
               !data.containsKey('thumbnail_url') ||
@@ -273,6 +303,7 @@ class MediaApi {
     return asset;
   }
 
+  /// 整包下载私有附件（适用于移动端系统保存面板等需要完整字节数组的场景）。
   Future<Uint8List> downloadPrivate(
     V2MediaAsset asset, {
     required CancelToken cancelToken,
@@ -301,12 +332,17 @@ class MediaApi {
     return bytes;
   }
 
+  /// 按 4 MiB 分块流式下载私有附件，降低大附件保存时的内存峰值。
+  ///
+  /// 先发起 HEAD 请求确认精确总长度与 `application/octet-stream` 类型，再逐段发起 `Range` 206 请求，
+  /// 并校验 `Content-Range` 与实时接收字节数，防止服务端返回超长载荷。
   Stream<Uint8List> downloadPrivateParts(
     V2MediaAsset asset, {
     required CancelToken cancelToken,
   }) async* {
     final path = asset.privateContentPath;
     if (path == null) throw const FormatException('Invalid attachment path');
+    // 先探测总字节数并校验响应类型，避免后续分片区间越界或写入非附件响应体。
     final metadata = await _client.raw.head<Uint8List>(
       path,
       options: _attachmentOptions(200),
@@ -330,6 +366,7 @@ class MediaApi {
         options: _attachmentOptions(206, range: 'bytes=$start-$end'),
         cancelToken: cancelToken,
         onReceiveProgress: (received, total) {
+          // 防御性熔断：一旦实际接收量或声明总量超过请求分片长度立即取消。
           if (received > length || total > length) {
             cancelToken.cancel('Attachment part exceeds the requested range');
           }
@@ -346,6 +383,7 @@ class MediaApi {
     }
   }
 
+  /// 构造私有附件下载请求选项：强制二进制接收、禁用重定向并锁定预期 HTTP 状态码。
   Options _attachmentOptions(int status, {String? range}) => Options(
     responseType: ResponseType.bytes,
     followRedirects: false,
@@ -357,6 +395,7 @@ class MediaApi {
     },
   );
 
+  /// 校验响应 `Content-Type` 主类型必须严格为 `application/octet-stream`，避免把错误 HTML/JSON 当附件保存。
   bool _isAttachment(Headers headers) =>
       headers
           .value(Headers.contentTypeHeader)
@@ -366,6 +405,7 @@ class MediaApi {
           .toLowerCase() ==
       'application/octet-stream';
 
+  /// 删除指定 ID 的媒体资源。
   Future<void> deleteMedia(int mediaId) async {
     await _client.request<void>(
       '${ApiPaths.media}/$mediaId',
@@ -374,6 +414,7 @@ class MediaApi {
     );
   }
 
+  /// 将标准 `type/subtype` 字符串转换为 `DioMediaType`，格式异常时降级为二进制流类型。
   DioMediaType _parseContentType(String mime) {
     final parts = mime.split('/');
     if (parts.length == 2) {

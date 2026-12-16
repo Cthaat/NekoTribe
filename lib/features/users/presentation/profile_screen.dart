@@ -1,3 +1,7 @@
+// 用户公开主页页面及头部信息卡片、粘性标签页、关注按钮与头像灯箱等子组件。
+// 核心流程：加载目标用户资料后串行拉取帖子分页，并与 `profilePinnedPostProvider` 合并展示置顶帖；
+// 同时支持关注/取关、拉黑/静音、发起私信，并通过 `_scope` 与会话版本校验防止切人或切号时的异步串态。
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -27,8 +31,10 @@ import '../../auth/data/auth_repository.dart';
 import '../domain/user_models.dart';
 import 'profile_pinned_post.dart';
 
+/// 右上角菜单支持的可见性管控动作：永久拉黑、永久静音、静音 24 小时。
 enum _VisibilityAction { block, mute, muteDay }
 
+/// 用户个人主页页面，根据传入的 `userId` 展示资料卡、帖子/回复/媒体三个分区及关系操作。
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key, required this.userId});
   final int userId;
@@ -37,6 +43,7 @@ class ProfileScreen extends ConsumerStatefulWidget {
   ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
 }
 
+/// `ProfileScreen` 状态机，管理资料加载、帖子分页、关系操作互斥及会话切换隔离。
 class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTickerProviderStateMixin {
   V2PublicUser? _user;
   List<V2Post> _posts = [];
@@ -47,12 +54,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
   int _page = 1;
   Object? _error;
   Object? _postsError;
+  // 作用域版本号，每次切换用户或重置会话时递增，用于丢弃过期的异步响应
   int _scope = 0;
+  // 防止关注、拉黑、静音、私信等关系类操作并发重入
   bool _relationshipBusy = false;
+  // 拉黑成功后在重新拉取完成前立即生效的本地拦截标记
   bool _locallyBlocked = false;
   late final _tabs = TabController(length: 3, vsync: this);
   final _headerScroll = ScrollController();
 
+  /// 监听外层滚动偏移，头部名片滚出视口（> 130px）后在顶部栏切出折叠标题。
   void _updateTitle() {
     final collapsed = _headerScroll.offset > 130;
     if (collapsed != _showAppBarTitle) setState(() => _showAppBarTitle = collapsed);
@@ -71,6 +82,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
     _load();
   }
 
+  /// 订阅指定 `AuthRepository` 的会话变更，一旦版本或切换态发生变化即清空并重载主页。
   void _observe(AuthRepository auth) {
     _stopObserving?.call();
     _auth = auth;
@@ -88,6 +100,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
     });
   }
 
+  /// 递增 `_scope` 并清空当前资料与帖子缓存；若会话不在切换中则立即重新加载。
   void _resetProfile() {
     setState(() {
       _scope++;
@@ -100,9 +113,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
       _loadingPosts = false;
       _loading = true;
     });
+    // 会话切换完成前保持骨架屏，避免以中间态凭证发起请求
     if (!_changing) _load();
   }
 
+  /// 校验异步回调对应的 `scope` 是否仍匹配当前页面、仓库实例及稳定会话版本。
   bool _isCurrent(int scope) =>
       mounted &&
       scope == _scope &&
@@ -110,11 +125,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
       _auth.sessionRevision == _revision &&
       !_auth.isSessionChanging;
 
+  /// 判断目标用户是否处于拉黑/被拉黑受限关系（受限时隐藏关注、私信与置顶帖）。
   bool get _restricted =>
       _locallyBlocked ||
       (_user?.relationship.isBlocking ?? false) ||
       (_user?.relationship.isBlocked ?? false);
 
+  /// 路由参数 `userId` 变化时重置整个主页状态，防止旧用户数据残留。
   @override
   void didUpdateWidget(covariant ProfileScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -129,6 +146,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
     super.dispose();
   }
 
+  /// 拉取用户公开资料；成功后紧接着加载第一页帖子列表。
   Future<void> _load() async {
     final scope = _scope;
     final target = widget.userId;
@@ -157,6 +175,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
     }
   }
 
+  /// 加载目标用户的第一页帖子，错误单独保存在 `_postsError` 中，不影响已渲染的头部资料卡。
   Future<void> _loadPosts() async {
     final scope = _scope;
     final target = widget.userId;
@@ -183,6 +202,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
     }
   }
 
+  /// 触底加载下一页帖子，通过 `appendProfilePosts` 按 `postId` 去重追加。
   Future<void> _loadMore() async {
     if (_loadingMore || !_hasNext || _loading || _loadingPosts) return;
     final scope = _scope;
@@ -209,6 +229,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
     }
   }
 
+  /// 切换对目标用户的关注状态，并根据服务端返回的最新关系精确增量修正粉丝数。
   Future<void> _toggleFollow() async {
     final user = _user;
     final scope = _scope;
@@ -219,6 +240,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
         !_isCurrent(scope)) {
       return;
     }
+    // 未登录用户先引导登录
     if (!requireAuthenticatedAction(context, ref)) return;
     final wasFollowing = user.relationship.isFollowing;
     setState(() => _relationshipBusy = true);
@@ -229,6 +251,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
           : await repo.follow(user.userId);
       if (!_isCurrent(scope)) return;
       setState(() {
+        // 仅在关注状态实际发生翻转时增减 `followersCount`，避免重复请求导致计数漂移
         _user = V2PublicUser(
           userId: _user!.userId,
           username: _user!.username,
@@ -263,6 +286,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
     }
   }
 
+  /// 执行拉黑、永久静音或 24 小时静音操作。
+  /// 拉黑需二次弹窗确认，成功后立即置位 `_locallyBlocked`、失效置顶帖缓存并重载主页。
   Future<void> _changeVisibility(_VisibilityAction action) async {
     final user = _user;
     final scope = _scope;
@@ -301,6 +326,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
             ],
           ),
         );
+        // 弹窗期间可能发生切号或仓库替换，继续前需重新校验上下文有效性
         if (confirmed != true ||
             !_isCurrent(scope) ||
             !identical(ref.read(usersRepositoryProvider), repository)) {
@@ -312,6 +338,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
         ref.invalidate(profilePinnedPostProvider(user.userId));
         await _load();
       } else {
+        // 静音 24 小时按 UTC 绝对过期时间提交，永久静音传 `null`
         final expiry = action == _VisibilityAction.muteDay
             ? DateTime.now().toUtc().add(const Duration(hours: 24))
             : null;
@@ -333,6 +360,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
     }
   }
 
+  /// 创建或打开与目标用户的私信会话，并携带展示名跳转到聊天详情页。
   Future<void> _openDirectMessage() async {
     final user = _user;
     final scope = _scope;
@@ -367,6 +395,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
   @override
   Widget build(BuildContext context) {
     final signedIn = ref.watch(authSessionProvider).isAuthenticated;
+    // 监听仓库实例切换（例如后端端点变更），及时重新订阅并重置页面状态
     ref.listen(authRepositoryProvider, (_, auth) {
       if (!identical(_auth, auth)) {
         _observe(auth);
@@ -380,6 +409,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
     final social = SocialColors.of(context);
     final menuScope = _scope;
     final pinProvider = profilePinnedPostProvider(widget.userId);
+    // 仅在已登录、非受限关系且用户资料已就绪时订阅置顶帖，避免未授权或拉黑态触发额外请求
     final showPin =
         signedIn &&
         !_restricted &&
@@ -388,11 +418,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
     final pin = showPin ? ref.watch(pinProvider) : null;
     final pinController = showPin ? ref.read(pinProvider.notifier) : null;
     final visiblePosts = profilePostsWithPin(_posts, pin?.post);
+    // 仅主页本人且置顶控制器空闲就绪时开放置顶/取消置顶操作
     final canPin =
         _user?.relationship.isSelf == true &&
         pin?.ready == true &&
         pin?.busy == false;
 
+    // 底部主 Tab `/me` 且无路由栈可回退时隐藏返回按钮，访问他人主页时始终显示
     final showProfileBack =
         Navigator.of(context).canPop() ||
         GoRouter.maybeOf(
@@ -557,6 +589,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                   ),
                 ),
             pageSlivers: (index) {
+              // 按标签页客户端过滤已加载的帖子流：0=全部帖子，1=仅回复，2=含媒体附件
               final displayedPosts = switch (index) {
                 1 => visiblePosts.where((post) => post.replyToPostId != null).toList(),
                 2 => visiblePosts.where((post) => post.media.isNotEmpty).toList(),
@@ -624,6 +657,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                                   }
                                 : null,
                             onChanged: (updated) {
+                              // 帖子局部更新时同步刷新置顶帖缓存与列表项，保持点赞/收藏等计数一致
                               if (!_isCurrent(menuScope)) return;
                               pinController?.update(updated);
                               final idx = _posts.indexWhere(
@@ -634,6 +668,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                               }
                             },
                             onDeleted: () {
+                              // 删帖时同时通知置顶控制器记录删除并从本地时间线移除
                               if (!_isCurrent(menuScope)) return;
                               pinController?.remove(post.postId);
                               setState(() {
@@ -681,6 +716,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
   }
 }
 
+/// 用户主页顶部资料卡片：包含网格背景、头像与在线状态角标、关系操作按钮及统计数据。
 class _ProfileHeader extends StatelessWidget {
   const _ProfileHeader({
     required this.user,
@@ -924,6 +960,8 @@ class _ProfileHeader extends StatelessWidget {
   }
 }
 
+/// 关注/已关注切换按钮。
+/// 桌面端悬停在“已关注”状态时切换为警戒色“取消关注”，移动端点击触发轻微触觉反馈。
 class _FollowButton extends StatefulWidget {
   const _FollowButton({
     required this.isFollowing,
@@ -946,6 +984,7 @@ class _FollowButton extends StatefulWidget {
 class _FollowButtonState extends State<_FollowButton> {
   bool _hovered = false;
 
+  /// 在 iOS/Android 端提供轻触反馈后再转发点击事件。
   void _handleTap() {
     if (!kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.iOS ||
@@ -1009,6 +1048,8 @@ class _FollowButtonState extends State<_FollowButton> {
   }
 }
 
+/// 个人主页嵌套滚动布局容器：组合顶部栏、资料头部、吸顶标签栏及多页 `TabBarView`。
+/// 通过 `SliverOverlapAbsorber` 与 `SliverOverlapInjector` 避免吸顶标签遮挡子列表顶部内容。
 class _ProfilePages extends StatelessWidget {
   const _ProfilePages({required this.controller, required this.headerScroll,
     required this.onLoadMore, required this.toolbar, required this.summary, required this.tabHeader,
@@ -1028,6 +1069,7 @@ class _ProfilePages extends StatelessWidget {
     controller: headerScroll,
     headerSliverBuilder: (context, _) => [
       summary,
+      // 吸收吸顶标签栏高度，由各分页内的 `SliverOverlapInjector` 精确补偿
       SliverOverlapAbsorber(
         handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
         sliver: tabHeader,
@@ -1039,6 +1081,7 @@ class _ProfilePages extends StatelessWidget {
         for (var i = 0; i < controller.length; i++)
           Builder(builder: (context) => NotificationListener<ScrollUpdateNotification>(
             onNotification: (event) {
+              // 仅在“帖子”主标签页（索引 0）纵向滚动距底部小于 200px 时触发分页加载
               if (i == 0 && controller.index == i && event.depth == 0 &&
                   event.metrics.axis == Axis.vertical && event.metrics.extentAfter < 200) {
                 onLoadMore();
@@ -1059,6 +1102,7 @@ class _ProfilePages extends StatelessWidget {
   ]);
 }
 
+/// 吸顶毛玻璃分段标签栏委托，固定高度 54px 并随 `TabController` 联动切换。
 class _ProfileTabsDelegate extends SliverPersistentHeaderDelegate {
   const _ProfileTabsDelegate({
     required this.controller,
@@ -1099,6 +1143,7 @@ class _ProfileTabsDelegate extends SliverPersistentHeaderDelegate {
       oldDelegate.labels != labels;
 }
 
+/// 资料卡内单行带图标的辅助元信息项（如所在地、个人网站）。
 class _MetaItem extends StatelessWidget {
   const _MetaItem({required this.icon, required this.text});
   final IconData icon;
@@ -1128,6 +1173,7 @@ class _MetaItem extends StatelessWidget {
   }
 }
 
+/// 资料卡内带滚动数字动画的单列统计项（关注数、粉丝数、帖子数）。
 class _ProfileStat extends StatelessWidget {
   const _ProfileStat({required this.label, required this.value});
   final String label;
@@ -1159,6 +1205,7 @@ class _ProfileStat extends StatelessWidget {
   }
 }
 
+/// 主页可点击头像组件：有自定义头像 URL 时支持点击打开 `MediaLightbox` 大图预览。
 class _ProfileAvatar extends StatelessWidget {
   const _ProfileAvatar({required this.url, required this.id, required this.name});
   final String? url;
@@ -1168,8 +1215,10 @@ class _ProfileAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final avatar = AppAvatar(url: url, seed: id, name: name, size: 80);
+    // 无有效头像链接时仅展示默认占位头像，不绑定灯箱交互
     if (url == null || url!.trim().isEmpty) return avatar;
     final item = MediaLightboxItem(url: url!, heroTag: (context, id), altText: name);
+    // 遵循系统“减少动态效果”偏好，开启时跳过 `Hero` 过渡动画
     return IconButton(padding: EdgeInsets.zero, tooltip: AppLocalizations.of(context).t('media.open'),
       onPressed: () => showMediaLightbox(context: context, items: [item]),
       icon: AppMotion.reduced(context) ? avatar : Hero(tag: item.heroTag!, child: avatar));

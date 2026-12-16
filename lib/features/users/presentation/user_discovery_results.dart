@@ -1,3 +1,7 @@
+// 用户搜索结果与空关键词推荐列表组件。
+// 当 `query` 为空时展示推荐用户列表，非空时分页搜索用户并按 `userId` 去重合并结果。
+// 监听关键词变化、会话切换与仓库替换，通过请求序号 `_request` 与 `_canRead` 防止过期响应覆盖当前结果。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -12,6 +16,7 @@ import '../../../shared/widgets/ui/surface_card.dart';
 import '../../auth/data/auth_repository.dart';
 import '../domain/user_models.dart';
 
+/// 用户发现结果视图：根据 `query` 自动在“推荐用户”与“关键词分页搜索”之间切换。
 class UserDiscoveryResults extends ConsumerStatefulWidget {
   const UserDiscoveryResults({super.key, required this.query});
 
@@ -22,11 +27,13 @@ class UserDiscoveryResults extends ConsumerStatefulWidget {
       _UserDiscoveryResultsState();
 }
 
+/// `UserDiscoveryResults` 状态机，负责请求防串态、去重分页与卡片点击跳转。
 class _UserDiscoveryResultsState extends ConsumerState<UserDiscoveryResults> {
   late AuthRepository _owner;
   late int _revision;
   late bool _changing;
   VoidCallback? _unsubscribe;
+  // 单调递增请求序号，用于在关键词变更、切号或仓库重建时废弃在途响应
   int _request = 0;
   int _page = 1;
   bool _loading = false;
@@ -41,6 +48,7 @@ class _UserDiscoveryResultsState extends ConsumerState<UserDiscoveryResults> {
     _load();
   }
 
+  /// 搜索词变更时立即重置分页并重新发起拉取。
   @override
   void didUpdateWidget(covariant UserDiscoveryResults oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -53,6 +61,7 @@ class _UserDiscoveryResultsState extends ConsumerState<UserDiscoveryResults> {
     super.dispose();
   }
 
+  /// 订阅认证仓库的会话变更事件；版本或切换状态变更时清空旧结果并重新加载。
   void _observe(AuthRepository owner) {
     _unsubscribe?.call();
     _owner = owner;
@@ -70,6 +79,7 @@ class _UserDiscoveryResultsState extends ConsumerState<UserDiscoveryResults> {
     });
   }
 
+  /// 校验当前组件是否已挂载、处于稳定登录态且认证仓库与会话版本均未漂移。
   bool get _canRead =>
       mounted &&
       identical(_owner, ref.read(authRepositoryProvider)) &&
@@ -77,6 +87,7 @@ class _UserDiscoveryResultsState extends ConsumerState<UserDiscoveryResults> {
       _owner.sessionRevision == _revision &&
       ref.read(authSessionProvider).isAuthenticated;
 
+  /// 递增请求号、清空既有列表和分页状态后触发新一轮加载。
   void _restart() {
     setState(() {
       _request++;
@@ -89,12 +100,15 @@ class _UserDiscoveryResultsState extends ConsumerState<UserDiscoveryResults> {
     _load();
   }
 
+  /// 拉取用户列表：`query` 为空调用推荐接口，非空按页调用搜索接口。
+  /// 分页追加时使用以 `userId` 为键的有序 Map 去重并覆盖更新已有条目。
   Future<void> _load({bool more = false}) async {
     if (!_canRead || _loading || (more && !_hasNext)) return;
     final repository = ref.read(usersRepositoryProvider);
     final request = ++_request;
     final query = widget.query;
     final page = more ? _page + 1 : 1;
+    // 异步返回后同时校验登录态、请求号与用户仓库实例是否仍为本次请求归属
     bool current() =>
         _canRead &&
         request == _request &&
@@ -113,6 +127,7 @@ class _UserDiscoveryResultsState extends ConsumerState<UserDiscoveryResults> {
           : result.items;
       if (!current()) return;
       setState(() {
+        // 保持原有顺序并按 `userId` 去重，同时用较新页的数据刷新重复用户的资料字段
         final previous = more ? _users : <V2PublicUser>[];
         final indexed = {for (final user in previous) user.userId: user};
         for (final user in users) {
@@ -131,6 +146,7 @@ class _UserDiscoveryResultsState extends ConsumerState<UserDiscoveryResults> {
 
   @override
   Widget build(BuildContext context) {
+    // 监听认证与用户仓库切换，及时迁移订阅并清空旧上下文结果
     ref.listen(authRepositoryProvider, (_, owner) {
       if (identical(_owner, owner)) return;
       _observe(owner);
@@ -141,6 +157,7 @@ class _UserDiscoveryResultsState extends ConsumerState<UserDiscoveryResults> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final social = SocialColors.of(context);
+    // 会话切换中或首次加载无缓存数据时展示骨架屏
     if (_changing || (_loading && _users.isEmpty)) {
       return SkeletonCrossFade(loading: true, child: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -265,6 +282,7 @@ class _UserDiscoveryResultsState extends ConsumerState<UserDiscoveryResults> {
             ),
           ),
         ],
+        // 加载下一页失败时在底部内联展示重试视图，保留已展示的历史结果
         if (_error != null)
           ErrorView(error: _error!, onRetry: () => _load(more: true))
         else if (_hasNext)

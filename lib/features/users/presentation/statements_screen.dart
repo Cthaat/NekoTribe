@@ -1,3 +1,7 @@
+// 账号声明与合规通知管理页面。
+// 支持按状态与类型双维度筛选、分页加载更多、提交带 UTF-8 字节长度校验的申诉，以及标记已读/未读/已解决/忽略。
+// 绑定初始会话与仓库版本，一旦会话切换或提供方替换即触发 `_expire` 清空数据并拦截后续操作。
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -14,6 +18,7 @@ import '../../auth/data/auth_repository.dart';
 import '../data/users_repository.dart';
 import '../domain/user_models.dart';
 
+/// 账号声明（公告/警告/违规/封禁通知）列表与申诉处理页面。
 class StatementsScreen extends ConsumerStatefulWidget {
   const StatementsScreen({super.key});
 
@@ -21,7 +26,9 @@ class StatementsScreen extends ConsumerStatefulWidget {
   ConsumerState<StatementsScreen> createState() => _StatementsScreenState();
 }
 
+/// `StatementsScreen` 状态机，管理筛选条件、分页拉取、申诉提交与会话隔离。
 class _StatementsScreenState extends ConsumerState<StatementsScreen> {
+  // 支持筛选的声明状态白名单，`all` 表示不传筛选参数
   static const _statuses = [
     'all',
     'unread',
@@ -30,6 +37,7 @@ class _StatementsScreenState extends ConsumerState<StatementsScreen> {
     'dismissed',
     'appealed',
   ];
+  // 支持筛选的声明类型白名单
   static const _types = ['all', 'info', 'warning', 'strike', 'suspension'];
   late final AuthRepository _owner;
   late final UsersRepository _repository;
@@ -53,6 +61,7 @@ class _StatementsScreenState extends ConsumerState<StatementsScreen> {
     _repository = ref.read(usersRepositoryProvider);
     _revision = _owner.sessionRevision;
     _expired = _owner.isSessionChanging;
+    // 监听认证会话变更，一旦版本漂移或正在切号立即失效当前页面
     _unsubscribe = _owner.listenSessionChanges(() {
       if (mounted &&
           (_owner.sessionRevision != _revision || _owner.isSessionChanging)) {
@@ -68,6 +77,7 @@ class _StatementsScreenState extends ConsumerState<StatementsScreen> {
     super.dispose();
   }
 
+  /// 将页面置为过期态并清空列表与错误，阻止跨会话展示旧账号声明。
   void _expire() {
     if (_expired) return;
     setState(() {
@@ -77,6 +87,7 @@ class _StatementsScreenState extends ConsumerState<StatementsScreen> {
     });
   }
 
+  /// 校验页面仍挂载、未过期且与初始仓库实例和稳定会话版本完全一致。
   bool get _current =>
       mounted &&
       !_expired &&
@@ -84,8 +95,11 @@ class _StatementsScreenState extends ConsumerState<StatementsScreen> {
       identical(ref.read(usersRepositoryProvider), _repository) &&
       !_owner.isSessionChanging &&
       _owner.sessionRevision == _revision;
+
+  /// 是否存在正在进行的加载或写操作，用于统一禁用筛选器、申诉与状态菜单。
   bool get _busy => _loading || _loadingMore || _mutating;
 
+  /// 按当前选中的状态与类型筛选条件拉取指定页码的声明分页数据。
   Future<PagedResult<V2AccountStatement>> _fetch(int page) =>
       _repository.statements(
         page: page,
@@ -93,6 +107,7 @@ class _StatementsScreenState extends ConsumerState<StatementsScreen> {
         type: _type == 'all' ? null : _type,
       );
 
+  /// 重置分页并拉取第 1 页声明列表（用于首屏加载、筛选切换、下拉刷新与变更后重同步）。
   Future<void> _load() async {
     if (!_current || _loading || _loadingMore) return;
     setState(() {
@@ -121,6 +136,7 @@ class _StatementsScreenState extends ConsumerState<StatementsScreen> {
     }
   }
 
+  /// 追加加载下一页声明；失败时保留已有列表并通过 `SnackBar` 提示错误。
   Future<void> _loadMore() async {
     if (!_current || _busy || !_hasNext) return;
     setState(() => _loadingMore = true);
@@ -143,6 +159,8 @@ class _StatementsScreenState extends ConsumerState<StatementsScreen> {
     }
   }
 
+  /// 弹窗收集申诉理由并提交申诉。
+  /// 按 UTF-8 字节数校验 2000 字节上限以匹配后端限制，并对重复申诉冲突（409 / 40901）给出专属提示。
   Future<void> _appeal(V2AccountStatement statement) async {
     if (!_current || _busy || !_items.contains(statement)) return;
     setState(() => _mutating = true);
@@ -159,6 +177,7 @@ class _StatementsScreenState extends ConsumerState<StatementsScreen> {
               maxLines: 4,
               decoration: InputDecoration(
                 hintText: l10n.t('account.statements.appeal_hint'),
+                // 后端按 UTF-8 字节长度限流（中文多字节），此处与服务端保持一致校验
                 errorText: utf8.encode(message).length > 2000
                     ? l10n.t('account.statements.appeal_too_long')
                     : null,
@@ -188,6 +207,7 @@ class _StatementsScreenState extends ConsumerState<StatementsScreen> {
       await _load();
     } catch (e) {
       if (!_current) return;
+      // HTTP 409 或业务码 40901 表示该声明已存在待处理申诉
       final pending =
           e is ApiException && (e.statusCode == 409 || e.code == 40901);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -204,6 +224,7 @@ class _StatementsScreenState extends ConsumerState<StatementsScreen> {
     }
   }
 
+  /// 执行声明状态流转（`mark_read` / `mark_unread` / `resolve` / `dismiss`），成功后重载列表。
   Future<void> _changeStatus(
     V2AccountStatement statement,
     String action,
@@ -224,12 +245,14 @@ class _StatementsScreenState extends ConsumerState<StatementsScreen> {
     }
   }
 
+  /// 将 ISO-8601 时间字符串格式化为本地日期时间；格式非法时原样回退。
   String _formatDate(String iso) {
     final dt = DateTime.tryParse(iso);
     if (dt == null) return iso;
     return DateFormat.yMd().add_Hm().format(dt.toLocal());
   }
 
+  /// 根据声明状态返回对应的主题语义色，用于胶囊徽标着色。
   Color _statusColor(BuildContext ctx, String status) {
     final cs = Theme.of(ctx).colorScheme;
     switch (status) {
@@ -276,6 +299,7 @@ class _StatementsScreenState extends ConsumerState<StatementsScreen> {
     );
   }
 
+  /// 构建声明结果区域：按加载态、错误态、空列表态与带下拉刷新/加载更多的卡片列表切换。
   Widget _results(AppLocalizations l10n, ThemeData theme) {
     return _loading
         ? const LoadingView()
@@ -427,6 +451,7 @@ class _StatementsScreenState extends ConsumerState<StatementsScreen> {
           );
   }
 
+  /// 构建状态或类型下拉筛选控件，切换选项后立即重置并重新拉取第 1 页。
   Widget _filter(
     AppLocalizations l10n,
     String group,

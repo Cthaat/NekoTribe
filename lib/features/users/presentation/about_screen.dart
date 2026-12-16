@@ -1,3 +1,6 @@
+// “关于 NekoTribe”介绍与快捷导览页面（表现层）。
+// 展示品牌简介、核心功能标签，并提供直达发现页、群组、服务条款及 AI 知识库/写作助手会话的导航入口。
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -5,6 +8,7 @@ import '../../../core/utils/ai_conversation_link.dart';
 import '../../../shared/i18n/app_localizations.dart';
 import '../../../shared/widgets/responsive.dart';
 
+/// 关于页面：居中限宽展示产品定位、特性徽章与常用功能快捷跳转列表。
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
@@ -85,6 +89,7 @@ class AboutScreen extends StatelessWidget {
                       icon: Icons.explore_outlined,
                       title: l10n.t('about.explore_posts'),
                       subtitle: l10n.t('about.explore_posts_subtitle'),
+                      // 发现页与条款页压栈打开以保留返回路径，群组为主标签页直接切换路由。
                       onTap: () => context.push('/discover'),
                     ),
                     Divider(height: 1, indent: 56, color: theme.dividerColor),
@@ -106,6 +111,7 @@ class AboutScreen extends StatelessWidget {
                       icon: Icons.question_answer_outlined,
                       title: l10n.t('about.ai_knowledge'),
                       subtitle: l10n.t('about.ai_knowledge_subtitle'),
+                      // `knowledge: true` 以社区知识问答模式打开 AI 对话页。
                       onTap: () => openAiConversation(context, knowledge: true),
                     ),
                     Divider(height: 1, indent: 56, color: theme.dividerColor),
@@ -126,6 +132,7 @@ class AboutScreen extends StatelessWidget {
   }
 }
 
+// 关于页分组卡片内的单条可点击导航行（左侧图标 + 主副标题 + 右侧箭头）。
 class _ActionRow extends StatelessWidget {
   const _ActionRow({
     required this.icon,

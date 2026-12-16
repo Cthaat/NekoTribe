@@ -1,3 +1,7 @@
+// 个人账号互动概览与每日趋势分析页面（表现层）。
+// 拉取当前用户资料、聚合统计（发帖/获赞/互动分）以及近 7/14/30/90 天每日明细；
+// 通过请求序号防竞态覆盖，并在登录会话切换或 `usersRepositoryProvider` 重建时立即清空数据进入失效态，避免跨账号信息残留。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,6 +12,7 @@ import '../../../shared/widgets/safe_back_button.dart';
 import '../../../shared/widgets/status_views.dart';
 import '../domain/user_models.dart';
 
+/// 当前登录账号的互动分析页面（聚合指标网格 + 可切换时间窗口的每日条形趋势）。
 class AccountAnalyticsScreen extends ConsumerStatefulWidget {
   const AccountAnalyticsScreen({super.key});
 
@@ -24,6 +29,7 @@ class _AccountAnalyticsScreenState
   int _days = 14;
   bool _loading = true;
   bool _dailyLoading = true, _dailyFailed = false, _expired = false;
+  // 分别追踪总览请求与每日明细请求的递增序号，丢弃过期的并发异步回调。
   int _overviewRequest = 0, _dailyRequest = 0;
   late final VoidCallback _stopSessionListener;
   Object? _error;
@@ -32,6 +38,7 @@ class _AccountAnalyticsScreenState
   void initState() {
     super.initState();
     final store = ref.read(tokenStoreProvider);
+    // 若进入页面时已处于会话切换窗口期，直接标记失效并阻止拉取旧会话数据。
     _expired = store.isSessionChanging;
     _stopSessionListener = store.listenSessionChanges(_expire);
     _load();
@@ -43,6 +50,7 @@ class _AccountAnalyticsScreenState
     super.dispose();
   }
 
+  // 会话发生切换/登出时作废全部在途请求并清空已加载的账号私有统计数据。
   void _expire() {
     if (!mounted || _expired) return;
     _overviewRequest++;
@@ -55,9 +63,11 @@ class _AccountAnalyticsScreenState
     });
   }
 
+  // 串行加载当前用户与聚合统计，完成后立即拉取当前选定天数窗口的每日明细。
   Future<void> _load() async {
     if (_expired) return;
     final request = ++_overviewRequest;
+    // 同步递增 `_dailyRequest`，避免上一轮未结束的每日请求回写到新一轮刷新状态。
     _dailyRequest++;
     bool current() => mounted && request == _overviewRequest;
     setState(() {
@@ -88,6 +98,7 @@ class _AccountAnalyticsScreenState
     }
   }
 
+  // 独立拉取指定天数的每日互动明细；失败仅局部降级为重试提示，不影响已展示的总览卡片。
   Future<void> _loadDaily(int days) async {
     final user = _user;
     if (user == null || _expired) return;
@@ -113,6 +124,7 @@ class _AccountAnalyticsScreenState
 
   @override
   Widget build(BuildContext context) {
+    // Repository 实例变更意味着底层认证客户端/环境切换，同样触发页面会话失效保护。
     ref.listen(usersRepositoryProvider, (previous, next) {
       if (!identical(previous, next)) _expire();
     });
@@ -162,6 +174,7 @@ class _AccountAnalyticsScreenState
   }
 }
 
+// 页面顶部信息横幅：展示分析说明及当前统计归属的用户昵称（缺省回退至用户名）。
 class _AnalyticsHeader extends StatelessWidget {
   const _AnalyticsHeader({required this.user});
 
@@ -225,6 +238,7 @@ class _AnalyticsHeader extends StatelessWidget {
   }
 }
 
+// 响应宽度自适应的 6 项核心指标网格（宽屏 >= 680 排 3 列，窄屏排 2 列）。
 class _MetricGrid extends StatelessWidget {
   const _MetricGrid({required this.analytics});
 
@@ -286,6 +300,7 @@ class _MetricGrid extends StatelessWidget {
   }
 }
 
+// 每日趋势区块：提供 7/14/30/90 天窗口选择器，并独立承载加载/失败重试/空态与列表渲染。
 class _DailyAnalyticsSection extends StatelessWidget {
   const _DailyAnalyticsSection({
     required this.daily,
@@ -384,6 +399,7 @@ class _DailyAnalyticsSection extends StatelessWidget {
   }
 }
 
+// 单日统计项：以当日三项指标最大值（至少为 1 防止除零）为基准归一化绘制对比条。
 class _DailyAnalyticsRow extends StatelessWidget {
   const _DailyAnalyticsRow({required this.item});
 
@@ -393,6 +409,7 @@ class _DailyAnalyticsRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    // 基准值下限取 1，确保全零日不产生 0/0 NaN 且条形图自然保持空进度。
     final maxValue = [
       item.postsCount,
       item.receivedInteractions,
@@ -440,6 +457,7 @@ class _DailyAnalyticsRow extends StatelessWidget {
   }
 }
 
+// 单行标签 + 归一化水平进度条 + 右对齐数值展示组件。
 class _MiniBar extends StatelessWidget {
   const _MiniBar({
     required this.label,
@@ -485,6 +503,7 @@ class _MiniBar extends StatelessWidget {
   }
 }
 
+// 单个聚合指标展示卡片。
 class _MetricCard extends StatelessWidget {
   const _MetricCard({
     required this.width,
@@ -537,4 +556,5 @@ class _MetricCard extends StatelessWidget {
   }
 }
 
+// 将互动分等浮点指标格式化为固定 1 位小数。
 String _formatDecimal(double value) => value.toStringAsFixed(1);

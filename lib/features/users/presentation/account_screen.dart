@@ -1,3 +1,7 @@
+// 「我的」账号主页面，作为已登录用户的个人中心与各项设置/内容入口总览。
+// 监听 `tokenStoreProvider` 会话与端点版本以及 `usersRepositoryProvider` 重建以拉取最新
+// `V2SelfUser`，整合头部个人名片、四宫格 Bento 快捷入口、分组设置菜单及安全登出流程。
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -19,6 +23,7 @@ import '../../../shared/widgets/ui/subtle_grid_box.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../domain/user_models.dart';
 
+/// 账号中心主页面（底部导航个人 Tab 对应视图）。
 class AccountScreen extends ConsumerStatefulWidget {
   const AccountScreen({super.key});
 
@@ -26,10 +31,12 @@ class AccountScreen extends ConsumerStatefulWidget {
   ConsumerState<AccountScreen> createState() => _AccountScreenState();
 }
 
+/// `AccountScreen` 状态类，负责当前用户资料拉取、会话版本同步与登出跳转。
 class _AccountScreenState extends ConsumerState<AccountScreen> {
   V2SelfUser? _user;
   bool _loading = true;
   Object? _error;
+  // 请求递增版本号，防止并发或过期的用户信息请求覆盖最新状态。
   int _request = 0;
   VoidCallback? _stopSession;
 
@@ -40,6 +47,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     var revision = tokens.revision;
     var endpoint = tokens.endpointRevision;
     var changing = tokens.isSessionChanging;
+    // 仅在会话版本、端点版本或切换中标志真正变化时重新加载，避免无关通知造成重复请求。
     _stopSession = tokens.listenSessionChanges(() {
       if (revision == tokens.revision &&
           endpoint == tokens.endpointRevision &&
@@ -51,6 +59,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       changing = tokens.isSessionChanging;
       unawaited(_load());
     });
+    // 用户仓库实例替换（如切换端点配置）时同步刷新当前账号资料。
     ref.listenManual(usersRepositoryProvider, (previous, next) {
       if (!identical(previous, next)) unawaited(_load());
     });
@@ -63,6 +72,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     super.dispose();
   }
 
+  /// 加载当前登录用户的个人资料。
+  ///
+  /// 若正处于会话切换阶段则保持加载态等待切换完成后的监听回调；异步返回前通过 `isCurrent`
+  /// 校验令牌、端点版本与仓库实例均未漂移。
   Future<void> _load() async {
     final request = ++_request;
     final tokens = ref.read(tokenStoreProvider);
@@ -75,6 +88,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     final revision = tokens.revision;
     final endpoint = tokens.endpointRevision;
     final repository = ref.read(usersRepositoryProvider);
+    // 严格核对请求序号及会话/端点/仓库快照，拦截跨账号脏数据回写。
     bool isCurrent() =>
         mounted &&
         request == _request &&
@@ -87,6 +101,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     try {
       final session = await tokens.read();
       if (!isCurrent()) return;
+      // 本地无有效会话时结束加载态，交由空态视图兜底。
       if (session == null) {
         setState(() => _loading = false);
         return;
@@ -106,6 +121,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     }
   }
 
+  /// 执行登出并在登出回执仍有效时跳转至登录页，防止过期登出操作误触发导航。
   Future<void> _logout() async {
     final repository = ref.read(authRepositoryProvider);
     final receipt = await repository.logout();
@@ -333,8 +349,11 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   }
 }
 
+/// 账号顶部个人名片卡片，展示网格底纹、跨层头像、主页入口、简介及四项互动统计。
 class _AccountHeader extends StatelessWidget {
   const _AccountHeader({required this.user});
+
+  /// 当前登录用户详情。
   final V2SelfUser user;
 
   @override
@@ -344,6 +363,7 @@ class _AccountHeader extends StatelessWidget {
     final scheme = theme.colorScheme;
     final social = SocialColors.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    // 昵称为空时回退展示登录用户名，保证标题与头像默认字母不为空。
     final displayName = user.displayName.isEmpty
         ? user.username
         : user.displayName;
@@ -492,6 +512,7 @@ class _AccountHeader extends StatelessWidget {
   }
 }
 
+/// 单项内联计数指标，配合 `AnimatedCount` 呈现关注、粉丝、帖子与获赞数量。
 class _InlineStat extends StatelessWidget {
   const _InlineStat({required this.value, required this.label});
 
@@ -524,6 +545,7 @@ class _InlineStat extends StatelessWidget {
   }
 }
 
+/// Bento 快捷卡片的数据描述模型。
 class _BentoShortcutItem {
   const _BentoShortcutItem({
     required this.icon,
@@ -538,6 +560,7 @@ class _BentoShortcutItem {
   final VoidCallback onTap;
 }
 
+/// 双列等高 Bento 快捷入口网格；每行以 `IntrinsicHeight` 拉齐左右卡片高度，奇数项自动补空。
 class _BentoShortcutGrid extends StatelessWidget {
   const _BentoShortcutGrid({required this.items});
 
@@ -569,6 +592,7 @@ class _BentoShortcutGrid extends StatelessWidget {
   }
 }
 
+/// Bento 网格中的单个快捷入口卡片。
 class _BentoCell extends StatelessWidget {
   const _BentoCell({required this.item});
 

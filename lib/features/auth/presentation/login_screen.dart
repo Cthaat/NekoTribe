@@ -1,3 +1,7 @@
+// 应用主登录页面，统一支持密码登录、Passkey 登录与 GitHub OAuth 登录，并承接登录前深链跳转目标。
+// 内部通过 `endpointRevision`、`sessionRevision` 与 Provider 实例引用一致性三重守卫隔离并发认证与端点切换；
+// 登录成功后负责标记全局会话、拉起实时消息长连接并恢复群组邀请/群帖路由，若触发 2FA 则透传深链至二步验证页。
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -18,16 +22,22 @@ import '../domain/auth_models.dart';
 import 'github_oauth_dialog.dart';
 import 'passkey_feedback.dart';
 
+/// 统一登录路由页面，支持透传登录前触发的群组邀请码或群帖深链以便认证后直达。
 class LoginScreen extends ConsumerStatefulWidget {
+  /// 构造登录页面，`inviteCode` 优先于 `groupPostLink` 作为登录后重定向目标。
   const LoginScreen({super.key, this.inviteCode, this.groupPostLink});
 
+  /// 待登录后恢复的群组邀请码（可选）。
   final String? inviteCode;
+
+  /// 待登录后恢复的群组帖子直达链接（可选）。
   final GroupPostLink? groupPostLink;
 
   @override
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
+/// 当前正在执行的登录认证方式枚举，用于互斥锁控制、加载态区分与专属错误文案映射。
 enum _LoginMethod { password, passkey, gitHub }
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
@@ -45,12 +55,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     super.dispose();
   }
 
+  /// 触发账号密码登录。
   Future<void> _login() => _submitLogin(_LoginMethod.password);
 
+  /// 触发平台 Passkey 登录。
   Future<void> _loginWithPasskey() => _submitLogin(_LoginMethod.passkey);
 
+  /// 触发 GitHub OAuth 弹窗轮询登录。
   Future<void> _loginWithGitHub() => _submitLogin(_LoginMethod.gitHub);
 
+  /// 统一登录提交流程编排：执行防重入、版本/端点作用域校验、结果分流（直通或 2FA）与按方式格式化错误。
   Future<void> _submitLogin(_LoginMethod method) async {
     if (_busy) return;
     final account = trimAuthInput(_account.text),
@@ -64,14 +78,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final endpoint = store.endpointRevision;
     final startingRevision = repo.sessionRevision;
     final rememberMe = _rememberMe;
+    // 记录多步骤认证提交后应达到的会话版本号，用于最终校验期间未被其他并发登录抢占
     int? submittedRevision = method == _LoginMethod.passkey
         ? startingRevision + 1
         : null;
+    // 校验页面仍存活且后端端点、仓库与令牌存储实例均未发生替换
     bool isActive() =>
         mounted &&
         identical(ref.read(authRepositoryProvider), repo) &&
         identical(ref.read(tokenStoreProvider), store) &&
         store.endpointRevision == endpoint;
+    // GitHub 轮询阶段额外约束：尚未启动其他会话变更且版本号维持在启动瞬间
     bool isCurrentGitHubFlow() =>
         isActive() &&
         repo.sessionRevision == startingRevision &&
@@ -118,6 +135,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         return;
       }
       if (result is V2LoginSuccess) {
+        // 令牌已由仓库层落盘，此处同步应用认证状态、建连实时服务并按“邀请码 > 群帖 > 首页信息流”优先级跳转
         ref.read(authSessionProvider.notifier).markLoggedIn();
         unawaited(ref.read(realtimeServiceProvider).connect());
         final link = widget.groupPostLink;
@@ -126,6 +144,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               (link == null ? '/feed' : groupPostLocation(link)),
         );
       } else if (result is V2TwoFactorRequired) {
+        // 触发 2FA 时通过 queryParameters 保留深链上下文，通过 extra 传递本次挑战 ID 与展示账号
         final invite = normalizeGroupInviteCode(widget.inviteCode);
         final link = widget.groupPostLink;
         context.go(
@@ -146,6 +165,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               repo.sessionRevision != submittedRevision)) {
         return;
       }
+      // 按登录通道分发错误文案（Passkey 主动取消返回 null 会自动清除错误条）
       setState(() {
         _error = switch (method) {
           _LoginMethod.passkey => passkeyError(context, e),
@@ -158,6 +178,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
+  /// 进入后端 API 端点设置页；返回后若端点版本号改变，立即清空密码输入和旧错误提示防误提交。
   Future<void> _openEndpointSettings() async {
     if (_busy) return;
     final store = ref.read(tokenStoreProvider);
@@ -187,6 +208,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       title: isWide ? null : Text(l10n.t('auth.login')),
       actions: [endpointButton],
     );
+    // 运行环境缺乏持久化会话存储（如受限无痕/沙箱模式）时直接拦截登录并提示，保留端点设置按钮便于排查
     if (!supportsSessionStorage) {
       return Scaffold(
         appBar: appBar,
@@ -376,6 +398,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             ),
           );
 
+          // 桌面宽屏（>=900px）展示左侧品牌网格卡片 + 右侧登录表单的双栏布局，窄屏居中单栏显示
           if (isWide) {
             return Center(
               child: SingleChildScrollView(

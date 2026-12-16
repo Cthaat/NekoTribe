@@ -1,10 +1,15 @@
+// 服务条款只读展示页面，提供分章节的本地化协议文本并适配宽窄屏阅读宽度。
+// 顶部导航栏返回按钮兼容普通入栈返回与独立深链进入（栈空时兜底跳转至 `/feed`）。
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../shared/i18n/app_localizations.dart';
 import '../../../shared/widgets/responsive.dart';
 
+/// 服务条款页面，按章节渲染协议接受、账号规范、社区行为、终止条款与联系信息。
 class TermsScreen extends StatelessWidget {
+  /// 构造服务条款页面。
   const TermsScreen({super.key});
 
   @override
@@ -14,6 +19,7 @@ class TermsScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.t('terms.title')),
+        // 若页面由外部链接直接打开且无可回退路由栈，回退到主信息流防止死路
         leading: IconButton(
           tooltip: MaterialLocalizations.of(context).backButtonTooltip,
           icon: const Icon(Icons.arrow_back),
@@ -95,6 +101,7 @@ class TermsScreen extends StatelessWidget {
   }
 }
 
+/// 条款单章节排版组件，统一渲染加粗标题与 1.5 倍行距正文。
 class _Section extends StatelessWidget {
   const _Section({required this.title, required this.body});
 

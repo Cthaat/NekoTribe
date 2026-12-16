@@ -1,3 +1,7 @@
+// 服务端点配置与连通性检测页面，支持在预设环境与自定义 API / WebSocket / Storage 地址间切换。
+// 自动维护 WS 与 Storage 对 API 同源地址的跟随派生，在 Web 环境下拦截混合协议传输，
+// 并通过可注入的 `probe` 探测器异步校验 API 与媒体服务就绪态，保存后触发 `appConfigProvider` 生效。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,25 +11,32 @@ import '../../../shared/i18n/app_localizations.dart';
 import '../../../shared/providers/providers.dart';
 import '../../../shared/widgets/responsive.dart';
 
+/// 服务端点切换与自定义配置页面。
+///
+/// `probe` 允许在测试中注入假探测器替代真实网络探测，默认使用 `probeDeploymentEndpoints`。
 class EndpointScreen extends ConsumerStatefulWidget {
   const EndpointScreen({super.key, this.probe = probeDeploymentEndpoints});
 
+  /// 端点就绪态探测回调。
   final Future<EndpointChecks> Function(AppConfig config) probe;
 
   @override
   ConsumerState<EndpointScreen> createState() => _EndpointScreenState();
 }
 
+/// `EndpointScreen` 状态类，管理三组地址输入、同源跟随逻辑、保存锁与探测版本防竞态。
 class _EndpointScreenState extends ConsumerState<EndpointScreen> {
   late final TextEditingController _apiCtl;
   late final TextEditingController _wsCtl;
   late final TextEditingController _storageCtl;
+  // 为 true 表示 WS / Storage 未被用户手动覆盖，会随 API 地址变化自动同源派生。
   bool _followRealtime = true;
   bool _followStorage = true;
   String? _pendingError;
   bool _saving = false;
   bool _checking = false;
   EndpointChecks? _readiness;
+  // 探测递增版本号，用于在地址修改或再次探测时丢弃旧探测结果。
   int _probeVersion = 0;
 
   @override
@@ -46,6 +57,7 @@ class _EndpointScreenState extends ConsumerState<EndpointScreen> {
     super.dispose();
   }
 
+  /// 将给定 `AppConfig` 的三项地址回填到输入框，并重新计算同源跟随状态。
   void _syncFieldsFrom(AppConfig cfg) {
     _apiCtl.text = cfg.apiBaseUrl;
     _wsCtl.text = cfg.wsBaseUrl;
@@ -53,6 +65,7 @@ class _EndpointScreenState extends ConsumerState<EndpointScreen> {
     _updateFollowing(cfg);
   }
 
+  /// 判断 WS 与 Storage 是否为空或与 API 派生值一致，以决定是否保持自动跟随。
   void _updateFollowing(AppConfig cfg) {
     final shared = _derivedEndpoints(cfg.apiBaseUrl);
     String clean(String address) =>
@@ -65,6 +78,7 @@ class _EndpointScreenState extends ConsumerState<EndpointScreen> {
         clean(cfg.storageBaseUrl) == shared?.storageBaseUrl;
   }
 
+  /// 尝试仅凭 `api` 地址推导同源完整配置，地址格式非法时返回 `null`。
   AppConfig? _derivedEndpoints(String api) {
     try {
       return AppConfig.fromCustom(apiBaseUrl: api);
@@ -73,6 +87,7 @@ class _EndpointScreenState extends ConsumerState<EndpointScreen> {
     }
   }
 
+  /// API 输入变更回调：同步更新处于跟随模式的 WS/Storage 文本框并清除过期探测结果。
   void _apiChanged(String api) {
     final derived = _derivedEndpoints(api);
     if (derived != null) {
@@ -85,12 +100,14 @@ class _EndpointScreenState extends ConsumerState<EndpointScreen> {
     });
   }
 
+  /// 作废当前及在途的连通性探测状态。
   void _clearProbe() {
     _probeVersion++;
     _readiness = null;
     _checking = false;
   }
 
+  /// 构造待验证的临时配置，先做浏览器混合协议校验，再异步探测 API 与媒体服务就绪态。
   Future<void> _checkEndpoint() async {
     final attempt = ++_probeVersion;
     setState(() {
@@ -105,10 +122,12 @@ class _EndpointScreenState extends ConsumerState<EndpointScreen> {
         storageBaseUrl: _followStorage ? '' : _storageCtl.text,
       );
       final browserPage = ref.read(appConfigProvider.notifier).browserPage;
+      // 浏览器 HTTPS 页面下若配置了非加密 HTTP/WS 端点，直接阻止探测并提示混合协议错误。
       if (hasMixedEndpointTransport(config, browserPage)) {
         throw const BrowserEndpointTransportException();
       }
       final result = await widget.probe(config);
+      // 忽略已被后续编辑或新一轮探测替代的过期响应。
       if (!mounted || attempt != _probeVersion) return;
       setState(() => _readiness = result);
     } on BrowserEndpointTransportException {
@@ -126,11 +145,13 @@ class _EndpointScreenState extends ConsumerState<EndpointScreen> {
     }
   }
 
+  /// 切换到指定 ID 的预设部署环境。
   Future<void> _applyPreset(String id) => _saveEndpoint(
     () => ref.read(appConfigProvider.notifier).selectPreset(id),
     '已切换到 ${_presetLabel(id)}',
   );
 
+  /// 保存自定义端点配置；跟随模式下传入空串交由 `AppConfig` 自动派生同源地址。
   Future<void> _applyCustom() => _saveEndpoint(
     () => ref
         .read(appConfigProvider.notifier)
@@ -142,6 +163,7 @@ class _EndpointScreenState extends ConsumerState<EndpointScreen> {
     '自定义端点已保存',
   );
 
+  /// 将 WS 与 Storage 重置为当前 API 输入对应的同源地址并恢复跟随模式。
   void _useSameOrigin() {
     try {
       final config = AppConfig.fromCustom(apiBaseUrl: _apiCtl.text);
@@ -156,11 +178,13 @@ class _EndpointScreenState extends ConsumerState<EndpointScreen> {
     }
   }
 
+  /// 恢复应用编译期/内置默认端点配置。
   Future<void> _reset() => _saveEndpoint(
     () => ref.read(appConfigProvider.notifier).resetToDefaults(),
     '已恢复为默认配置',
   );
 
+  /// 统一执行端点持久化流程，期间锁定页面交互并将校验/传输异常映射为本地化提示。
   Future<void> _saveEndpoint(
     Future<void> Function() save,
     String confirmation,
@@ -192,11 +216,13 @@ class _EndpointScreenState extends ConsumerState<EndpointScreen> {
     }
   }
 
+  /// 根据预设 ID 获取用于提示的可读名称，找不到时回退显示原始 ID。
   String _presetLabel(String id) {
     final ctl = ref.read(appConfigProvider.notifier);
     return ctl.presetById(id)?.label ?? id;
   }
 
+  /// 弹出短时底部反馈提示。
   void _toast(String msg) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(msg), duration: const Duration(seconds: 2)),
@@ -213,6 +239,7 @@ class _EndpointScreenState extends ConsumerState<EndpointScreen> {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: Text(l10n.t('endpoint.title'))),
+      // 保存切换端点期间冻结整页手势，防止并发触发多个切换请求。
       body: AbsorbPointer(
         absorbing: _saving,
         child: Align(
@@ -543,6 +570,7 @@ class _EndpointScreenState extends ConsumerState<EndpointScreen> {
   }
 }
 
+/// 当前生效端点卡片中的「键值」单行展示组件，支持长按选中复制等宽 URL。
 class _KvRow extends StatelessWidget {
   const _KvRow({required this.label, required this.value});
   final String label;

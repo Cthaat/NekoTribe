@@ -1,3 +1,7 @@
+// 外观与个性化设置页面，集成实时 Liquid Glass 交互预览工作室与全局视觉/语言偏好控制。
+// 通过 `themeProvider` 与 `localeProvider` 持久化并实时驱动玻璃强度、明暗主题、主题色、
+// 字号、语言及紧凑模式变更，预览区同时提供局部互动控件验证玻璃质感与动画反馈。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -15,6 +19,7 @@ import '../../../shared/widgets/safe_back_button.dart';
 import '../../../shared/widgets/ui/settings_group.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 
+/// 外观与个性化设置页面。
 class AppearanceScreen extends ConsumerStatefulWidget {
   const AppearanceScreen({super.key});
 
@@ -22,8 +27,11 @@ class AppearanceScreen extends ConsumerStatefulWidget {
   ConsumerState<AppearanceScreen> createState() => _AppearanceScreenState();
 }
 
+/// `AppearanceScreen` 状态类，仅维护顶部预览画布的局部演示交互状态。
 class _AppearanceScreenState extends ConsumerState<AppearanceScreen> {
+  // 预览工作室内当前选中的演示选项卡（optics / physics）。
   String _studioTab = 'optics';
+  // 预览按钮与滑动确认触发的交互脉冲计数，用于实时演示交互反馈。
   int _studioPulseCount = 0;
 
   @override
@@ -50,11 +58,13 @@ class _AppearanceScreenState extends ConsumerState<AppearanceScreen> {
           child: ListView(
             padding: EdgeInsets.fromLTRB(
               16,
+              // 顶部预留透明 `LiquidGlassAppBar` 与系统状态栏安全区高度。
               kToolbarHeight + MediaQuery.paddingOf(context).top + 12,
               16,
               96,
             ),
             children: [
+              // 实时预览卡片：叠加环境色块背景与多组 Liquid Glass 控件，即时反映下方偏好切换。
               SurfaceCard(
                 radius: AppRadius.card,
                 padding: const EdgeInsets.all(18),
@@ -360,6 +370,7 @@ class _AppearanceScreenState extends ConsumerState<AppearanceScreen> {
                                           intensityOverride:
                                               themePreference.glassIntensity,
                                           onPressed: () {
+                                            // 快捷在 standard 与 subtle 玻璃强度间切换，便于当场对比通透度。
                                             final next =
                                                 themePreference
                                                         .glassIntensity ==
@@ -508,6 +519,7 @@ class _AppearanceScreenState extends ConsumerState<AppearanceScreen> {
                   ],
                 ),
               ),
+              // 玻璃材质强度设置组。
               SettingsGroup(
                 title: l10n.t('theme.glass'),
                 children: [
@@ -622,6 +634,7 @@ class _AppearanceScreenState extends ConsumerState<AppearanceScreen> {
                   ),
                 ],
               ),
+              // 应用语言设置组：`system` 对应传入 `null` 以恢复跟随系统语言。
               SettingsGroup(
                 title: l10n.t('common.language'),
                 children: [
@@ -677,6 +690,7 @@ class _AppearanceScreenState extends ConsumerState<AppearanceScreen> {
   }
 }
 
+/// `_TonalSegmentedControl` 的单个选项配置。
 class _TonalSegmentOption<T> {
   const _TonalSegmentOption({
     required this.value,
@@ -689,6 +703,7 @@ class _TonalSegmentOption<T> {
   final IconData? icon;
 }
 
+/// 胶囊形平滑分段选择器，遵循系统动态减弱设置（`AppMotion.resolve`）并声明选中语义。
 class _TonalSegmentedControl<T> extends StatelessWidget {
   const _TonalSegmentedControl({
     required this.selected,
@@ -696,8 +711,13 @@ class _TonalSegmentedControl<T> extends StatelessWidget {
     required this.onSelected,
   });
 
+  /// 当前选中值。
   final T selected;
+
+  /// 候选选项列表，均分整行宽度。
   final List<_TonalSegmentOption<T>> options;
+
+  /// 点击某个选项后的变更回调。
   final ValueChanged<T> onSelected;
 
   @override

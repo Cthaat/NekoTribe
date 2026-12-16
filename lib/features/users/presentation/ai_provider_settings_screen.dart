@@ -1,3 +1,7 @@
+// 自定义 AI 服务商（BYOK）配置页面，支持预设服务商切换、模型与 API Key 保存、连通性测试及移除。
+// 强绑定页面创建时的 `TokenStore` / `AiUserProviderApi` 实例与会话/端点版本号，
+// 一旦检测到切号、登出或端点变化立即失效页面并清空明文密钥缓冲区，变更后同步失效 `aiAvailabilityProvider`。
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,8 +12,10 @@ import '../../../shared/providers/providers.dart';
 import '../../../shared/widgets/responsive.dart';
 import '../../ai/data/ai_user_provider_api.dart';
 
+/// 页面异步操作类型；枚举 `name` 同步用于拼接 `ai.provider.<name>Failed` 错误文案键。
 enum _Action { load, save, test, remove }
 
+/// 用户级 AI 服务商与 API Key 设置页面。
 class AiProviderSettingsScreen extends ConsumerStatefulWidget {
   const AiProviderSettingsScreen({super.key});
 
@@ -18,10 +24,12 @@ class AiProviderSettingsScreen extends ConsumerStatefulWidget {
       _AiProviderSettingsScreenState();
 }
 
+/// `AiProviderSettingsScreen` 状态类，维护表单校验、请求防重入与会话隔离逻辑。
 class _AiProviderSettingsScreenState
     extends ConsumerState<AiProviderSettingsScreen> {
   final _model = TextEditingController();
   final _key = TextEditingController();
+  // 打开页面时捕获的依赖实例与版本号快照，用于跨会话安全校验。
   late final AiUserProviderApi _api;
   late final TokenStore _tokens;
   late final int _sessionRevision;
@@ -34,6 +42,7 @@ class _AiProviderSettingsScreenState
   CancelToken? _request;
   String? _notice;
 
+  /// 判断当前页面是否仍归属于打开时的有效登录会话与端点。
   bool get _current =>
       mounted &&
       !_expired &&
@@ -44,8 +53,10 @@ class _AiProviderSettingsScreenState
       _tokens.endpointRevision == _endpointRevision &&
       ref.read(authSessionProvider).isAuthenticated;
 
+  /// 无在途请求且服务端允许配置用户级 AI 服务商时返回 `true`。
   bool get _canEdit => _request == null && _settings?.setupAvailable == true;
 
+  /// 判断本次保存是否必须输入新 API Key（首次配置、未配密钥、需重连或更换了预设服务商）。
   bool get _needsKey {
     final saved = _settings?.config;
     return saved == null ||
@@ -54,11 +65,13 @@ class _AiProviderSettingsScreenState
         saved.preset != _preset;
   }
 
+  /// 表单是否满足保存条件：模型名合法，且无需新密钥或已填写合法新密钥。
   bool get _canSave =>
       _canEdit &&
       AiUserProviderApi.validModel(_model.text.trim()) &&
       (_key.text.isEmpty ? !_needsKey : AiUserProviderApi.validKey(_key.text));
 
+  /// 是否允许执行连通性测试：仅针对已保存且与当前表单完全一致的配置，避免测试未落盘草稿。
   bool get _canTest {
     final saved = _settings?.config;
     return _canEdit &&
@@ -76,6 +89,7 @@ class _AiProviderSettingsScreenState
     _tokens = ref.read(tokenStoreProvider);
     _sessionRevision = _tokens.revision;
     _endpointRevision = _tokens.endpointRevision;
+    // 监听令牌会话或端点版本变化，一旦发生切换立即失效页面。
     _stopSessionListener = _tokens.listenSessionChanges(() {
       if (_tokens.isSessionChanging ||
           _tokens.revision != _sessionRevision ||
@@ -89,6 +103,7 @@ class _AiProviderSettingsScreenState
     ref.listenManual(tokenStoreProvider, (_, next) {
       if (!identical(next, _tokens)) _expire();
     });
+    // 认证状态就绪后：未认证直接失效，已认证且尚未拉取过数据时自动加载配置。
     ref.listenManual(authSessionProvider, (_, next) {
       if (next.loading) return;
       if (!next.isAuthenticated) {
@@ -99,6 +114,7 @@ class _AiProviderSettingsScreenState
     }, fireImmediately: true);
   }
 
+  /// 标记页面因会话变化失效，取消在途请求并清空内存中的敏感密钥与模型输入。
   void _expire() {
     if (!mounted || _expired) return;
     _request?.cancel();
@@ -116,12 +132,14 @@ class _AiProviderSettingsScreenState
   void dispose() {
     _stopSessionListener();
     _request?.cancel();
+    // 销毁前主动清除 API Key 输入文本，缩短明文在内存中的驻留窗口。
     _key.clear();
     _key.dispose();
     _model.dispose();
     super.dispose();
   }
 
+  /// 将服务端返回的配置同步回表单状态，若原预设已下线则回退默认服务并清空密钥框。
   void _restore(AiUserProviderSettings settings) {
     final config = settings.config;
     _settings = settings;
@@ -135,6 +153,7 @@ class _AiProviderSettingsScreenState
     _key.clear();
   }
 
+  /// 统一执行加载、保存、测试连通与移除操作，并通过 `CancelToken` 防重入与防过期写回。
   Future<void> _run(_Action action) async {
     if (!_current ||
         _request != null ||
@@ -152,6 +171,7 @@ class _AiProviderSettingsScreenState
     setState(() {
       _request = cancel;
       _notice = null;
+      // 保存或移除请求发出前立即清空输入框中的明文 Key。
       if (action == _Action.save || action == _Action.remove) _key.clear();
     });
     try {
@@ -172,6 +192,7 @@ class _AiProviderSettingsScreenState
             _restore(settings);
             _notice = 'saved';
           });
+          // 配置落盘后失效全局 AI 可用性缓存，使对话入口及时感知新状态。
           ref.invalidate(aiAvailabilityProvider);
         case _Action.test:
           await _api.testConnection(cancel);
@@ -197,6 +218,7 @@ class _AiProviderSettingsScreenState
     }
   }
 
+  /// 弹出二次确认对话框，用户确认后触发移除服务商绑定。
   Future<void> _confirmRemoval() async {
     final l10n = AppLocalizations.of(context);
     final confirmed = await showDialog<bool>(
@@ -218,6 +240,7 @@ class _AiProviderSettingsScreenState
     if (confirmed == true) await _run(_Action.remove);
   }
 
+  /// 表单字段编辑后清除旧状态提示并触发重建以刷新按钮校验态。
   void _edit() => setState(() => _notice = null);
 
   @override
@@ -276,6 +299,7 @@ class _AiProviderSettingsScreenState
     );
   }
 
+  /// 构建服务商预设、端点展示、模型/密钥输入、启用开关与操作按钮表单区。
   List<Widget> _form(AppLocalizations l10n, AiUserProviderSettings settings) {
     final selected = settings.presets.firstWhere(
       (preset) => preset.id == _preset,
@@ -307,6 +331,7 @@ class _AiProviderSettingsScreenState
                 ? null
                 : (preset) {
                     if (preset == null || preset == _preset) return;
+                    // 更换服务商预设时清空旧密钥输入，避免误将上一服务商密钥提交到新端点。
                     setState(() {
                       _preset = preset;
                       _key.clear();

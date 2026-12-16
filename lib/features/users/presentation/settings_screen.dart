@@ -1,3 +1,8 @@
+// 应用与账号综合设置中心页面。
+// 聚合本地偏好（主题模式、主题色、语言）、远端隐私与通知开关（`V2UserSettings`）、
+// 账号/AI/安全/服务端点跳转入口以及按开关暴露的 B31 扩展功能面板。
+// 通过会话版本锁定、`_generation` 代际号与 `_saveUncertain` 兜底态防止跨账号误写或脏状态覆盖。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -20,6 +25,7 @@ import '../../b31/presentation/b31_push_prefs_sheet.dart';
 import '../data/users_repository.dart';
 import '../domain/user_models.dart';
 
+/// 综合设置页面，统一承载外观偏好、账号入口、隐私通知配置及安全/端点管理。
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
@@ -27,12 +33,15 @@ class SettingsScreen extends ConsumerStatefulWidget {
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
 }
 
+/// `SettingsScreen` 状态机，管理服务端设置项的拉取、单飞增量保存及会话切换锁定。
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   V2UserSettings? _settings;
   bool _loading = false;
   bool _saving = false;
   bool _expired = false;
+  // 保存失败时服务端结果可能不确定，置位后要求用户重新拉取以恢复真实状态
   bool _saveUncertain = false;
+  // 状态代际号：每次拉取、保存完成或页面过期时递增，拦截旧帧回调触发过期写入
   int _generation = 0;
   late AuthRepository _owner;
   late UsersRepository _ownerRepository;
@@ -52,6 +61,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _load();
   }
 
+  /// 订阅认证仓库会话变化；会话实例或版本变更时立即作废当前设置页防止跨号写入。
   void _observe(AuthRepository auth) {
     if (identical(_observed, auth)) return;
     _stopObserving?.call();
@@ -68,6 +78,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     });
   }
 
+  /// 标记当前设置页失效并清空缓存数据与在途代际号，阻断一切后续异步写回。
   void _expire() {
     _expired = true;
     _saveUncertain = false;
@@ -78,6 +89,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _saving = false;
   }
 
+  /// 校验指定代际 `generation` 是否仍归属于当前未过期页面及初始绑定的仓库与会话版本。
   bool _isCurrent(int generation) =>
       mounted &&
       !_expired &&
@@ -87,6 +99,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       !_owner.isSessionChanging &&
       _owner.sessionRevision == _ownerRevision;
 
+  /// 会话稳定后重新绑定当前仓库与会话版本，解除锁定态并重新拉取设置项。
   void _reopen() {
     final auth = ref.read(authRepositoryProvider);
     if (!_expired || auth.isSessionChanging) return;
@@ -106,6 +119,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     super.dispose();
   }
 
+  /// 从 `_ownerRepository` 拉取当前用户的完整设置快照，并清除不确定保存标记。
   Future<void> _load() async {
     if (_loading || _saving || !_isCurrent(_generation)) return;
     final generation = ++_generation;
@@ -131,6 +145,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  /// 提交局部设置项更新；通过代际号防重入，并在请求失败时切入 `_saveUncertain` 强制重拉。
   Future<void> _patch(Map<String, dynamic> body, int generation) async {
     if (!_isCurrent(generation) ||
         _loading ||
@@ -139,6 +154,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         _error != null) {
       return;
     }
+    // 仅放行白名单内的主页可见性枚举值，防止提交未知回退项
     if (body.containsKey('profile_visibility') &&
         body['profile_visibility'] != 'public' &&
         body['profile_visibility'] != 'private') {
@@ -157,6 +173,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       });
     } catch (e) {
       if (!_isCurrent(generation)) return;
+      // 写操作失败时后端可能已部分落库或超时未知，清空本地快照并引导用户重新拉取同步
       setState(() {
         _settings = null;
         _error = e;
@@ -173,6 +190,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final auth = ref.watch(authRepositoryProvider);
     final repository = ref.watch(usersRepositoryProvider);
     _observe(auth);
+    // 同步检测仓库替换或会话版本漂移，立即切入会话已变更拦截界面
     if (!identical(auth, _owner) ||
         !identical(repository, _ownerRepository) ||
         auth.sessionRevision != _ownerRevision ||
@@ -202,6 +220,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
       );
     }
+    // 捕获本次渲染时的代际号，确保本帧内所有开关回调与当前设置快照绑定
     final generation = _generation;
     void patch(Map<String, dynamic> body) {
       _patch(body, generation);
@@ -502,6 +521,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 value: 'public',
                                 child: Text(l10n.t('common.public')),
                               ),
+                              // 兼容服务端返回未知枚举值的情况：插入禁用态占位项避免 DropdownButton 断言崩溃
                               if (![
                                 'public',
                                 'private',
@@ -558,6 +578,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ),
                       ],
                     ),
+                    // 仅当客户端启用 B31 特性开关时展示推送偏好、清单、串帖与数据导出入口
                     if (ref.watch(b31ClientEnabledProvider))
                       SettingsGroup(
                         title: l10n.t('b31.section.title'),

@@ -1,3 +1,7 @@
+// 账号资源与配额管理页，复用于 Pro（AI 配额优先）与 Billing（资源用量与导出）两个入口。
+// 通过 `_usageProvider` 拉取当前登录账号的配额、媒体存储及对话统计，并借助条件导入的
+// `saveAttachment` 实现跨平台（Native / Web）的 JSON 与 Markdown 账号数据导出。
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,15 +15,20 @@ import '../../media/presentation/save_attachment_native.dart'
     if (dart.library.js_interop) '../../media/presentation/save_attachment_web.dart';
 import '../domain/account_usage.dart';
 
+/// 查询当前已登录账号的资源用量；未认证时直接返回 `null` 避免无权限请求。
 final _usageProvider = FutureProvider.autoDispose<AccountUsage?>((ref) {
   final session = ref.watch(authSessionProvider);
   final repository = ref.watch(usersRepositoryProvider);
   return session.isAuthenticated ? repository.accountUsage() : null;
 });
 
+/// 账号资源用量与数据导出页面。
+///
+/// `quotaFirst` 为 `true` 时使用 AI 配额标题，便于 `ProScreen` 与 `BillingScreen` 共用同一实现。
 class AccountResourcesScreen extends ConsumerStatefulWidget {
   const AccountResourcesScreen({super.key, this.quotaFirst = false});
 
+  /// 是否以 AI 配额视角展示页面标题。
   final bool quotaFirst;
 
   @override
@@ -27,14 +36,17 @@ class AccountResourcesScreen extends ConsumerStatefulWidget {
       _AccountResourcesScreenState();
 }
 
+/// `AccountResourcesScreen` 状态类，负责管理导出请求取消令牌与会话变更同步。
 class _AccountResourcesScreenState
     extends ConsumerState<AccountResourcesScreen> {
+  // 当前进行中的导出取消令牌，非空同时作为防并发点击锁。
   CancelToken? _download;
   late final VoidCallback _stopSessionListener;
 
   @override
   void initState() {
     super.initState();
+    // 会话切换时立刻中止在途导出并失效用量缓存，防止展示或保存上一个账号的数据。
     _stopSessionListener = ref.read(tokenStoreProvider).listenSessionChanges(
       () {
         _download?.cancel();
@@ -50,6 +62,7 @@ class _AccountResourcesScreenState
     super.dispose();
   }
 
+  /// 按指定格式导出账号归档并调用跨平台保存器落盘或触发浏览器下载。
   Future<void> _save(AccountExportFormat format) async {
     if (_download != null) return;
     final repository = ref.read(usersRepositoryProvider);
@@ -57,6 +70,7 @@ class _AccountResourcesScreenState
     if (tokens.isSessionChanging) return;
     final cancel = CancelToken();
     setState(() => _download = cancel);
+    // 校验当前页面仍挂载、导出未被取消且底层用户仓库未因会话切换而替换。
     bool isCurrent() =>
         mounted &&
         !cancel.isCancelled &&
@@ -71,6 +85,7 @@ class _AccountResourcesScreenState
         isCurrent: isCurrent,
       );
     } catch (_) {
+      // 仅在仍属当前有效会话且非主动取消时提示失败。
       if (isCurrent()) {
         final l10n = AppLocalizations.of(context);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -147,13 +162,17 @@ class _AccountResourcesScreenState
   }
 }
 
+/// 展示账号 AI 配额窗口、媒体占用与历史会话计数的摘要卡片。
 class _UsageCard extends StatelessWidget {
   const _UsageCard(this.usage);
+
+  /// 服务端返回的账号资源用量快照。
   final AccountUsage usage;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    // 配额字段任一缺失时降级展示「不可用」文案，避免拼出 null 占位符。
     final quota = usage.usedUnits == null || usage.limitUnits == null
         ? l10n.t('account.resources.unavailable')
         : l10n

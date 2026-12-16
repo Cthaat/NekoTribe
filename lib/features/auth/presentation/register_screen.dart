@@ -1,3 +1,7 @@
+// 新用户注册页面，负责邮箱验证码发送、表单前置校验以及“先核验 OTP 再创建账号”的两段式注册提交流程。
+// 通过 `_otpRevision` 追踪邮箱修改引发的验证码上下文失效，避免过期异步回执覆盖当前表单状态，
+// 并区分 OTP 核验失败与账号注册失败，仅在前者失败时触发 `OtpSlotInput` 错误抖动提示。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,7 +14,9 @@ import '../../../shared/widgets/ui/otp_slot_input.dart';
 import '../../../core/utils/auth_input.dart';
 import '../domain/otp_send_cooldown.dart';
 
+/// 新用户注册路由页面，完成后引导用户跳转登录页进行身份认证。
 class RegisterScreen extends ConsumerStatefulWidget {
+  /// 创建注册页面组件。
   const RegisterScreen({super.key});
 
   @override
@@ -43,16 +49,19 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     _otp.addListener(_otpChanged);
   }
 
+  /// 用户修改验证码时清除 OTP 错误高亮态。
   void _otpChanged() {
     if (_otpError && mounted) {
       setState(() => _otpError = false);
     }
   }
 
+  /// 监听邮箱输入变化：邮箱文本改动后递增 `_otpRevision` 作废飞行中请求，清空旧核验 ID 并重置冷却。
   void _accountChanged() {
     final account = trimAuthInput(_account.text);
     if (account == _otpAccount) return;
     _otpAccount = account;
+    // 递增本地修订号，丢弃改动邮箱前尚未返回的发码或注册异步结果
     _otpRevision++;
     _otpCooldown.cancel();
     _otp.clear();
@@ -77,6 +86,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     super.dispose();
   }
 
+  /// 请求发送注册用途的邮箱验证码，处理 429 限流冷却并在限流时尽量保留当前邮箱先前的有效 `verificationId`。
   Future<void> _sendOtp() async {
     if (_sending || _busy || _otpCooldown.remaining > 0) return;
     final account = trimAuthInput(_account.text);
@@ -87,6 +97,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       );
       return;
     }
+    // 保留同邮箱上一次获取的核验 ID，以便触发 429 限流时用户仍可使用刚收到的旧验证码完成注册
     final previousId = _verificationAccount == account ? _verificationId : null;
     final revision = ++_otpRevision;
     setState(() {
@@ -129,10 +140,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     }
   }
 
+  /// 供 `OtpSendCooldown` 定时器每秒触发倒计时文本重绘。
   void _refreshOtpCooldown() {
     if (mounted) setState(() {});
   }
 
+  /// 执行本地表单校验并串联两段式服务端提交：先校验 OTP，再提交账号注册；注册成功后跳回登录页。
   Future<void> _register() async {
     if (_busy) return;
     final l10n = AppLocalizations.of(context);
@@ -179,6 +192,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       _busy = true;
       _error = null;
     });
+    // 标记是否已跨过 OTP 核验阶段，避免注册接口报错（如用户名冲突）时误将验证码槽位标红抖动
     var otpVerified = false;
     try {
       final verified = await ref
@@ -334,6 +348,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                             ),
                           ),
                         );
+                        // 窄屏下将 OTP 输入槽与发码按钮纵向堆叠，保证触控目标与倒计时文案完整展示
                         if (constraints.maxWidth < 360) {
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,

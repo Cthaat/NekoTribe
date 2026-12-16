@@ -1,3 +1,7 @@
+// 安全设置页中的 Passkey（通行密钥）凭据管理卡片。
+// 展开折叠项时懒加载当前账号的 Passkey 列表，结合 `passkeyClientProvider` 探测设备能力，
+// 提供带名称长度校验的 Passkey 注册以及二次确认移除流程，并以 `isCurrent` 拦截跨会话回写。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,6 +11,7 @@ import '../../auth/data/auth_repository.dart';
 import '../../auth/domain/passkey_models.dart';
 import '../../auth/presentation/passkey_feedback.dart';
 
+/// Passkey 凭据查看、注册与删除折叠卡片。
 class PasskeyManagementCard extends ConsumerStatefulWidget {
   const PasskeyManagementCard({
     super.key,
@@ -14,7 +19,10 @@ class PasskeyManagementCard extends ConsumerStatefulWidget {
     required this.isCurrent,
   });
 
+  /// 父页面锁定的认证仓库实例。
   final AuthRepository repository;
+
+  /// 父页面注入的会话有效性判定回调。
   final bool Function() isCurrent;
 
   @override
@@ -22,13 +30,16 @@ class PasskeyManagementCard extends ConsumerStatefulWidget {
       _PasskeyManagementCardState();
 }
 
+/// `PasskeyManagementCard` 状态类，维护凭据缓存、互斥请求锁与错误提示。
 class _PasskeyManagementCardState extends ConsumerState<PasskeyManagementCard> {
   List<PasskeyCredential>? _credentials;
   bool _busy = false;
   String? _error;
 
+  /// 联合判断组件挂载状态与父级会话归属。
   bool _isCurrent() => mounted && widget.isCurrent();
 
+  /// 串行执行返回最新凭据集合的操作，统一管理忙碌态、错误映射与过期结果丢弃。
   Future<void> _run(Future<List<PasskeyCredential>> Function() action) async {
     if (_busy || !_isCurrent()) return;
     setState(() {
@@ -47,6 +58,7 @@ class _PasskeyManagementCardState extends ConsumerState<PasskeyManagementCard> {
     }
   }
 
+  /// 收集凭据名称并调用平台 WebAuthn / Passkey 接口注册新密钥，成功后置顶合入本地列表。
   Future<void> _add() async {
     if (_busy || !_isCurrent()) return;
     final l10n = AppLocalizations.of(context);
@@ -55,6 +67,7 @@ class _PasskeyManagementCardState extends ConsumerState<PasskeyManagementCard> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) {
+          // 按 Unicode 码点计数限制标签长度，与服务端校验口径一致。
           final tooLong = name.trim().runes.length > 80;
           return AlertDialog(
             title: Text(l10n.t('passkeys.add')),
@@ -93,6 +106,7 @@ class _PasskeyManagementCardState extends ConsumerState<PasskeyManagementCard> {
         label: label,
         isActive: _isCurrent,
       );
+      // 将新注册凭据置顶并按 `id` 去重，避免重复渲染。
       return [
         credential,
         ...?_credentials?.where((entry) => entry.id != credential.id),
@@ -100,6 +114,7 @@ class _PasskeyManagementCardState extends ConsumerState<PasskeyManagementCard> {
     });
   }
 
+  /// 弹出二次确认后删除指定 Passkey，并在本地缓存中剔除对应条目。
   Future<void> _remove(PasskeyCredential credential) async {
     if (_busy || !_isCurrent()) return;
     final l10n = AppLocalizations.of(context);
@@ -138,6 +153,7 @@ class _PasskeyManagementCardState extends ConsumerState<PasskeyManagementCard> {
         leading: const Icon(Icons.key_outlined),
         title: Text(l10n.t('passkeys.title')),
         onExpansionChanged: (open) {
+          // 仅在展开面板时懒加载通行密钥列表，减少安全页初始请求开销。
           if (open) {
             _run(widget.repository.listPasskeys);
           }

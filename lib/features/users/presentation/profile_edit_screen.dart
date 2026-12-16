@@ -1,3 +1,7 @@
+// 个人资料编辑页面，支持编辑昵称、简介、地区、个人主页、手机号、生日及上传更换头像。
+// 初始化时锁定 `UsersRepository`、`TokenStore` 实例与会话版本号构建 `_ownsSession` 守卫，
+// 一旦检测到登出或切换账号即刻阻断提交与结果写回，避免跨账号误改资料。
+
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -12,6 +16,7 @@ import '../../../shared/widgets/status_views.dart';
 import '../domain/user_models.dart';
 import '../data/users_repository.dart';
 
+/// 当前登录用户的个人资料与头像编辑页面。
 class ProfileEditScreen extends ConsumerStatefulWidget {
   const ProfileEditScreen({super.key});
 
@@ -19,6 +24,7 @@ class ProfileEditScreen extends ConsumerStatefulWidget {
   ConsumerState<ProfileEditScreen> createState() => _ProfileEditScreenState();
 }
 
+/// `ProfileEditScreen` 状态类，管理表单控制器、会话归属守卫及资料/头像提交流程。
 class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
   final _displayName = TextEditingController();
   final _bio = TextEditingController();
@@ -26,6 +32,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
   final _website = TextEditingController();
   final _phone = TextEditingController();
   final _birthDate = TextEditingController();
+  // 打开页面时锁定的仓库实例与会话归属校验闭包。
   late final UsersRepository _repository;
   late final bool Function() _ownsSession;
   late final VoidCallback _unsubscribeSession;
@@ -42,6 +49,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
     final tokens = ref.read(tokenStoreProvider);
     final revision = tokens.revision;
     final openedDuringChange = tokens.isSessionChanging;
+    // 若页面在切号过渡期打开，或后续仓库/令牌实例与会话版本漂移，立即判定失去会话归属权。
     _ownsSession = () =>
         mounted &&
         !openedDuringChange &&
@@ -67,6 +75,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
     super.dispose();
   }
 
+  /// 拉取当前用户资料并回填全部表单输入框，拦截异常 `userId <= 0` 响应。
   Future<void> _load() async {
     if (!_ownsSession()) return;
     setState(() {
@@ -84,6 +93,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
         _location.text = user.location;
         _website.text = user.website;
         _phone.text = user.phone;
+        // 服务端可能返回完整 ISO 时间戳，此处截取 `YYYY-MM-DD` 日期部分供编辑。
         _birthDate.text = user.birthDate?.split('T').first ?? '';
         _loading = false;
       });
@@ -96,6 +106,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
     }
   }
 
+  /// 校验并提交个人资料修改，同时校验返回 `userId` 与原始用户一致以防响应错乱。
   Future<void> _save() async {
     final owner = _user;
     if (_saving || owner == null || !_ownsSession()) return;
@@ -136,6 +147,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
     }
   }
 
+  /// 校验 `YYYY-MM-DD` 格式，并借由 UTC 解析回写前缀比对排除如 `2024-02-30` 等非法日历日期。
   bool _validBirthDate(String value) {
     if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) return false;
     final date = DateTime.tryParse('${value}T00:00:00Z');
@@ -144,6 +156,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
         date.toIso8601String().startsWith('${value}T');
   }
 
+  /// 选取单张本地图片并上传为新头像；优先使用字节流以兼容 Web，否则回退读取本地文件路径。
   Future<void> _changeAvatar() async {
     if (_uploadingAvatar || !_ownsSession()) return;
     final result = await FilePicker.platform.pickFiles(
@@ -157,6 +170,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
     try {
       final file = result.files.single;
       V2SelfUser user;
+      // Web 与部分沙盒平台仅提供 `bytes` 而不暴露真实磁盘 `path`，因此优先走字节上传。
       if (file.bytes != null) {
         user = await _repository.changeAvatarBytes(
           bytes: file.bytes!,
@@ -185,6 +199,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // 显式监听仓库与令牌 Provider，确保依赖替换时立即触发重建并令 `_ownsSession()` 生效。
     ref.watch(usersRepositoryProvider);
     ref.watch(tokenStoreProvider);
     final l10n = AppLocalizations.of(context);

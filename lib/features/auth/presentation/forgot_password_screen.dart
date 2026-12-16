@@ -1,3 +1,7 @@
+// 找回/重置密码页面，编排邮箱验证码发送、本地输入校验与密码重置后强制退出旧会话的流程。
+// 内部通过 `_otpRevision` 维护邮箱变更与异步请求之间的版本一致性，避免修改邮箱后过期发码回执
+// 或限流回调污染当前表单状态；重置完成后校验 `SessionClearReceipt` 再安全跳回登录页。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,7 +14,9 @@ import '../../../shared/widgets/ui/otp_slot_input.dart';
 import '../../../core/utils/auth_input.dart';
 import '../domain/otp_send_cooldown.dart';
 
+/// 忘记密码路由页面，引导用户通过邮箱 OTP 重置账号密码。
 class ForgotPasswordScreen extends ConsumerStatefulWidget {
+  /// 创建忘记密码页面组件。
   const ForgotPasswordScreen({super.key});
 
   @override
@@ -41,16 +47,19 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     _otp.addListener(_otpChanged);
   }
 
+  /// 用户重新编辑验证码时清除错误高亮态，避免干扰下一次输入。
   void _otpChanged() {
     if (_otpError && mounted) {
       setState(() => _otpError = false);
     }
   }
 
+  /// 监听邮箱输入变化：一旦有效邮箱文本发生改变，立即作废旧核验流水 ID、递增版本号并取消重发冷却。
   void _accountChanged() {
     final account = trimAuthInput(_account.text);
     if (account == _otpAccount) return;
     _otpAccount = account;
+    // 递增本地版本号，使尚未返回的旧发码/重置异步请求在回调时自动忽略
     _otpRevision++;
     _otpCooldown.cancel();
     _otp.clear();
@@ -73,6 +82,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     super.dispose();
   }
 
+  /// 请求发送密码重置用途的邮箱验证码，并处理 429 限流冷却恢复及版本竞态丢弃。
   Future<void> _sendOtp() async {
     if (_sending || _busy || _otpCooldown.remaining > 0) return;
     final account = trimAuthInput(_account.text);
@@ -83,6 +93,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
       );
       return;
     }
+    // 暂存当前邮箱此前有效的 verificationId：若本次重发命中 429 限流，仍可恢复供用户继续提交已有验证码
     final previousId = _verificationAccount == account ? _verificationId : null;
     final revision = ++_otpRevision;
     setState(() {
@@ -113,6 +124,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
       if (!mounted || revision != _otpRevision) return;
       final retry = otpRetryDelay(e);
       setState(() {
+        // 仅在 429 限流时启动服务端建议冷却并还原旧核验 ID，避免覆盖用户手头刚收到的有效验证码
         if (retry != null) {
           _otpCooldown.start(retry, _refreshOtpCooldown);
           _verificationId = previousId;
@@ -125,10 +137,12 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     }
   }
 
+  /// 供 `OtpSendCooldown` 定时器每秒触发局部重绘。
   void _refreshOtpCooldown() {
     if (mounted) setState(() {});
   }
 
+  /// 校验表单并提交密码重置请求；成功后核对会话清理回执有效性，随后重定向回登录页。
   Future<void> _reset() async {
     if (_busy) return;
     if (!validNewEmail(_account.text)) {
@@ -145,6 +159,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
         code = trimAuthInput(_otp.text),
         password = trimAuthInput(_password.text);
     final revision = _otpRevision;
+    // 要求必须先向当前邮箱发码并拿到匹配的 verificationId，否则高亮并抖动 OTP 槽位
     if (verificationId == null ||
         verificationId.isEmpty ||
         _verificationAccount != account) {
@@ -174,6 +189,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
         code: code,
         newPassword: password,
       );
+      // 若期间发生邮箱变更或新的登录会话抢占，放弃提示与路由跳转，防止打断新会话
       if (!mounted ||
           revision != _otpRevision ||
           !repository.isCurrentReceipt(receipt)) {
@@ -309,6 +325,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                             ),
                           ),
                         );
+                        // 窄屏下将 OTP 输入槽与发码按钮纵向堆叠，防止按钮文字截断
                         if (constraints.maxWidth < 360) {
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
