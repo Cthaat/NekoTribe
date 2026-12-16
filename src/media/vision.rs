@@ -1,4 +1,9 @@
 //! Bounded images from authorized media records and unattached-draft metadata writes.
+// AI 视觉与审核场景的受限图片读取，以及未挂载草稿图片 `alt_text` 原子修改模块。
+// 上游：Axum 路由挂载 `patch_alt_text`；AI 识图/审核流程调用 `owned_image`、`moderation_images`、`current_sources` 与 `load_image`。
+// 下游：从 `contracts/requirements/ai-vision.json` 加载固定 SQL 契约，经 `storage::local_http::read_vision_image` 读取并复验图片字节。
+// 关键不变量：仅接受 JPEG/PNG/WebP 且单图 ≤ 4 MiB；草稿 `alt_text` 更新前须持行锁确认无任何业务引用；审核图片使用元数据 SHA256 指纹防替换。
+
 use crate::{
     auth::{login::js_trim, sessions::NativeState},
     db::{
@@ -22,12 +27,18 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
 
+/// 单次视觉/审核请求允许携带的最大图片数量。
 pub(crate) const MAX_IMAGES: usize = 4;
+/// 单张视觉图片的字节大小上限（4 MiB）。
 pub(crate) const MAX_IMAGE_BYTES: usize = 4 * 1024 * 1024;
+/// 单次视觉请求中所有图片累计字节上限（8 MiB）。
 pub(crate) const MAX_TOTAL_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+/// 替代文本（`alt_text`）允许的最大 UTF-8 字节长度。
 pub(crate) const MAX_ALT_TEXT_BYTES: usize = 500;
+/// 合法 ID 上界，与 JavaScript `Number.MAX_SAFE_INTEGER` 对齐。
 const MAX_ID: i64 = 9_007_199_254_740_991;
 
+/// 对应 `contracts/requirements/ai-vision.json` 中定义的视觉与草稿元数据 SQL 集合。
 #[derive(Deserialize)]
 struct Queries {
     owned_image: String,
@@ -40,6 +51,7 @@ struct Queries {
     moderation_group_image: String,
 }
 
+/// 懒加载并永久缓存视觉契约 SQL，保证查询语句与契约规范单一事实源一致。
 fn queries() -> &'static Queries {
     #[derive(Deserialize)]
     struct Contract {
@@ -54,10 +66,12 @@ fn queries() -> &'static Queries {
         .sql
 }
 
+/// 校验媒体 ID 是否为正数且不超过 JS 安全整数范围。
 pub(crate) fn valid_id(id: i64) -> bool {
     (1..=MAX_ID).contains(&id)
 }
 
+/// 按 JS `trim()` 语义清洗替代文本并校验长度（≤500 字节）与无控制字符；纯空白归一为 `Ok(None)`。
 pub(crate) fn alt_text(value: &str) -> Result<Option<&str>, ()> {
     let text = js_trim(value);
     if text.len() > MAX_ALT_TEXT_BYTES || text.chars().any(char::is_control) {
@@ -66,6 +80,7 @@ pub(crate) fn alt_text(value: &str) -> Result<Option<&str>, ()> {
     Ok((!text.is_empty()).then_some(text))
 }
 
+/// 视觉模型允许消费的图片 MIME 白名单（JPEG / PNG / WebP）。
 fn mime_type(value: &str) -> Option<&'static str> {
     match value {
         "image/jpeg" => Some("image/jpeg"),
@@ -75,12 +90,15 @@ fn mime_type(value: &str) -> Option<&'static str> {
     }
 }
 
+/// 已通过 MIME 白名单、大小上限和真实文件头魔数核验的视觉图片字节缓冲区。
 pub(crate) struct Image {
     mime: &'static str,
     bytes: Vec<u8>,
 }
 
+// 受验图片构造与只读访问器
 impl Image {
+    /// 校验声明 MIME 与前 1024 字节魔数嗅探结果完全吻合且未超 4 MiB，通过后构造 `Image`。
     pub(crate) fn validated(mime: &str, bytes: Vec<u8>) -> Option<Self> {
         let mime = mime_type(mime)?;
         if bytes.len() > MAX_IMAGE_BYTES
@@ -101,6 +119,7 @@ impl Image {
     }
 }
 
+/// 经数据库权限查询返回的受授权媒体资产投影。
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Asset {
@@ -111,7 +130,9 @@ pub struct Asset {
     file_size: i64,
 }
 
+// Asset 行解析、容量校验与不可伪造版本指纹生成
 impl Asset {
+    /// 将数据库查询行反序列化为 `Asset`，缺失核心字段或 `media_id` 越界时返回 `None`。
     fn from_row(row: &DbRow) -> Option<Self> {
         Some(Self {
             media_id: row.get("MEDIA_ID")?.as_i64().filter(|id| valid_id(*id))?,
@@ -122,6 +143,7 @@ impl Asset {
         })
     }
 
+    /// 校验该资产的 MIME 属于视觉白名单且文件大小在 `1..=MAX_IMAGE_BYTES` 区间内，返回精确字节长度。
     pub(crate) fn size(&self) -> Option<usize> {
         mime_type(&self.mime_type)?;
         usize::try_from(self.file_size)
@@ -129,6 +151,7 @@ impl Asset {
             .filter(|size| (1..=MAX_IMAGE_BYTES).contains(size))
     }
 
+    /// 仅对公开且合规的图片资产生成绑定 `(media_id, storage_key, mime_type, file_size)` 的 SHA256 版本凭证。
     pub(crate) fn source(&self) -> Option<ImageSource> {
         self.size()?;
         if self.access_scope != "public" || !valid_id(self.media_id) || self.storage_key.is_empty()
@@ -146,6 +169,7 @@ impl Asset {
     }
 }
 
+/// 图片资产快照引用：以元数据 SHA256 `version` 防止审核/视觉分析期间图片被替换或篡改。
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ImageSource {
@@ -153,13 +177,18 @@ pub struct ImageSource {
     pub version: String,
 }
 
+/// 从存储层加载视觉图片时的错误分类。
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ImageRead {
+    /// 对象缺失、响应头/大小不符或字节魔数与数据库记录不一致。
     Missing,
+    /// 资产 MIME 不受支持或文件体积超出视觉处理上限。
     Unsupported,
+    /// 底层存储返回非 200/404 的临时异常状态。
     Unavailable,
 }
 
+/// 从受控存储端点加载单张视觉图片，并端到端核验 HTTP 状态码、MIME、精确字节数与文件头魔数。
 pub(crate) async fn load_image(
     config: LocalStorageConfig,
     asset: &Asset,
@@ -171,6 +200,7 @@ pub(crate) async fn load_image(
         StatusCode::NOT_FOUND => return Err(ImageRead::Missing),
         _ => return Err(ImageRead::Unavailable),
     }
+    // 严格要求响应头中的 Content-Type 与 Content-Length（若存在）同数据库记录一致，防存储侧漂移
     if response
         .headers()
         .get(header::CONTENT_TYPE)
@@ -183,6 +213,7 @@ pub(crate) async fn load_image(
     {
         return Err(ImageRead::Missing);
     }
+    // 将读取上限钉死在数据库记录的精确字节数，随后复核实际长度与真实魔数
     let body = to_bytes(response.into_body(), size)
         .await
         .map_err(|_| ImageRead::Missing)?;
@@ -192,6 +223,7 @@ pub(crate) async fn load_image(
     Image::validated(&asset.mime_type, body.to_vec()).ok_or(ImageRead::Missing)
 }
 
+/// 构造 `viewer_id` 与 `media_id` 公共绑定参数映射。
 fn asset_binds(viewer: i64, media_id: i64) -> BindMap {
     BindMap::from([
         ("viewer_id".into(), DbValue::I64(viewer)),
@@ -199,6 +231,7 @@ fn asset_binds(viewer: i64, media_id: i64) -> BindMap {
     ])
 }
 
+/// 查询当前用户本人拥有且处于可用状态的单张媒体记录，不满足精确单行匹配时返回 `Ok(None)`。
 pub(crate) fn owned_image(
     tx: &impl Transaction,
     viewer: i64,
@@ -213,13 +246,19 @@ pub(crate) fn owned_image(
     })
 }
 
+/// 草稿图片 `alt_text` 更新的业务结果枚举。
 #[derive(Debug, PartialEq, Eq)]
 pub enum AltTextUpdate {
+    /// 媒体不存在或不属于当前操作者。
     Missing,
+    /// 媒体已挂载到帖子/群帖/消息，不再允许按草稿路径修改。
     Attached,
+    /// 替代文本更新并提交成功。
     Updated,
 }
 
+/// 在单事务内原子更新未挂载草稿图片的 `alt_text`：
+/// 先对本人拥有的资产行加锁，再检查是否存在任意业务引用；仅在未引用时落库并提交，其余分支均显式回滚。
 pub(crate) fn update_alt_text(
     tx: &impl Transaction,
     viewer: i64,
@@ -227,6 +266,7 @@ pub(crate) fn update_alt_text(
     alt: Option<String>,
 ) -> Result<AltTextUpdate, DbError> {
     let result = (|| {
+        // 1. 锁定本人拥有的媒体资产行，串行化与并发发帖挂载之间的竞争
         if tx
             .query(&queries().lock_owned_image, asset_binds(viewer, media_id))?
             .len()
@@ -234,6 +274,7 @@ pub(crate) fn update_alt_text(
         {
             return Ok(AltTextUpdate::Missing);
         }
+        // 2. 持锁状态下核查是否已被任何实体引用，已挂载则拒绝修改
         if !tx
             .query(
                 &queries().image_is_attached,
@@ -243,6 +284,7 @@ pub(crate) fn update_alt_text(
         {
             return Ok(AltTextUpdate::Attached);
         }
+        // 3. 写入新的替代文本（None 映射为 SQL NULL）并断言恰好更新一行
         let mut binds = asset_binds(viewer, media_id);
         binds.insert(
             "alt_text".into(),
@@ -253,6 +295,7 @@ pub(crate) fn update_alt_text(
         }
         Ok(AltTextUpdate::Updated)
     })();
+    // 仅 Updated 路径提交事务，Missing/Attached/出错一律回滚释放行锁
     match result {
         Ok(AltTextUpdate::Updated) => tx.commit()?,
         _ => tx.rollback()?,
@@ -260,6 +303,7 @@ pub(crate) fn update_alt_text(
     result
 }
 
+/// 查询审核员对指定普通帖子（`post`）或群组帖子（`group_post`）可见且符合公开视觉规格的前 `MAX_IMAGES` 张图片。
 pub(crate) fn moderation_images(
     tx: &impl Transaction,
     viewer: i64,
@@ -286,6 +330,8 @@ pub(crate) fn moderation_images(
         .collect())
 }
 
+/// 逐一核验一组 `ImageSource` 引用是否仍精确对应目标帖子/群帖当前有效的公开附件及版本摘要。
+/// 当 `lock` 为 `true` 时追加 `FOR UPDATE OF p.is_deleted,a.status NOWAIT`，在审核裁决落库前防止帖子被删或媒体状态被改。
 pub(crate) fn current_sources(
     tx: &impl Transaction,
     viewer: i64,
@@ -303,6 +349,7 @@ pub(crate) fn current_sources(
         _ => return Ok(false),
     };
     let locked_query;
+    // 写前复核模式附加非阻塞行锁，避免审核记录写入时遭遇并发删除或状态切换
     let query = if lock {
         locked_query = format!("{query} FOR UPDATE OF p.is_deleted,a.status NOWAIT");
         locked_query.as_str()
@@ -327,6 +374,8 @@ pub(crate) fn current_sources(
     Ok(true)
 }
 
+/// `PATCH /api/v2/media/{id}` 处理器：允许资源所有者在媒体挂载前更新草稿图片的 `alt_text`。
+/// 强制校验路径 ID 为规范十进制正整数、请求体为不超过 4 KiB 的 JSON 对象（拒绝未知字段）且替代文本合法。
 pub(crate) async fn patch_alt_text(
     State(state): State<NativeState>,
     Path(id): Path<String>,
@@ -341,16 +390,19 @@ pub(crate) async fn patch_alt_text(
         let (parts, body) = request.into_parts();
         let actor = crate::posts::bookmark::interaction_actor(&state, &parts.headers).await?;
         let invalid = || ApiError::bad_request("替代文本参数错误");
+        // 通过 `to_string() == id` 排除前导零、正号或空白等非规范数字表达
         let id = id
             .parse::<i64>()
             .ok()
             .filter(|media_id| valid_id(*media_id) && media_id.to_string() == id)
             .ok_or_else(invalid)?;
         let raw = to_bytes(body, 4096).await.map_err(|_| invalid())?;
+        // 显式要求 JSON 根节点为对象，防止非对象负载绕过
         if raw.iter().find(|value| !value.is_ascii_whitespace()) != Some(&b'{') {
             return Err(invalid());
         }
         let input: Patch = serde_json::from_slice(&raw).map_err(|_| invalid())?;
+        // 在裁剪前即拦截超过 500 字节的原始字符串，避免超长空白填充
         if input.alt_text.len() > MAX_ALT_TEXT_BYTES {
             return Err(invalid());
         }

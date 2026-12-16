@@ -1,3 +1,8 @@
+// 媒体文件上传 HTTP 处理器：串联 multipart 解析、内容魔数识别、元数据探测、预览图生成、对象发布与数据库原子入库。
+// 上游：Axum 路由将公开媒体上传与私密媒体上传（`PRIVATE_UPLOAD_ROUTE`）分别分发至 `upload` 与 `upload_private`。
+// 下游：协作调用 `multipart`、`content_detection`、`rich_metadata`、`wav_duration`、`preview`、`publish` 及仓库事务接口。
+// 关键不变量：所有响应均强制设置 `Cache-Control: private, no-store`；对象发布或数据库事务失败且允许清理时立即回收派生预览图。
+
 use crate::{
     auth::sessions::NativeState,
     httpx::{errors::ApiError, response::V2Response},
@@ -22,11 +27,15 @@ use axum::{
 };
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
+/// 私密媒体上传专用路由路径，强制要求请求声明合法的私有访问作用域。
 pub(crate) const PRIVATE_UPLOAD_ROUTE: &str = "/api/v2/media/private";
 
+/// 从已暂存的图片文件头部读取最多 4 MiB，在阻塞线程池中解析像素宽高，并保证返回前复位文件游标。
+/// 若文件损坏、读取失败或任一维尺寸为 0，返回 `None` 而不中断上传流程。
 pub(super) async fn image_dimensions(file: &mut tokio::fs::File) -> Option<(f64, f64)> {
     file.seek(std::io::SeekFrom::Start(0)).await.ok()?;
     let mut prefix = Vec::new();
+    // 仅截取前 4 MiB 以覆盖主流图片格式的文件头，避免将超大文件整块读入内存
     let read = (&mut *file).take(4 << 20).read_to_end(&mut prefix).await;
     let reset = file.seek(std::io::SeekFrom::Start(0)).await;
     if read.is_err() || reset.is_err() {
@@ -41,6 +50,7 @@ pub(super) async fn image_dimensions(file: &mut tokio::fs::File) -> Option<(f64,
     Some((dimensions.width as f64, dimensions.height as f64))
 }
 
+/// 公开媒体上传入口（也兼容显式携带合法私有作用域字段的通用上传）。
 pub(crate) async fn upload(
     State(state): State<NativeState>,
     config: Option<Extension<LocalStorageConfig>>,
@@ -49,6 +59,7 @@ pub(crate) async fn upload(
     upload_response(state, config, request, false).await
 }
 
+/// 私密媒体上传入口，强制要求请求体提供受支持的 `access_scope`（如 chat/post）。
 pub(crate) async fn upload_private(
     State(state): State<NativeState>,
     config: Option<Extension<LocalStorageConfig>>,
@@ -57,6 +68,7 @@ pub(crate) async fn upload_private(
     upload_response(state, config, request, true).await
 }
 
+/// 执行上传核心流程并统一附加防缓存响应头，避免代理或浏览器缓存个人上传结果。
 async fn upload_response(
     state: NativeState,
     config: Option<Extension<LocalStorageConfig>>,
@@ -73,6 +85,7 @@ async fn upload_response(
     response
 }
 
+/// 媒体上传核心流水线：鉴权 -> 流式暂存 -> 内容识别 -> 元数据探测 -> 预览派生 -> 对象发布 -> 数据库落库与收尾。
 async fn upload_inner(
     state: NativeState,
     config: Option<LocalStorageConfig>,
@@ -80,8 +93,10 @@ async fn upload_inner(
     require_private: bool,
 ) -> Result<Response, ApiError> {
     let (parts, body) = request.into_parts();
+    // 1. 校验登录态并刷新会话活跃时间
     let actor = interaction_actor(&state, &parts.headers).await?;
 
+    // 2. 提取 multipart boundary 并按公开/私密模式流式解析到临时暂存文件
     let content_type = parts
         .headers
         .get(header::CONTENT_TYPE)
@@ -101,6 +116,7 @@ async fn upload_inner(
         ParseError::InvalidAccessScope => ApiError::bad_request("媒体访问范围无效"),
         ParseError::Storage => ApiError::server_error("服务器内部错误"),
     })?;
+    // 3. 校验替代文本与描述长度，再基于真实文件内容进行魔数识别与类型白名单裁决
     validate_text_lengths(&media.alt_text, &media.description)?;
     let detected = content_detection::inspect_file(&mut media.file)
         .await
@@ -116,6 +132,7 @@ async fn upload_inner(
             "仅支持图片、视频、音频、文档、文本或压缩包文件",
         ));
     }
+    // 私密上传在重计算和落盘前先预检数据库是否已具备 access_scope 列，缺失时快速失败
     let private_scope = media.private_scope;
     if private_scope.is_some() {
         state
@@ -124,6 +141,7 @@ async fn upload_inner(
             .await
             .map_err(|_| private_read::unavailable())?;
     }
+    // 4. 提取媒体尺寸与时长：图片走 imagesize，音视频走 ffprobe，WAV 在 ffprobe 未产出时长时回退纯 Rust PCM 头解析
     let dimensions = if selected.media_type == "image" || selected.media_type == "gif" {
         image_dimensions(&mut media.file).await
     } else {
@@ -150,6 +168,7 @@ async fn upload_inner(
     } else {
         None
     };
+    // 5. 校验存储配置可用性，并按公开/私密前缀构造服务端受控的存储键与访问模式
     let config = config.unwrap_or_else(|| LocalStorageConfig::from_lookup(|_| None));
     if config.unsupported {
         return Err(private_read::unavailable());
@@ -162,6 +181,7 @@ async fn upload_inner(
     )
     .map_err(|_| ApiError::server_error("服务器内部错误"))?;
     let (key, access) = if let Some(scope) = private_scope {
+        // 私密媒体复用通用后缀但强制重映射至 private/<scope>/ 命名空间，不暴露公开直链
         let suffix = key
             .strip_prefix("posts/")
             .ok_or_else(|| ApiError::server_error("服务器内部错误"))?;
@@ -176,6 +196,7 @@ async fn upload_inner(
             .map_err(|_| ApiError::server_error("服务器内部错误"))?;
         (key, MediaAccess::Public(url))
     };
+    // 6. 仅对公开媒体在开启预览特性时生成 blurhash 及 thumb/medium 派生对象，写入前预检预览列就绪
     let pixels=if super::preview::enabled() && private_scope.is_none() {
         super::preview::render(&mut media.file,detected.as_ref().map_or("",|d|d.mime.as_str())).await.map_err(|_|private_read::unavailable())?
     }else{None};
@@ -209,6 +230,7 @@ async fn upload_inner(
         alt_text: Some(media.alt_text),
         description: Some(media.description),
     };
+    // 7. 先发布主对象到存储，再执行数据库事务；若发布失败或事务明确回滚可清理，则销毁预览派生图并交由 finalize 回收主对象
     let object = match publish::publish(config,media.file,media.size,key,&input.mime_type).await {
         Ok(value)=>value,
         Err(_)=>{super::preview::discard(derivatives).await;return Err(ApiError::server_error("服务器内部错误"))}
@@ -231,6 +253,7 @@ async fn upload_inner(
     Ok(Json(V2Response::ok_with_message(value, "media uploaded")).into_response())
 }
 
+/// 按 UTF-8 字节数校验媒体 `alt_text`（≤500 字节）与 `description`（≤1000 字节），与数据库列宽约束保持一致。
 fn validate_text_lengths(alt_text: &str, description: &str) -> Result<(), ApiError> {
     if alt_text.len() > 500 || description.len() > 1000 {
         return Err(ApiError::bad_request("媒体替代文本或描述过长"));

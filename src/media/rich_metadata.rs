@@ -1,6 +1,12 @@
+// 音视频富媒体元数据探测模块：通过受限的 `ffprobe` 子进程从暂存上传文件提取分辨率与时长。
+// 上游：由 `src/media/upload.rs` 在音频/视频上传流程中调用 `probe`。
+// 下游：按平台策略将暂存文件或 stdin 管道传入 `ffprobe`，并受并发信号量、超时和输出字节上限保护。
+// 关键不变量：工具缺失、超时或格式异常均安全降级为 `None`，且退出前必须把文件游标复位到 0。
+
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
+/// 从音视频探测结果中提取的归一化元数据（宽高为正整数像素值，时长为四舍五入后的秒数）。
 #[derive(Debug, PartialEq)]
 pub struct Metadata {
     pub width: Option<f64>,
@@ -8,9 +14,12 @@ pub struct Metadata {
     pub duration: Option<f64>,
 }
 
+/// 解析 `ffprobe -print_format json -show_format -show_streams` 输出的原始 JSON 字节流。
+/// 时长优先取容器 `format.duration`，依次回退到首个视频流与首个音频流；所有数值均过滤掉非有限/越界值（JS 安全整数上限）。
 fn parse_probe(data: &[u8]) -> Option<Metadata> {
     let value: Value = serde_json::from_slice(data).ok()?;
     let streams = value.get("streams").and_then(Value::as_array);
+    // 按 codec_type 查找首个匹配流（与传统探测语义一致）
     let stream = |kind: &str| {
         streams.and_then(|values| {
             values
@@ -20,6 +29,7 @@ fn parse_probe(data: &[u8]) -> Option<Metadata> {
     };
     let video = stream("video");
     let audio = stream("audio");
+    // 时长按 容器 -> 视频流 -> 音频流 优先级解析，非负取整且不超过 JS Number.MAX_SAFE_INTEGER
     let duration = value
         .get("format")
         .and_then(|v| v.get("duration"))
@@ -55,6 +65,8 @@ fn parse_probe(data: &[u8]) -> Option<Metadata> {
 }
 
 /// Uses the staged upload. Missing tools yield no metadata.
+/// 在受控并发（最多 4 路）、8 秒总超时与 64 KiB 输出上限内运行 `ffprobe` 提取音视频元数据。
+/// 无论成功与否都会在释放信号量前将 `file` 的读写游标复位至起始位置。
 pub async fn probe(
     file: &mut tokio::fs::File,
     binary: &std::ffi::OsStr,
@@ -62,7 +74,9 @@ pub async fn probe(
     _staged_path: Option<&std::path::Path>,
 ) -> Option<Metadata> {
     use std::{ffi::OsStr, process::Stdio, sync::OnceLock, time::Duration};
+    // 全局信号量限制并发 ffprobe 子进程数，避免大量媒体并发上传耗尽 CPU/内存
     static LIMIT: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
+    // 显式指定解封装格式而非自动猜测，缩小攻击面并拒绝不支持的 MIME
     let format = match mime {
         "audio/wav" => "wav",
         "audio/mpeg" => "mp3",
@@ -71,6 +85,7 @@ pub async fn probe(
         "video/webm" => "matroska",
         _ => return None,
     };
+    // 按平台选择输入源与协议白名单：Linux 借 /proc/self/fd/0 支持 seek，Windows 优先绝对路径文件，其余退回标准输入管道
     #[cfg(target_os = "linux")]
     let (input_path, protocols) = (OsStr::new("/proc/self/fd/0"), "file,pipe");
     #[cfg(windows)]
@@ -82,6 +97,7 @@ pub async fn probe(
         .unwrap_or((OsStr::new("pipe:0"), "pipe"));
     #[cfg(not(any(target_os = "linux", windows)))]
     let (input_path, protocols) = (OsStr::new("pipe:0"), "pipe");
+    // 获取并发许可与子进程执行共享同一个 8 秒截止时刻，避免排队加执行叠加超时
     let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
     let permit = tokio::time::timeout_at(
         deadline,
@@ -93,12 +109,14 @@ pub async fn probe(
     .ok()?
     .ok()?;
     file.seek(std::io::SeekFrom::Start(0)).await.ok()?;
+    // 走文件路径时关闭 stdin，走管道时克隆文件描述符供子进程读取
     let input = if protocols == "file" {
         Stdio::null()
     } else {
         Stdio::from(file.try_clone().await.ok()?.into_std().await)
     };
     let mut command = tokio::process::Command::new(binary);
+    // MP4/MOV 容器显式禁用外部数据引用与绝对路径，防止恶意样本触发本地文件读取或 SSRF
     if format == "mov" {
         command.args(["-enable_drefs", "0", "-use_absolute_path", "0"]);
     }
@@ -124,6 +142,7 @@ pub async fn probe(
         .spawn()
         .ok()?;
     let mut output = child.stdout.take()?;
+    // 最多读取 65537 字节以检测是否超过 64 KiB 限制，避免异常大输出撑爆内存
     let result = tokio::time::timeout_at(deadline, async {
         let mut bytes = Vec::new();
         (&mut output)
@@ -140,10 +159,12 @@ pub async fn probe(
         parse_probe(&bytes)
     })
     .await;
+    // 超时、超长输出或非零退出时主动终止并回收子进程，防止僵尸进程残留
     if !matches!(result, Ok(Some(_))) {
         let _ = child.kill().await;
         let _ = child.wait().await;
     }
+    // 先复位暂存文件游标再释放信号量，保证上层发布逻辑始终从偏移 0 读取
     let reset = file.seek(std::io::SeekFrom::Start(0)).await;
     drop(permit);
     reset.ok()?;

@@ -1,3 +1,9 @@
+// 个人帖子草稿箱 HTTP 路由与请求分发模块。
+// 覆盖草稿列表查询、新建、编辑、删除、定时发布、取消定时及立即发布全套 REST 端点。
+// 上游接入主路由，下游将解析后的 `Operation` 交给 `draft_store` 执行事务；
+// 若草稿立即发布成功并产生 `Notice`，在响应前经 `draft_worker::notify` 投递发帖通知。
+// 关键不变量：全部接口要求已登录用户身份，且统一设置 `Cache-Control: private, no-store`。
+
 use super::{
     bookmark::interaction_actor,
     create_notification::NotificationContext,
@@ -17,6 +23,7 @@ use axum::{
     Json, Router,
 };
 
+/// 构建 `/api/v2/users/me/drafts` 子路由，涵盖集合、单条草稿、定时调度及发布动作。
 pub(crate) fn router() -> Router<NativeState> {
     Router::new()
         .route("/api/v2/users/me/drafts", get(collection).post(collection))
@@ -28,6 +35,7 @@ pub(crate) fn router() -> Router<NativeState> {
         .route("/api/v2/users/me/drafts/{id}/publish", post(item))
 }
 
+/// 处理无路径 ID 的草稿集合端点（`GET` 列表 / `POST` 新建）。
 async fn collection(
     State(state): State<NativeState>,
     OriginalUri(uri): OriginalUri,
@@ -36,6 +44,7 @@ async fn collection(
     respond(state, uri, None, request).await
 }
 
+/// 处理带草稿 ID 的资源端点（编辑、删除、定时/取消定时、立即发布）。
 async fn item(
     State(state): State<NativeState>,
     OriginalUri(uri): OriginalUri,
@@ -45,6 +54,7 @@ async fn item(
     respond(state, uri, Some(&id), request).await
 }
 
+/// 草稿接口统一执行入口：完成鉴权、参数解析、操作路由、仓储执行、通知触发与无缓存响应封装。
 async fn respond(
     state: NativeState,
     uri: axum::http::Uri,
@@ -53,6 +63,7 @@ async fn respond(
 ) -> Response {
     let result = async {
         let (parts, body) = request.into_parts();
+        // 所有草稿操作均限定于当前已认证用户自身，且按需延迟读取受契约上限约束的请求体。
         let owner = interaction_actor(&state, &parts.headers).await?;
         let id = id.map(|value| parse_id(value, "id")).transpose()?;
         let read_body = async move {
@@ -60,6 +71,7 @@ async fn respond(
                 .await
                 .map_err(|_| ApiError::bad_request("请求体参数错误"))
         };
+        // 按 HTTP 方法、草稿 ID 及子路径后缀分发为具体的 `draft_store::Operation`。
         let (operation, message) = match (parts.method, id) {
             (Method::GET, None) => (
                 Operation::List(parse_query(uri.query().unwrap_or_default())?),
@@ -91,6 +103,7 @@ async fn respond(
             .map_err(|_| ApiError::server_error("服务器内部错误"))?;
         match outcome {
             Outcome::Saved(value, notice) => {
+                // 仅当发布操作生成通知载荷时触发下游通知，通知失败不影响已提交的发布结果。
                 if let Some(notice) = notice {
                     super::draft_worker::notify(&NotificationContext::from(&state), notice).await;
                 }
@@ -100,6 +113,7 @@ async fn respond(
         }
     }
     .await;
+    // 统一禁用草稿响应缓存，保护私人草稿数据安全。
     let mut response = result.into_response();
     response
         .headers_mut()
