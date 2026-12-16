@@ -1,8 +1,17 @@
+/**
+ * 频道消息线程写入校验与并发加锁模块。
+ * 负责发消息请求体的严格解析（防 `thread_root_id` 精度或格式绕过）、
+ * 线程写入开关守卫，以及按确定顺序对根消息与被引用消息执行行锁和归属一致性断言。
+ */
 import type { Connection } from 'oracledb';
 import { v2ServiceUnavailable } from '~/server/utils/auth-entry-errors';
 import { v2BadRequest, v2NotFound, v2One, v2Rows } from '~/server/utils/v2';
 import type { ChannelReadVisibility } from './chat-thread-visibility';
 
+/**
+ * 解析频道发消息 JSON 请求体。
+ * 借助 Node 22 reviver 的原始字面量 `context.source`，拦截科学计数法、小数或非纯正整数形式的 `thread_root_id`（置为 null 交由下游报错）。
+ */
 export function parseChannelMessageBody(raw: string): unknown {
   // Node 22 supplies the original numeric token before precision is lost.
   return JSON.parse(raw, (key: string, value: unknown, context?: { source?: string }) => {
@@ -12,6 +21,10 @@ export function parseChannelMessageBody(raw: string): unknown {
   });
 }
 
+/**
+ * 从请求体中提取并校验 `thread_root_id`。
+ * 显式拦截预留但未开放的 `forward_from_message_id` 字段，并在线程写入特性被环境变量禁用时返回 503。
+ */
 export function threadRootFromBody(body: Record<string, unknown>): number | null {
   // Reserved independently of target existence or the draft write flag.
   if (Object.hasOwn(body, 'forward_from_message_id')) v2BadRequest('不支持转发消息');
@@ -25,11 +38,16 @@ export function threadRootFromBody(body: Record<string, unknown>): number | null
   return root;
 }
 
+/** 收集并去重待校验的根消息与引用消息 ID，按升序排序以确保多行加锁顺序一致、避免死锁。 */
 function threadReferenceIds(rootId: number | null, replyId: number | null): number[] {
   return [...new Set([rootId, replyId].filter((id): id is number => id !== null))].sort((a, b) => a - b);
 }
 
 // The caller already holds the group and membership locks.
+/**
+ * 对当前发消息引用的根消息与回复目标消息加行锁（`FOR UPDATE OF m.is_deleted`）。
+ * 防止在校验通过到插入新消息的间隙，目标消息被其他并发事务软删除。
+ */
 export async function lockChannelThreadReferences(
   connection: Connection, channelId: number, groupId: number, rootId: number | null, replyId: number | null
 ): Promise<void> {
@@ -44,6 +62,11 @@ export async function lockChannelThreadReferences(
   }
 }
 
+/**
+ * 在单条 Oracle 查询快照中断言线程根消息与被引用消息的可见性及层级归属：
+ * - `rootId` 本身必须为顶层消息（`THREAD_ROOT_ID === null`）；
+ * - 若同时指定 `replyId`，其必须处于同一线程中（顶层引用要求 `null`，线程内引用要求等于 `rootId`）。
+ */
 export async function assertChannelThreadReferences(
   connection: Connection, channelId: number, groupId: number, rootId: number | null, replyId: number | null,
   visibility: ChannelReadVisibility

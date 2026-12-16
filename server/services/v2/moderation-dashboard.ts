@@ -1,3 +1,7 @@
+/**
+ * 审核工作台统计指标与系统审核配置管理服务模块。
+ * 提供审核大盘实时汇总数据查询、审核策略配置项列表读取，以及带类型规范化与防死锁排序的批量配置更新。
+ */
 import { setResponseHeader } from 'h3';
 import type { H3Event } from 'h3';
 import type { Connection } from 'oracledb';
@@ -8,6 +12,7 @@ import {
 } from '~/server/utils/v2';
 import { ensureModerationSchema, requireModerationAccess } from './moderation';
 
+/** 统一设置防缓存响应头、校验审核员身份并确认审核表结构就绪，返回当前审核员 `userId`。 */
 async function access(event: H3Event, connection: Connection): Promise<number> {
   setResponseHeader(event, 'Cache-Control', 'private, no-store');
   const {userId} = await requireModerationAccess(event, connection);
@@ -15,6 +20,7 @@ async function access(event: H3Event, connection: Connection): Promise<number> {
   return userId;
 }
 
+/** 读取数据库中的全部审核策略配置并映射为统一输出模型。 */
 async function list(connection: Connection): Promise<V2ModerationSetting[]> {
   return (await v2Rows(connection, contract.sql.list)).map(row => ({
     key: v2String(row.SETTING_KEY),
@@ -26,6 +32,11 @@ async function list(connection: Connection): Promise<V2ModerationSetting[]> {
   }));
 }
 
+/**
+ * 校验并规范化待批量更新的审核配置数组。
+ * 强制校验键名白名单与无重复键、按配置类型将布尔/非负整数值转为规范字符串，
+ * 并按 `setting_key` 升序排序以保证多审核员并发更新时的行锁顺序一致、杜绝死锁。
+ */
 function changes(input: unknown) {
   if (!Array.isArray(input) || input.length > Object.keys(contract.settings).length) {
     v2BadRequest('settings 参数错误');
@@ -53,6 +64,7 @@ function changes(input: unknown) {
   }).sort((a, b) => a.setting_key < b.setting_key ? -1 : 1);
 }
 
+/** 获取审核工作台核心聚合统计数据（队列各状态计数、今日处理量、均耗、未结举报与申诉通过率）。 */
 export async function v2GetModerationStats(event: H3Event, connection: Connection) {
   await access(event, connection);
   const row = await v2One(connection, contract.sql.stats);
@@ -66,15 +78,18 @@ export async function v2GetModerationStats(event: H3Event, connection: Connectio
   return v2Ok(stats);
 }
 
+/** 获取当前全部审核策略配置列表。 */
 export async function v2GetModerationSettings(event: H3Event, connection: Connection) {
   await access(event, connection);
   return v2Ok(await list(connection));
 }
 
+/** 原子批量更新审核策略配置，并在同一事务提交后返回更新后的完整配置列表。 */
 export async function v2PatchModerationSettings(event: H3Event, connection: Connection) {
   const updated_by = await access(event, connection);
   const body = await v2Body(event);
   const batch = changes(body.settings);
+  // 空变更列表直接返回当前配置，避免无意义的写事务。
   if (!batch.length) return v2Ok(await list(connection));
   try {
     for (const entry of batch) {

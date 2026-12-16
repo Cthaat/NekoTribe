@@ -1,3 +1,8 @@
+/**
+ * V2 账号认证、会话管理与双因素认证（2FA）核心服务模块。
+ * 职责涵盖：邮箱 OTP 签发/核验、用户注册、密码及第三方凭证登录、TOTP/恢复码/受信设备全流程管理、
+ * JWT Access/Refresh 令牌签发与 CAS 轮换、新设备/异地登录告警、密码重置全量吊销及多端会话控制。
+ */
 import { requireFeatureSchema } from '~/server/database/readiness';
 import { restoreExpiredBan } from './moderation-ban-expiry';
 import { validNewEmail, validRegistrationName } from '../../../shared/utils/account-input';
@@ -57,6 +62,7 @@ import { reserveOtpSend } from '~/server/utils/otp-send-limit';
 import { v2ServiceUnavailable } from '../../utils/auth-entry-errors';
 import { requireOtpAttempt } from '~/server/utils/otp-attempt-limit';
 
+// OTP 与双因素认证（TOTP / 受信设备）核心时间窗口与编码常量。
 const OTP_EXPIRES_SECONDS = 300;
 const TWO_FACTOR_CHALLENGE_EXPIRES_SECONDS = 300;
 const TOTP_PERIOD_SECONDS = 30;
@@ -64,9 +70,11 @@ const TOTP_DIGITS = 6;
 const TOTP_ALLOWED_DRIFT_STEPS = 1;
 const TWO_FACTOR_TRUSTED_DEVICE_DAYS = 30;
 const TRUSTED_DEVICE_COOKIE = 'nekotribe_trusted_device';
+// 内部哨兵值：标识受信设备 Cookie 失效或已被吊销，用于触发回退至 2FA 挑战流程。
 const TRUSTED_DEVICE_UNAVAILABLE = Symbol('trusted device unavailable');
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
+/** 发送系统认证邮件所需的收件人、主题与纯文本/HTML 正文参数。 */
 interface V2MailOptions {
   to: string;
   subject: string;
@@ -74,6 +82,7 @@ interface V2MailOptions {
   html: string;
 }
 
+/** 通过配置的 SMTPS 连接发送认证类邮件（优先读取环境变量，回退至 Nuxt runtimeConfig）。 */
 async function v2SendMail(
   options: V2MailOptions
 ): Promise<void> {
@@ -103,6 +112,7 @@ async function v2SendMail(
   });
 }
 
+/** 对动态文本执行基础 HTML 实体转义，防止邮件模板注入。 */
 function v2EscapeHtml(value: string): string {
   return value
     .replaceAll('&', '&amp;')
@@ -112,6 +122,10 @@ function v2EscapeHtml(value: string): string {
     .replaceAll("'", '&#39;');
 }
 
+/**
+ * 异步投递新设备/异地登录风险提醒（站内高优通知 + 可选邮件告警）。
+ * 因通过 `event.waitUntil` 在 HTTP 响应之后执行，需独立借用并在 `finally` 中关闭数据库连接。
+ */
 async function v2SendLoginAlert(
   event: H3Event,
   userId: number,
@@ -185,12 +199,14 @@ async function v2SendLoginAlert(
   });
 }
 
+/** 使用加密安全随机数生成 6 位数字验证码。 */
 function v2RandomCode(): string {
   return Array.from({ length: 6 })
     .map(() => crypto.randomInt(0, 10))
     .join('');
 }
 
+/** 计算令牌/设备凭证的 SHA-256 十六进制摘要，数据库仅落盘哈希不存明文。 */
 function v2HashToken(token: string): string {
   return crypto
     .createHash('sha256')
@@ -198,6 +214,7 @@ function v2HashToken(token: string): string {
     .digest('hex');
 }
 
+/** 将字节缓冲区编码为无填充（`=`）的大写 RFC 4648 Base32 字符串，用于 TOTP 密钥与恢复码生成。 */
 function v2Base32Encode(bytes: Buffer): string {
   let bits = 0;
   let value = 0;
@@ -219,6 +236,7 @@ function v2Base32Encode(bytes: Buffer): string {
   return output;
 }
 
+/** 解码 Base32 编码的双因素密钥（忽略空白与末尾填充 `=`），包含非法字符时抛 400。 */
 function v2Base32Decode(secret: string): Buffer {
   const normalized = secret
     .replace(/=+$/u, '')
@@ -242,6 +260,7 @@ function v2Base32Decode(secret: string): Buffer {
   return Buffer.from(bytes);
 }
 
+/** 使用常量时间比较两段文本，避免验证码比对暴露耗时侧信道。 */
 function v2TimingSafeEqualText(left: string, right: string): boolean {
   const leftBuffer = Buffer.from(left);
   const rightBuffer = Buffer.from(right);
@@ -249,6 +268,7 @@ function v2TimingSafeEqualText(left: string, right: string): boolean {
   return crypto.timingSafeEqual(leftBuffer, rightBuffer);
 }
 
+/** 按 RFC 6238 / RFC 4226（HMAC-SHA1 + 动态截断）计算指定时间步长对应的 6 位 TOTP 动态口令。 */
 function v2TotpCode(secret: string, step: number): string {
   const counter = Math.max(0, Math.trunc(step));
   const counterBuffer = Buffer.alloc(8);
@@ -272,6 +292,7 @@ function v2TotpCode(secret: string, step: number): string {
   );
 }
 
+/** 校验 6 位数字 TOTP 码，允许当前时间步前后各漂移 `TOTP_ALLOWED_DRIFT_STEPS` 步（±30 秒）。 */
 function v2VerifyTotpCode(secret: string, code: string): boolean {
   if (!/^\d{6}$/u.test(code)) return false;
   const currentStep = Math.floor(
@@ -294,6 +315,7 @@ function v2VerifyTotpCode(secret: string, code: string): boolean {
   return false;
 }
 
+/** 规范化用户输入的 2FA 验证码：去除空白与连字符并转大写。 */
 function v2NormalizeTwoFactorCode(value: unknown): string {
   return v2String(value)
     .trim()
@@ -301,6 +323,7 @@ function v2NormalizeTwoFactorCode(value: unknown): string {
     .toUpperCase();
 }
 
+/** 构造用于 bcrypt 恢复码比对的去重候选形式（兼容历史带连字符与规范无连字符输入）。 */
 function v2RecoveryCodeCandidates(value: unknown): string[] {
   const trimmed = v2String(value).trim();
   const normalized = v2NormalizeTwoFactorCode(trimmed);
@@ -311,6 +334,7 @@ function v2RecoveryCodeCandidates(value: unknown): string[] {
   );
 }
 
+/** 从运行时签名密钥派生 32 字节 SHA-256 密钥，用于 TOTP 密钥落库的 AES-256-GCM 加密。 */
 function v2TwoFactorEncryptionKey(): Buffer {
   const runtimeConfig = useRuntimeConfig();
   const keyMaterial = String(
@@ -321,6 +345,7 @@ function v2TwoFactorEncryptionKey(): Buffer {
   return crypto.createHash('sha256').update(keyMaterial).digest();
 }
 
+/** 使用随机 96 位 IV 与 AES-256-GCM 对明文 TOTP 密钥执行认证加密，返回密文、IV 与认证标签。 */
 function v2EncryptTwoFactorSecret(secret: string): {
   encrypted: string;
   iv: string;
@@ -343,6 +368,7 @@ function v2EncryptTwoFactorSecret(secret: string): {
   };
 }
 
+/** 从数据库行中的密文、IV 与 GCM AuthTag 还原明文 Base32 TOTP 密钥。 */
 function v2DecryptTwoFactorSecret(row: Record<string, unknown>): string {
   const decipher = crypto.createDecipheriv(
     'aes-256-gcm',
@@ -360,6 +386,7 @@ function v2DecryptTwoFactorSecret(row: Record<string, unknown>): string {
   ]).toString('utf8');
 }
 
+/** 组装标准 `otpauth://totp/...` URI，供客户端渲染二维码导入验证器应用。 */
 function v2TwoFactorUri(account: string, secret: string): string {
   const issuer = 'NekoTribe';
   const label = encodeURIComponent(`${issuer}:${account}`);
@@ -373,30 +400,36 @@ function v2TwoFactorUri(account: string, secret: string): string {
   return `otpauth://totp/${label}?${params.toString()}`;
 }
 
+/** 生成 15 位 Base32 字符（按 `XXXXX-XXXXX-XXXXX` 分组）的一次性恢复码。 */
 function v2RandomRecoveryCode(): string {
   const token = v2Base32Encode(crypto.randomBytes(10));
   return `${token.slice(0, 5)}-${token.slice(5, 10)}-${token.slice(10, 15)}`;
 }
 
+/** 校验双因素认证所需的数据库表结构均已迁移就绪。 */
 async function v2EnsureTwoFactorSchema(
   connection: oracledb.Connection
 ): Promise<void> {
   await requireFeatureSchema(connection, 'two-factor');
 }
 
+/** 获取 Access Token 有效期（秒）。 */
 function v2AccessExpiresSeconds(): number {
   return sessionLifetimes(process.env, useRuntimeConfig()).accessSeconds;
 }
 
+/** 获取 Refresh Token 有效期（秒）。 */
 function v2RefreshExpiresSeconds(): number {
   return sessionLifetimes(process.env, useRuntimeConfig()).refreshSeconds;
 }
 
+/** 根据环境变量 `COOKIE_SECURE` 决定认证 Cookie 是否启用 Secure 标记。 */
 function v2CookieSecure(): boolean {
   return process.env.COOKIE_SECURE === 'true';
   // return false;
 }
 
+/** 将签发的新 Access/Refresh Token 写入 HttpOnly + SameSite=Lax Cookie。 */
 function v2SetAuthCookies(
   event: H3Event,
   accessToken: string,
@@ -418,11 +451,13 @@ function v2SetAuthCookies(
   });
 }
 
+/** 清除客户端浏览器持有的 `access_token` 与 `refresh_token` Cookie。 */
 export function v2ClearAuthCookies(event: H3Event): void {
   deleteCookie(event, 'access_token', { path: '/' });
   deleteCookie(event, 'refresh_token', { path: '/' });
 }
 
+/** 签发绑定 `sessionId` 与 `accessJti` 的短时效 Access JWT。 */
 function v2SignAccessToken(
   payload: Omit<V2AuthPayload, 'type'>,
   accessJti: string
@@ -442,6 +477,7 @@ function v2SignAccessToken(
   );
 }
 
+/** 签发带随机 `jti` 的长时效 Refresh JWT（配合数据库哈希实现一次性轮换）。 */
 function v2SignRefreshToken(
   payload: Omit<V2AuthPayload, 'type'>
 ): string {
@@ -460,12 +496,14 @@ function v2SignRefreshToken(
   );
 }
 
+/** 校验 Access JWT 签名、有效期及 `type='access'` 声明，失败返回 null。 */
 export function v2VerifyAccessToken(
   token: string
 ): V2AuthPayload | null {
   return verifyV2SessionToken(token, String(useRuntimeConfig().accessSecret ?? ''), 'access');
 }
 
+/** 校验 Refresh JWT（兼容旧版无 `type` 字段的 Refresh 令牌格式），失败返回 null。 */
 function v2VerifyRefreshToken(
   token: string
 ): V2AuthPayload | null {
@@ -474,6 +512,7 @@ function v2VerifyRefreshToken(
   });
 }
 
+/** 校验 OTP 业务场景白名单（注册、重置密码、更换邮箱）。 */
 function v2OtpType(
   value: string
 ): V2AuthOtpPayload['type'] {
@@ -487,6 +526,7 @@ function v2OtpType(
   v2BadRequest('type 参数错误');
 }
 
+/** 校验 OTP 发送渠道白名单（email / sms）。 */
 function v2OtpChannel(
   value: string
 ): V2AuthOtpPayload['channel'] {
@@ -494,6 +534,7 @@ function v2OtpChannel(
   v2BadRequest('channel 参数错误');
 }
 
+/** 解析并校验请求体中的 OTP 发送参数（默认渠道为 `email`）。 */
 async function v2ParseOtpPayload(
   event: H3Event
 ): Promise<V2AuthOtpPayload> {
@@ -505,6 +546,11 @@ async function v2ParseOtpPayload(
   };
 }
 
+/**
+ * 生成并发送账号验证码（OTP）。
+ * 流程：渠道与邮箱校验 -> Redis 发送频率配额扣减（异常返 50301、超限附 `Retry-After` 返 429）
+ * -> 持久化 6 位验证码的 bcrypt 哈希至 `n_auth_otp_events` -> 通过邮件投递明文验证码。
+ */
 export async function v2CreateOtp(
   event: H3Event,
   connection: oracledb.Connection
@@ -588,6 +634,10 @@ export async function v2CreateOtp(
   });
 }
 
+/**
+ * 核验指定账号与 `verification_id` 对应的未过期 OTP。
+ * 命中后受 `requireOtpAttempt` 尝试次数限制保护，bcrypt 比对通过则写入 `verified_at` 时间戳。
+ */
 async function v2VerifyOtpCode(
   event: H3Event,
   connection: oracledb.Connection,
@@ -648,12 +698,14 @@ async function v2VerifyOtpCode(
   );
 }
 
+// 注册阶段复用的已验证未消费 OTP 匹配条件、单次消费更新语句（置 expires_at = created_at 使其失效）及账号查重语句。
 const registrationOtpMatchSql = `WHERE account = :account AND otp_type = 'register' AND verification_id = :verification_id
   AND expires_at > CURRENT_TIMESTAMP AND expires_at > created_at AND verified_at IS NOT NULL`;
 const claimRegistrationOtpSql = `UPDATE n_auth_otp_events SET expires_at = created_at ${registrationOtpMatchSql}`;
 const registrationExistsSql = `SELECT COUNT(*) AS total FROM n_users WHERE email = :email OR username = :username`;
 
 
+/** 对外 OTP 核验接口入口，校验成功后返回 `verified: true` 及验证时间。 */
 export async function v2VerifyOtp(
   event: H3Event,
   connection: oracledb.Connection
@@ -682,6 +734,7 @@ export async function v2VerifyOtp(
   });
 }
 
+/** 校验指定活跃用户的当前登录密码，通过后返回数据库中的 `password_hash` 供后续并发一致性守卫使用。 */
 export async function v2VerifyUserPassword(
   connection: oracledb.Connection,
   userId: number,
@@ -711,6 +764,7 @@ export async function v2VerifyUserPassword(
   return v2String(row.PASSWORD_HASH);
 }
 
+/** 确保 2FA 表就绪后查询指定用户的 TOTP 密钥配置行。 */
 async function v2TwoFactorSecretRow(
   connection: oracledb.Connection,
   userId: number
@@ -727,6 +781,10 @@ async function v2TwoFactorSecretRow(
   );
 }
 
+/**
+ * 在用户未使用的恢复码列表中匹配输入值。
+ * 纯 6 位数字仅属于 TOTP 码，直接跳过恢复码 bcrypt 扫描以减少不必要的哈希计算开销。
+ */
 async function v2FindRecoveryCode(
   connection: oracledb.Connection,
   userId: number,
@@ -769,6 +827,7 @@ async function v2FindRecoveryCode(
   return undefined;
 }
 
+/** 校验用户的双因素验证码：优先尝试 TOTP 动态口令，未命中再回退匹配未使用的恢复码。 */
 async function v2VerifyTwoFactorCode(
   connection: oracledb.Connection,
   userId: number,
@@ -789,6 +848,10 @@ async function v2VerifyTwoFactorCode(
   v2Unauthorized('双因素验证码错误');
 }
 
+/**
+ * 在签发 2FA 登录会话的事务内锁定用户 2FA 密钥行（`FOR UPDATE`），
+ * 并核对密文、IV、AuthTag 与启用状态仍与校验时一致，防验证到签发间隙 2FA 被关闭或重置。
+ */
 async function v2LockVerifiedLoginFactor(
   connection: oracledb.Connection,
   userId: number,
@@ -809,11 +872,13 @@ async function v2LockVerifiedLoginFactor(
   if (!current) v2Unauthorized(TWO_FACTOR_CHALLENGE_EXPIRED);
 }
 
+/** 提取并按 Unicode 码点安全截断客户端设备指纹请求头（上限 200 字符）。 */
 function v2RequestDeviceFingerprint(event: H3Event): string {
   const value = getHeader(event, 'x-device-fingerprint') || 'unknown';
   return Array.from(value).slice(0, 200).join('');
 }
 
+/** 提取并截断客户端上报的设备描述信息请求头。 */
 function v2RequestDeviceInfo(event: H3Event): string {
   return v2String(
     getHeader(event, 'x-device-info'),
@@ -821,6 +886,7 @@ function v2RequestDeviceInfo(event: H3Event): string {
   ).slice(0, 200);
 }
 
+/** 读取并校验受信设备 Cookie（格式须为 `td1_` + 64 位小写 hex），返回数据库存储用的哈希键。 */
 function v2TrustedDeviceKey(event: H3Event): string | undefined {
   const proof = getCookie(event, TRUSTED_DEVICE_COOKIE);
   return proof?.length === 68 && /^td1_[0-9a-f]{64}$/.test(proof)
@@ -828,6 +894,10 @@ function v2TrustedDeviceKey(event: H3Event): string | undefined {
     : undefined;
 }
 
+/**
+ * 原子核销并刷新受信设备记录的最近使用时间与终端元数据。
+ * 若记录不存在、已过期或已被吊销，抛出内部哨兵 `TRUSTED_DEVICE_UNAVAILABLE` 以回退 2FA 挑战。
+ */
 async function v2ClaimTrustedDevice(
   event: H3Event,
   connection: oracledb.Connection,
@@ -861,6 +931,10 @@ async function v2ClaimTrustedDevice(
   if (touched !== 1) v2ServerError();
 }
 
+/**
+ * 为勾选“记住此设备”的 2FA 登录准备新受信设备凭证。
+ * 提前分配主键与高熵随机 `proof`，返回待事务内执行的 `write` 闭包（数据库仅落盘 `proof` 的 SHA-256 哈希）。
+ */
 async function v2PrepareTrustedDevice(
   connection: oracledb.Connection,
   row: Record<string, unknown>
@@ -902,8 +976,14 @@ async function v2PrepareTrustedDevice(
   };
 }
 
+// 2FA 挑战失效/过期/指纹不匹配或状态漂移时统一返回给客户端的脱敏提示。
 const TWO_FACTOR_CHALLENGE_EXPIRED = '双因素验证已过期，请重新登录';
 
+/**
+ * 在对 `n_users` 加行锁（`FOR UPDATE`）的事务内执行登录写入回调。
+ * 提交前再次确认账号仍处于激活状态且 `password_hash` 未发生变化（防范并发改密或封禁穿透），
+ * 若遇到 Oracle 缺列/缺表错误（ORA-00904/00942）则统一折叠为 503 服务不可用。
+ */
 async function v2WithVerifiedPassword<T>(
   connection: oracledb.Connection,
   userId: number,
@@ -931,6 +1011,7 @@ async function v2WithVerifiedPassword<T>(
   }
 }
 
+/** `v2WithVerifiedPassword` 的单条 SQL 写入便捷封装，要求受影响行数严格为 1。 */
 async function v2CommitLoginWrite(
   connection: oracledb.Connection,
   userId: number,
@@ -946,6 +1027,7 @@ async function v2CommitLoginWrite(
   });
 }
 
+/** 在通过主凭证校验且需二次验证时，持久化一条绑定设备指纹与 5 分钟有效期的 2FA 挑战记录。 */
 async function v2CreateTwoFactorChallenge(
   event: H3Event,
   connection: oracledb.Connection,
@@ -1005,6 +1087,11 @@ async function v2CreateTwoFactorChallenge(
   };
 }
 
+/**
+ * 正式签发登录会话与 JWT 令牌对。
+ * 在账号锁与密码哈希校验事务内先读取历史会话判断是否为新设备或异地登录，再插入 `n_auth_sessions` 并提交；
+ * 提交后更新 `last_login_at`、种下认证 Cookie，并对命中风控的新设备/异地登录通过 `waitUntil` 异步派发告警。
+ */
 async function v2IssueLoginSession(
   event: H3Event,
   connection: oracledb.Connection,
@@ -1122,11 +1209,13 @@ async function v2IssueLoginSession(
   };
 }
 
+/** 双因素配置原子变更批次中的单步 SQL 定义；`guard` 决定 0 行命中时的冲突/未授权错误语义。 */
 interface FactorWrite {
   sql: string;
   binds: oracledb.BindParameters;
   guard?: 'secret' | 'recovery' | 'write';
 }
+/** 在单个数据库事务内顺序执行 2FA 配置变更列表；按 `guard` 拦截乐观锁失配或恢复码重放，失败统一回滚。 */
 async function v2WriteFactorChanges(connection: oracledb.Connection, writes: FactorWrite[]): Promise<void> {
   try {
     for (const write of writes) {
@@ -1147,21 +1236,33 @@ async function v2WriteFactorChanges(connection: oracledb.Connection, writes: Fac
     throw error;
   }
 }
+/** 构造同步 `n_user_settings.two_factor_enabled` 标志的 `MERGE` 写操作。 */
 function v2FactorSettingsWrite(userId: number, enabled: number): FactorWrite {
   return { sql: 'MERGE INTO n_user_settings target USING (SELECT :user_id AS user_id FROM dual) src ON (target.user_id = src.user_id) WHEN MATCHED THEN UPDATE SET two_factor_enabled = :enabled, updated_at = CURRENT_TIMESTAMP WHEN NOT MATCHED THEN INSERT (user_id, two_factor_enabled) VALUES (:user_id, :enabled)', binds: { user_id: userId, enabled }, guard: 'write' };
 }
+/** 构造清空用户全部 2FA 恢复码的删除操作。 */
 function v2FactorClearCodes(userId: number): FactorWrite {
   return { sql: 'DELETE FROM n_user_two_factor_recovery_codes WHERE user_id = :user_id', binds: { user_id: userId } };
 }
+/** 构造清空用户全部 2FA 受信设备的删除操作。 */
 function v2FactorClearDevices(userId: number): FactorWrite {
   return { sql: 'DELETE FROM n_user_two_factor_trusted_devices WHERE user_id = :user_id', binds: { user_id: userId } };
 }
+/**
+ * 构造基于密文三元组（密文/IV/AuthTag）与当前启用状态的条件更新（乐观锁），
+ * 防止并发重新初始化或开关 2FA 时覆盖新密钥。
+ */
 function v2FactorConditionalWrite(userId: number, row: Record<string, unknown>, enable: boolean): FactorWrite {
   return { sql: enable
       ? 'UPDATE n_user_two_factor_secrets SET confirmed_at = CURRENT_TIMESTAMP, enabled_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE user_id = :user_id AND secret_encrypted = :old_encrypted AND secret_iv = :old_iv AND secret_auth_tag = :old_tag AND enabled_at IS NULL'
       : 'UPDATE n_user_two_factor_secrets SET enabled_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE user_id = :user_id AND secret_encrypted = :old_encrypted AND secret_iv = :old_iv AND secret_auth_tag = :old_tag AND enabled_at IS NOT NULL',
     binds: { user_id: userId, old_encrypted: v2String(row.SECRET_ENCRYPTED), old_iv: v2String(row.SECRET_IV), old_tag: v2String(row.SECRET_AUTH_TAG) }, guard: 'secret' };
 }
+/**
+ * 第一步：启动双因素认证绑定。
+ * 校验当前登录密码且未启用 2FA 后，生成 160 位随机 Base32 密钥并加密写入待确认态，
+ * 同步清空旧恢复码与受信设备，响应严格标记 `private, no-store` 防止密钥被缓存。
+ */
 export async function v2StartTwoFactorSetup(event: H3Event, connection: oracledb.Connection): Promise<V2Response<V2TwoFactorSetupData>> {
   setResponseHeader(event, 'Cache-Control', 'private, no-store');
   const auth = v2Auth(event), body = await v2Body(event);
@@ -1177,6 +1278,11 @@ export async function v2StartTwoFactorSetup(event: H3Event, connection: oracledb
     }, v2FactorClearCodes(auth.userId), v2FactorClearDevices(auth.userId), v2FactorSettingsWrite(auth.userId, 0)]);
   return v2Ok({ secret, otpauth_url: v2TwoFactorUri(user.email || user.username, secret) });
 }
+/**
+ * 第二步：确认并正式启用双因素认证。
+ * 核验验证器生成的首个 TOTP 动态口令后，通过密文三元组条件锁置为已启用，
+ * 生成 10 组一次性恢复码（数据库仅存 bcrypt 哈希）并向客户端一次性明文返回。
+ */
 export async function v2ConfirmTwoFactorSetup(event: H3Event, connection: oracledb.Connection): Promise<V2Response<V2TwoFactorConfirmData>> {
   setResponseHeader(event, 'Cache-Control', 'private, no-store');
   const auth = v2Auth(event), body = await v2Body(event), code = v2NormalizeTwoFactorCode(body.code);
@@ -1196,6 +1302,11 @@ export async function v2ConfirmTwoFactorSetup(event: H3Event, connection: oracle
   await v2WriteFactorChanges(connection, writes);
   return v2Ok({ enabled: true, recovery_codes: recoveryCodes });
 }
+/**
+ * 关闭当前账号的双因素认证。
+ * 需同时通过密码验证与 TOTP 或未使用恢复码校验；若凭恢复码关闭则在同一事务内将其置为已用，
+ * 并清理全部恢复码、受信设备及关闭 `n_user_settings.two_factor_enabled`。
+ */
 export async function v2DisableTwoFactor(event: H3Event, connection: oracledb.Connection): Promise<V2Response<V2TwoFactorStatusData>> {
   setResponseHeader(event, 'Cache-Control', 'private, no-store');
   const auth = v2Auth(event), body = await v2Body(event);
@@ -1226,10 +1337,17 @@ export async function v2DisableTwoFactor(event: H3Event, connection: oracledb.Co
   return v2Ok({ enabled: false });
 }
 
+/** 校验新密码长度下限（至少 6 个字符）。 */
 function v2RequireNewPassword(password: string): void {
   if (password.length < 6) v2BadRequest('密码至少需要6个字符');
 }
 
+/**
+ * 新用户邮箱注册服务。
+ * 依次验证条款勾选、密码一致、邮箱/用户名格式及已核验的注册 OTP，
+ * 在显式事务中先原子消费该注册 OTP（防并发复用）再插入 `n_users`，
+ * 若并发触发 Oracle 唯一约束冲突（ORA-00001）且确系邮箱/用户名重复则映射为 409。
+ */
 export async function v2Register(
   event: H3Event,
   connection: oracledb.Connection
@@ -1283,6 +1401,7 @@ export async function v2Register(
   if (!Number.isSafeInteger(userId) || userId < 1) v2ServerError();
   const passwordHash = await bcrypt.hash(payload.password, 10);
   try {
+    // 事务内先以条件 UPDATE 消费注册 OTP，防止同一已验证 OTP 并发注册多个账号。
     const claimed = await v2Execute(connection, claimRegistrationOtpSql, otpBinds, false);
     if (claimed === 0) v2Unprocessable('请先完成验证码校验');
     if (claimed !== 1) v2ServerError();
@@ -1331,6 +1450,7 @@ export async function v2Register(
     await connection.commit();
   } catch (error) {
     await connection.rollback();
+    // ORA-00001（唯一键冲突）：二次核对邮箱/用户名占用后转为 409，避免吞掉其他唯一索引异常。
     if (typeof error === 'object' && error !== null && 'errorNum' in error && error.errorNum === 1 &&
         v2Number((await v2One(connection, registrationExistsSql, identity))?.TOTAL) > 0) {
       v2Conflict('邮箱或用户名已被注册');
@@ -1346,6 +1466,11 @@ export async function v2Register(
   );
 }
 
+/**
+ * 账号密码主登录入口（支持邮箱或用户名）。
+ * 若命中的账号处于 `suspended` 且停用态，先尝试按需恢复已到期的临时封禁再重新查询状态，
+ * bcrypt 密码校验通过后统一交由 `v2CompletePrimaryLogin` 处理 2FA 分流与会话签发。
+ */
 export async function v2Login(
   event: H3Event,
   connection: oracledb.Connection
@@ -1390,6 +1515,10 @@ export async function v2Login(
   });
 }
 
+/**
+ * 外部凭证（如 OAuth / Passkey 等）已校验通过后的登录收敛入口。
+ * 与密码登录共享到期解封检查、账号状态门禁及 2FA/会话签发后续流程。
+ */
 export async function v2LoginAfterVerifiedCredential(
   event: H3Event,
   connection: oracledb.Connection,
@@ -1412,6 +1541,11 @@ export async function v2LoginAfterVerifiedCredential(
   });
 }
 
+/**
+ * 主认证完成后的 2FA 分流与会话签发编排：
+ * - 若账号启用了 2FA：优先校验受信设备 Cookie 并直接签发会话；无效或缺失时创建 5 分钟 2FA 挑战；
+ * - 未启用 2FA：直接签发登录会话与令牌。
+ */
 async function v2CompletePrimaryLogin(
   event: H3Event,
   connection: oracledb.Connection,
@@ -1440,6 +1574,7 @@ async function v2CompletePrimaryLogin(
   ) {
     const deviceKey = v2TrustedDeviceKey(event);
     if (deviceKey) {
+      // 受信设备验证命中则跳过 2FA 挑战直接签发会话；仅当设备失效/吊销哨兵时静默降级至挑战流程。
       try {
         const session = await v2IssueLoginSession(
           event, connection, userId, username, passwordHash, {
@@ -1471,6 +1606,11 @@ async function v2CompletePrimaryLogin(
   );
 }
 
+/**
+ * 完成双因素认证挑战并正式签发登录会话。
+ * 校验挑战未过期、未消费且请求设备指纹与发起挑战时一致；
+ * 在会话写入同一事务内锁定 2FA 密钥防并发关闭、原子标记挑战已消费与恢复码已使用，并按需持久化受信设备 Cookie。
+ */
 export async function v2CompleteTwoFactorLogin(
   event: H3Event,
   connection: oracledb.Connection,
@@ -1522,6 +1662,7 @@ export async function v2CompleteTwoFactorLogin(
     {
       staleMessage: TWO_FACTOR_CHALLENGE_EXPIRED,
       beforeSession: async () => {
+        // 同一事务内串行锁定 2FA 密钥未变、单次消费挑战、核销恢复码与记录受信设备，防并发重放。
         await v2LockVerifiedLoginFactor(connection, userId, secret);
         const consumed = await v2Execute(connection, `
           UPDATE n_auth_two_factor_challenges SET consumed_at = CURRENT_TIMESTAMP
@@ -1554,6 +1695,11 @@ export async function v2CompleteTwoFactorLogin(
   return v2Ok(session, 'login success');
 }
 
+/**
+ * 刷新当前会话的 Access/Refresh 令牌对（带 Refresh Token 轮换）。
+ * 核验 JWT 与数据库存活会话后，使用匹配 `old_refresh_token_hash` 的条件 UPDATE 原子轮换新哈希与新 `access_jti`，
+ * 若受影响行数非 1（令牌已被并发轮换或会话已吊销）则立即拒绝 401，防止旧 Refresh Token 重放。
+ */
 export async function v2RefreshCurrentToken(
   event: H3Event,
   connection: oracledb.Connection
@@ -1643,6 +1789,11 @@ export async function v2RefreshCurrentToken(
   );
 }
 
+/**
+ * 退出当前登录会话（公开路由，不依赖鉴权中间件）。
+ * 优先解析 Refresh 凭证、其次回退至 Access Cookie 或 Bearer Token，定位对应数据库会话并标记 `revoked_at`，
+ * 无论令牌是否仍有效最终均清除客户端认证 Cookie。
+ */
 export async function v2LogoutCurrent(
   event: H3Event,
   connection: oracledb.Connection
@@ -1683,6 +1834,13 @@ export async function v2LogoutCurrent(
   return v2Null('logout success');
 }
 
+/**
+ * 通过邮箱 OTP 重置账号登录密码。
+ * 验证未过期 OTP 后，在单一显式事务中同时完成：
+ * 1. 将 OTP 哈希置为 `'!consumed!'` 且立即过期防重放；
+ * 2. 更新 `n_users.password_hash`；
+ * 3. 级联吊销该用户所有在线会话、未消费 2FA 挑战与受信设备。
+ */
 export async function v2PasswordReset(
   event: H3Event,
   connection: oracledb.Connection
@@ -1746,6 +1904,7 @@ export async function v2PasswordReset(
   return v2Null('password reset success');
 }
 
+// 分页查询当前用户全部未吊销在线会话的窗口 SQL，同时返回总会话数 `total` 与按最近访问时间倒序切片结果。
 const sessionListSql = `WITH eligible AS (
   SELECT session_id, device_info, ip_address, last_accessed_at, created_at,
          ROW_NUMBER() OVER (ORDER BY last_accessed_at DESC, session_id ASC) AS rn
@@ -1757,6 +1916,7 @@ FROM (SELECT COUNT(*) AS total FROM eligible) t
 LEFT JOIN eligible e ON e.rn BETWEEN :start_row AND :end_row
 ORDER BY e.rn`;
 
+/** 分页列出当前登录用户的全部活跃设备会话，并标记 `is_current` 标识当前请求所在会话。 */
 export async function v2ListSessions(
   event: H3Event,
   connection: oracledb.Connection
@@ -1792,6 +1952,7 @@ export async function v2ListSessions(
   );
 }
 
+/** 执行会话吊销 SQL 并将底层数据库异常统一折叠为 500。 */
 async function v2ExecuteSessionRevocation(
   connection: oracledb.Connection,
   sql: string,
@@ -1801,6 +1962,7 @@ async function v2ExecuteSessionRevocation(
   catch { v2ServerError(); }
 }
 
+/** 吊销当前用户指定的单个活跃会话；若被吊销的正是当前会话则同步清除认证 Cookie。 */
 export async function v2RevokeSession(
   event: H3Event,
   connection: oracledb.Connection,
@@ -1824,6 +1986,7 @@ export async function v2RevokeSession(
   return v2Null('session revoked');
 }
 
+/** 批量吊销当前用户除当前会话以外的全部其他设备会话，返回实际吊销数量。 */
 export async function v2RevokeOtherSessions(
   event: H3Event,
   connection: oracledb.Connection
@@ -1849,12 +2012,14 @@ export async function v2RevokeOtherSessions(
   );
 }
 
+/** 从当前请求的 Cookie 中读取 `refresh_token` 原值，不存在时返回 null。 */
 export function v2CurrentRefreshToken(
   event: H3Event
 ): string | null {
   return getCookie(event, 'refresh_token') ?? null;
 }
 
+/** 验证并解析 Refresh Token 中的 `sessionId`，无效令牌返回 null。 */
 export function v2SessionIdFromRefresh(
   refreshToken: string
 ): string | null {
