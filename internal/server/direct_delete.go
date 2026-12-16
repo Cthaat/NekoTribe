@@ -1,3 +1,6 @@
+// direct_delete.go 负责私信单条消息软删除的 HTTP 路由处理、Oracle 事务删除与实时删除事件推送。
+// 核心流程：鉴权与路径 ID 解析 -> 事务内依次锁会话与锁消息验证发送者归属 -> 软删消息、刷新会话摘要并脱敏通知 -> 失效未读缓存并推送事件。
+// 关键不变量：仅发送者本人可删；已删除消息保持幂等成功且返回 recipient=0 避免重复广播；先锁会话再锁消息以维持一致加锁顺序。
 package server
 
 import (
@@ -15,9 +18,11 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
 
+// errDirectMessageMissing 与 errDirectDeleteForbidden 分别表示目标私信不存在及无权删除他人私信。
 var errDirectMessageMissing = errors.New("direct message missing")
 var errDirectDeleteForbidden = errors.New("direct delete forbidden")
 
+// directDeleteSQL 在启动时从嵌入契约加载私信删除事务所需的五条 SQL 语句。
 var directDeleteSQL = func() struct {
 	LockConversation, LockMessage, DeleteMessage, RefreshConversation, RedactNotification string
 } {
@@ -30,14 +35,18 @@ var directDeleteSQL = func() struct {
 	return statements
 }()
 
+// directDeleteStore 定义私信删除仓储能力，返回实际需要通知的对端用户 ID（幂等已删时为 0）。
 type directDeleteStore interface {
 	DeleteDirectMessage(context.Context, int64, int64, int64) (int64, error)
 }
 
+// directDeletePublisher 定义私信删除实时事件的广播接口。
 type directDeletePublisher interface {
 	PublishDirectDeleted(context.Context, int64, int64, int64, int64) error
 }
 
+// DeleteDirectMessage 在事务内软删除单条私信、刷新会话最新消息快照并脱敏关联通知；
+// 返回对端 recipient ID 供调用方决定是否推送实时删除事件（消息早已删除时返回 0）。
 func (s OracleSessions) DeleteDirectMessage(ctx context.Context, actor, conversation, message int64) (int64, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -48,11 +57,13 @@ func (s OracleSessions) DeleteDirectMessage(ctx context.Context, actor, conversa
 	messageID := sql.Named("message_id", message)
 	userID := sql.Named("user_id", actor)
 	var recipient, sender, deleted int64
+	// 先锁定会话确认当前用户为合法成员并取出对端用户 ID，保证与发送/更新链路一致的锁序。
 	if err = tx.QueryRowContext(ctx, directDeleteSQL.LockConversation, userID, conversationID).Scan(&recipient); errors.Is(err, sql.ErrNoRows) {
 		return 0, errDirectConversationForbidden
 	} else if err != nil || recipient <= 0 || recipient > maxSocketID || recipient == actor {
 		return 0, errSessionStore
 	}
+	// 再锁定目标消息校验其归属与当前删除状态。
 	if err = tx.QueryRowContext(ctx, directDeleteSQL.LockMessage, conversationID, messageID).Scan(&sender, &deleted); errors.Is(err, sql.ErrNoRows) {
 		return 0, errDirectMessageMissing
 	} else if err != nil {
@@ -61,6 +72,7 @@ func (s OracleSessions) DeleteDirectMessage(ctx context.Context, actor, conversa
 	if sender != actor {
 		return 0, errDirectDeleteForbidden
 	}
+	// 已经软删除的消息直接回滚只读事务并返回 0，保持接口幂等且不重复推送事件。
 	if deleted == 1 {
 		if tx.Rollback() != nil {
 			return 0, errSessionStore
@@ -75,17 +87,21 @@ func (s OracleSessions) DeleteDirectMessage(ctx context.Context, actor, conversa
 		count, err := result.RowsAffected()
 		return err == nil && count == 1
 	}
+	// 软删除消息并重算会话 last_message 指针，两步均严格要求命中且仅命中 1 行。
 	if !execOne(directDeleteSQL.DeleteMessage, conversationID, messageID, userID) ||
 		!execOne(directDeleteSQL.RefreshConversation, conversationID) {
 		return 0, errSessionStore
 	}
+	// 脱敏该消息曾产生的站内私信通知内容，避免已撤回正文继续残留于通知列表。
 	if _, err := tx.ExecContext(ctx, directDeleteSQL.RedactNotification, messageID, userID); err != nil || tx.Commit() != nil {
 		return 0, errSessionStore
 	}
+	// 事务提交后失效对端未读汇总缓存，保证未读计数及时回落。
 	unreadCommitted(ctx, recipient)
 	return recipient, nil
 }
 
+// directMessageDeleteRoute 匹配并处理 DELETE /api/v2/chat/direct-conversations/{conversation_id}/messages/{message_id}。
 func directMessageDeleteRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repository SessionRepository, events directEventPublisher) bool {
 	if r.Method != http.MethodDelete {
 		return false
@@ -99,6 +115,7 @@ func directMessageDeleteRoute(w http.ResponseWriter, r *http.Request, codec *aut
 	if !ok {
 		return true
 	}
+	// 严格解码并校验路径中的正整数 ID，拒绝非法字符或越界值。
 	parse := func(raw string) int64 {
 		decoded, err := url.PathUnescape(raw)
 		if err != nil || !publicID.MatchString(decoded) {
@@ -127,6 +144,7 @@ func directMessageDeleteRoute(w http.ResponseWriter, r *http.Request, codec *aut
 	recipient, err := store.DeleteDirectMessage(r.Context(), actor, conversation, message)
 	switch {
 	case err == nil:
+		// 仅在本次真正执行了删除（recipient > 0）时广播实时删除事件，投递异常仅打日志。
 		if publisher, ok := events.(directDeletePublisher); ok && recipient > 0 {
 			if err := publisher.PublishDirectDeleted(r.Context(), actor, recipient, conversation, message); err != nil {
 				log.Print("direct deletion delivery unavailable")
