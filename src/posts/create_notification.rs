@@ -1,3 +1,7 @@
+// 发帖后通知构建、持久化存储、数据水合与实时推送模块。
+// 核心流程：发帖落库后由 `notify_created` / `notify_created_with` 读取触发者昵称，先对回复/转发/引用生成原帖作者通知，再遍历去重后的全部 @ 提及列表逐一解析并派发 `mention` 通知；单条通知经 `deliver_with` 落库、回读水合并按推送开关发布至实时事件通道。
+// 关键不变量：严格复刻旧版 JS 语义——提及用户按 `SameValueZero` 去重、不截断超过 50 个的提及、以原始 `f64` 查库避免 `7.5` 误匹配整数用户，且在过滤资格前先查新帖摘要；实时推送失败仅降级打日志，不回滚已发通知。
+
 use crate::{
     auth::{
         session_repository::{
@@ -14,23 +18,33 @@ use crate::{
 use serde_json::Map;
 use std::collections::HashSet;
 
+/// 单条待落库与投递的帖子通知载荷。
 #[derive(Clone, Debug)]
 pub struct PostNoticeInput {
+    /// 通知收件人用户 ID。
     pub recipient: u64,
+    /// 触发该通知的操作者用户 ID。
     pub actor: u64,
+    /// 通知关联的业务资源 ID（新创建的帖子或群组帖 ID）。
     pub resource_id: u64,
+    /// 通知类别（如 `"comment"`、`"retweet"`、`"mention"`、`"group_post"`）。
     pub kind: &'static str,
+    /// 面向用户的通知标题文案。
     pub title: String,
+    /// 面向用户的通知正文提示文案。
     pub message: String,
+    /// 预拼接完成的 JSON 元数据字符串（保留预编码摘要片段以兼容孤立 UTF-16 代理项）。
     pub metadata_json: String,
 }
 
+/// 通知投递依赖上下文，剥离 `NativeState` 便于后台定时草稿 worker 与单元测试复用。
 pub(crate) struct NotificationContext<'a> {
     pub(crate) repository: &'a dyn SessionRepository,
     pub(crate) storage: &'a StorageUrlPolicy,
     pub(crate) publisher: Option<&'a dyn NotificationPublisher>,
 }
 
+/// 从 `NativeState` 借用仓储、存储 URL 策略与事件发布器构建通知上下文。
 impl<'a> From<&'a NativeState> for NotificationContext<'a> {
     fn from(state: &'a NativeState) -> Self {
         Self {
@@ -41,6 +55,7 @@ impl<'a> From<&'a NativeState> for NotificationContext<'a> {
     }
 }
 
+/// 查询触发通知操作者的展示名称（优先 `display_name`，为空则回退 `username`，查不到则兜底 `"有人"`）。
 pub(crate) async fn actor_name<E: SessionExecutor>(
     executor: &E,
     actor: u64,
@@ -59,6 +74,8 @@ pub(crate) async fn actor_name<E: SessionExecutor>(
         .unwrap_or("有人")
         .to_owned())
 }
+
+/// 查询未删除原帖的作者 ID，作为回复、转发或引用通知的收件人。
 pub(crate) async fn source_author<E: SessionExecutor>(
     executor: &E,
     post: u64,
@@ -72,6 +89,8 @@ pub(crate) async fn source_author<E: SessionExecutor>(
         .await?;
     optional_user_id(rows.first(), "AUTHOR_ID")
 }
+
+/// 读取未删除帖子前 4000 字符并编码为 JSON 字符串摘要片段（空文本返回 `"null"`）。
 pub(crate) async fn excerpt<E: SessionExecutor>(
     executor: &E,
     post: u64,
@@ -87,6 +106,8 @@ pub(crate) async fn excerpt<E: SessionExecutor>(
             .and_then(DbValue::as_str),
     ))
 }
+
+/// 使用原始 `f64` 数值在 `n_users` 中精确解析 @ 提及收件人，防止非整数浮点值被截断后误匹配用户。
 pub(crate) async fn resolve_mention_recipient<E: SessionExecutor>(
     executor: &E,
     user: f64,
@@ -100,6 +121,8 @@ pub(crate) async fn resolve_mention_recipient<E: SessionExecutor>(
         .await?;
     optional_user_id(rows.first(), "USER_ID")
 }
+
+/// 从查询结果行提取可选的正整数用户 ID，将缺失、`NULL` 或非正值统一归为 `None`。
 fn optional_user_id(row: Option<&DbRow>, key: &str) -> Result<Option<u64>, SessionStoreError> {
     match row.and_then(|row| row.get(key)) {
         None | Some(DbValue::Null) => Ok(None),
@@ -109,6 +132,8 @@ fn optional_user_id(row: Option<&DbRow>, key: &str) -> Result<Option<u64>, Sessi
         }
     }
 }
+
+/// 将帖子通知载荷适配为通用 `NotificationInput` 并持久化到通知表。
 pub(crate) async fn store<E: SessionExecutor>(
     repository: &OracleSessions<E>,
     input: &PostNoticeInput,
@@ -120,6 +145,7 @@ pub(crate) async fn store<E: SessionExecutor>(
             kind: input.kind,
             title: &input.title,
             message: &input.message,
+            // 群组类通知保持对应资源类型，其余普通帖互动与提及统一归类为 `"post"`。
             resource_type: Some(match input.kind {
                 "group_post" | "group_comment" => input.kind,
                 _ => "post",
@@ -131,6 +157,7 @@ pub(crate) async fn store<E: SessionExecutor>(
         .await
 }
 
+/// 使用 `NativeState` 为新创建的帖子派发所有关联通知（原帖互动通知与 @ 提及通知）。
 pub(crate) async fn notify_created(
     state: &NativeState,
     actor: u64,
@@ -140,17 +167,20 @@ pub(crate) async fn notify_created(
     notify_created_with(&NotificationContext::from(state), actor, post, input).await
 }
 
+/// 发帖通知主编排：先处理回复/转发/引用的原帖作者通知，再遍历全体去重后的 @ 提及列表逐条派发。
 pub(crate) async fn notify_created_with(
     context: &NotificationContext<'_>,
     actor: u64,
     post: u64,
     input: &PostCreateInput,
 ) -> Result<(), ApiError> {
+    // 即使普通原创帖且无提及也会先读取触发者名称，保持与契约一致的调用顺序与错误行为。
     let actor_name = context
         .repository
         .post_create_actor_name(actor)
         .await
         .map_err(store_error)?;
+    // 根据帖子类型映射目标原帖 ID、通知类别、文案模板及摘要元数据键名。
     let action = match input.post_type() {
         "reply" => input.reply_to_post_id.map(|source| {
             (
@@ -184,6 +214,7 @@ pub(crate) async fn notify_created_with(
         }),
         _ => None,
     };
+    // 若存在关联原帖且原帖仍存在有效作者，则读取原帖摘要并向原帖作者投递互动通知。
     if let Some((source, kind, title, message, excerpt_key, event)) = action {
         if let Some(recipient) = context
             .repository
@@ -199,6 +230,7 @@ pub(crate) async fn notify_created_with(
             let action_excerpt = crate::posts::like::excerpt_json(Some(&input.content));
             // Keep excerpts as JSON fragments so a UTF-16 slice ending in a lone
             // surrogate is preserved through storage and notification serialization.
+            // 直接以 JSON 片段拼装 `metadata_json`，防止二次序列化破坏孤立 UTF-16 代理项转义。
             let metadata_json = format!("{{\"source_post_id\":{source},\"target_post_id\":{source},\"action_post_id\":{post},\"post_excerpt\":{post_excerpt},\"{excerpt_key}\":{action_excerpt},\"event\":\"{event}\"}}");
             deliver_with(
                 context,
@@ -215,6 +247,7 @@ pub(crate) async fn notify_created_with(
             .await?;
         }
     }
+    // 按原始顺序遍历全部提及用户 ID 并使用位模式去重（将 `+0.0` 与 `-0.0` 归一为 0）。
     let mut seen = HashSet::new();
     for &user in &input.mention_user_ids {
         // SameValueZero treats positive and negative zero as the same value.
@@ -224,11 +257,13 @@ pub(crate) async fn notify_created_with(
         }
         // Metadata is built before checking eligibility, even for skipped users.
         // This intentionally traverses all original mentions, beyond the 50 links.
+        // 按旧版行为在过滤非法/自身提及前先读取新帖摘要，且不截断超过 50 个的提及数组。
         let post_excerpt = context
             .repository
             .post_create_excerpt(post)
             .await
             .map_err(store_error)?;
+        // 跳过非正数 ID 与提及作者自身的情况。
         if user <= 0.0 || user == actor as f64 {
             continue;
         }
@@ -258,14 +293,19 @@ pub(crate) async fn notify_created_with(
     Ok(())
 }
 
+/// 将通知仓储层错误统一转换为 500 内部服务错误。
 fn store_error(_: SessionStoreError) -> ApiError {
     ApiError::server_error("服务器内部错误")
 }
 
+/// 使用 `NativeState` 投递单条帖子通知。
 pub(crate) async fn deliver(state: &NativeState, input: &PostNoticeInput) -> Result<(), ApiError> {
     deliver_with(&NotificationContext::from(state), input).await
 }
 
+/// 执行单条通知的持久化、回读水合与条件式实时事件发布。
+/// 若仓储策略跳过落库（例如自触发或关闭站内信）或回读缺失，直接视作成功结束；
+/// 若用户允许实时推送但推送通道不可用，仅打印降级日志而不使上层发帖失败。
 pub(crate) async fn deliver_with(context: &NotificationContext<'_>, input: &PostNoticeInput) -> Result<(), ApiError> {
     let Some(stored) = context
         .repository
@@ -283,6 +323,7 @@ pub(crate) async fn deliver_with(context: &NotificationContext<'_>, input: &Post
     else {
         return Ok(());
     };
+    // 水合操作者信息与头像链接，构造可供前端实时消费的完整通知对象。
     crate::notifications::hydrate_notification_with(context.repository, context.storage, input.recipient, &mut notification).await?;
     if stored.push_enabled {
         let data = Map::from_iter([

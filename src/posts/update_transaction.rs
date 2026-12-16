@@ -1,3 +1,7 @@
+// 帖子局部更新 Oracle 原子事务模块。
+// 核心流程：校验 ID 边界与发帖风控 -> 对目标帖子加 `FOR UPDATE` 行锁，检查未删除与作者归属 -> 校验普通帖 Markdown 限制、公开可见性私有媒体保护及非转发帖正文/媒体非全空约束 -> 按需调用 `post_revision_lifecycle::archive` 归档旧版快照 -> 动态更新 `n_posts` 并全量重写传入的媒体、标签、提及与 Markdown 关联 -> 仅当全部成功返回 `PostUpdate::Updated` 时提交事务，其余分支一律回滚。
+// 关键不变量：仅 `post_type == "post"` 的普通帖支持 Markdown 与编辑历史归档；修改可见性为 `public` 时严禁保留私密绑定媒体；开启历史归档时非空 `content` 通过 CLOB 写入避免超过 4000 字节截断。
+
 use crate::{
     auth::login::js_trim,
     db::{
@@ -15,6 +19,7 @@ use crate::{
         update_request::PostUpdateInput,
     },
 };
+/// 帖子原子更新事务的领域结果枚举，交由 `posts::update` 映射为 HTTP 响应。
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum PostUpdate {
     Updated,
@@ -28,6 +33,8 @@ pub enum PostUpdate {
     RevisionsUnavailable,
     MarkdownNotAllowed,
 }
+
+/// 不启用编辑历史归档的帖子更新事务入口（主要用于抽象事务测试与离线场景）。
 pub fn run<T: PostCreateTransaction>(
     tx: &T,
     actor: u64,
@@ -37,6 +44,7 @@ pub fn run<T: PostCreateTransaction>(
     run_with_history(tx, actor, id, input, None)
 }
 
+/// 校验操作者与帖子 ID 处于 JS 安全正整数范围，并在显式事务提交/回滚保护下执行 `write`。
 fn run_with_history<T: PostCreateTransaction>(
     tx: &T,
     actor: u64,
@@ -65,6 +73,8 @@ fn run_with_history<T: PostCreateTransaction>(
         }
     }
 }
+
+/// 帖子更新事务主体：依次执行风控校验、帖子行锁与归属检查、内容/媒体/Markdown 约束检查、旧版快照归档及主表/关联子表写入。
 fn write<T: PostCreateTransaction>(
     tx: &T,
     actor: u64,
@@ -72,10 +82,12 @@ fn write<T: PostCreateTransaction>(
     input: &PostUpdateInput,
     history: Option<&oracle::Connection>,
 ) -> Result<PostUpdate, DbError> {
+    // 先校验当前账号是否处于禁言/禁止发布限制中。
     if !crate::moderation::publish_policy::allowed(actor as i64, |sql, binds| tx.query(sql, binds))?
     {
         return Ok(PostUpdate::PublishForbidden);
     }
+    // 对目标帖子加排他行锁，串行化并发编辑、删除与历史归档操作。
     let post_bind = BindMap::from([("post_id".into(), DbValue::I64(id as i64))]);
     let rows=tx.query("SELECT author_id,is_deleted,post_type,visibility,DBMS_LOB.SUBSTR(content,4000,1) AS content FROM n_posts WHERE post_id=:post_id FOR UPDATE",post_bind.clone())?;
     let Some(row) = rows.first() else {
@@ -96,6 +108,7 @@ fn write<T: PostCreateTransaction>(
         .get("POST_TYPE")
         .and_then(DbValue::as_str)
         .unwrap_or_default();
+    // 仅普通帖（`post_type == "post"`）参与 B2.1 编辑历史归档与 Markdown 长文支持。
     let history = history.filter(|_| kind == "post");
     if input.markdown.is_some() {
         if kind != "post" {
@@ -105,12 +118,14 @@ fn write<T: PostCreateTransaction>(
             return Ok(PostUpdate::MarkdownUnavailable);
         }
     }
+    // 将帖子改为公开可见但未同时替换附件时，禁止原帖继续携带仅限私密帖子绑定的媒体。
     if input.visibility.as_deref() == Some("public")
         && input.media_ids.is_none()
         && private_bind::retains_private(tx, id as i64)?
     {
         return Ok(PostUpdate::MediaUnavailable);
     }
+    // 合并更新后生效的正文与附件数，确保非纯转发帖不会在编辑后同时失去正文和全部附件。
     let content = input.content.as_deref().unwrap_or_else(|| {
         row.get("CONTENT")
             .and_then(DbValue::as_str)
@@ -133,11 +148,13 @@ fn write<T: PostCreateTransaction>(
     if kind != "repost" && js_trim(content).is_empty() && media_count == 0 {
         return Ok(PostUpdate::ContentEmpty);
     }
+    // 在覆盖正文或 Markdown 之前先完成旧版本快照归档；归档不可用时整笔更新拒绝回滚。
     if let Some(db) = history {
         if super::post_revision_lifecycle::archive(db, tx, id as i64, input).is_err() {
             return Ok(PostUpdate::RevisionsUnavailable);
         }
     }
+    // 按需拼接发生改动的标量字段；启用历史且传入非空正文时改为 CLOB 绑定以完整支持超 4000 字节正文。
     let mut full_content = None;
     let mut fields = Vec::new();
     let mut binds = post_bind.clone();
@@ -157,6 +174,7 @@ fn write<T: PostCreateTransaction>(
             }
         }
     }
+    // 只要主表标量或任意关联子表（媒体/标签/提及/Markdown）有传入更新，即推进 `n_posts.updated_at`。
     if !fields.is_empty()
         || input.media_ids.is_some()
         || input.tag_names.is_some()
@@ -180,6 +198,7 @@ fn write<T: PostCreateTransaction>(
             return Err(DbError::SchemaNotReady);
         }
     }
+    // 替换附件列表：先按生效可见性加锁校验最多 4 个去重媒体的所有权与私密绑定规则，再清空旧关联并按序重建。
     if let Some(media) = &input.media_ids {
         let media = unique_ids(media, 4);
         let visibility = input.visibility.as_deref().unwrap_or_else(|| {
@@ -209,6 +228,7 @@ fn write<T: PostCreateTransaction>(
             }
         }
     }
+    // 替换话题标签关联：清空旧关联后对去重标签逐一 MERGE 标签字典并挂载到帖子。
     if let Some(tags) = &input.tag_names {
         tx.execute(
             "DELETE FROM n_post_tags WHERE post_id=:post_id",
@@ -228,6 +248,7 @@ fn write<T: PostCreateTransaction>(
             )?;
         }
     }
+    // 替换 @ 提及关联：清空旧记录后按最多 50 个去重用户 ID 重建关联（编辑不重复发送提及通知）。
     if let Some(mentions) = &input.mention_user_ids {
         tx.execute(
             "DELETE FROM n_post_mentions WHERE post_id=:post_id",
@@ -243,11 +264,14 @@ fn write<T: PostCreateTransaction>(
             )?;
         }
     }
+    // 按需更新或清空普通帖 Markdown 长文记录。
     if let Some(body) = &input.markdown {
         markdown::update(tx, id as i64, body.as_deref())?;
     }
     Ok(PostUpdate::Updated)
 }
+
+/// 生产环境帖子原子更新入口：根据 `post_revisions::enabled()` 决定是否在更新事务内归档旧版本快照。
 pub fn execute(
     connection: &oracle::Connection,
     actor: u64,
