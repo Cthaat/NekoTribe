@@ -1,3 +1,11 @@
+// V2 聊天核心服务：同时承载群组聊天频道（频道 CRUD、成员在线状态、消息/话题读写、编辑/删除/置顶/表情回应、
+// 免打扰、已读游标及 WebSocket 投递投影）与一对一私聊（会话创建、消息收发/删除、附件/回复/表情扩展、已读回执与通知）。
+// 上游由 server/api/v2/chat/** 路由及 WebSocket 网关鉴权层调用；下游依赖 Oracle 事务锁、Redis Pub/Sub 与未读提示机制。
+// 关键不变量：
+// 1. 群组写路径统一按“n_groups -> n_group_members -> 消息/话题 -> 升序媒体 ID”顺序加行锁，杜绝死锁；
+// 2. 所有实时事件广播（WS/Redis）与未读提示（hintUser/hintAudience）均严格在数据库 commit 之后触发；
+// 3. 私聊会话以 (min(u1, u2), max(u1, u2)) 规范化双人主键，纯附件私信以单空格占位规避 Oracle 空串等同 NULL 限制。
+
 import { hintUser, hintAudience } from './unread-hints';
 import { requirePublishAccess } from './moderation-publish-policy';
 import { requireFeatureSchema } from '~/server/database/readiness';
@@ -79,6 +87,7 @@ import { channelManagementRoles, channelMemberEligibility, channelMemberFrom } f
 import { attachDirectMessageExtras, directMessageEmoji, directMessageExtras, directMessageIds, directMessageInput,
   hydrateDirectMessageExtras, lockDirectAttachments } from './direct-message-extras';
 
+/** 已鉴权的群组成员身份上下文（`canManage` 对应 owner/admin/moderator）。 */
 interface ChatMembership {
   groupId: number;
   role: V2GroupRole;
@@ -86,12 +95,14 @@ interface ChatMembership {
   canManage: boolean;
 }
 
+/** 已鉴权的群组频道访问上下文，在成员身份基础上附带频道类型与私密属性。 */
 interface ChatChannelAccess extends ChatMembership {
   channelId: number;
   channelType: V2ChatChannelType;
   isPrivate: boolean;
 }
 
+/** 校验并规范化频道类型枚举，非法值抛出 400。 */
 function v2NormalizeChatChannelType(
   value: string
 ): V2ChatChannelType {
@@ -106,14 +117,17 @@ function v2NormalizeChatChannelType(
   v2BadRequest('type 参数错误');
 }
 
+/** 生成群聊频道在本地 WebSocket 会话管理中的房间标识。 */
 function v2ChatRoomId(channelId: number): string {
   return `chat:channel:${channelId}`;
 }
 
+/** 生成群聊频道对应的 Redis Pub/Sub 跨实例广播通道名。 */
 function v2ChatRedisChannel(channelId: number): string {
   return `${REDIS_CHANNELS.CHAT_CHANNEL}${channelId}`;
 }
 
+/** 将频道最新一条消息的数据库列映射为 `V2ChatChannelLastMessage` 摘要，无消息时返回 null。 */
 function v2ChatLastMessage(
   row: V2DbRecord
 ): V2ChatChannelLastMessage | null {
@@ -127,6 +141,7 @@ function v2ChatLastMessage(
   };
 }
 
+/** 将频道查询行映射为对外返回的 `V2ChatChannel` 对象。 */
 function v2MapChatChannel(
   row: V2DbRecord,
   canManage: boolean
@@ -148,6 +163,10 @@ function v2MapChatChannel(
   };
 }
 
+/**
+ * 将群聊成员行映射为 `V2ChatMember`。
+ * 若用户选择隐藏在线状态（`hidden`），强制将 `last_seen_at` 置空以保护隐私。
+ */
 function v2MapChatMember(row: V2DbRecord): V2ChatMember {
   const status = v2String(row.STATUS);
   const onlineStatus = (() => {
@@ -171,6 +190,7 @@ function v2MapChatMember(row: V2DbRecord): V2ChatMember {
   };
 }
 
+/** 为数字数组构造安全命名绑定占位符列表（`:prefix_0, :prefix_1, ...`）并写入 `binds` 对象。 */
 function v2InPlaceholders(
   prefix: string,
   values: number[],
@@ -185,6 +205,10 @@ function v2InPlaceholders(
     .join(', ');
 }
 
+/**
+ * 校验用户是否为目标活跃群组的有效成员（active 或 muted），非成员直接抛出 403。
+ * 当 `lock=true` 时锁定 `n_group_members.role` 行，防止事务期间角色变更或被移出群组。
+ */
 async function v2ChatMembership(
   connection: oracledb.Connection,
   userId: number,
@@ -223,11 +247,17 @@ async function v2ChatMembership(
   };
 }
 
+/**
+ * 懒初始化群组默认频道（“公告板”与“综合讨论”）。
+ * 采用双重检查锁定：先无锁计数快速返回；若为 0 则锁定 `n_groups FOR UPDATE` 后再次计数，
+ * 避免多个成员同时打开新群聊时并发重复创建默认频道。
+ */
 async function v2EnsureDefaultChatChannels(
   connection: oracledb.Connection,
   groupId: number,
   userId: number
 ): Promise<void> {
+  // 快速路径：已有未删除频道时直接跳过加锁
   const count = await v2Count(
     connection,
     `
@@ -240,6 +270,7 @@ async function v2EnsureDefaultChatChannels(
   );
   if (count > 0) return;
 
+  // 慢路径：锁定群组主行串行化默认频道初始化
   const group = await v2One(
     connection,
     `
@@ -254,6 +285,7 @@ async function v2EnsureDefaultChatChannels(
   );
   if (!group) v2NotFound('群组不存在');
 
+  // 获锁后二次复检：若并发请求已完成创建则回滚释放行锁
   const latestCount = await v2Count(
     connection,
     'SELECT COUNT(*) AS total FROM n_chat_channels WHERE group_id = :group_id AND is_deleted = 0',
@@ -332,6 +364,11 @@ async function v2EnsureDefaultChatChannels(
   }
 }
 
+/**
+ * 校验用户对指定群聊频道的访问权限（群组活跃、成员资格有效、私密频道仅管理员可访问）。
+ * - `lockMembership=true` 时锁定成员角色行；
+ * - `forThread=true` 时额外查出成员 `joined_at`（用于话题可见性判定），且无权或私密拒绝统一伪装为 404 “话题不存在”。
+ */
 async function v2RequireChatChannelAccess(
   connection: oracledb.Connection,
   userId: number,
@@ -386,16 +423,22 @@ async function v2RequireChatChannelAccess(
   };
 }
 
+/** 供话题子服务使用的频道鉴权入口，保证返回非空 `joinedAt` 时间字符串。 */
 export async function v2ChatThreadAccess(connection: oracledb.Connection, userId: number, channelId: number) {
   const access = await v2RequireChatChannelAccess(connection, userId, channelId, false, true);
   if (!access.joinedAt) v2ServerError();
   return { ...access, joinedAt: access.joinedAt };
 }
 
+/** 断言当前成员具备群组管理权限（owner / admin / moderator）。 */
 function v2AssertCanManage(access: ChatMembership): void {
   if (!access.canManage) v2Forbidden('需要群组管理权限');
 }
 
+/**
+ * 断言当前成员可在目标频道发送文字消息：
+ * 禁言成员不可发消息、公告频道仅管理员可发消息、语音/视频频道暂不支持文字消息。
+ */
 function v2AssertCanSend(access: ChatChannelAccess): void {
   if (access.status !== 'active' || (access.channelType === 'announcement' && !access.canManage)) {
     v2Forbidden('当前群组状态不允许发送消息');
@@ -408,6 +451,10 @@ function v2AssertCanSend(access: ChatChannelAccess): void {
   }
 }
 
+/**
+ * 向群聊频道广播实时事件：先直推本机 WebSocket 房间内连接，再发布到 Redis 通道供其他节点转发。
+ * 负载中附带 `WS_SERVER_ID` 供订阅端去重，防止本节点重复投递。
+ */
 async function v2PublishChatEvent(
   channelId: number,
   type: WSMessage['type'],
@@ -428,6 +475,7 @@ async function v2PublishChatEvent(
   await publishMessage(v2ChatRedisChannel(channelId), message);
 }
 
+/** 已鉴权的私聊会话参与者上下文（含规范化的低/高用户 ID 及对方 ID）。 */
 interface DirectConversationAccess {
   conversationId: number;
   participantUserId: number;
@@ -435,10 +483,12 @@ interface DirectConversationAccess {
   userHighId: number;
 }
 
+/** 生成指定用户在 Redis Pub/Sub 中的私信个人推送通道名。 */
 function v2DirectRedisChannel(userId: number): string {
   return `${REDIS_CHANNELS.USER_MESSAGE}${userId}`;
 }
 
+/** 查询用户展示名称（优先 display_name，回退 username 或兜底“有人”），用于生成私信通知标题。 */
 async function v2UserDisplayName(
   connection: oracledb.Connection,
   userId: number
@@ -455,12 +505,14 @@ async function v2UserDisplayName(
   return v2String(row?.NAME, '有人');
 }
 
+/** 折叠连续空白并截断至 80 字符生成私信通知预览正文。 */
 function v2NotificationPreview(content: string): string {
   const normalized = content.replace(/\s+/g, ' ').trim();
   if (normalized.length <= 80) return normalized;
   return `${normalized.slice(0, 80)}...`;
 }
 
+/** 映射私聊会话最新消息摘要，去除 Oracle 纯附件占位空格。 */
 function v2DirectLastMessage(
   row: V2DbRecord
 ): V2DirectLastMessage | null {
@@ -474,6 +526,7 @@ function v2DirectLastMessage(
   };
 }
 
+/** 将私聊会话联表行映射为对外返回的 `V2DirectConversation`。 */
 function v2MapDirectConversation(
   row: V2DbRecord
 ): V2DirectConversation {
@@ -487,6 +540,10 @@ function v2MapDirectConversation(
   };
 }
 
+/**
+ * 将私聊消息行映射为 `V2DirectMessage`。
+ * 若落库正文为单个空格 `' '`（纯附件私信为绕过 Oracle NOT NULL 空串限制的占位值），还原为空字符串 `''`。
+ */
 function v2MapDirectMessage(
   row: V2DbRecord,
   viewerId: number
@@ -506,6 +563,9 @@ function v2MapDirectMessage(
   };
 }
 
+/**
+ * 向去重后的目标用户列表广播私聊实时事件（同时本地直推 WS 与发布 Redis 个人通道）。
+ */
 async function v2PublishDirectEvent(
   userIds: number[],
   type: WSMessage['type'],
@@ -528,6 +588,12 @@ async function v2PublishDirectEvent(
   );
 }
 
+/**
+ * 校验发送者是否有权向目标用户发起或发送私信：
+ * 1. 禁止给自己发私信；目标账号必须存在且处于活跃状态；
+ * 2. 双方存在任一方向拉黑关系（`blocking`/`blocked_by`）时拒绝；
+ * 3. 若对方关闭了“允许陌生人私信”，则仅在互关/被对方关注或双方共处至少一个有效群组时放行。
+ */
 async function v2AssertDirectTargetCanReceive(
   connection: oracledb.Connection,
   senderId: number,
@@ -584,6 +650,11 @@ async function v2AssertDirectTargetCanReceive(
   }
 }
 
+/**
+ * 软删除当前用户发送的一条私信。
+ * 事务内按“会话行 -> 消息行”加锁：仅允许发送者本人删除；已删除消息幂等回滚返回成功；
+ * 删除后同步重算会话 `last_message` 并脱敏关联站内通知，提交后再推送未读提示与 `direct_message_deleted` 事件。
+ */
 export async function v2DeleteDirectMessage(
   event: H3Event, connection: oracledb.Connection, conversationId: number, messageId: number
 ) {
@@ -602,6 +673,7 @@ export async function v2DeleteDirectMessage(
     const row = await v2One(connection, directDelete.lockMessage, message);
     if (!row) v2NotFound('私信不存在');
     if (v2Number(row.SENDER_ID) !== userId) v2Forbidden('无权删除该私信');
+    // 幂等处理：消息已处于软删除态时直接释放锁并返回成功
     if (v2Number(row.IS_DELETED) === 1) {
       await connection.rollback();
       return v2Ok(null, 'direct message deleted');
@@ -610,18 +682,23 @@ export async function v2DeleteDirectMessage(
         await v2Execute(connection, directDelete.refreshConversation, conversation, false) !== 1) {
       throw new Error('Direct message delete affected an unexpected number of rows');
     }
+    // 同步清理已落库的私信通知正文，防止已撤回内容继续在通知中心可见
     await v2Execute(connection, directDelete.redactNotification, {message_id: messageId, ...actor}, false);
     await connection.commit();
   } catch (error) {
     await connection.rollback();
     throw error;
   }
+  // 仅在提交成功后通知对端刷新未读数与实时视图，广播失败不回滚已提交删除
   hintUser(recipient);
   try { await v2PublishDirectEvent([userId, recipient], 'direct_message_deleted', message); }
   catch { console.warn('[chat] direct deletion delivery unavailable'); }
   return v2Ok(null, 'direct message deleted');
 }
 
+/**
+ * WebSocket 投递前鉴权回调：确认目标用户仍为该私聊会话参与者且消息的删除状态与待推送事件一致。
+ */
 export async function v2CanDeliverDirectMessage(
   connection: oracledb.Connection, userId: number, conversationId: number, messageId: number, deleted: boolean
 ): Promise<boolean> {
@@ -630,6 +707,10 @@ export async function v2CanDeliverDirectMessage(
   });
 }
 
+/**
+ * 校验用户为目标私聊会话的参与者并返回规范化会话信息（含对方 `participantUserId`）；
+ * `lock=true` 时锁定 `n_direct_conversations` 行串行化消息写入、删除与已读推进。
+ */
 async function v2RequireDirectConversationAccess(
   connection: oracledb.Connection,
   userId: number,
@@ -663,6 +744,7 @@ async function v2RequireDirectConversationAccess(
   };
 }
 
+/** 查询单个私聊会话详情（含对方公开资料、最新未删除消息及当前用户的未读条数）。 */
 async function v2GetDirectConversation(
   connection: oracledb.Connection,
   viewerId: number,
@@ -726,6 +808,9 @@ async function v2GetDirectConversation(
   return v2MapDirectConversation(row);
 }
 
+/**
+ * 单调递增推进当前用户在私聊会话中的已读游标（不回退），仅在实际发生推进时返回 `true`。
+ */
 async function v2MarkDirectConversationRead(
   connection: oracledb.Connection,
   userId: number,
@@ -746,6 +831,7 @@ async function v2MarkDirectConversationRead(
   return affected === 1;
 }
 
+/** 严格解析私聊已读接口路由参数 `conversation_id`（无前导零正安全整数）。 */
 function directReadConversationId(event: H3Event): number {
   const raw = v2RouterParam(event, 'conversation_id');
   const id = Number(raw);
@@ -753,6 +839,7 @@ function directReadConversationId(event: H3Event): number {
   return id;
 }
 
+/** 查询双方在私聊会话中的已读水位与当前用户未读数。 */
 async function queryDirectReadStatus(connection: oracledb.Connection, userId: number, conversationId: number): Promise<V2DirectReadStatus> {
   const row = await v2One(connection, chatRealtimeDetails.sql.read_status, { user_id: userId, conversation_id: conversationId });
   if (!row) v2Forbidden('无权访问该私聊会话');
@@ -764,6 +851,7 @@ async function queryDirectReadStatus(connection: oracledb.Connection, userId: nu
   };
 }
 
+/** 已读游标提交后触发阅读者未读计数失效，并向会话双方广播 `direct_read_updated` 实时回执。 */
 async function publishDirectRead(conversationId: number, readerId: number, peerId: number, messageId: number) {
   hintUser(readerId);
   try {
@@ -773,22 +861,30 @@ async function publishDirectRead(conversationId: number, readerId: number, peerI
   } catch { console.warn('[chat] direct read delivery unavailable'); }
 }
 
+/** WebSocket 投递前校验：确认目标用户有权接收指定会话的 `direct_read_updated` 回执事件。 */
 export async function v2CanDeliverDirectRead(connection: oracledb.Connection, userId: number, conversationId: number, readerId: number, messageId: number): Promise<boolean> {
   return !!await v2One(connection, chatRealtimeDetails.sql.direct_read_delivery, {
     user_id: userId, conversation_id: conversationId, reader_id: readerId, last_read_message_id: messageId,
   });
 }
 
+/** 查询私聊输入状态（typing）应转发的对端用户 ID；若无权访问该会话返回 null。 */
 export async function v2DirectTypingPeer(connection: oracledb.Connection, userId: number, conversationId: number): Promise<number | null> {
   const row = await v2One(connection, chatRealtimeDetails.sql.direct_typing_peer, { user_id: userId, conversation_id: conversationId });
   return v2Number(row?.OTHER_USER_ID) || null;
 }
 
+/** 读取当前用户在指定私聊会话中的双端已读状态与未读计数（响应禁用缓存）。 */
 export async function v2ReadDirectChatStatus(event: H3Event, connection: oracledb.Connection) {
   setResponseHeader(event, 'Cache-Control', 'private, no-store');
   return v2Ok(await queryDirectReadStatus(connection, v2Auth(event).userId, directReadConversationId(event)));
 }
 
+/**
+ * 显式上报私聊已读游标：
+ * 锁定会话并确认目标 `last_read_message_id` 属于该会话后单调推进已读水位；
+ * 仅当游标确实前移时在提交后向双方推送实时已读回执。
+ */
 export async function v2SetDirectChatStatus(event: H3Event, connection: oracledb.Connection) {
   setResponseHeader(event, 'Cache-Control', 'private, no-store');
   const {userId} = v2Auth(event);
@@ -818,6 +914,7 @@ export async function v2SetDirectChatStatus(event: H3Event, connection: oracledb
   return v2Ok(status, 'direct read status updated');
 }
 
+/** 读取单条未删除私聊消息，并通过 `hydrateDirectMessageExtras` 装配其附件、引用回复与表情回应。 */
 async function v2GetDirectMessage(
   connection: oracledb.Connection,
   viewerId: number,
@@ -872,6 +969,7 @@ async function v2GetDirectMessage(
   return message;
 }
 
+/** 批量查询群聊消息关联的有序媒体附件，按 `message_id` 分组返回以避免 N+1 查询。 */
 async function v2ChatMessageMediaMap(
   connection: oracledb.Connection,
   messageIds: number[]
@@ -907,6 +1005,7 @@ async function v2ChatMessageMediaMap(
   return result;
 }
 
+/** 批量聚合群聊消息的表情回应统计及当前查看者是否已表态（`reacted_by_me`）。 */
 async function v2ChatReactionMap(
   connection: oracledb.Connection,
   viewerId: number,
@@ -952,6 +1051,9 @@ async function v2ChatReactionMap(
   return result;
 }
 
+/**
+ * 将群聊消息原始查询行批量装配为 `V2ChatMessage[]`（补充媒体、表情统计、操作权限标记及可选话题回复计数）。
+ */
 async function v2MapChatMessages(
   connection: oracledb.Connection,
   viewerId: number,
@@ -1012,6 +1114,10 @@ async function v2MapChatMessages(
   });
 }
 
+/**
+ * 群聊消息公共行查询构造器。
+ * 统一关联作者公开资料、同频道未删除被引用消息，并在启用话题可见性时注入主行/引用行过滤谓词与话题投影列。
+ */
 async function v2GetChatMessageRows(
   connection: oracledb.Connection,
   viewerId: number,
@@ -1068,6 +1174,9 @@ async function v2GetChatMessageRows(
   );
 }
 
+/**
+ * 供话题详情服务批量回填指定消息集合，并仅展开 `quoteIds` 白名单内的引用摘要（防止越出当前话题边界暴露引用）。
+ */
 export async function v2HydrateChatThreadMessages(
   connection: oracledb.Connection, viewerId: number, access: ChatChannelAccess,
   messageIds: number[], quoteIds: number[]
@@ -1083,6 +1192,7 @@ export async function v2HydrateChatThreadMessages(
   return new Map(mapped.map(message => [message.message_id, message]));
 }
 
+/** 按消息 ID 查询并装配单条可见群聊消息，不存在或不可见时抛出 404。 */
 async function v2GetChatMessage(
   connection: oracledb.Connection,
   viewerId: number,
@@ -1113,6 +1223,12 @@ async function v2GetChatMessage(
   return message;
 }
 
+/**
+ * 推进用户在群聊频道中的已读游标并提交事务。
+ * - 若调用方未显式传入 `lastReadMessageId`，自动定位到频道内最新一条当前可见消息；
+ * - 使用 `MERGE` 保证已读水位单调不减，随后基于可见性重新计算返回 `last_read_message_id` 与剩余 `unread_count`；
+ * - 提交后调用 `hintUser` 刷新用户全局未读计数缓存。
+ */
 async function v2MarkChannelRead(
   connection: oracledb.Connection,
   userId: number,
@@ -1229,6 +1345,7 @@ async function v2MarkChannelRead(
   };
 }
 
+/** 布尔版频道访问鉴权（供 WebSocket 订阅与房间加入鉴权使用），无权限或异常时收敛为 false。 */
 export async function v2CanAccessChatChannel(
   connection: oracledb.Connection,
   userId: number,
@@ -1246,6 +1363,10 @@ export async function v2CanAccessChatChannel(
   }
 }
 
+/**
+ * 分页列出当前用户加入的活跃群聊群组列表，附带各群可见频道数与按话题可见性过滤后的未读消息总数。
+ * 利用 `total` 单行表与分页 CTE 左连接，保证即使请求页超出范围仍可准确返回 `total`。
+ */
 export async function v2ListChatGroups(
   event: H3Event,
   connection: oracledb.Connection
@@ -1335,6 +1456,11 @@ export async function v2ListChatGroups(
   );
 }
 
+/**
+ * 查询指定群组内当前用户可访问的频道列表（或单个频道），包含免打扰状态、未读数与最后一条可见消息。
+ * 启用话题可见性时，通过 `KEEP (DENSE_RANK LAST ...)` 动态选取最新可见消息而非直接取 `c.last_message_id`，
+ * 防止将仅存在于受限话题内的消息泄露到频道摘要中。
+ */
 async function v2ReadChatChannels(
   connection: oracledb.Connection,
   userId: number,
@@ -1408,6 +1534,10 @@ async function v2ReadChatChannels(
   return rows.map(row => v2MapChatChannel(row, v2Boolean(row.CAN_MANAGE)));
 }
 
+/**
+ * 列出群组内对当前成员可见的所有聊天频道（首次访问空群时自动初始化默认频道）。
+ * 若读取结果为空，再次复核成员资格以区分“确实无频道”与“并发退群/被踢出/群已解散”。
+ */
 export async function v2ListChatChannels(
   event: H3Event,
   connection: oracledb.Connection,
@@ -1422,6 +1552,10 @@ export async function v2ListChatChannels(
   return v2Ok(channels);
 }
 
+/**
+ * 频道管理写操作（创建/更新/删除）的统一加锁入口：
+ * 先锁 `n_groups` 再锁调用者 `n_group_members` 行并校验管理权限，与默认频道初始化及成员变更保持一致锁序。
+ */
 async function v2LockChatChannelManagement(
   connection: oracledb.Connection,
   userId: number,
