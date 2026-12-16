@@ -1,3 +1,7 @@
+// 已发布帖子编辑页面：支持加载原帖并校验作者编辑权限（`canDelete`），按差异（diff）提交
+// 正文/Markdown、位置、标签、可见性、语言与附件保留清单更新。
+// 内置登录态与 API 实例变更熔断（`_expire`），以及“转为公开帖子时移除受鉴权私有附件”的二次确认保护。
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +16,7 @@ import '../domain/post_markdown.dart';
 import '../domain/post_models.dart';
 import 'post_markdown_field.dart';
 
+/// 编辑既有帖子的全屏页面；保存成功后通过 `Navigator.pop(updated)` 返回最新 `V2Post` 并同步 `savedPostProvider`。
 class EditPostScreen extends ConsumerStatefulWidget {
   const EditPostScreen({super.key, required this.postId});
 
@@ -37,6 +42,7 @@ class _EditPostScreenState extends ConsumerState<EditPostScreen> {
   Object? _error;
   late final VoidCallback _stopListening;
 
+  /// 仅独立原创普通帖（非回复、引用、转发）允许切换 Markdown 长文模式。
   bool get _canUseMarkdown => switch (_post?.postType) {
     'post' || 'normal' => _post?.replyToPostId == null &&
         _post?.quotedPostId == null &&
@@ -49,10 +55,12 @@ class _EditPostScreenState extends ConsumerState<EditPostScreen> {
     super.initState();
     final tokens = ref.read(tokenStoreProvider);
     _expired = tokens.isSessionChanging;
+    // 监听账号切换/登出事件，一旦会话变化立即清空表单并锁死编辑页，防止跨账号误提交。
     _stopListening = tokens.listenSessionChanges(_expire);
     _load();
   }
 
+  /// 会话变更、API 实例替换或 `postId` 改变时触发的熔断逻辑：清空全部编辑状态并停止提交。
   void _expire() {
     if (!mounted || _expired) return;
     setState(() {
@@ -83,6 +91,7 @@ class _EditPostScreenState extends ConsumerState<EditPostScreen> {
     super.dispose();
   }
 
+  /// 拉取待编辑帖子并验证目标 ID 匹配与可编辑权限（`viewerState.canDelete`），随后回填全部表单控件。
   Future<void> _load() async {
     if (_expired) return;
     setState(() {
@@ -92,6 +101,7 @@ class _EditPostScreenState extends ConsumerState<EditPostScreen> {
     try {
       final post = await ref.read(postsApiProvider).getPost(widget.postId);
       if (!mounted || _expired) return;
+      // 仅允许具备删除/编辑权的作者进入编辑态，否则按异常处理阻断界面。
       if (post.postId != widget.postId || !post.viewerState.canDelete) {
         throw const FormatException('Unexpected post for editing');
       }
@@ -116,6 +126,11 @@ class _EditPostScreenState extends ConsumerState<EditPostScreen> {
     }
   }
 
+  /// 计算相对原帖的最小差异字段并提交 `PATCH` 更新：
+  /// 1. Markdown 模式下自动用 `postMarkdownExcerpt` 生成对应 `content` 摘要；
+  /// 2. 无任何字段改动时直接退出，不发送空 PATCH；
+  /// 3. 将帖子改为 `public` 且仍保留受鉴权私有媒体时，弹窗确认自动剔除这些私有附件；
+  /// 4. 异步返回前后通过 `current()` 校验登录修订号与 API 实例未变，成功后写入 `savedPostProvider`。
   Future<void> _save() async {
     final post = _post;
     if (_saving || _expired || post == null) return;
@@ -128,6 +143,7 @@ class _EditPostScreenState extends ConsumerState<EditPostScreen> {
     }
     final PostMarkdownUpdate? markdownUpdate =
         markdown == post.markdown ? null : (body: markdown);
+    // Markdown 内容有变动时重算纯文本摘要；若仍在 Markdown 模式且未改内容则沿用原摘要避免误判变更。
     final summary = markdown == null
         ? _controller.text
         : markdownUpdate == null
@@ -142,6 +158,7 @@ class _EditPostScreenState extends ConsumerState<EditPostScreen> {
     final language = _language == initialLanguage ? null : _language;
     final storedTags = post.tags.join(', ');
     List<String>? tags;
+    // 手动标签变更或正文 `#标签` 发生变化时才重新计算标签集合，避免无变动时覆盖服务端标签。
     if (_tagController.text != storedTags || content != null) {
       final draft = draftTagNames(
         content: summary,
@@ -155,6 +172,7 @@ class _EditPostScreenState extends ConsumerState<EditPostScreen> {
         tags = draft;
       }
     }
+    // 全部字段与原帖一致时直接关闭编辑页。
     if (content == null &&
         markdownUpdate == null &&
         location == null &&
@@ -169,6 +187,7 @@ class _EditPostScreenState extends ConsumerState<EditPostScreen> {
     final tokens = ref.read(tokenStoreProvider);
     if (tokens.isSessionChanging) return;
     final revision = tokens.revision;
+    // 封装跨异步等待后的上下文一致性检查，防止弹窗或网络等待期间账号/实例已切换。
     bool current() =>
         mounted &&
         !_expired &&
@@ -181,6 +200,7 @@ class _EditPostScreenState extends ConsumerState<EditPostScreen> {
       var retainedMedia = post.media
           .where((asset) => !_removedMediaIds.contains(asset.mediaId))
           .toList();
+      // 公开帖子不能挂载仅限受控路由访问的私有媒体，需经用户确认后在提交列表中剔除。
       if (visibility == 'public' &&
           retainedMedia.any((asset) => asset.usesContentRoute)) {
         final confirmed = await _confirmAttachmentRemoval();
@@ -208,6 +228,7 @@ class _EditPostScreenState extends ConsumerState<EditPostScreen> {
           updated.author.userId != post.author.userId) {
         throw const UnconfirmedPostUpdateError();
       }
+      // 写入共享帖子缓存，通知详情页与时间线即时刷新编辑后的内容。
       ref.read(savedPostProvider(post.postId).notifier).state = updated;
       Navigator.of(context).pop(updated);
     } catch (e) {
@@ -223,6 +244,7 @@ class _EditPostScreenState extends ConsumerState<EditPostScreen> {
     }
   }
 
+  /// 弹窗向用户确认：将帖子设为公开时会自动移除受鉴权保护的私有附件。
   Future<bool> _confirmAttachmentRemoval() async {
     final l10n = AppLocalizations.of(context);
     return await showDialog<bool>(
@@ -257,6 +279,7 @@ class _EditPostScreenState extends ConsumerState<EditPostScreen> {
       'ja': l10n.t('post.edit_language_ja'),
       'ko': l10n.t('post.edit_language_ko'),
     };
+    // 保留后端可能存储的非常规语言码，防止 DropdownButtonFormField 因 initialValue 缺失而断言失败。
     final storedLanguage = _post?.language;
     if (storedLanguage != null && storedLanguage.isNotEmpty) {
       languageLabels.putIfAbsent(storedLanguage, () => storedLanguage);
@@ -303,6 +326,7 @@ class _EditPostScreenState extends ConsumerState<EditPostScreen> {
                           onChanged: _saving
                               ? null
                               : (value) => setState(() {
+                                  // 首次切入 Markdown 且尚未有 Markdown 文本时，顺带迁移当前纯文本内容。
                                   if (value && _markdown.isEmpty) {
                                     _markdown = _controller.text;
                                   }

@@ -1,3 +1,7 @@
+// 通用帖子时间线页面：根据路由传入的 `type`（首页/我的帖子/指定用户/提及/书签/点赞/热门趋势）
+// 分发到对应 `PostsApi` 接口，提供下拉刷新、距底部 200px 自动加载更多（热门趋势除外）及
+// 帖子卡片原地删除、更新和举报联动。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,6 +14,7 @@ import '../domain/post_models.dart';
 import 'post_card.dart';
 import 'report_dialog.dart';
 
+/// 多模式帖子时间线页面，通过 `type` 选择数据源并在 `type == 'user'` 时按 `userId` 查询。
 class TweetTimelineScreen extends ConsumerStatefulWidget {
   const TweetTimelineScreen({
     super.key,
@@ -49,8 +54,10 @@ class _TweetTimelineScreenState extends ConsumerState<TweetTimelineScreen> {
     }
   }
 
+  /// 热门趋势采用一次性 Top-N 榜单接口（不分页），其余时间线均支持页码翻页。
   bool get _supportsPaging => _normalizedType(widget.type) != 'trending';
 
+  /// 根据归一化时间线类型分发到对应的分页 API。
   Future<PagedResult<V2Post>> _fetchPage(int page) {
     final api = ref.read(postsApiProvider);
     final type = _normalizedType(widget.type);
@@ -64,6 +71,7 @@ class _TweetTimelineScreenState extends ConsumerState<TweetTimelineScreen> {
     };
   }
 
+  /// 重置状态并加载首屏数据；热门模式单独走 `getTrending(limit: 20)` 并关闭后续翻页。
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -102,6 +110,7 @@ class _TweetTimelineScreenState extends ConsumerState<TweetTimelineScreen> {
     }
   }
 
+  /// 触底加载下一页并追加到 `_items`；翻页失败仅弹 SnackBar 保留既有列表不打断阅读。
   Future<void> _loadMore() async {
     if (!_supportsPaging || _loadingMore || !_hasNext || _loading) return;
     setState(() => _loadingMore = true);
@@ -124,6 +133,7 @@ class _TweetTimelineScreenState extends ConsumerState<TweetTimelineScreen> {
     }
   }
 
+  /// 将未知或空的时间线类型参数兜底归一为 `'home'`。
   String _normalizedType(String value) {
     return switch (value) {
       'my_tweets' ||
@@ -136,6 +146,7 @@ class _TweetTimelineScreenState extends ConsumerState<TweetTimelineScreen> {
     };
   }
 
+  /// 返回当前时间线类型对应的本地化导航栏标题。
   String _title(AppLocalizations l10n) {
     return switch (_normalizedType(widget.type)) {
       'mention' => l10n.t('tweet.timeline.mentions'),

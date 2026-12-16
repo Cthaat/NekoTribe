@@ -1,3 +1,6 @@
+// 帖子点赞用户列表页面：按页码展示给指定帖子点赞的公开用户，支持上一页/下一页/重试翻页，
+// 并在登录会话变更时自动取消在途请求、清空列表并展示过期提示。
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +10,7 @@ import '../../../shared/i18n/app_localizations.dart';
 import '../../../shared/providers/providers.dart';
 import '../../users/domain/user_models.dart';
 
+/// 展示指定帖子 `postId` 点赞用户分页列表的页面组件。
 class PostLikersScreen extends ConsumerStatefulWidget {
   const PostLikersScreen({super.key, required this.postId});
 
@@ -26,6 +30,7 @@ class _PostLikersScreenState extends ConsumerState<PostLikersScreen> {
   @override
   void initState() {
     super.initState();
+    // 监听账号会话切换：立即取消正在进行的请求并清空已加载用户，防止展示跨会话可见性数据。
     _unsubscribe = ref.read(tokenStoreProvider).listenSessionChanges(() {
       _request?.cancel();
       if (!mounted) return;
@@ -45,6 +50,7 @@ class _PostLikersScreenState extends ConsumerState<PostLikersScreen> {
     super.dispose();
   }
 
+  /// 加载第 `page` 页点赞用户；通过比对 `_request == request` 确保已取消或被替代的响应不覆盖状态。
   Future<void> _load(int page) async {
     if (_expired || _request != null) return;
     final request = CancelToken();

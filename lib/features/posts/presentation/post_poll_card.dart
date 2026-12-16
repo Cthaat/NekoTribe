@@ -1,3 +1,7 @@
+// 帖子投票交互卡片组件：同时支持公共帖子与圈子帖子投票，负责选项单/多选提交、
+// 动效票数与占比条渲染、前台可见视口定时轮询（5 秒周期）、账号/API 作用域切换隔离、
+// 状态单调前进防回退，以及投票冲突（409）自动重拉与无权限/已删除自动隐藏。
+
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -14,6 +18,9 @@ import '../../../shared/widgets/status_views.dart';
 import '../../../shared/widgets/viewport_visibility.dart';
 import '../domain/post_poll.dart';
 
+/// 嵌入帖子卡片与详情页的投票交互组件。
+///
+/// 当 `groupId != null` 时调用 `groupsApiProvider` 对应接口，否则调用 `postsApiProvider`。
 class PostPollCard extends ConsumerStatefulWidget {
   const PostPollCard({
     super.key,
@@ -24,8 +31,10 @@ class PostPollCard extends ConsumerStatefulWidget {
   });
 
   final int postId;
+  /// 所属圈子 ID；为 `null` 时表示公共帖子投票。
   final int? groupId;
   final V2PostPoll poll;
+  /// 外部权限控制（例如未加入私有圈子或只读模式下禁止投票）。
   final bool canWrite;
 
   @override
@@ -34,6 +43,7 @@ class PostPollCard extends ConsumerStatefulWidget {
 
 class _PostPollCardState extends ConsumerState<PostPollCard>
     with WidgetsBindingObserver {
+  /// 投票开启且处于当前可见视口时的定时拉取周期。
   static const _refreshInterval = Duration(seconds: 5);
 
   late V2PostPoll _poll = widget.poll;
@@ -47,6 +57,7 @@ class _PostPollCardState extends ConsumerState<PostPollCard>
   bool _routeActive = false;
   late VoidCallback _stopSession;
 
+  /// 当前用户是否满足投票前置条件：会话与数据有效、投票未关闭、尚未投过票、允许写入且已登录。
   bool get _canVote =>
       !_needsScopeRefresh &&
       !_unavailable &&
@@ -61,6 +72,7 @@ class _PostPollCardState extends ConsumerState<PostPollCard>
     final tokens = ref.read(tokenStoreProvider);
     _needsScopeRefresh = tokens.isSessionChanging;
     _trustEmbedded = !_needsScopeRefresh;
+    // 监听登录态、目标 API 实例及 TokenStore 替换：任何上下文变更都会使旧 `myOptionIds` 失效并等待重拉。
     _stopSession = tokens.listenSessionChanges(_scopeChanged);
     if (widget.groupId == null) {
       ref.listenManual(postsApiProvider, (_, _) => _scopeChanged());
@@ -78,6 +90,7 @@ class _PostPollCardState extends ConsumerState<PostPollCard>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // 仅当所在页面为顶层活跃路由且未暂停动画时才开启定时轮询。
     _routeActive =
         TickerMode.valuesOf(context).enabled &&
         (ModalRoute.isCurrentOf(context) ?? true);
@@ -90,6 +103,7 @@ class _PostPollCardState extends ConsumerState<PostPollCard>
     assert(widget.postId == oldWidget.postId);
     assert(widget.groupId == oldWidget.groupId);
     assert(widget.poll.pollId == oldWidget.poll.pollId);
+    // 若未发生过作用域切换，允许采用父级刷新的更新投票快照。
     if (_trustEmbedded &&
         !_unavailable &&
         !identical(widget.poll, oldWidget.poll)) {
@@ -110,6 +124,7 @@ class _PostPollCardState extends ConsumerState<PostPollCard>
     super.dispose();
   }
 
+  /// 会话或 API 作用域变更时的状态重置：取消在途请求、停止信任父级旧快照并进入待刷新态。
   void _scopeChanged() {
     if (!mounted) return;
     _request?.cancel();
@@ -124,12 +139,14 @@ class _PostPollCardState extends ConsumerState<PostPollCard>
     _syncTimer();
   }
 
+  /// 将不可用/无权限/已失效的投票卡片静默隐藏并停止轮询。
   void _hide() {
     _request = null;
     setState(() => _unavailable = true);
     _syncTimer();
   }
 
+  /// 按卡片可见性、投票关闭状态、路由活跃度及 App 前后台生命周期启停 5 秒轮询定时器。
   void _syncTimer() {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if (_unavailable ||
@@ -141,13 +158,16 @@ class _PostPollCardState extends ConsumerState<PostPollCard>
       return;
     }
     _timer ??= Timer.periodic(_refreshInterval, (_) {
+      // 仅在卡片真正与当前可视视口相交时发包，避免列表屏外卡片消耗网络与电量。
       if (intersectsVisibleViewport(context)) unawaited(_refresh());
     });
   }
 
+  /// 校验异步回调对应的请求令牌仍是当前活跃请求。
   bool _current(CancelToken request) =>
       mounted && !_unavailable && identical(_request, request);
 
+  /// 合并新投票快照：同作用域下执行单调保护，拒绝总票数倒退、已关闭回退为未关闭或已投票状态丢失的陈旧数据。
   void _apply(V2PostPoll next) {
     if (next.pollId != _poll.pollId ||
         (!_needsScopeRefresh &&
@@ -162,6 +182,7 @@ class _PostPollCardState extends ConsumerState<PostPollCard>
     _syncTimer();
   }
 
+  /// 从服务端拉取最新投票统计；遇到 401/403/404 或 pollId 失配时自动隐藏卡片，其他瞬态网络错误静默保留现有数据。
   Future<void> _refresh() async {
     if (_request != null ||
         _unavailable ||
@@ -201,6 +222,8 @@ class _PostPollCardState extends ConsumerState<PostPollCard>
     }
   }
 
+  /// 提交用户投票：取消在途轮询请求，核对回执中 `myOptionIds` 与所选集合完全一致；
+  /// 若服务端返回 409/40901 冲突（例如已在其他端投过票或投票刚截止），提示后立即触发一次刷新同步真态。
   Future<void> _vote() async {
     if (!_canVote || _sending || _selection.isEmpty) return;
     _request?.cancel();
@@ -223,6 +246,7 @@ class _PostPollCardState extends ConsumerState<PostPollCard>
                   cancelToken: request,
                 );
       if (!_current(request)) return;
+      // 校验回执中的已投选项集合与本次提交严格一致，防止脏回执误导用户。
       if (next.pollId != _poll.pollId ||
           next.myOptionIds.length != selected.length ||
           !next.myOptionIds.every(selected.contains)) {
@@ -257,6 +281,7 @@ class _PostPollCardState extends ConsumerState<PostPollCard>
     }
   }
 
+  /// 按单选/多选模式切换本地待提交选项集合。
   void _toggleOption(int id) {
     setState(() {
       if (_poll.multiple) {

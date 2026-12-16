@@ -1,9 +1,13 @@
+// 帖子投票编排器组件：嵌入发帖与圈子发帖编辑器中，管理投票开关、2–6 个选项增删、
+// 多选切换及截止日期时间选择，并将当前草稿实时封装为不可变 `V2CreatePostPoll?` 回调给父组件。
+
 import 'package:flutter/material.dart';
 
 import '../../../shared/i18n/app_localizations.dart';
 import '../../../shared/theme/tokens.dart';
 import '../domain/post_poll.dart';
 
+/// 发帖表单内的投票配置子组件；传入 `initial` 时自动展开并回填既有草稿投票数据。
 class PostPollComposer extends StatefulWidget {
   const PostPollComposer({
     super.key,
@@ -12,6 +16,7 @@ class PostPollComposer extends StatefulWidget {
     this.initial,
   });
 
+  /// 投票开关或任意选项/配置变更时回调；关闭投票时传递 `null`。
   final ValueChanged<V2CreatePostPoll?> onChanged;
   final bool enabled;
   final V2CreatePostPoll? initial;
@@ -29,20 +34,24 @@ class _PostPollComposerState extends State<PostPollComposer> {
   @override
   void initState() {
     super.initState();
+    // 未提供初始投票时预置 2 个空白选项，满足最小选项数要求。
     if (widget.initial == null) _options.addAll(['', '']);
   }
 
+  /// 生成当前本地状态对应的不可变投票草稿快照。
   V2CreatePostPoll _draft() => V2CreatePostPoll(
     options: List.unmodifiable(_options),
     multiple: _multiple,
     closesAt: _closesAt!,
   );
 
+  /// 统一的状态更新入口：刷新本地 UI 并同步向父编辑器派发最新投票草稿或 `null`。
   void _change(VoidCallback update) {
     setState(update);
     widget.onChanged(_attached ? _draft() : null);
   }
 
+  /// 依次弹出日期与时间选择器以设置投票截止时刻，异步返回前校验挂载与启用/附加态未变化。
   Future<void> _pickDeadline() async {
     final now = DateTime.now();
     final initial = _closesAt!.isAfter(now) ? _closesAt! : now;
@@ -92,6 +101,7 @@ class _PostPollComposerState extends State<PostPollComposer> {
                 ? null
                 : (value) => _change(() {
                     _attached = value;
+                    // 首次打开投票开关时默认设置 24 小时后（精确到分钟）为截止时间。
                     _closesAt ??= DateTime.now()
                         .add(const Duration(days: 1))
                         .copyWith(second: 0, millisecond: 0, microsecond: 0);

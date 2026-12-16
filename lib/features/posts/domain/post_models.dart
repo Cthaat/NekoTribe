@@ -1,3 +1,7 @@
+// 帖子领域核心不可变实体模型：定义媒体附件 `V2MediaAsset`、互动统计 `V2PostStats`、
+// 作者分析 `V2PostAnalytics`、浏览者交互态 `V2ViewerPostState`、帖子主体 `V2Post`、
+// 评论 `V2Comment` 以及话题标签统计与条目模型，供数据层反序列化与表现层渲染共享。
+
 import '../../../core/constants/api_paths.dart';
 import '../../../core/utils/json_utils.dart';
 import '../../media/domain/b13_media_multipart.dart';
@@ -5,6 +9,7 @@ import '../../users/domain/user_models.dart';
 import 'post_markdown.dart';
 import 'post_poll.dart';
 
+/// 帖子附带的媒体资源（图片或视频），封装鉴权私有路径识别、BlurHash 占位与多尺寸变体。
 class V2MediaAsset {
   V2MediaAsset({
     required this.mediaId,
@@ -42,14 +47,17 @@ class V2MediaAsset {
   final String? blurhash;
   final MediaVariants? variants;
 
+  /// 判断当前媒体是否为视频类型（兼容 `mediaType` 与 MIME 前缀两种判定）。
   bool get isVideo => mediaType == 'video' || mimeType.startsWith('video/');
 
+  /// 若资源通过需要鉴权的受保护内容端点提供服务，返回规范相对路径；否则返回 `null`。
   String? get privateContentPath {
     if (mediaId <= 0 || mediaId > 9007199254740991) return null;
     final path = '${ApiPaths.media}/$mediaId/content';
     return publicUrl == path ? path : null;
   }
 
+  /// 判断 URL 是否落入后端媒体路由前缀（含畸形写法），防止受保护路由被直接交给公开图片加载器。
   /// Keeps malformed forms of the authenticated route out of public image UI.
   bool get usesContentRoute {
     final uri = Uri.tryParse(publicUrl.trim());
@@ -58,7 +66,9 @@ class V2MediaAsset {
     return path.startsWith('${ApiPaths.media.substring(1)}/');
   }
 
+  /// 反序列化媒体对象：兼容整型/纯数字字符串 ID，并在私有媒体上禁用明文 BlurHash 与公开变体。
   factory V2MediaAsset.fromJson(Map<String, dynamic> json) {
+    // 兼容服务端以数字或十进制字符串形式返回的 media_id。
     final mediaId = switch (json['media_id']) {
       int id => id,
       String id when RegExp(r'^[1-9][0-9]*$').hasMatch(id) =>
@@ -84,6 +94,7 @@ class V2MediaAsset {
       description: toStrOrNull(json['description']),
       status: toStr(json['status'], defaultValue: 'active'),
       createdAt: toStr(json['created_at']),
+      // 私有媒体不得透出未鉴权缩略图占位，仅对公开且格式合法的 BlurHash 放行。
       blurhash: !isPrivate && isValidMediaBlurHash(rawBlurHash)
           ? rawBlurHash
           : null,
@@ -97,6 +108,7 @@ class V2MediaAsset {
     );
   }
 
+  /// 综合标准私有路径与规范化路径前缀判断媒体是否需要鉴权访问。
   static bool _isPrivateUrl(int mediaId, String publicUrl) {
     if (mediaId > 0 && publicUrl == '${ApiPaths.media}/$mediaId/content') {
       return true;
@@ -108,6 +120,7 @@ class V2MediaAsset {
   }
 }
 
+/// 帖子基础互动计数器快照，用于卡片展示与本地乐观更新。
 class V2PostStats {
   V2PostStats({
     required this.likesCount,
@@ -155,6 +168,7 @@ class V2PostStats {
   }
 }
 
+/// 帖子数据分析详情（包含曝光、互动量、综合互动分与点赞率），对数值字段执行严格有限性校验。
 class V2PostAnalytics {
   V2PostAnalytics({
     required this.postId,
@@ -176,6 +190,7 @@ class V2PostAnalytics {
   final double engagementScore;
   final double likeRate;
 
+  /// 严格解析分析响应：拒绝 `NaN`/无穷大、负数或非整数字段，避免图表/百分比计算异常。
   factory V2PostAnalytics.fromJson(Map<String, dynamic> json) {
     num number(String field) {
       final value = json[field];
@@ -208,6 +223,7 @@ class V2PostAnalytics {
   }
 }
 
+/// 当前登录用户针对某条帖子的交互态与操作权限标记。
 class V2ViewerPostState {
   V2ViewerPostState({
     required this.isLiked,
@@ -240,6 +256,7 @@ class V2ViewerPostState {
   }
 }
 
+/// 帖子核心实体，聚合正文、Markdown、投票、媒体、标签、提及用户、互动统计及浏览者状态。
 class V2Post {
   V2Post({
     required this.postId,
@@ -310,6 +327,7 @@ class V2Post {
     );
   }
 
+  /// 返回仅替换 `stats` 或 `viewerState` 的新帖子实例（常用于点赞/收藏乐观或回执更新）。
   V2Post copyWith({V2PostStats? stats, V2ViewerPostState? viewerState}) {
     return V2Post(
       postId: postId,
@@ -335,8 +353,10 @@ class V2Post {
   }
 }
 
+/// 评论点赞状态二元组，供 `PostsApi` 回执与 `V2Comment.withLikeState` 复用。
 typedef CommentLikeState = ({bool isLiked, int likesCount});
 
+/// 帖子评论实体，支持通过 `parentCommentId` 与 `rootCommentId` 表达嵌套回复关系。
 class V2Comment {
   V2Comment({
     required this.commentId,
@@ -366,6 +386,7 @@ class V2Comment {
   final String createdAt;
   final String updatedAt;
 
+  /// 应用最新的评论点赞状态回执，返回不可变副本。
   V2Comment withLikeState(CommentLikeState state) => V2Comment(
     commentId: commentId,
     postId: postId,
@@ -401,6 +422,7 @@ class V2Comment {
   }
 }
 
+/// 话题标签维度汇总统计，用于话题页顶部数据概览展示。
 class V2TagAnalytics {
   V2TagAnalytics.fromJson(Map<String, dynamic> json)
     : totalPosts = toInt(json['total_posts']) ?? 0,
@@ -416,6 +438,7 @@ class V2TagAnalytics {
   final double engagementScore;
 }
 
+/// 话题标签摘要项，用于热门标签推荐与编辑器标签自动补全。
 class V2TagItem {
   V2TagItem({
     required this.tagId,

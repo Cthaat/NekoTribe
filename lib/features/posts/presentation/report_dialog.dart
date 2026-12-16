@@ -1,3 +1,6 @@
+// 通用违规内容举报弹窗：以 Liquid Glass 对话框收集举报分类（默认 `spam`）与可选说明，
+// 提交至 `PostsApi.reportContent`，并在关闭后根据提交结果提示用户并释放控制器资源。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6,6 +9,10 @@ import '../../../shared/i18n/app_localizations.dart';
 import '../../../shared/providers/providers.dart';
 import '../../../shared/widgets/status_views.dart';
 
+/// 弹出举报对话框并提交对 `targetType`（如 `post`/`comment`/`user`）与 `targetId` 的违规举报。
+///
+/// 提交失败时在弹窗上下文展示错误提示并保持对话框开启，便于用户重试或调整说明；
+/// 提交成功关闭弹窗后，在外部 `context` 弹出液态玻璃风格成功通知。
 Future<void> showReportDialog(
   BuildContext context,
   WidgetRef ref, {
@@ -90,6 +97,7 @@ Future<void> showReportDialog(
                           targetType: targetType,
                           targetId: targetId,
                           reason: selectedReason ?? 'other',
+                          // 纯空白补充说明按未填写处理，避免提交无意义空白字符。
                           description: descController.text.trim().isEmpty
                               ? null
                               : descController.text.trim(),

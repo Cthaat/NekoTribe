@@ -1,3 +1,7 @@
+// 帖子 Markdown 原生 Flutter 渲染组件：将 `parsePostMarkdown` 生成的 AST 映射为可选择的
+// Widget 树，支持标题、引用、有序/无序列表、横向滚动表格、受限语言与长度上限的代码语法高亮，
+// 以及严格限制仅允许 `http`/`https`（不含 userInfo）协议的外链安全跳转。
+
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
@@ -21,6 +25,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../shared/i18n/app_localizations.dart';
 import '../domain/post_markdown.dart';
 
+/// 帖子 Markdown 正文渲染器；支持注入 `onOpenLink` 自定义外链打开行为（便于测试或拦截）。
 class PostMarkdownBody extends StatefulWidget {
   const PostMarkdownBody({super.key, required this.source, this.onOpenLink});
 
@@ -32,6 +37,7 @@ class PostMarkdownBody extends StatefulWidget {
 }
 
 class _PostMarkdownBodyState extends State<PostMarkdownBody> {
+  // 静态注册常用编程语言高亮规则与常见围栏别名，在全应用所有 Markdown 卡片间共享解析器实例。
   static final _languages = {
     'bash': bash,
     'cpp': cpp,
@@ -60,7 +66,9 @@ class _PostMarkdownBodyState extends State<PostMarkdownBody> {
   };
   static final _highlighter = hl.Highlight()..registerLanguages(_languages);
 
+  /// 复用按 `Uri` 索引的点击手势识别器，在源文本变更或销毁时统一释放防止内存泄漏。
   final _links = <Uri, TapGestureRecognizer>{};
+  /// 缓存 `(language, source)` 的语法高亮结果，避免 Widget 重建时重复词法分析。
   final _code = <(String, String), List<hl.Node>?>{};
   late List<md.Node> _nodes = parsePostMarkdown(widget.source);
 
@@ -80,6 +88,7 @@ class _PostMarkdownBodyState extends State<PostMarkdownBody> {
     super.dispose();
   }
 
+  /// 释放全部已创建的链接 `TapGestureRecognizer`。
   void _clearLinks() {
     for (final link in _links.values) {
       link.dispose();
@@ -87,6 +96,8 @@ class _PostMarkdownBodyState extends State<PostMarkdownBody> {
     _links.clear();
   }
 
+  /// 校验链接安全白名单：仅允许带非空主机且不含 `userInfo` 凭证段的 `http`/`https` URL，
+  /// 阻断 `javascript:`、`file:` 及钓鱼混淆链接。
   Uri? _allowedLink(String? href) {
     if (href == null) return null;
     final uri = Uri.tryParse(href);
@@ -99,6 +110,7 @@ class _PostMarkdownBodyState extends State<PostMarkdownBody> {
     return uri;
   }
 
+  /// 外部浏览器打开已通过白名单校验的链接；无可用浏览器或打开失败时通过 SnackBar 提示用户。
   Future<void> _openLink(Uri uri) async {
     try {
       final open = widget.onOpenLink;
@@ -116,12 +128,14 @@ class _PostMarkdownBodyState extends State<PostMarkdownBody> {
     )?.showSnackBar(SnackBar(content: Text(message)));
   }
 
+  /// 递归将行内 Markdown AST 节点转为 `TextSpan`，并将外层链接的 `TapGestureRecognizer` 透传到子节点。
   List<TextSpan> _inline(
     Iterable<md.Node> nodes,
     TextStyle style, [
     TapGestureRecognizer? link,
   ]) => [for (final node in nodes) _inlineNode(node, style, link)];
 
+  /// 渲染单个行内节点：图片降级为 `alt` 纯文本（防止加载任意第三方外链图片），非法链接仅保留纯文本。
   TextSpan _inlineNode(
     md.Node node,
     TextStyle style,
@@ -201,6 +215,7 @@ class _PostMarkdownBodyState extends State<PostMarkdownBody> {
   Widget _text(Iterable<md.Node> nodes, TextStyle style) =>
       Text.rich(TextSpan(children: _inline(nodes, style)), style: style);
 
+  /// 对受支持语言且长度不超过 4096 字符的代码块执行高亮并缓存结果；超长或未注册语言退回纯文本。
   List<hl.Node>? _highlight(String language, String source) {
     // Keep highlighting bounded even for long code pasted into a post.
     if (source.length > 4096 || !_languages.containsKey(language)) return null;
@@ -213,6 +228,7 @@ class _PostMarkdownBodyState extends State<PostMarkdownBody> {
     });
   }
 
+  /// 将 highlight token 类别映射为当前主题 `ColorScheme` 语义色，保证深浅色模式对比度一致。
   TextSpan _codeToken(hl.Node token, ColorScheme colors) {
     final color = switch (token.className) {
       'comment' => colors.onSurfaceVariant,
@@ -234,6 +250,7 @@ class _PostMarkdownBodyState extends State<PostMarkdownBody> {
     );
   }
 
+  /// 渲染围栏代码块：提取 `language-xxx` 类名并通过别名映射查找高亮器，提供横向滚动容器。
   Widget _codeBlock(md.Element node) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -271,6 +288,7 @@ class _PostMarkdownBodyState extends State<PostMarkdownBody> {
     );
   }
 
+  /// 渲染 Markdown 表格：展平 thead/tbody 行并过滤列数与表头不一致的畸形行，防止 `Table` 布局断言错误。
   Widget _table(md.Element node, TextStyle style) {
     final rows = [
       for (final section
@@ -322,6 +340,7 @@ class _PostMarkdownBodyState extends State<PostMarkdownBody> {
     );
   }
 
+  /// 渲染有序/无序列表，支持 `<ol start="n">` 起始序号与嵌套块级子元素。
   Widget _list(md.Element node, TextStyle style) {
     final ordered = node.tag == 'ol';
     final first = int.tryParse(node.attributes['start'] ?? '') ?? 1;
@@ -348,6 +367,7 @@ class _PostMarkdownBodyState extends State<PostMarkdownBody> {
     );
   }
 
+  /// 将混合的块级与行内 AST 节点流分组为纵向排列的 Widget 列：相邻行内节点合并为一个 `Text.rich` 段落。
   Widget _blocks(Iterable<md.Node> nodes, TextStyle style) {
     // Loose list items contain blocks; tight ones contain a single inline run.
     final children = <Widget>[];
@@ -389,6 +409,7 @@ class _PostMarkdownBodyState extends State<PostMarkdownBody> {
     );
   }
 
+  /// 分发渲染单个块级元素（代码块、表格、列表、分隔线、引用块、各级标题与普通段落）。
   Widget _block(md.Element node, TextStyle style) {
     final children = node.children ?? const <md.Node>[];
     final theme = Theme.of(context);

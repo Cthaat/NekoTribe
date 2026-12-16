@@ -1,3 +1,7 @@
+// 话题标签详情页：并行拉取标签汇总分析指标卡片与该标签下的帖子分页流，
+// 通过请求世代编号（`_postsRequest` / `_statsRequest`）防止切换标签或登录会话变更时
+// 发生旧响应乱序覆盖，同时在翻页追加时按 `postId` 去重并支持原地同步卡片删除与编辑结果。
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -14,6 +18,7 @@ import '../domain/post_models.dart';
 import 'post_card.dart';
 import 'report_dialog.dart';
 
+/// 展示单个话题标签 `#tag` 的分析概览与相关帖子流的页面组件。
 class TagScreen extends ConsumerStatefulWidget {
   const TagScreen({super.key, required this.tag});
   final String tag;
@@ -31,6 +36,7 @@ class _TagScreenState extends ConsumerState<TagScreen> {
   Object? _error;
   V2TagAnalytics? _stats;
   bool _statsFailed = false;
+  /// 单调递增的请求版本号，用于丢弃标签切换或会话刷新前发出的滞后响应与回调。
   int _postsRequest = 0;
   int _statsRequest = 0;
   late final VoidCallback _stopSessionListener;
@@ -41,6 +47,7 @@ class _TagScreenState extends ConsumerState<TagScreen> {
   void initState() {
     super.initState();
     final tokens = ref.read(tokenStoreProvider);
+    // 账号会话或 API 客户端实例变化时重新拉取列表与统计，确保浏览者点赞/收藏态准确。
     _stopSessionListener = tokens.listenSessionChanges(() {
       if (mounted) unawaited(_refresh());
     });
@@ -60,10 +67,12 @@ class _TagScreenState extends ConsumerState<TagScreen> {
     super.dispose();
   }
 
+  /// 并行刷新帖子首屏与标签统计分析卡片。
   Future<void> _refresh() async {
     await Future.wait([_load(), _loadStats()]);
   }
 
+  /// 拉取标签汇总统计；若服务端返回 404（无统计数据）则静默隐藏卡片而不展示错误重试按钮。
   Future<void> _loadStats() async {
     final request = ++_statsRequest;
     setState(() {
@@ -84,6 +93,7 @@ class _TagScreenState extends ConsumerState<TagScreen> {
     }
   }
 
+  /// 重置并拉取第 1 页标签帖子列表。
   Future<void> _load() async {
     final request = ++_postsRequest;
     setState(() {
@@ -115,6 +125,7 @@ class _TagScreenState extends ConsumerState<TagScreen> {
     }
   }
 
+  /// 滚动临近底部时追加下一页帖子，按现有 `postId` 集合去重以应对新帖插入导致的偏移重复。
   Future<void> _loadMore() async {
     if (_loadingMore || !_hasNext || _loading) return;
     final request = _postsRequest;
@@ -144,6 +155,7 @@ class _TagScreenState extends ConsumerState<TagScreen> {
     }
   }
 
+  /// 构建顶部标签统计卡片；加载中或 404 时返回 `null` 折叠占位，其他异常显示重试按钮。
   Widget? _tagStats(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     if (_statsFailed) {
@@ -263,6 +275,7 @@ class _TagScreenState extends ConsumerState<TagScreen> {
                                 );
                               }
                               final post = _posts[i];
+                              // 捕获构建该项时的请求代次，避免列表刷新后旧卡片的删除/变更回调污染新列表。
                               final request = _postsRequest;
                               return PostCard(
                                 key: ValueKey(post.postId),

@@ -1,3 +1,6 @@
+// B21 帖子编辑修订历史底部弹窗：以 Liquid Glass 浮层展示指定帖子的归档历史版本，
+// 支持基于 `before_revision_no` 游标加载更早修订、按修订号去重合并，以及对 404/503 服务降级错误做友好文案映射。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -11,6 +14,7 @@ import '../../../shared/widgets/glass/liquid_glass_tokens.dart';
 import '../../../shared/widgets/status_views.dart';
 import '../data/b21_bookmarks_revisions_api.dart';
 
+/// 以液态玻璃底部弹窗形式打开 `postId` 的编辑修订历史列表。
 Future<void> showB21PostRevisionsSheet({
   required BuildContext context,
   required int postId,
@@ -21,6 +25,7 @@ Future<void> showB21PostRevisionsSheet({
   );
 }
 
+/// 帖子修订历史弹窗内容组件，负责生命周期内拉取与分页管理。
 class _B21PostRevisionsSheetContent extends ConsumerStatefulWidget {
   const _B21PostRevisionsSheetContent({required this.postId});
 
@@ -46,7 +51,9 @@ class _B21PostRevisionsSheetContentState
     _load(reset: true);
   }
 
+  /// 拉取修订历史：`reset == true` 时重置列表从最新归档拉起，`false` 时按 `_nextBeforeRevisionNo` 向更早版本翻页。
   Future<void> _load({required bool reset}) async {
+    // 防止在无下一页、缺少游标或正在翻页时重复触发追加请求。
     if (!reset &&
         (_loadingMore || !_hasNext || _nextBeforeRevisionNo == null)) {
       return;
@@ -70,6 +77,7 @@ class _B21PostRevisionsSheetContentState
             beforeRevisionNo: reset ? null : _nextBeforeRevisionNo,
           );
       if (!mounted) return;
+      // 使用修订号集合去重，避免编辑并发写入导致相邻分页重叠同一修订版本。
       final seen = {for (final r in (reset ? const <V2PostRevision>[] : _revisions)) r.revisionNo};
       setState(() {
         _revisions = [
@@ -92,6 +100,7 @@ class _B21PostRevisionsSheetContentState
     }
   }
 
+  /// 将后端异常映射为修订历史专属提示（404 帖子不存在、503/50301 功能降级关闭，其余走通用错误描述）。
   String _describeError(AppLocalizations l10n, Object error) {
     if (error is ApiException) {
       if (error.isNotFound) return l10n.t('b21.revisions.not_found');
