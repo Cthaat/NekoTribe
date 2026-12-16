@@ -1,3 +1,10 @@
+// 审核中心主界面与工作台标签页实现：统一承载概览、内容队列、举报工单、用户风控、
+// 申诉审批、审核配置 6 个内置标签页，并挂载独立的 `AiOperationsTab` 作为第 7 个标签页。
+// 核心不变量：内容/用户/申诉/配置页均绑定会话修订号（`sessionRevision`）与仓库实例身份，
+// 一旦检测到账号切换、登出或 Provider 重建即立即熔断并清空页面敏感状态，杜绝跨会话串数据与误提交。
+// 上下游：调用 `ModerationApi`、`AuthRepository`、`UsersRepository`、`UnreadSummaryNotifier`
+// 及 `ModerationAdviceButton`（AI 审核建议弹窗），并通过 `GoRouter` 支持从用户卡片跳转用户主页。
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -24,6 +31,10 @@ import '../data/moderation_api.dart';
 import '../domain/moderation_models.dart';
 import 'ai_operations_tab.dart';
 
+/// 将后端举报原因编码归一化并翻译为本地化文案。
+///
+/// 兼容历史或跨端别名（如 `harassment` -> `abuse`、`adult` -> `sexual`）；
+/// 若未命中任何词条则原样回退显示服务端字符串，避免暴露裸 i18n 键名。
 String _moderationReasonLabel(AppLocalizations l10n, String reason) {
   final normalized = reason.trim().toLowerCase();
   final key = switch (normalized) {
@@ -38,9 +49,11 @@ String _moderationReasonLabel(AppLocalizations l10n, String reason) {
     _ => 'report.reason.$normalized',
   };
   final translated = l10n.t(key);
+  // l10n.t 未命中时会原样返回 key，此时回退原始 reason 保持可读性。
   return translated == key ? reason : translated;
 }
 
+/// 审核中心入口页面，支持通过 `initialTab` 深链或快捷入口直接定位到目标工作台标签页。
 class ModerationScreen extends ConsumerStatefulWidget {
   const ModerationScreen({super.key, this.initialTab = 0});
   final int initialTab;
@@ -49,6 +62,7 @@ class ModerationScreen extends ConsumerStatefulWidget {
   ConsumerState<ModerationScreen> createState() => _ModerationScreenState();
 }
 
+/// 审核中心页面状态：协调 7 栏 `TabController` 与概览页共享的全局统计数据拉取。
 class _ModerationScreenState extends ConsumerState<ModerationScreen>
     with TickerProviderStateMixin {
   late final TabController _tabController;
@@ -60,6 +74,7 @@ class _ModerationScreenState extends ConsumerState<ModerationScreen>
   @override
   void initState() {
     super.initState();
+    // 将初始下标钳制在 0..6 合法范围内，避免外部路由参数越界导致断言异常。
     _tabController = TabController(
       length: 7,
       vsync: this,
@@ -75,7 +90,9 @@ class _ModerationScreenState extends ConsumerState<ModerationScreen>
     super.dispose();
   }
 
+  /// 拉取审核概览统计，并在遭遇 HTTP 403 时联动全局未读汇总控制器感知权限变更。
   Future<void> _loadStats() async {
+    // 提前捕获权限变更回调，以便审核权限被收回时立即刷新导航角标与入口可见性。
     final permissionChanged = unreadSummaryEnabled
         ? ref.read(unreadSummaryProvider.notifier).capturePermissionChange()
         : null;
@@ -91,6 +108,7 @@ class _ModerationScreenState extends ConsumerState<ModerationScreen>
         _statsLoading = false;
       });
     } catch (e) {
+      // 403 表示当前会话已无审核权限，通知未读汇总状态机重新校验权限边界。
       if (e is ApiException && e.isForbidden) permissionChanged?.call();
       if (!mounted) return;
       setState(() {
@@ -114,6 +132,7 @@ class _ModerationScreenState extends ConsumerState<ModerationScreen>
         elevation: 0,
         scrolledUnderElevation: 0,
         title: Text(l10n.t('moderation.title')),
+        // 顶部可横向滚动的胶囊标签栏，覆盖全部 7 个审核子模块。
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(52),
           child: Align(
@@ -155,6 +174,7 @@ class _ModerationScreenState extends ConsumerState<ModerationScreen>
           ),
         ),
       ),
+      // 桌面/宽屏下居中限宽至 960px，保持统计网格与审核卡片的阅读密度。
       body: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
@@ -185,6 +205,7 @@ class _ModerationScreenState extends ConsumerState<ModerationScreen>
   }
 }
 
+/// 审核概览标签页：以响应式指标网格展示全站审核存量与效率，并提供内容/举报队列快捷跳转。
 class _OverviewTab extends StatelessWidget {
   const _OverviewTab({
     required this.stats,
@@ -215,10 +236,12 @@ class _OverviewTab extends StatelessWidget {
       onRefresh: () async => onRetry(),
       child: LayoutBuilder(
         builder: (context, constraints) {
+          // 宽屏（>= 720px）切换为 4 列、窄屏保持 2 列以兼顾卡片信息密度。
           final columns = constraints.maxWidth >= 720 ? 4 : 2;
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
             children: [
+              // 8 项核心运营指标网格：待审/通过/拒绝/标记/今日处理/未结举报/平均耗时/申诉通过率。
               GridView(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
@@ -277,6 +300,7 @@ class _OverviewTab extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 12),
+              // 待办汇总快捷卡：集中展示三项积压指标，并一键跳转内容队列（1）或举报页（2）。
               SurfaceCard(
                 radius: AppRadius.card,
                 padding: const EdgeInsets.all(16),
@@ -335,6 +359,7 @@ class _OverviewTab extends StatelessWidget {
   }
 }
 
+/// 审核概览单个指标卡，使用等宽数字特性避免数值更新时横向抖动。
 class _StatCard extends StatelessWidget {
   const _StatCard({
     required this.icon,
@@ -395,6 +420,7 @@ class _StatCard extends StatelessWidget {
   }
 }
 
+/// 内容审核队列标签页：支持多维筛选、认领/释放案件、单条处置、AI 建议及最多 100 条的批量操作。
 class _ContentTab extends ConsumerStatefulWidget {
   const _ContentTab();
 
@@ -402,6 +428,7 @@ class _ContentTab extends ConsumerStatefulWidget {
   ConsumerState<_ContentTab> createState() => _ContentTabState();
 }
 
+/// 内容审核队列状态：管理筛选条件、分页列表、多选集合、当前审核员身份与会话一致性防护。
 class _ContentTabState extends ConsumerState<_ContentTab>
     with AutomaticKeepAliveClientMixin {
   late final AuthRepository _auth;
@@ -435,6 +462,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
   @override
   void initState() {
     super.initState();
+    // 锁定初始化时的仓库实例与会话修订号，监听会话变化以在切号/登出时立即熔断。
     _auth = ref.read(authRepositoryProvider);
     _api = ref.read(moderationApiProvider);
     _owner = _auth.sessionRevision;
@@ -455,6 +483,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
     super.dispose();
   }
 
+  /// 校验当前视图是否仍归属于初始会话与同一套仓库/API 实例，用于拦截异步竞态回写。
   bool get _current =>
       mounted &&
       !_expired &&
@@ -463,6 +492,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
       !_auth.isSessionChanging &&
       _auth.sessionRevision == _owner;
 
+  /// 会话失效时立即清空队列、勾选集合、审核员 ID、搜索框及批量草稿，并切入过期空态。
   void _expire() {
     if (_expired) return;
     setState(() {
@@ -475,6 +505,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
     });
   }
 
+  /// 按当前全部筛选与排序参数拉取指定页的内容审核条目。
   Future<PagedResult<V2ModerationContentItem>> _readPage(int page) {
     return _api.content(
       status: _status,
@@ -487,6 +518,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
     );
   }
 
+  /// 仅当列表中出现已认领案件时懒加载当前审核员 ID，用于判断「释放」按钮的归属权限。
   Future<void> _readReviewerIfAssigned() async {
     if (!_current ||
         _reviewerId != null ||
@@ -501,12 +533,14 @@ class _ContentTabState extends ConsumerState<_ContentTab>
         setState(() => _reviewerId = reviewer.userId);
       }
     } catch (_) {
+      // 获取当前资料失败不阻塞审帖流程，后续下拉刷新或翻页可再次尝试补齐。
       // The queue can still be reviewed. A later refresh can retry the profile.
     } finally {
       _readingReviewer = false;
     }
   }
 
+  /// 重置分页、勾选集合与批量草稿并重新加载第一页；通过递增 `_request` 丢弃过期响应。
   Future<void> _load() async {
     if (!_current) return;
     final request = ++_request;
@@ -541,6 +575,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
     }
   }
 
+  /// 触底追加下一页内容队列；若发起期间筛选被重置（`request != _request`）则直接忽略响应。
   Future<void> _loadMore() async {
     if (!_current || _loadingMore || !_hasNext || _loading) return;
     final request = _request;
@@ -565,6 +600,10 @@ class _ContentTabState extends ConsumerState<_ContentTab>
     }
   }
 
+  /// 弹出批量处置弹窗并提交 `bulkAction`。
+  ///
+  /// 备注长度按 UTF-8 字节数限制不超过 1000 字节；提交前再次核验 `_request` 与 `_applying`，
+  /// 避免弹窗等待期间队列已刷新或并发提交。
   Future<void> _resolveBulk() async {
     if (!_current || _loading || _applying || _selectedPosts.isEmpty) return;
     final request = _request;
@@ -575,6 +614,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, update) {
+          // 与后端字段字节长度约束对齐，按 UTF-8 编码后的字节数校验上限。
           final noteTooLong = utf8.encode(note.trim()).length > 1000;
           return AlertDialog(
             title: Text(l10n.t('moderation.bulk.title')),
@@ -638,6 +678,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
         },
       ),
     );
+    // 若用户取消、会话失效、队列已发生重载或已有其他提交正在执行，则中止批量写操作。
     if (decision == null || !_current || request != _request || _applying) {
       return;
     }
@@ -668,10 +709,16 @@ class _ContentTabState extends ConsumerState<_ContentTab>
     }
   }
 
+  /// 对单条内容执行审核动作（`approve`/`reject`）或案件分配动作（`claim`/`release`）。
+  ///
+  /// - `claim`/`release` 仅允许用于 `pending`/`flagged` 案件，且释放需匹配当前审核员 ID；
+  ///   成功或遇 HTTP 409 抢单冲突时整页重载以同步最新认领状态。
+  /// - `reject` 会先弹出拒绝备注弹窗，普通审批/拒绝完成后乐观移出当前列表与勾选集。
   Future<void> _resolve(V2ModerationContentItem item, String action) async {
     if (!_current || _applying || !_items.contains(item)) return;
     final assignment = action == 'claim' || action == 'release';
     if (assignment) {
+      // 端侧前置守卫：仅待审/已标记案件可认领或释放，且禁止释放他人持有的案件。
       if (item.status != 'pending' && item.status != 'flagged') return;
       if (action == 'claim' && item.assignedTo != null) return;
       if (action == 'release' &&
@@ -681,6 +728,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
     }
     String? note;
     if (action == 'reject') {
+      // 拒绝操作要求弹出备注输入框（允许提交空字符串，取消弹窗返回 null 则终止）。
       final l10n = AppLocalizations.of(context);
       var draft = '';
       note = await showDialog<String>(
@@ -723,9 +771,11 @@ class _ContentTabState extends ConsumerState<_ContentTab>
             content: Text(l10n.t('moderation.assignment.${action}_done')),
           ),
         );
+        // 认领/释放会改变案件归属人信息，直接重载队列获取服务端最新分配快照。
         await _load();
         return;
       }
+      // 审批/拒绝属于终态流转，直接从当前状态视图中乐观移除并同步清理多选状态。
       setState(() {
         _items.removeWhere((x) => x.caseId == item.caseId);
         _selectedPosts.remove(item.postId);
@@ -735,6 +785,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(ErrorView.describe(context, e))));
+      // 认领/释放返回 409 代表案件已被其他审核员抢先变更，自动重载拉齐视图。
       if (assignment && e is ApiException && e.statusCode == 409) await _load();
     } finally {
       if (_current) setState(() => _applying = false);
@@ -744,6 +795,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    // 监听仓库或 API Provider 被容器重建/替换，确保立即熔断旧会话状态。
     ref.listen(authRepositoryProvider, (_, auth) {
       if (!identical(_auth, auth)) _expire();
     });
@@ -767,6 +819,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
       borderSide: BorderSide.none,
     );
 
+    // 统一构建筛选下拉框，任一筛选项变更后立即触发第一页重查。
     Widget select(
       String category,
       String value,
@@ -806,6 +859,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
 
     return Column(
       children: [
+        // 顶部筛选卡片：主状态下拉常驻显示，关键词/优先级/原因/时间/排序折叠在 ExpansionTile 内。
         SurfaceCard(
           radius: AppRadius.card,
           margin: const EdgeInsets.fromLTRB(
@@ -836,6 +890,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
                   ),
                   childrenPadding: const EdgeInsets.only(bottom: AppGap.md),
                   children: [
+                    // 限制展开面板最大占屏高 30% 并允许内部滚动，避免小屏下把内容列表挤出视口。
                     ConstrainedBox(
                       constraints: BoxConstraints(
                         maxHeight: MediaQuery.sizeOf(context).height * 0.30,
@@ -895,6 +950,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
             ],
           ),
         ),
+        // 内容队列主体 + 底部悬浮批量操作条（Stack 叠加）。
         Expanded(
           child: Stack(
             children: [
@@ -908,6 +964,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
                     : RefreshIndicator(
                         onRefresh: _load,
                         child: ListView.builder(
+                          // 有勾选项时预留底部 96px 内边距，避免最后一张卡片被批量浮条遮挡。
                           padding: EdgeInsets.fromLTRB(
                             16,
                             4,
@@ -916,6 +973,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
                           ),
                           itemCount: _items.length + (_hasNext ? 1 : 0),
                     itemBuilder: (_, i) {
+                      // 尾部加载哨兵项：帧后触发下一页拉取以避开 build 期间同步 setState。
                       if (i >= _items.length) {
                         if (!_loadingMore) {
                           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -948,6 +1006,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
+                              // 作者信息栏与批量勾选框（单次批量上限 100 条，达上限后禁用未选项）。
                               Row(
                                 children: [
                                   AppAvatar(
@@ -998,6 +1057,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
                                 ],
                               ),
                               const SizedBox(height: 8),
+                              // 案件归属栏：仅在未认领或认领人为当前审核员时暴露「认领 / 释放」按钮。
                               Wrap(
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 spacing: 8,
@@ -1041,6 +1101,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
                                 overflow: TextOverflow.ellipsis,
                               ),
                               const SizedBox(height: 8),
+                              // 元信息标签区：举报次数、去重后的举报原因列表及可选 AI 情绪信号徽章。
                               Wrap(
                                 spacing: 6,
                                 runSpacing: 6,
@@ -1122,6 +1183,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
                                     ),
                                 ],
                               ),
+                              // AI 辅助审核建议弹窗触发按钮。
                               Align(
                                 alignment: Alignment.centerLeft,
                                 child: ModerationAdviceButton(
@@ -1129,6 +1191,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
                                   targetId: item.postId,
                                 ),
                               ),
+                              // 仅当队列筛选为「待审核」时展示快捷拒绝/通过主操作栏。
                               if (_status == 'pending') ...[
                                 const SizedBox(height: 12),
                                 Row(
@@ -1171,6 +1234,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
                   ),
                 ),
               ),
+              // 底部悬浮上下文操作条：有选中帖子时展示已选数量、清空与批量处置入口。
               Positioned(
                 left: 16,
                 right: 16,
@@ -1203,6 +1267,7 @@ class _ContentTabState extends ConsumerState<_ContentTab>
   }
 }
 
+/// 举报工单标签页：按「待处理 / 已处理」分段展示举报记录，支持 AI 建议与解决/驳回/重开工单。
 class _ReportsTab extends ConsumerStatefulWidget {
   const _ReportsTab();
 
@@ -1210,6 +1275,7 @@ class _ReportsTab extends ConsumerStatefulWidget {
   ConsumerState<_ReportsTab> createState() => _ReportsTabState();
 }
 
+/// 举报工单标签页状态，管理分段筛选、分页加载与单条工单状态流转。
 class _ReportsTabState extends ConsumerState<_ReportsTab>
     with AutomaticKeepAliveClientMixin {
   String _status = 'pending';
@@ -1229,6 +1295,7 @@ class _ReportsTabState extends ConsumerState<_ReportsTab>
     _load();
   }
 
+  /// 按当前分段状态重拉第一页举报工单。
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -1258,6 +1325,7 @@ class _ReportsTabState extends ConsumerState<_ReportsTab>
     }
   }
 
+  /// 触底加载下一页举报工单，失败时以提示条反馈并保留已有数据。
   Future<void> _loadMore() async {
     if (_loadingMore || !_hasNext || _loading) return;
     setState(() => _loadingMore = true);
@@ -1282,6 +1350,7 @@ class _ReportsTabState extends ConsumerState<_ReportsTab>
     }
   }
 
+  /// 提交工单目标状态（`resolved`/`dismissed`/`pending`），成功后乐观移出当前状态列表。
   Future<void> _resolve(V2ModerationReport r, String status) async {
     try {
       await ref
@@ -1297,6 +1366,7 @@ class _ReportsTabState extends ConsumerState<_ReportsTab>
     }
   }
 
+  /// 将 ISO-8601 时间戳转换为本地简短月日时分；解析失败时原样回退字符串。
   String _formatDate(String iso) {
     final dt = DateTime.tryParse(iso);
     if (dt == null) return iso;
@@ -1313,6 +1383,7 @@ class _ReportsTabState extends ConsumerState<_ReportsTab>
         : l10n.t('moderation.reports.empty');
     return Column(
       children: [
+        // 顶部状态分段切换器：在「待处理（pending）」与「已解决（resolved）」之间切换并重拉列表。
         Padding(
           padding: const EdgeInsets.all(12),
           child: SegmentedButton<String>(
@@ -1347,6 +1418,7 @@ class _ReportsTabState extends ConsumerState<_ReportsTab>
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                     itemCount: _items.length + (_hasNext ? 1 : 0),
                     itemBuilder: (_, i) {
+                      // 尾部哨兵项：帧回调触发增量加载，避免 build 期间同步更新状态。
                       if (i >= _items.length) {
                         if (!_loadingMore) {
                           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1452,6 +1524,7 @@ class _ReportsTabState extends ConsumerState<_ReportsTab>
                                 ],
                               ),
                               const SizedBox(height: 8),
+                              // 操作区：所有状态均提供 AI 建议；已解决工单支持重开，待处理工单支持驳回或解决。
                               Wrap(
                                 spacing: 8,
                                 runSpacing: 8,
@@ -1500,6 +1573,7 @@ class _ReportsTabState extends ConsumerState<_ReportsTab>
   }
 }
 
+/// 审核用户风控管理标签页：支持关键词检索、状态与排序过滤、跳转用户主页及执行封禁/禁言/备注处置。
 class _UsersTab extends ConsumerStatefulWidget {
   const _UsersTab();
 
@@ -1507,6 +1581,7 @@ class _UsersTab extends ConsumerStatefulWidget {
   ConsumerState<_UsersTab> createState() => _UsersTabState();
 }
 
+/// 用户风控标签页状态：集成会话修订号熔断、`_request` 并发令牌去重与风控弹窗流程。
 class _UsersTabState extends ConsumerState<_UsersTab>
     with AutomaticKeepAliveClientMixin {
   late final AuthRepository _auth;
@@ -1532,6 +1607,7 @@ class _UsersTabState extends ConsumerState<_UsersTab>
   @override
   void initState() {
     super.initState();
+    // 绑定初始化时的会话版本与仓库实例，防止账号切换后误操作他人数据。
     _auth = ref.read(authRepositoryProvider);
     _api = ref.read(moderationApiProvider);
     _revision = _auth.sessionRevision;
@@ -1552,6 +1628,7 @@ class _UsersTabState extends ConsumerState<_UsersTab>
     super.dispose();
   }
 
+  /// 检查当前视图是否仍绑定初始会话与同一套仓库/API 实例。
   bool get _current =>
       mounted &&
       !_expired &&
@@ -1560,6 +1637,7 @@ class _UsersTabState extends ConsumerState<_UsersTab>
       !_auth.isSessionChanging &&
       _auth.sessionRevision == _revision;
 
+  /// 会话变更后立即熔断并清空用户列表与搜索输入。
   void _expire() {
     if (_expired) return;
     setState(() {
@@ -1569,6 +1647,7 @@ class _UsersTabState extends ConsumerState<_UsersTab>
     });
   }
 
+  /// 递增请求令牌并按当前搜索词、状态和排序拉取第一页用户列表。
   Future<void> _load() async {
     if (!_current) return;
     final request = ++_request;
@@ -1604,6 +1683,7 @@ class _UsersTabState extends ConsumerState<_UsersTab>
     }
   }
 
+  /// 追加下一页用户列表；校验 `_request` 防止旧查询结果污染新筛选列表。
   Future<void> _loadMore() async {
     if (!_current || _loadingMore || !_hasNext || _loading) return;
     final request = _request;
@@ -1632,6 +1712,10 @@ class _UsersTabState extends ConsumerState<_UsersTab>
     }
   }
 
+  /// 弹出用户风控确认对话框并提交处置动作（`note`/`ban`/`unban`/`mute`/`unmute`）。
+  ///
+  /// 针对 `ban`/`mute` 额外采集小时数并校验纯数字与下限（禁言至少 1 小时，封禁允许 0 表示永久/默认）；
+  /// `note` 动作仅提交 `note` 而不写入 `reason`，提交成功后重载用户列表刷新限制徽章。
   Future<void> _moderateUser(V2ModerationUserItem user, String action) async {
     if (!_current) return;
     final reason = TextEditingController();
@@ -1679,6 +1763,7 @@ class _UsersTabState extends ConsumerState<_UsersTab>
         ],
       ),
     );
+    // 在释放控制器前先提取输入文本与纯非负整数时长，避免 dispose 后访问异常。
     final reasonText = reason.text.trim();
     final rawDuration = duration.text.trim();
     final durationHours = RegExp(r'^[0-9]+$').hasMatch(rawDuration)
@@ -1687,6 +1772,7 @@ class _UsersTabState extends ConsumerState<_UsersTab>
     reason.dispose();
     duration.dispose();
     if (confirmed != true || !_current) return;
+    // 时长留空沿用服务端默认；填写时要求禁言 >= 1 小时、封禁 >= 0 小时。
     if ((action == 'ban' || action == 'mute') &&
         rawDuration.isNotEmpty &&
         (durationHours == null || durationHours < (action == 'mute' ? 1 : 0))) {
@@ -1731,6 +1817,7 @@ class _UsersTabState extends ConsumerState<_UsersTab>
     }
     return Column(
       children: [
+        // 顶部检索与筛选栏：支持按用户名/关键词搜索，以及账号状态与排序维度切换。
         Padding(
           padding: const EdgeInsets.all(12),
           child: Column(
@@ -1825,6 +1912,7 @@ class _UsersTabState extends ConsumerState<_UsersTab>
                       }
                       final user = _items[i];
                       final restriction = user.activeRestriction ?? 'none';
+                      // 处于封禁或禁言状态的用户卡片使用警戒色边框突出标识。
                       final restricted =
                           restriction == 'ban' || restriction == 'mute';
                       return Padding(
@@ -1933,6 +2021,7 @@ class _UsersTabState extends ConsumerState<_UsersTab>
                                     ],
                                   ),
                                 ),
+                                // 根据当前 activeRestriction 动态互斥生成封禁/解封与禁言/解除禁言菜单。
                                 PopupMenuButton<String>(
                                   key: Key(
                                     'moderation-user-actions-${user.userId}',
@@ -1989,6 +2078,7 @@ class _UsersTabState extends ConsumerState<_UsersTab>
     );
   }
 
+  /// 将用户风控动作或限制类型编码映射为本地化展示文案，未知动作原样回退。
   String _actionLabel(AppLocalizations l10n, String action) {
     return switch (action) {
       'note' => l10n.t('moderation.users.add_note'),
@@ -2001,6 +2091,7 @@ class _UsersTabState extends ConsumerState<_UsersTab>
   }
 }
 
+/// 用户申诉审批标签页：支持按申诉状态过滤、手动翻页与待处理申诉的通过/驳回审批。
 class _AppealsTab extends ConsumerStatefulWidget {
   const _AppealsTab();
 
@@ -2008,6 +2099,7 @@ class _AppealsTab extends ConsumerStatefulWidget {
   ConsumerState<_AppealsTab> createState() => _AppealsTabState();
 }
 
+/// 申诉审批标签页状态：绑定会话失效熔断，并通过 `_deciding` 互斥审批弹窗与并发操作。
 class _AppealsTabState extends ConsumerState<_AppealsTab>
     with AutomaticKeepAliveClientMixin {
   static const _statuses = ['all', 'pending', 'approved', 'rejected'];
@@ -2049,6 +2141,7 @@ class _AppealsTabState extends ConsumerState<_AppealsTab>
     super.dispose();
   }
 
+  /// 会话变更后熔断页面并清空申诉列表与错误态。
   void _expire() {
     if (_expired) return;
     setState(() {
@@ -2058,6 +2151,7 @@ class _AppealsTabState extends ConsumerState<_AppealsTab>
     });
   }
 
+  /// 校验当前页面是否仍属于初始会话与同一套仓库/API 实例。
   bool get _current =>
       mounted &&
       !_expired &&
@@ -2066,6 +2160,7 @@ class _AppealsTabState extends ConsumerState<_AppealsTab>
       !_auth.isSessionChanging &&
       _auth.sessionRevision == _revision;
 
+  /// 拉取申诉列表；`more=false` 时重置为首页，`more=true` 时增量追加下一页。
   Future<void> _load({bool more = false}) async {
     if (!_current || _loading || (more && !_hasNext)) return;
     setState(() {
@@ -2084,6 +2179,7 @@ class _AppealsTabState extends ConsumerState<_AppealsTab>
       });
     } catch (e) {
       if (!_current) return;
+      // 翻页失败仅弹提示条以保留已加载内容，首页失败则进入全屏错误态提供重试。
       if (more) {
         ScaffoldMessenger.of(
           context,
@@ -2096,6 +2192,10 @@ class _AppealsTabState extends ConsumerState<_AppealsTab>
     }
   }
 
+  /// 审批单条待处理申诉（`approved` 或 `rejected`）。
+  ///
+  /// 管理员答复按 UTF-8 字节数限制 <= 2000 字节；若服务端返回 HTTP 409 或业务码 `40901`
+  /// （表示已被其他审核员先行结案），则给出已处理提示并立即重载队列。
   Future<void> _decide(V2ModerationAppeal appeal, String status) async {
     if (!_current ||
         _deciding ||
@@ -2112,6 +2212,7 @@ class _AppealsTabState extends ConsumerState<_AppealsTab>
         context: context,
         builder: (dialog) => StatefulBuilder(
           builder: (_, updateDialog) {
+            // 与服务端答复字段字节上限保持一致，超长时禁用确认按钮。
             final tooLong = utf8.encode(reply).length > 2000;
             return AlertDialog(
               title: Text(
@@ -2156,6 +2257,7 @@ class _AppealsTabState extends ConsumerState<_AppealsTab>
       if (_current) await _load();
     } catch (e) {
       if (!_current) return;
+      // 409 / 40901 表示该申诉已被其他审核员并发结案，提示后强制刷新消除过期条目。
       final handled =
           e is ApiException && (e.statusCode == 409 || e.code == 40901);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -2201,6 +2303,7 @@ class _AppealsTabState extends ConsumerState<_AppealsTab>
                     child: Text(l10n.t('moderation.appeals.status.$status')),
                   ),
               ],
+              // 正在加载或审批弹窗打开期间锁定筛选下拉，避免竞态切换状态。
               onChanged: _loading || _deciding
                   ? null
                   : (status) {
@@ -2218,6 +2321,7 @@ class _AppealsTabState extends ConsumerState<_AppealsTab>
     );
   }
 
+  /// 构建申诉列表主体：区分加载/错误/空态，渲染申诉卡片与底部「加载更多」按钮。
   Widget _results(AppLocalizations l10n) {
     if (_loading && _items.isEmpty) return const LoadingView();
     if (_error != null) return ErrorView(error: _error!, onRetry: _load);
@@ -2313,6 +2417,7 @@ class _AppealsTabState extends ConsumerState<_AppealsTab>
   }
 }
 
+/// 审核系统策略配置标签页：按服务端下发的配置元信息动态渲染表单，并仅提交发生变更的差分项。
 class _SettingsTab extends ConsumerStatefulWidget {
   const _SettingsTab();
 
@@ -2320,6 +2425,7 @@ class _SettingsTab extends ConsumerStatefulWidget {
   ConsumerState<_SettingsTab> createState() => _SettingsTabState();
 }
 
+/// 审核配置标签页状态：维护基准快照 `_previous` 计算增量 diff，并通过 `_fieldVersion` 重建输入框。
 class _SettingsTabState extends ConsumerState<_SettingsTab>
     with AutomaticKeepAliveClientMixin {
   late final AuthRepository _auth;
@@ -2359,6 +2465,7 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
     super.dispose();
   }
 
+  /// 校验当前视图是否仍绑定初始会话与同一套仓库/API 实例。
   bool get _current =>
       mounted &&
       !_expired &&
@@ -2367,6 +2474,7 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
       !_auth.isSessionChanging &&
       _auth.sessionRevision == _revision;
 
+  /// 会话失效时清空配置列表与基准快照，阻断后续保存操作。
   void _expire() {
     if (_expired) return;
     setState(() {
@@ -2376,12 +2484,14 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
     });
   }
 
+  /// 用服务端最新配置替换本地状态与基准快照，并递增 `_fieldVersion` 强制 `TextFormField` 重载 `initialValue`。
   void _replace(List<V2ModerationSetting> settings) {
     _items = settings;
     _previous = {for (final item in settings) item.key: item.value};
     _fieldVersion++;
   }
 
+  /// 从服务端重新加载全量审核配置；保存进行中直接忽略，防止覆盖未落库状态。
   Future<void> _load() async {
     if (!_current || _saving) return;
     setState(() {
@@ -2404,10 +2514,12 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
     }
   }
 
+  /// 解析布尔配置字符串，兼容 `'true'` 与 `'1'` 两种服务端真值表示。
   bool _boolValue(String value) {
     return value == 'true' || value == '1';
   }
 
+  /// 解析配置项标题/说明文案：优先命中客户端 i18n 词条，未定义时回退服务端 `label`/`description` 或 `key`。
   String _settingText(
     AppLocalizations l10n,
     V2ModerationSetting item,
@@ -2422,6 +2534,7 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
     return item.description;
   }
 
+  /// 不可变更新单条配置在表单中的草稿值。
   void _setValue(V2ModerationSetting setting, String value) {
     setState(() {
       _items = _items
@@ -2433,6 +2546,9 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
     });
   }
 
+  /// 计算相对 `_previous` 发生变化的差分配置项并批量 `PATCH` 保存。
+  ///
+  /// 无任何脏字段时直接短路返回，避免空提交；保存成功后用服务端规范化后的返回覆盖本地快照。
   Future<void> _save() async {
     if (!_current || _loading || _saving) return;
     final changes = _items
@@ -2483,6 +2599,7 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          // 顶部提示横幅：概括审核配置页作用。
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -2518,6 +2635,7 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
             ),
           ),
           const SizedBox(height: 16),
+          // 动态配置项卡片：通过 (key, _fieldVersion) 复合 Key 在数据重置时重建表单控件。
           ..._items.map(
             (item) => Padding(
               key: ValueKey((item.key, _fieldVersion)),
