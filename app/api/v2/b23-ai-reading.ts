@@ -1,3 +1,5 @@
+// B2.3 AI 阅读辅助与群组知识文档客户端：涵盖 AI 文本翻译、帖子摘要、聊天频道摘要
+// 以及群组知识库文档的列表/详情/新建/更新/乐观锁删除，入参与信封校验均由 @/utils/b23-ai-reading 承担。
 import { v2Request } from '@/api/v2/client';
 import {
   isB23SafeId,
@@ -27,10 +29,12 @@ import {
   type B23TranslateResult
 } from '@/utils/b23-ai-reading';
 
+// B2.3 通用请求选项（支持取消长耗时 AI 推理或文档请求）
 export interface B23RequestOptions {
   signal?: AbortSignal;
 }
 
+// 调用 AI 对指定文本执行目标语言翻译
 export async function v2AiTranslateText(
   payload: B23TranslatePayload,
   options: B23RequestOptions = {}
@@ -44,6 +48,7 @@ export async function v2AiTranslateText(
   return parseB23TranslateEnvelope(envelope);
 }
 
+// 调用 AI 生成指定帖子的内容要点摘要
 export async function v2AiSummarizePost(
   postId: number,
   payload: B23PostSummaryPayload = {},
@@ -61,6 +66,7 @@ export async function v2AiSummarizePost(
   return parseB23PostSummaryEnvelope(envelope);
 }
 
+// 调用 AI 汇总指定聊天频道近期讨论摘要
 export async function v2AiDigestChannel(
   channelId: number,
   payload: B23ChannelDigestPayload = {},
@@ -78,6 +84,7 @@ export async function v2AiDigestChannel(
   return parseB23ChannelDigestEnvelope(envelope);
 }
 
+// 分页查询指定群组下的知识库文档列表
 export async function v2ListGroupKnowledgeDocs(
   groupId: number,
   query: B23KnowledgeDocListQuery = {},
@@ -94,6 +101,7 @@ export async function v2ListGroupKnowledgeDocs(
   return parseB23KnowledgeDocListEnvelope(envelope);
 }
 
+// 在指定群组内新建知识库文档（用于群内 RAG 检索与成员查阅）
 export async function v2CreateGroupKnowledgeDoc(
   groupId: number,
   payload: B23KnowledgeDocCreatePayload,
@@ -111,6 +119,7 @@ export async function v2CreateGroupKnowledgeDoc(
   return parseB23KnowledgeDocDetailEnvelope(envelope);
 }
 
+// 获取单篇群组知识文档详情，请求前先拦截非法正整数 ID
 export async function v2GetGroupKnowledgeDoc(
   groupId: number,
   docId: number,
@@ -126,6 +135,7 @@ export async function v2GetGroupKnowledgeDoc(
   return parseB23KnowledgeDocDetailEnvelope(envelope);
 }
 
+// 增量更新群组知识文档内容或标题（通过 payload 内的 revision 防止覆盖他人修改）
 export async function v2UpdateGroupKnowledgeDoc(
   groupId: number,
   docId: number,
@@ -144,6 +154,7 @@ export async function v2UpdateGroupKnowledgeDoc(
   return parseB23KnowledgeDocDetailEnvelope(envelope);
 }
 
+// 携带当前版本号 revision 执行群组知识文档乐观锁删除
 export async function v2DeleteGroupKnowledgeDoc(
   groupId: number,
   docId: number,

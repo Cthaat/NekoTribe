@@ -1,3 +1,5 @@
+// 帖子、标签、评论与本地媒体 V2 API 客户端：覆盖多维度帖子时间线、发帖/编辑/转发/删除回执校验、
+// 推荐负反馈、点赞/收藏/评论互动以及按 access_scope 自动分流公开/私有端点的媒体上传。
 import {
   toV2PagedResult,
   v2Request,
@@ -31,6 +33,7 @@ import type {
   V2UpdatePostPayload
 } from '@/types/v2';
 
+// 分页查询给指定帖子点过赞的用户列表（每页固定 20 条）
 export async function v2ListPostLikers(postId: number, page: number, signal: AbortSignal) {
   return toV2PagedResult(await v2Request<V2PublicUser[], undefined, V2PageQuery>(
     `/api/v2/posts/${postId}/likes`, { method: 'GET', query: { page, page_size: 20 }, signal }
@@ -45,28 +48,35 @@ type PostListQuery =
   | V2ListMyBookmarkedPostsRequest
   | V2ListMyLikedPostsRequest;
 
+// --- 标签发现与分析 ---
+
+// 获取指定话题标签的统计与趋势分析数据
 export function v2GetTagAnalytics(name: string): Promise<V2TagAnalytics> {
   return v2RequestData<V2TagAnalytics>(`/api/v2/tags/${encodeURIComponent(name)}/analytics`);
 }
 
+// 按关键字联想搜索话题标签（固定返回前 6 条供编辑器自动补全）
 export function v2SearchTags(q: string, signal: AbortSignal): Promise<V2TagItem[]> {
   return v2RequestData<V2TagItem[], undefined, V2PageQuery & { q: string }>(
     '/api/v2/tags', { query: { q, page_size: 6 }, signal }
   );
 }
 
+// 获取当前热门话题标签列表
 export function v2ListTrendingTags(limit = 6, signal?: AbortSignal): Promise<V2TagItem[]> {
   return v2RequestData<V2TagItem[], undefined, { limit: number }>(
     '/api/v2/tags/trending', { query: { limit }, signal }
   );
 }
 
+// 分页查询归属于指定话题标签下的帖子列表
 export async function v2ListTagPosts(name: string, query: V2PageQuery) {
   return toV2PagedResult(await v2Request<V2Post[], undefined, V2PageQuery>(
     `/api/v2/tags/${encodeURIComponent(name)}/posts`, { query }
   ));
 }
 
+// 统一记录各帖子流接口的响应摘要（条数、分页元信息与前 5 条 post_id），便于排查时间线排序与分页问题
 function logPostListResponse(
   source: string,
   query: PostListQuery,
@@ -84,6 +94,7 @@ function logPostListResponse(
   });
 }
 
+// 白名单抽取帖子列表支持的查询参数，避免多余前端状态透传到 URL 查询串
 function normalizePostQuery(
   query: V2ListPostsRequest
 ): V2ListPostsRequest {
@@ -96,6 +107,9 @@ function normalizePostQuery(
   };
 }
 
+// --- 帖子时间线与关联列表 ---
+
+// 分页查询主站帖子流（支持关注/推荐时间线、排序与关键字检索）
 export async function v2ListPosts(
   query: V2ListPostsRequest = {}
 ): Promise<V2PagedResult<V2Post>> {
@@ -111,6 +125,7 @@ export async function v2ListPosts(
   return toV2PagedResult(response);
 }
 
+// 分页查询热门趋势帖子流
 export async function v2ListTrendingPosts(
   query: V2ListTrendingPostsRequest = {}
 ): Promise<V2PagedResult<V2Post>> {
@@ -126,6 +141,7 @@ export async function v2ListTrendingPosts(
   return toV2PagedResult(response);
 }
 
+// 分页查询指定用户公开发布的帖子列表
 export async function v2ListUserPosts(
   userId: number,
   query: V2ListUserPostsRequest = {}
@@ -142,6 +158,7 @@ export async function v2ListUserPosts(
   return toV2PagedResult(response);
 }
 
+// 分页查询当前登录用户自己发布的全部帖子
 export async function v2ListMyPosts(
   query: V2ListMyPostsRequest = {}
 ): Promise<V2PagedResult<V2Post>> {
@@ -157,6 +174,7 @@ export async function v2ListMyPosts(
   return toV2PagedResult(response);
 }
 
+// 分页查询当前用户的全部收藏帖子
 export async function v2ListMyBookmarkedPosts(
   query: V2ListMyBookmarkedPostsRequest = {}
 ): Promise<V2PagedResult<V2Post>> {
@@ -172,6 +190,7 @@ export async function v2ListMyBookmarkedPosts(
   return toV2PagedResult(response);
 }
 
+// 分页查询当前用户点过赞的帖子列表
 export async function v2ListMyLikedPosts(
   query: V2ListMyLikedPostsRequest = {}
 ): Promise<V2PagedResult<V2Post>> {
@@ -187,6 +206,7 @@ export async function v2ListMyLikedPosts(
   return toV2PagedResult(response);
 }
 
+// 分页查询指定帖子的回复贴列表
 export async function v2ListPostReplies(
   postId: number,
   query: V2ListPostsRequest = {}
@@ -194,6 +214,7 @@ export async function v2ListPostReplies(
   return await listPostReferences(postId, 'replies', query);
 }
 
+// 分页查询指定帖子的转发/引用贴列表
 export async function v2ListPostRetweets(
   postId: number,
   query: V2ListPostsRequest = {}
@@ -223,6 +244,9 @@ async function listPostReferences(
   return toV2PagedResult(response);
 }
 
+// --- 单帖详情、CRUD 与转发 ---
+
+// 读取单篇帖子详情并校验返回的 post_id 与请求一致
 export async function v2GetPost(
   postId: number,
   signal?: AbortSignal
@@ -234,6 +258,7 @@ export async function v2GetPost(
   return post;
 }
 
+// 获取单篇帖子的浏览与互动统计分析
 export async function v2GetPostAnalytics(
   postId: number
 ): Promise<V2PostAnalytics> {
@@ -245,6 +270,7 @@ export async function v2GetPostAnalytics(
   );
 }
 
+// 删除指定帖子并严格核对删除信封的 code、message 与空 data/meta
 export async function v2DeletePost(
   postId: number
 ): Promise<void> {
@@ -257,6 +283,7 @@ export async function v2DeletePost(
   }
 }
 
+// 发帖回执校验失败异常，供调用方区分“服务端响应异常”与普通网络/业务报错
 export class UnconfirmedPostError extends Error {
   override name = 'UnconfirmedPostError';
 
@@ -265,6 +292,8 @@ export class UnconfirmedPostError extends Error {
   }
 }
 
+// 发布新帖（支持回复/转发/引用、投票与 Markdown 开关）：
+// 严格核对新帖 ID 不与原目标帖冲突、关联外键匹配、投票结构与格式开关一致
 export async function v2CreatePost(
   payload: V2CreatePostPayload
 ): Promise<V2Post> {
@@ -289,6 +318,7 @@ export async function v2CreatePost(
   return result;
 }
 
+// 帖子编辑回执校验失败异常
 export class UnconfirmedPostUpdateError extends Error {
   override name = 'UnconfirmedPostUpdateError';
 
@@ -297,6 +327,7 @@ export class UnconfirmedPostUpdateError extends Error {
   }
 }
 
+// 编辑已有帖子内容：强校验信封状态、作者主键、编辑者保留的 can_delete 权限及 Markdown 标志一致性
 export async function v2UpdatePost(
   postId: number,
   payload: V2UpdatePostPayload,
@@ -321,6 +352,7 @@ export async function v2UpdatePost(
   return post;
 }
 
+// 转帖回执校验失败异常
 export class UnconfirmedRetweetError extends Error {
   override name = 'UnconfirmedRetweetError';
 
@@ -329,6 +361,7 @@ export class UnconfirmedRetweetError extends Error {
   }
 }
 
+// 转发指定帖子，并校验回执的 repost_of_post_id 指向原帖且生成了独立的新 post_id
 export async function v2CreateRetweet(
   postId: number,
   payload: V2RetweetPayload
@@ -347,8 +380,10 @@ export async function v2CreateRetweet(
   return result;
 }
 
+// 推荐流负反馈动作类型：不感兴趣 / 减少此类推荐
 export type RecommendationAction = 'not_interested' | 'show_less';
 
+// 向推荐系统上报用户对某帖子的负反馈，返回服务端是否已受理
 export async function v2SendRecommendationFeedback(postId: number, action: RecommendationAction): Promise<boolean> {
   const body = { resource_type: 'post', resource_id: postId, action };
   const result = await v2RequestData<{ accepted: boolean }, typeof body>('/api/v2/recommendations/feedback', {
@@ -356,6 +391,8 @@ export async function v2SendRecommendationFeedback(postId: number, action: Recom
   });
   return result.accepted === true;
 }
+
+// --- 帖子点赞、收藏与评论互动 ---
 
 async function setPostLike(postId: number, method: 'POST' | 'DELETE'): Promise<V2LikePostData> {
   const result = await v2RequestData<V2LikePostData>(
@@ -369,6 +406,7 @@ async function setPostLike(postId: number, method: 'POST' | 'DELETE'): Promise<V
   return result;
 }
 
+// 点赞与取消点赞帖子
 export const v2LikePost = (postId: number) => setPostLike(postId, 'POST');
 export const v2UnlikePost = (postId: number) => setPostLike(postId, 'DELETE');
 
@@ -383,9 +421,11 @@ async function setPostBookmark(postId: number, method: 'POST' | 'DELETE'): Promi
   return result;
 }
 
+// 收藏与取消收藏帖子
 export const v2BookmarkPost = (postId: number) => setPostBookmark(postId, 'POST');
 export const v2UnbookmarkPost = (postId: number) => setPostBookmark(postId, 'DELETE');
 
+// 分页拉取帖子评论列表（支持精准定位 comment_id 与排序切换）
 export async function v2ListComments(
   postId: number,
   query: {
@@ -406,6 +446,7 @@ export async function v2ListComments(
   return toV2PagedResult(response);
 }
 
+// 在指定帖子下发表评论或回复
 export async function v2CreateComment(
   postId: number,
   payload: V2CreateCommentPayload
@@ -419,6 +460,7 @@ export async function v2CreateComment(
   });
 }
 
+// 删除指定评论
 export async function v2DeleteComment(
   commentId: number
 ): Promise<void> {
@@ -427,6 +469,7 @@ export async function v2DeleteComment(
   });
 }
 
+// 点赞指定评论
 export async function v2LikeComment(
   commentId: number
 ): Promise<V2LikeCommentData> {
@@ -438,6 +481,7 @@ export async function v2LikeComment(
   );
 }
 
+// 取消对指定评论的点赞
 export async function v2UnlikeComment(
   commentId: number
 ): Promise<V2LikeCommentData> {
@@ -449,6 +493,11 @@ export async function v2UnlikeComment(
   );
 }
 
+// --- 媒体上传与删除 ---
+
+// 上传媒体资产（支持 FormData 文件直传或外部元数据注册）：
+// 若 FormData 声明非 public 的 access_scope，则自动分流至私有媒体端点并禁用重定向，
+// 响应校验强制隔离私有与公开资源的 URL 路由形态及缩略图约束
 export async function v2UploadMedia(
   body: FormData | {
     media_type: string;
@@ -479,6 +528,7 @@ export async function v2UploadMedia(
     }
   );
   const asset = response?.data;
+  // 私有上传必须返回私有内容鉴权路径且无公开缩略图；公开上传则不得误落入私有内容鉴权路径
   if (response?.code !== 200 || response.message !== 'media uploaded' ||
       response.meta !== null || !asset || !Number.isSafeInteger(asset.media_id) ||
       asset.media_id <= 0 || asset.status !== 'ready' ||
@@ -491,6 +541,7 @@ export async function v2UploadMedia(
   return asset;
 }
 
+// 删除指定媒体资产记录
 export async function v2DeleteMedia(mediaId: number): Promise<void> {
   await v2RequestData<null>(`/api/v2/media/${mediaId}`, { method: 'DELETE' });
 }

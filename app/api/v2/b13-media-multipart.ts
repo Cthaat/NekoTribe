@@ -1,3 +1,5 @@
+// B1.3 媒体分片与本地回退上传客户端：编排上传计划初始化、S3 预签名分片直传、完成合并以及本地表单回退上传。
+// 所有错误信息均做预签名 URL 脱敏处理，并禁止自动重定向以确保 SigV4 签名与访问域隔离安全。
 import { v2Request } from './client';
 import { v2UploadMedia } from './posts';
 import type { V2MediaAsset } from '@/types/v2';
@@ -18,6 +20,7 @@ import {
   type B13UploadProgress
 } from '@/utils/b13-media-multipart';
 
+// S3 单分片上传失败异常：构造时强制对错误文案脱敏，避免预签名参数泄露到前端日志
 export class B13PartUploadError extends Error {
   readonly statusCode?: number;
 
@@ -28,6 +31,7 @@ export class B13PartUploadError extends Error {
   }
 }
 
+// 向后端初始化媒体上传计划（由服务端决定走 S3 分片直传或本地表单上传），并校验返回计划与文件大小、访问域匹配
 export async function v2InitMediaUpload(
   payload: B13MediaUploadInitRequest,
   fileSize: number,
@@ -45,6 +49,7 @@ export async function v2InitMediaUpload(
   return parseB13UploadInitResponse(envelope, payload.access_scope, fileSize);
 }
 
+// 将单个文件分片 PUT 至对象存储预签名 URL，并返回响应头暴露的 ETag 供最终合并使用
 export async function v2PutS3MediaPart(
   url: string,
   chunk: Blob,
@@ -53,6 +58,7 @@ export async function v2PutS3MediaPart(
   const cleanUrl = redactSignedUploadUrl(url);
   let response: Response;
   try {
+    // 遵循 B1.3 SigV4 规则：重新封装 Blob 去除 MIME 头、不携带站点凭据且禁止重定向
     // Strip MIME type from the sliced Blob and omit credentials/redirects per B1.3 SigV4 rules.
     response = await fetch(url, {
       method: 'PUT',
@@ -62,6 +68,7 @@ export async function v2PutS3MediaPart(
       signal
     });
   } catch (error) {
+    // 主动取消上传时原样透传 AbortError 以便上层识别为取消而非网络故障
     if (error instanceof Error && error.name === 'AbortError') {
       throw error;
     }
@@ -75,6 +82,7 @@ export async function v2PutS3MediaPart(
     );
   }
 
+  // CORS 配置必须暴露 ETag 响应头，否则无法构造 S3 CompleteMultipartUpload 回执
   const etag = response.headers.get('etag')?.trim() ?? '';
   if (!etag) {
     throw new B13PartUploadError(`Multipart part response missing exposed ETag header (${cleanUrl})`);
@@ -82,6 +90,7 @@ export async function v2PutS3MediaPart(
   return etag;
 }
 
+// 提交所有分片 ETag 回执通知后端完成分片合并并落库媒体记录，返回校验后的媒体资产对象
 export async function v2CompleteMediaUpload(
   uploadId: string,
   receipt: B13MediaUploadReceipt,
@@ -104,6 +113,7 @@ export async function v2CompleteMediaUpload(
   return parseB13UploadCompleteResponse(envelope, accessScope) as V2MediaAsset;
 }
 
+// B1.3 统一媒体上传调用参数（支持公开/私有作用域、替代文本、描述、中断信号与进度回调）
 export interface V2B13UploadFileParams {
   file: File;
   accessScope: B13AccessScope;
@@ -113,6 +123,7 @@ export interface V2B13UploadFileParams {
   onProgress?: (progress: B13UploadProgress) => void;
 }
 
+// B1.3 媒体上传主入口：串联 SHA-256 校验计算、初始化计划、自动选择 S3 分片直传或本地表单上传
 export async function v2UploadMediaB13(
   params: V2B13UploadFileParams
 ): Promise<V2MediaAsset> {
@@ -131,6 +142,7 @@ export async function v2UploadMediaB13(
     onProgress,
     computeSha256: () => computeBlobSha256Hex(file),
     initUpload: (payload, s) => v2InitMediaUpload(payload, file.size, s),
+    // 本地上传回退分支：核对后端返回的 upload_path 与请求 accessScope 严格匹配，防止私有文件误传公开端点
     uploadLocal: async (plan, s) => {
       const form = new FormData();
       form.append('file', file);

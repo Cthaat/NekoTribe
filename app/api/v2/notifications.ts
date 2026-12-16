@@ -1,3 +1,5 @@
+// 站内通知 V2 API 客户端：封装通知列表分页查询、单条/批量已读状态变更、软删除与回收站恢复，
+// 并对单条变更回执中的标志位与时间戳联动关系做严格校验。
 import {
   toV2PagedResult,
   v2Request,
@@ -12,6 +14,7 @@ import type {
   V2PagedResult
 } from '@/types/v2';
 
+// 分页查询当前用户通知列表：将布尔筛选显式序列化为 'true' | 'false' 字符串以匹配后端查询参数契约
 export async function v2ListNotifications(query: {
   page?: number;
   page_size?: number;
@@ -52,6 +55,7 @@ export async function v2ListNotifications(query: {
   return toV2PagedResult(response);
 }
 
+// 切换单条通知的已读/未读状态：校验返回的 0/1 数值态及 read_at 在已读时为字符串、未读时为 null
 export async function v2SetNotificationReadStatus(
   notificationId: number,
   payload: V2NotificationReadPayload
@@ -71,6 +75,7 @@ export async function v2SetNotificationReadStatus(
   return result;
 }
 
+// 批量将多条或全部符合条件的通知置为已读/未读
 export async function v2BatchSetNotificationReadStatus(
   payload: V2NotificationBatchReadPayload
 ): Promise<V2NotificationBatchReadData> {
@@ -83,6 +88,7 @@ export async function v2BatchSetNotificationReadStatus(
   });
 }
 
+// 软删除指定通知并严格断言删除回执信封的 code、message 与空 data/meta
 export async function v2DeleteNotification(
   notificationId: number
 ): Promise<void> {
@@ -95,6 +101,7 @@ export async function v2DeleteNotification(
   }
 }
 
+// 从回收站恢复被软删除的通知，并校验回执中的 notification_id 匹配且 deleted_at 已清零
 export async function v2RestoreNotification(
   notificationId: number
 ): Promise<{

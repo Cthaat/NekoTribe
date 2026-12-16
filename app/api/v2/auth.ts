@@ -1,3 +1,5 @@
+// 认证与会话管理 V2 API 客户端：覆盖 OTP 申请/校验、账号注册、密码与两步登录、令牌续期、登出、密码重置及多端会话管理。
+// 登录、2FA 完成、刷新令牌与登出均通过 authMutation 进入认证队列串行化，防止多请求并发竞争。
 import { authMutation } from './auth-mutation';
 import {
   toV2PagedResult,
@@ -20,6 +22,7 @@ import type {
   V2TokenData
 } from '@/types/v2';
 
+// 申请发送一次性邮箱验证码（OTP）
 export async function v2CreateOtp(
   payload: V2AuthOtpPayload
 ): Promise<V2AuthOtpData> {
@@ -32,6 +35,7 @@ export async function v2CreateOtp(
   );
 }
 
+// 校验 OTP 验证码以换取后续注册/重置凭证
 export async function v2VerifyOtp(
   payload: V2AuthOtpVerificationPayload
 ): Promise<V2AuthOtpVerificationData> {
@@ -44,6 +48,7 @@ export async function v2VerifyOtp(
   });
 }
 
+// 提交新用户注册信息并返回创建后的用户资料
 export async function v2Register(
   payload: V2RegistrationPayload
 ): Promise<{ user: V2SelfUser }> {
@@ -58,6 +63,7 @@ export async function v2Register(
   });
 }
 
+// 密码登录：浅拷贝请求体并标记为身份切换变更，避免外部响应式对象在排队期间被篡改
 export async function v2Login(
   payload: V2LoginPayload
 ): Promise<V2LoginData> {
@@ -71,6 +77,7 @@ export async function v2Login(
   ), true);
 }
 
+// 提交两步验证挑战以完成登录，按身份切换排入认证队列
 export async function v2CompleteTwoFactorLogin(
   challengeId: string,
   payload: V2TwoFactorLoginPayload
@@ -85,6 +92,7 @@ export async function v2CompleteTwoFactorLogin(
   }), true);
 }
 
+// 续期当前访问令牌（同身份串行队列，不触发身份切换失效）
 export async function v2RefreshCurrentToken(): Promise<V2TokenData> {
   return await authMutation(() => v2RequestData<V2TokenData>(
     '/api/v2/auth/tokens/current',
@@ -94,12 +102,14 @@ export async function v2RefreshCurrentToken(): Promise<V2TokenData> {
   ));
 }
 
+// 注销当前会话令牌，标记为身份切换以阻断旧身份未决写操作
 export async function v2LogoutCurrent(): Promise<void> {
   await authMutation(() => v2RequestData<null>('/api/v2/auth/tokens/current', {
     method: 'DELETE'
   }), true);
 }
 
+// 使用验证凭证重置账号密码
 export async function v2PasswordReset(
   payload: V2PasswordResetPayload
 ): Promise<void> {
@@ -112,6 +122,7 @@ export async function v2PasswordReset(
   );
 }
 
+// 分页查询当前账号在各设备上的活跃会话列表
 export async function v2ListSessions(query: {
   page?: number;
   page_size?: number;
@@ -127,6 +138,7 @@ export async function v2ListSessions(query: {
   return toV2PagedResult(response);
 }
 
+// 吊销指定会话 ID 对应的登录设备
 export async function v2RevokeSession(
   sessionId: string
 ): Promise<void> {
@@ -135,6 +147,7 @@ export async function v2RevokeSession(
   });
 }
 
+// 一次性吊销除当前会话外的全部其他设备会话，返回被吊销数量
 export async function v2RevokeOtherSessions(): Promise<{
   revoked_count: number;
 }> {

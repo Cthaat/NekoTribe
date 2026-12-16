@@ -1,3 +1,5 @@
+// AI 写作助手会话客户端：封装写作会话 CRUD、用户消息追加、流式生成以及通用的消息分页校验函数 readAiMessagePage
+// （该函数同时被 ai-knowledge.ts 复用以读取知识问答会话历史）。
 import { v2RequestData } from './client';
 import { getAiAvailability } from './ai-availability';
 import { validateAssistantReceipt, validateUserReceipt } from '../../services/ai-writing-controller';
@@ -6,6 +8,8 @@ import type { WritingApi, WritingConversation, WritingMessage, WritingPage } fro
 const base='/api/v2/ai/conversations';
 const path=(id:string)=>`${base}/${encodeURIComponent(id)}`;
 
+// 分页拉取 AI 会话消息（单页上限 50 条）：支持正向 after_sequence 与反向 before_sequence 游标，
+// 并逐条校验会话归属、消息 ID 去重、安全序号边界及角色合法性
 export async function readAiMessagePage(
   id: string, after: number, signal?: AbortSignal, before?: number, headers?: Record<string,string>
 ): Promise<WritingMessage[]> {
@@ -28,12 +32,14 @@ export async function readAiMessagePage(
   return page;
 }
 
+// 写作助手 WritingApi 契约实现，对接 ai-writing-controller 状态机
 export const writingApi: WritingApi = {
   availability: getAiAvailability,
   create: (signal,title) => v2RequestData<WritingConversation,{purpose:string;title?:string}>(base,{signal,method:'POST',body:{purpose:'writing',...(title ? {title} : {})}}),
   read: (id,signal) => v2RequestData<WritingConversation>(path(id),{signal}),
   append: async (id,content,signal) => validateUserReceipt(
     await v2RequestData<unknown,{content:string}>(`${path(id)}/messages`,{signal,method:'POST',body:{content}}), id),
+  // 触发写作草稿生成：按需指定 writing-draft 技能与期望序号，并校验返回的助手消息回执
   generate: async (id,_phrase,signal,selectSkill,expectedSequence,onDelta) => {
     const result = await v2RequestData<unknown,{skill_id?:'writing-draft';expected_sequence?:number}>(
       `${path(id)}/generate`,{signal,method:'POST',...(selectSkill || expectedSequence !== undefined ? {body:{

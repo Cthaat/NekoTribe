@@ -1,3 +1,5 @@
+// 用户账号设置响应严格解码器（由 users.ts 调用）：校验 /api/v2/users/me/settings 返回信封及全部开关、
+// 隐私选项与 AI 情感分析参数（如 top_k 范围 1..10），避免缺字段或错类型污染前端设置表单状态。
 import type { V2UserSettings } from '@/types/v2';
 function invalid(): never { throw new Error('Invalid account settings response'); }
 function record(value: unknown): Record<string, unknown> {
@@ -14,6 +16,7 @@ function stringField(data: Record<string, unknown>, key: string): string {
   if (typeof value !== 'string') invalid();
   return value;
 }
+// 解码并逐项验证账号设置信封：强制要求 user_id 为正整数、ai_sentiment_top_k 在 1~10 之间且显式包含 ai_sentiment_model_id
 export function decodeSettingsResponse(value: unknown): V2UserSettings {
   const body = record(value);
   if (body.code !== 200 || !Object.hasOwn(body, 'meta') || (Object.hasOwn(body, 'error') && body.error !== false)) invalid();

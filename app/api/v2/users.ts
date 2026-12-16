@@ -1,3 +1,5 @@
+// 用户资料、安全设置、数据导出与社交关系 V2 API 客户端：覆盖个人资料与用量查询、即时数据导出、
+// 邮箱变更/2FA/账号注销（委托独立严格解码器）、账号处罚声明与申诉、用户检索推荐、数据分析及关注操作。
 import {
   toV2PagedResult,
   v2Request,
@@ -42,6 +44,7 @@ import {
   decodeFactorSetupResponse
 } from './security-response';
 
+// 当前账号的资源用量摘要（AI 配额窗口、媒体存储占用与 AI 会话数量）
 export interface AccountUsage {
   ai_quota: { used_units: number | null; limit_units: number | null; window_seconds: number };
   media: { bytes: number; files: number };
@@ -50,10 +53,14 @@ export interface AccountUsage {
 
 export type AccountExportFormat = 'json' | 'markdown';
 
+// --- 当前账号资料、用量、导出与安全中心 ---
+
+// 获取当前账号的 AI 配额、媒体存储及历史会话统计
 export function v2GetAccountUsage(signal?: AbortSignal) {
   return v2RequestData<AccountUsage>('/api/v2/users/me/usage', { signal });
 }
 
+// 即时下载当前账号数据导出文件（JSON 或 Markdown），禁用缓存与重定向以保护个人敏感数据
 export function v2DownloadAccountExport(format: AccountExportFormat, signal?: AbortSignal) {
   return apiFetch<Blob, 'blob'>('/api/v2/users/me/export', {
     query: { format },
@@ -64,6 +71,7 @@ export function v2DownloadAccountExport(format: AccountExportFormat, signal?: Ab
   });
 }
 
+// 获取当前登录用户的完整个人档案，并强校验信封状态及 user_id 合法性
 export async function v2GetMe(): Promise<V2SelfUser> {
   const response = await v2Request<V2SelfUser>('/api/v2/users/me', {
     method: 'GET'
@@ -79,6 +87,7 @@ export async function v2GetMe(): Promise<V2SelfUser> {
   return data;
 }
 
+// 更新当前用户的昵称、简介等基础资料
 export async function v2PatchMe(
   payload: V2UpdateUserPayload
 ): Promise<V2SelfUser> {
@@ -91,6 +100,7 @@ export async function v2PatchMe(
   });
 }
 
+// 注销当前账号：浅拷贝提交体防外部变更，经 currentSessionMutation 绑定当前身份后以严格解码器确认注销回执
 export async function v2DeleteMe(
   payload: V2AccountDeletionPayload
 ): Promise<V2AccountDeletionData> {
@@ -105,6 +115,7 @@ export async function v2DeleteMe(
   return decodeAccountDeletionResponse(response);
 }
 
+// 变更绑定邮箱，并使用 decodeEmailChangeResponse 校验新邮箱与验证时间戳
 export async function v2ChangeEmail(
   payload: V2ChangeEmailPayload
 ): Promise<V2ChangeEmailData> {
@@ -119,6 +130,7 @@ export async function v2ChangeEmail(
   return decodeEmailChangeResponse(response, submitted.new_email);
 }
 
+// 上传并替换当前用户头像图片
 export async function v2UpdateAvatar(
   formData: FormData
 ): Promise<V2AvatarData> {
@@ -131,6 +143,7 @@ export async function v2UpdateAvatar(
   );
 }
 
+// 读取当前账号隐私、通知与 AI 情感分析配置并经 decodeSettingsResponse 严格解码
 export async function v2GetSettings(): Promise<V2UserSettings> {
   return decodeSettingsResponse(await v2Request<unknown>(
     '/api/v2/users/me/settings',
@@ -140,6 +153,7 @@ export async function v2GetSettings(): Promise<V2UserSettings> {
   ));
 }
 
+// 局部更新账号设置并严格校验持久化回执
 export async function v2PatchSettings(
   payload: V2UpdateSettingsPayload
 ): Promise<V2UserSettings> {
@@ -152,6 +166,7 @@ export async function v2PatchSettings(
   }));
 }
 
+// 初始化两步验证（TOTP）绑定流程，返回校验后的 Base32 密钥与 otpauth URI
 export async function v2StartTwoFactorSetup(
   payload: V2TwoFactorSetupPayload
 ): Promise<V2TwoFactorSetupData> {
@@ -165,6 +180,7 @@ export async function v2StartTwoFactorSetup(
   return decodeFactorSetupResponse(response);
 }
 
+// 提交一次性动态码确认开启两步验证，返回校验后的 10 组恢复码
 export async function v2ConfirmTwoFactorSetup(
   payload: V2TwoFactorConfirmPayload
 ): Promise<V2TwoFactorConfirmData> {
@@ -178,6 +194,7 @@ export async function v2ConfirmTwoFactorSetup(
   return decodeFactorConfirmResponse(response);
 }
 
+// 关闭当前账号的两步验证并校验回执中的 enabled === false
 export async function v2DisableTwoFactor(
   payload: V2TwoFactorDisablePayload
 ): Promise<V2TwoFactorStatusData> {
@@ -191,6 +208,9 @@ export async function v2DisableTwoFactor(
   return decodeFactorDisableResponse(response);
 }
 
+// --- 账号审核通知声明与申诉 ---
+
+// 分页查询当前账号收到的违规处罚/系统声明记录
 export async function v2ListAccountStatements(
   query: {
     page?: number;
@@ -210,6 +230,7 @@ export async function v2ListAccountStatements(
   return toV2PagedResult(response);
 }
 
+// 标记确认或更新账号声明状态（绑定当前登录身份执行）
 export async function v2PatchAccountStatement(
   statementId: number,
   payload: V2UpdateStatementPayload
@@ -223,6 +244,7 @@ export async function v2PatchAccountStatement(
   }));
 }
 
+// 针对某条账号处罚声明提交复核申诉（绑定当前登录身份执行）
 export async function v2CreateStatementAppeal(
   statementId: number,
   payload: V2StatementAppealPayload
@@ -239,6 +261,9 @@ export async function v2CreateStatementAppeal(
   ));
 }
 
+// --- 公开用户检索、主页档案、数据分析与关注关系 ---
+
+// 分页检索用户列表：将布尔筛选 verified 序列化为 'true' | 'false' 以匹配后端参数解析
 export async function v2SearchUsers(
   query: V2UserSearchQuery,
   signal?: AbortSignal
@@ -272,6 +297,7 @@ export async function v2SearchUsers(
   return toV2PagedResult(response);
 }
 
+// 获取指定用户的公开档案，并强校验返回的 user_id 与请求 ID 一致
 export async function v2GetUserById(
   userId: number
 ): Promise<V2PublicUser> {
@@ -287,6 +313,7 @@ export async function v2GetUserById(
   return user;
 }
 
+// 获取侧边栏/引导页展示的推荐关注用户列表
 export function v2RecommendedUsers(limit: number): Promise<V2PublicUser[]> {
   return v2RequestData<V2PublicUser[], undefined, { limit: number }>(
     '/api/v2/users/recommendations',
@@ -294,6 +321,7 @@ export function v2RecommendedUsers(limit: number): Promise<V2PublicUser[]> {
   );
 }
 
+// 获取指定用户的创作者综合汇总指标
 export async function v2GetUserAnalytics(
   userId: number
 ): Promise<V2UserAnalytics> {
@@ -305,6 +333,7 @@ export async function v2GetUserAnalytics(
   );
 }
 
+// 获取指定用户近 N 天按日聚合的互动趋势数据
 export async function v2GetUserDailyAnalytics(
   userId: number,
   query: {
@@ -322,6 +351,7 @@ export async function v2GetUserDailyAnalytics(
   );
 }
 
+// 分页查询指定用户的粉丝列表
 export async function v2ListUserFollowers(
   userId: number,
   query: {
@@ -340,6 +370,7 @@ export async function v2ListUserFollowers(
   return toV2PagedResult(response);
 }
 
+// 分页查询指定用户的关注列表
 export async function v2ListUserFollowing(
   userId: number,
   query: {
@@ -358,6 +389,7 @@ export async function v2ListUserFollowing(
   return toV2PagedResult(response);
 }
 
+// 关注指定用户并返回最新关注状态与粉丝数
 export async function v2FollowUser(
   userId: number
 ): Promise<V2FollowUserData> {
@@ -369,6 +401,7 @@ export async function v2FollowUser(
   );
 }
 
+// 取消关注指定用户并返回最新关注状态与粉丝数
 export async function v2UnfollowUser(
   userId: number
 ): Promise<V2FollowUserData> {

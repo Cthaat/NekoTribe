@@ -1,3 +1,5 @@
+// B2.2 聊天发现与通话记录客户端：提供跨频道全局聊天搜索、频道子线程（Thread）拉取与回复以及个人通话历史查询。
+// 所有查询入参与响应信封均委托 @/utils/b22-chat-discovery 完成严格校验与解析。
 import { v2Request, v2RequestData } from '@/api/v2/client';
 import type { V2ChatMessage, V2CreateChatMessagePayload } from '@/types/v2';
 import {
@@ -16,10 +18,12 @@ import {
   type B22OwnCallHistoryResult
 } from '@/utils/b22-chat-discovery';
 
+// B2.2 通用请求控制选项（主要用于透传 AbortSignal）
 export interface B22RequestOptions {
   signal?: AbortSignal;
 }
 
+// 跨有权限频道执行全局聊天消息搜索，先校验查询参数再解析结果信封
 export async function v2SearchChatMessagesGlobal(
   query: B22ChatGlobalSearchQuery,
   options: B22RequestOptions = {}
@@ -35,6 +39,7 @@ export async function v2SearchChatMessagesGlobal(
   return parseB22GlobalSearchEnvelope(envelope);
 }
 
+// 分页查询指定频道根消息下的子线程（Thread）回复列表
 export async function v2ListChannelMessageThread(
   channelId: number,
   messageId: number,
@@ -52,11 +57,13 @@ export async function v2ListChannelMessageThread(
   return parseB22ThreadEnvelope<V2ChatMessage>(envelope);
 }
 
+// 子线程回复表单入参（支持纯文本、纯附件或图文组合）
 export interface B22ThreadReplyInput {
   content: string;
   media_ids?: number[];
 }
 
+// 向指定频道的根消息发送子线程回复：发送前校验目标 ID 合法性及正文/附件至少一项非空
 export async function v2CreateChannelThreadReply(
   channelId: number,
   rootMessageId: number,
@@ -86,6 +93,7 @@ export async function v2CreateChannelThreadReply(
   );
 }
 
+// 查询当前登录用户参与过的音视频通话历史记录
 export async function v2ListOwnCallHistory(
   query: B22OwnCallHistoryQuery = {},
   options: B22RequestOptions = {}
