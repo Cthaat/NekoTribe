@@ -1,3 +1,6 @@
+// 独立的情感分析实验室页面。
+// 供用户输入任意待测文本、选择模型并配置概率/元数据返回开关后实时查看预测结果；
+// 页面启动时拉取服务端 SentimentFlow 配置，并尽力叠加已登录账号的个人默认参数（游客或会话失效时静默降级）。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,6 +10,7 @@ import '../../../shared/widgets/responsive.dart';
 import '../../../shared/widgets/status_views.dart';
 import '../data/sentiment_flow_api.dart';
 
+/// 情感分析独立体验页面。
 class SentimentScreen extends ConsumerStatefulWidget {
   const SentimentScreen({super.key});
 
@@ -15,17 +19,40 @@ class SentimentScreen extends ConsumerStatefulWidget {
 }
 
 class _SentimentScreenState extends ConsumerState<SentimentScreen> {
+  /// 待分析文本输入控制器。
   final _textController = TextEditingController();
+
+  /// 页面列表滚动控制器，用于在预测完成后自动滚动到底部展示结果卡片。
   final _scrollController = ScrollController();
+
+  /// 服务端返回的 SentimentFlow 集成配置。
   V2SentimentFlowConfig? _config;
+
+  /// 最近一次提交的预测结果。
   V2SentimentPrediction? _prediction;
+
+  /// 初始配置加载态标志。
   bool _loadingConfig = true;
+
+  /// 是否存在正在执行中的预测请求（用于防重入与按钮禁用）。
   bool _predicting = false;
+
+  /// 配置拉取失败时的异常对象。
   Object? _configError;
+
+  /// 单次预测失败时的异常对象。
   Object? _predictError;
+
+  /// 当前下拉框选中的模型 ID。
   String? _selectedModel;
+
+  /// 请求预测时是否要求返回各类别概率分布。
   bool _returnProbabilities = true;
+
+  /// 请求预测时是否要求返回模型推理元数据。
   bool _includeMetadata = false;
+
+  /// 从账号设置继承的 Top-K 返回条目数限制（可选）。
   int? _topK;
 
   @override
@@ -41,6 +68,7 @@ class _SentimentScreenState extends ConsumerState<SentimentScreen> {
     super.dispose();
   }
 
+  /// 加载服务端集成配置，并尝试合并当前登录用户的个人偏好作为初始表单值。
   Future<void> _loadConfig() async {
     setState(() {
       _loadingConfig = true;
@@ -52,6 +80,7 @@ class _SentimentScreenState extends ConsumerState<SentimentScreen> {
       bool? accountReturnProbabilities;
       bool? accountIncludeMetadata;
       int? accountTopK;
+      // 容错读取个人设置：游客模式或登录态失效时不阻断独立分析页面的正常使用。
       try {
         final settings = await ref.read(usersRepositoryProvider).getSettings();
         accountModelId = settings.aiSentimentModelId;
@@ -80,6 +109,9 @@ class _SentimentScreenState extends ConsumerState<SentimentScreen> {
     }
   }
 
+  /// 计算默认选中的模型 ID。
+  /// 优先级：可用列表内的账号偏好模型 -> 服务端默认模型 -> 可用列表首项；
+  /// 若服务端未限制可用列表（为空），则允许直接透传账号偏好或默认模型。
   String? _preferredModel(
     V2SentimentFlowConfig config,
     String? accountModelId,
@@ -100,6 +132,7 @@ class _SentimentScreenState extends ConsumerState<SentimentScreen> {
     return available.isNotEmpty ? available.first : null;
   }
 
+  /// 提交当前输入文本执行情感预测，成功后自动平滑滚至页面底部以便查看结果卡片。
   Future<void> _predict() async {
     final text = _textController.text.trim();
     if (text.isEmpty || _predicting) return;
@@ -123,6 +156,7 @@ class _SentimentScreenState extends ConsumerState<SentimentScreen> {
         _prediction = p;
         _predicting = false;
       });
+      // 等新结果卡片完成布局后再滚动到底部，避免 maxScrollExtent 仍是旧值。
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!_scrollController.hasClients) return;
         _scrollController.animateTo(
@@ -146,6 +180,7 @@ class _SentimentScreenState extends ConsumerState<SentimentScreen> {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: Text(l10n.t('sentiment.title'))),
+      // 按配置加载态、配置错误态、功能未开启空态和正常分析表单四态切换主体内容。
       body: _loadingConfig
           ? const LoadingView()
           : _configError != null
@@ -162,6 +197,7 @@ class _SentimentScreenState extends ConsumerState<SentimentScreen> {
                   controller: _scrollController,
                   padding: const EdgeInsets.all(16),
                   children: [
+                    // 页面顶部功能说明横幅。
                     Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
@@ -192,6 +228,7 @@ class _SentimentScreenState extends ConsumerState<SentimentScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
+                    // 可用模型下拉选择器（仅在服务端下发了可选模型列表时展示）。
                     if (_config!.availableModels.isNotEmpty) ...[
                       DropdownButtonFormField<String>(
                         initialValue: _selectedModel,
@@ -208,6 +245,7 @@ class _SentimentScreenState extends ConsumerState<SentimentScreen> {
                       ),
                       const SizedBox(height: 12),
                     ],
+                    // 待分析文本多行输入框。
                     TextField(
                       controller: _textController,
                       minLines: 5,
@@ -218,6 +256,7 @@ class _SentimentScreenState extends ConsumerState<SentimentScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
+                    // 推理返回选项开关卡片（概率分布与元数据）。
                     Container(
                       decoration: BoxDecoration(
                         color: theme.cardTheme.color,
@@ -253,6 +292,7 @@ class _SentimentScreenState extends ConsumerState<SentimentScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
+                    // 提交预测主按钮，请求期间展示加载指示器并禁用点击。
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton.icon(
@@ -269,6 +309,7 @@ class _SentimentScreenState extends ConsumerState<SentimentScreen> {
                         label: Text(l10n.t('sentiment.predict')),
                       ),
                     ),
+                    // 预测错误内联提示条。
                     if (_predictError != null) ...[
                       const SizedBox(height: 12),
                       Container(
@@ -300,6 +341,7 @@ class _SentimentScreenState extends ConsumerState<SentimentScreen> {
                         ),
                       ),
                     ],
+                    // 预测成功后的结构化结果展示卡片。
                     if (_prediction != null) ...[
                       const SizedBox(height: 16),
                       _PredictionView(p: _prediction!),
@@ -312,6 +354,8 @@ class _SentimentScreenState extends ConsumerState<SentimentScreen> {
   }
 }
 
+/// 独立情感分析页面的结果展示卡片。
+/// 依次渲染主情感标签、置信度百分比、各分类概率进度条以及扩展元数据键值对。
 class _PredictionView extends StatelessWidget {
   const _PredictionView({required this.p});
   final V2SentimentPrediction p;

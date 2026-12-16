@@ -1,7 +1,12 @@
+// SentimentFlow 情感分析集成数据层与 API 客户端。
+// 负责封装后端配置查询与代理转发端点（预测、模型列表、激活模型读写、统计概览），
+// 并在反序列化层兼容多版本服务返回的字段命名差异与概率/评分格式。
 import '../../../core/constants/api_paths.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/utils/json_utils.dart';
 
+/// SentimentFlow 服务端集成配置。
+/// 描述功能总开关、上游推理服务地址是否就绪、代理前缀、默认/可选模型列表及请求超时时间。
 class V2SentimentFlowConfig {
   V2SentimentFlowConfig({
     required this.enabled,
@@ -21,11 +26,13 @@ class V2SentimentFlowConfig {
   final List<String> availableModels;
   final int timeoutMs;
 
+  /// 从服务端配置 JSON 构造实例，同时兼容 snake_case 与 camelCase 字段名。
   factory V2SentimentFlowConfig.fromJson(Map<String, dynamic> json) {
     final baseUrl = toStr(json['base_url'] ?? json['baseUrl']);
     return V2SentimentFlowConfig(
       enabled: toBool(json['enabled']),
       baseUrl: baseUrl,
+      // 当服务端未显式下发配置就绪标志时，以 baseUrl 非空作为回退判定依据。
       baseUrlConfigured:
           json['baseUrlConfigured'] == null &&
               json['base_url_configured'] == null
@@ -45,6 +52,7 @@ class V2SentimentFlowConfig {
   }
 }
 
+/// Top-K 候选情感分类条目，包含类别标签及对应概率/分值。
 class V2SentimentTopKItem {
   V2SentimentTopKItem({required this.label, required this.score});
 
@@ -59,6 +67,8 @@ class V2SentimentTopKItem {
   }
 }
 
+/// 单次情感预测结果的标准化领域模型。
+/// 聚合主标签、置信度、模型元信息、推理耗时、全类别概率分布、Top-K 候选及扩展元数据。
 class V2SentimentPrediction {
   V2SentimentPrediction({
     required this.label,
@@ -92,6 +102,8 @@ class V2SentimentPrediction {
   final List<V2SentimentTopKItem>? topK;
   final Map<String, dynamic>? metadata;
 
+  /// 解析预测响应 JSON。
+  /// 兼容两种负载形态：核心字段嵌套在 `prediction` 子对象内，或直接平铺在响应顶层。
   factory V2SentimentPrediction.fromJson(Map<String, dynamic> json) {
     final rawPrediction = json['prediction'];
     final prediction = json['prediction'] is Map<String, dynamic>
@@ -112,11 +124,13 @@ class V2SentimentPrediction {
       rawPrediction: rawPrediction,
       rawScore: rawScore,
     );
+    // 置信度按优先级回退：显式 confidence -> 主标签对应概率 -> 钳制到 [0, 1] 的原始分值 -> 0。
     final confidence =
         toDouble(prediction['confidence'] ?? json['confidence']) ??
         (label.isEmpty ? null : probabilities?[label]) ??
         rawScore?.clamp(0, 1).toDouble() ??
         0;
+    // 主分值优先采用归一化概率分，缺失时回退为已推导出的置信度。
     final score =
         _scoreFromJson(
           label: label,
@@ -155,6 +169,8 @@ class V2SentimentPrediction {
     );
   }
 
+  /// 将类别概率字段统一解析为 `标签 -> 概率` 映射。
+  /// 若上游返回按 0..5 档位顺序排列的数组，则通过 `_scoreLabel` 还原各档位标签名。
   static Map<String, double>? _probabilitiesFromJson(Object? value) {
     if (value is List) {
       return {
@@ -168,6 +184,7 @@ class V2SentimentPrediction {
     );
   }
 
+  /// 按优先级推导主情感标签：显式标签字段 -> 非纯数字的原始预测字符串 -> 数值分值映射标签。
   static String _labelFromJson({
     required Map<String, dynamic> prediction,
     required Object? rawPrediction,
@@ -184,6 +201,7 @@ class V2SentimentPrediction {
     return _scoreLabel(toDouble(rawPrediction) ?? rawScore);
   }
 
+  /// 提取归一化后的概率分值（仅在 `[0, 1]` 区间内采纳 `rawScore`，避免把 0~5 离散档位分误作概率）。
   static double? _scoreFromJson({
     required String label,
     required double? rawScore,
@@ -199,6 +217,7 @@ class V2SentimentPrediction {
     return null;
   }
 
+  /// 解析 Top-K 候选列表；若服务端未显式返回且存在概率映射，则按概率降序自动派生。
   static List<V2SentimentTopKItem>? _topKFromJson(
     Object? value,
     Map<String, double>? probabilities,
@@ -216,6 +235,7 @@ class V2SentimentPrediction {
         .toList(growable: false);
   }
 
+  /// 提取扩展元数据：优先使用 `metadata` 对象，否则兼容收集顶层常见辅助字段。
   static Map<String, dynamic>? _metadataFromJson(Map<String, dynamic> json) {
     if (json['metadata'] is Map<String, dynamic>) {
       return json['metadata'] as Map<String, dynamic>;
@@ -227,6 +247,7 @@ class V2SentimentPrediction {
     return metadata.isEmpty ? null : metadata;
   }
 
+  /// 将 0~5 整数情感分值（容忍浮点误差）映射为 6 档语义标签；越界或非整数值回退为 `score_<分值>`。
   static String _scoreLabel(num? score) {
     const labels = [
       'extremely_negative',
@@ -247,6 +268,7 @@ class V2SentimentPrediction {
   }
 }
 
+/// SentimentFlow 模型仓库中的单个模型版本信息（含训练评估指标与激活状态）。
 class V2SentimentModelItem {
   V2SentimentModelItem({
     required this.modelId,
@@ -294,6 +316,7 @@ class V2SentimentModelItem {
   }
 }
 
+/// 模型列表分页/集合响应模型，兼容对象包裹（`items`/`models`）及顶层数组两种返回形式。
 class V2SentimentModelsData {
   V2SentimentModelsData({required this.items, required this.total});
 
@@ -314,6 +337,7 @@ class V2SentimentModelsData {
   }
 }
 
+/// 当前线上激活的情感分析模型摘要信息。
 class V2SentimentActiveModel {
   V2SentimentActiveModel({
     required this.modelId,
@@ -337,6 +361,7 @@ class V2SentimentActiveModel {
   }
 }
 
+/// 情感分析服务运行统计概览（累计预测数、训练任务数及当前激活模型）。
 class V2SentimentStatsOverview {
   V2SentimentStatsOverview({
     required this.totalPredictions,
@@ -360,11 +385,14 @@ class V2SentimentStatsOverview {
   }
 }
 
+/// SentimentFlow 后端代理接口客户端。
+/// 通过 `ApiClient` 统一调用系统配置查询与 `/predict`、`/models`、`/stats` 代理端点。
 class SentimentFlowApi {
   SentimentFlowApi(this._client);
 
   final ApiClient _client;
 
+  /// 获取服务端情感分析集成配置及可用模型清单。
   Future<V2SentimentFlowConfig> config() {
     return _client.requestData<V2SentimentFlowConfig>(
       ApiPaths.sentimentFlowConfig,
@@ -372,6 +400,7 @@ class SentimentFlowApi {
     );
   }
 
+  /// 对指定文本执行情感预测，并按需携带模型标识、概率分布、扩展元数据与 Top-K 选项。
   Future<V2SentimentPrediction> predict({
     required String text,
     String? modelId,
@@ -379,6 +408,7 @@ class SentimentFlowApi {
     bool? includeMetadata,
     int? topK,
   }) {
+    // 从 modelId 推导底层架构类型（bert/lstm），用于兼容按模型族路由的推理接口。
     final model = _modelTypeFromId(modelId);
     return _client.requestData<V2SentimentPrediction>(
       '${ApiPaths.sentimentFlowProxy}/predict/',
@@ -396,6 +426,7 @@ class SentimentFlowApi {
     );
   }
 
+  /// 根据模型 ID 关键字推断底层模型架构名称，未命中已知类型时返回 `null`。
   String? _modelTypeFromId(String? modelId) {
     final normalized = modelId?.toLowerCase() ?? '';
     if (normalized.contains('bert')) return 'bert';
@@ -403,6 +434,7 @@ class SentimentFlowApi {
     return null;
   }
 
+  /// 查询代理服务中登记的全部情感分析模型列表。
   Future<V2SentimentModelsData> listModels() {
     return _client.requestData<V2SentimentModelsData>(
       '${ApiPaths.sentimentFlowProxy}/models/',
@@ -410,6 +442,7 @@ class SentimentFlowApi {
     );
   }
 
+  /// 查询当前处于激活状态的默认推理模型。
   Future<V2SentimentActiveModel> getActiveModel() {
     return _client.requestData<V2SentimentActiveModel>(
       '${ApiPaths.sentimentFlowProxy}/models/active',
@@ -417,6 +450,7 @@ class SentimentFlowApi {
     );
   }
 
+  /// 将指定 `modelId` 切换为全局激活模型。
   Future<V2SentimentActiveModel> setActiveModel(String modelId) {
     return _client.requestData<V2SentimentActiveModel>(
       '${ApiPaths.sentimentFlowProxy}/models/active',
@@ -426,6 +460,7 @@ class SentimentFlowApi {
     );
   }
 
+  /// 获取情感分析服务的统计概览数据。
   Future<V2SentimentStatsOverview> statsOverview() {
     return _client.requestData<V2SentimentStatsOverview>(
       '${ApiPaths.sentimentFlowProxy}/stats/overview',
