@@ -1,3 +1,6 @@
+// 本文件实现 GitHub OAuth 登录与账号绑定相关的 HTTP 路由、参数校验、回调响应及错误映射。
+// 覆盖流程发起（begin）、结果轮询/完成（complete）、绑定查询/解绑（read/remove）以及浏览器回调（callback）。
+// 所有接口均禁止缓存，回调端点附加严格安全响应头并在脱离请求取消信号后持久化回调结果。
 package server
 
 import (
@@ -13,8 +16,10 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
 
+// githubOAuthOperation 描述从 HTTP 方法与路径解析出的 OAuth 操作意图、业务用途（登录或绑定）及流程 ID。
 type githubOAuthOperation struct{ action, purpose, flowID string }
 
+// githubOAuthPath 将 HTTP 方法和转义路径路由到具体的 GitHub OAuth 操作；未命中时返回零值。
 func githubOAuthPath(method, path string) githubOAuthOperation {
 	switch method {
 	case http.MethodGet:
@@ -35,6 +40,7 @@ func githubOAuthPath(method, path string) githubOAuthOperation {
 		case githubLinkFlows:
 			return githubOAuthOperation{action: "begin", purpose: githubLinkPurpose}
 		}
+		// 匹配形如 "<prefix>/<flowID>/complete" 的单段流程完成端点，避免多级路径绕过。
 		for _, flow := range []struct{ prefix, purpose string }{{githubLoginFlows, githubLoginPurpose}, {githubLinkFlows, githubLinkPurpose}} {
 			tail, ok := strings.CutPrefix(path, flow.prefix+"/")
 			id, complete := strings.CutSuffix(tail, "/complete")
@@ -46,6 +52,8 @@ func githubOAuthPath(method, path string) githubOAuthOperation {
 	return githubOAuthOperation{}
 }
 
+// readGitHubCompletion 校验完成流程的 flowID 与 JSON 请求体（限制 4096 字节）：
+// 必须包含合法 nonce 格式的 flow_key，且仅登录流程允许附加布尔字段 remember_me，拒绝其他未知字段。
 func readGitHubCompletion(r *http.Request, op githubOAuthOperation) (key string, remember bool, err error) {
 	if !validGitHubNonce(op.flowID) {
 		return "", false, errGitHubInvalid
@@ -71,6 +79,7 @@ func readGitHubCompletion(r *http.Request, op githubOAuthOperation) (key string,
 	return key, remember, nil
 }
 
+// gitHubOAuthError 将 GitHub OAuth 领域的哨兵错误统一映射为 HTTP 状态码与业务错误码响应。
 func gitHubOAuthError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errGitHubInvalid):
@@ -90,11 +99,13 @@ func gitHubOAuthError(w http.ResponseWriter, err error) {
 	}
 }
 
+// githubOAuthRoute 作为主路由分发器的一部分接管所有 GitHub OAuth 端点；返回 false 表示路径不匹配。
 func githubOAuthRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repo SessionRepository, config RefreshConfig) bool {
 	op := githubOAuthPath(r.Method, r.URL.EscapedPath())
 	if op.action == "" {
 		return false
 	}
+	// OAuth 流程密钥与授权状态不可被浏览器或代理缓存。
 	w.Header().Set("Cache-Control", "private, no-store")
 	store, ok := repo.(githubOAuthStore)
 	if op.action == "callback" {
@@ -102,6 +113,7 @@ func githubOAuthRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenM
 		return true
 	}
 	owner := githubFlowOwner{purpose: op.purpose}
+	// 账号绑定相关操作（发起/完成/查看/解绑）必须依托当前已验证的活跃会话。
 	if owner.purpose == githubLinkPurpose {
 		claims, ok := passkeySession(w, r, codec, repo)
 		if !ok {
@@ -119,6 +131,7 @@ func githubOAuthRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenM
 			return true
 		}
 	}
+	// begin 与 complete 依赖 GitHub OAuth 提供方配置，缺失时统一返回 503 服务不可用。
 	if !ok || (op.action == "begin" || op.action == "complete") && config.githubOAuth == nil {
 		gitHubOAuthError(w, errGitHubUnavailable)
 		return true
@@ -161,6 +174,8 @@ func githubOAuthRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenM
 	return true
 }
 
+// githubOAuthComplete 执行流程完成阶段：
+// 回调尚未结束时返回 pending 供客户端轮询；已验证后按用途写入绑定关系或完成主登录并签发令牌。
 func githubOAuthComplete(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repo SessionRepository,
 	db githubOAuthPersistence, config RefreshConfig, owner githubFlowOwner, flowID, key string, remember bool) {
 	ctx := r.Context()
@@ -185,6 +200,7 @@ func githubOAuthComplete(w http.ResponseWriter, r *http.Request, codec *auth.Tok
 		}{"completed", link})
 		return
 	}
+	// 登录流程：反查绑定账号并复用主登录完成逻辑签发访问/刷新凭证。
 	login, ok := repo.(LoginRepository)
 	if !ok {
 		gitHubOAuthError(w, errGitHubUnavailable)
@@ -204,8 +220,10 @@ func githubOAuthComplete(w http.ResponseWriter, r *http.Request, codec *auth.Tok
 		})
 }
 
+// githubCallbackHTML 是浏览器完成 GitHub 授权跳转后展示的极简静态提示页，不包含任何脚本或敏感状态。
 const githubCallbackHTML = `<!doctype html><html lang="zh"><meta charset="utf-8"><title>NekoTribe</title><main><h1>返回 NekoTribe</h1><p>请在原来的应用或标签页查看授权结果。</p><p>Return to NekoTribe to see the authorization result.</p></main></html>`
 
+// githubOAuthCallback 处理 GitHub 浏览器回调，设置防引用泄漏与严格 CSP 响应头后返回静态提示页。
 func githubOAuthCallback(w http.ResponseWriter, r *http.Request, store githubOAuthStore, provider *githubOAuthProvider) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -215,6 +233,8 @@ func githubOAuthCallback(w http.ResponseWriter, r *http.Request, store githubOAu
 	_, _ = io.WriteString(w, githubCallbackHTML)
 }
 
+// githubOAuthCallbackStatus 校验回调查询参数、原子认领 OAuth 流程并向 GitHub 换取用户身份，
+// 最终返回对应 HTTP 状态码；无论用户拒绝还是换取失败，均会将消费结果写回数据库。
 func githubOAuthCallbackStatus(r *http.Request, store githubOAuthStore, provider *githubOAuthProvider) int {
 	if len(r.URL.RawQuery) > 8192 {
 		return http.StatusBadRequest
@@ -223,6 +243,7 @@ func githubOAuthCallbackStatus(r *http.Request, store githubOAuthStore, provider
 	if err != nil || len(query["state"]) != 1 || !validGitHubNonce(query.Get("state")) {
 		return http.StatusBadRequest
 	}
+	// error（用户拒绝授权）与 code（授权码）必须互斥出现且各自满足单一值格式约束。
 	code, denied := query.Get("code"), query.Has("error")
 	if denied && (len(query["error"]) != 1 || query.Get("error") == "") ||
 		!denied && (len(query["code"]) != 1 || !githubCodePattern.MatchString(code)) {
@@ -236,6 +257,7 @@ func githubOAuthCallbackStatus(r *http.Request, store githubOAuthStore, provider
 	if err != nil {
 		return http.StatusServiceUnavailable
 	}
+	// 依据 state 哈希原子锁定并认领回调流程，防止重放或并发重复回调。
 	claim, err := db.claimCallback(ctx, query.Get("state"))
 	if errors.Is(err, errGitHubUnverified) {
 		return http.StatusUnauthorized
@@ -251,12 +273,14 @@ func githubOAuthCallbackStatus(r *http.Request, store githubOAuthStore, provider
 	case !validGitHubNonce(claim.verifier):
 		status = http.StatusUnauthorized
 	default:
+		// 使用 PKCE verifier 向 GitHub 换取 access token 并拉取稳定的 GitHub 用户身份。
 		id, err = provider.identity(ctx, code, claim.verifier)
 		if err != nil {
 			status = http.StatusUnauthorized
 		}
 	}
 	// Record the consumed callback outcome even when the browser has gone away.
+	// 使用脱离请求取消信号的 3 秒独立超时上下文落盘结果，避免浏览器提前关闭导致流程滞留在 checking 状态。
 	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	if err := db.finishCallback(finishCtx, claim.flowID, id); errors.Is(err, errGitHubUnverified) {

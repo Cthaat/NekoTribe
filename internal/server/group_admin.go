@@ -1,3 +1,5 @@
+// 本文件实现群组管理辅助接口的 HTTP 路由与 Oracle 持久化：包括成员个人群组通知偏好读写，以及群管理审计日志分页读取。
+// 通知偏好修改前会在事务内对群组加锁以防并发解散，审计日志则在单次 CTE 查询内同步完成群组存在性、管理权限与分页计数。
 package server
 
 import (
@@ -13,6 +15,7 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
 
+// groupPreference 表示群组成员在指定群组下的通知开关状态与更新时间。
 type groupPreference struct {
 	UserID  int64  `json:"user_id"`
 	GroupID int64  `json:"group_id"`
@@ -20,6 +23,7 @@ type groupPreference struct {
 	Updated string `json:"updated_at"`
 }
 
+// groupAuditItem 表示单条群组审计日志记录及其回填的操作者与目标用户公开资料。
 type groupAuditItem struct {
 	ID              int64       `json:"log_id"`
 	GroupID         int64       `json:"group_id"`
@@ -35,22 +39,28 @@ type groupAuditItem struct {
 	Created         string      `json:"created_at"`
 }
 
+// groupAdminStore 定义群组通知偏好与审计日志的仓储接口。
 type groupAdminStore interface {
 	GroupNotificationPreference(context.Context, int64, int64, *bool) (groupPreference, error)
 	GroupAuditLogs(context.Context, int64, int64, SessionPage, StorageURLPolicy) ([]groupAuditItem, int64, error)
 }
 
+// groupPreferenceSQL 联合校验活跃群组与调用者的活跃成员身份；未显式配置偏好时默认返回 is_enabled=1。
 const groupPreferenceSQL = `SELECT g.group_id, m.user_id AS member_id, COALESCE(p.is_enabled,1) AS is_enabled,
   p.updated_at
 FROM n_groups g
 LEFT JOIN n_group_members m ON m.group_id=g.group_id AND m.user_id=:user_id AND m.status='active'
 LEFT JOIN n_group_notification_preferences p ON p.group_id=g.group_id AND p.user_id=m.user_id
 WHERE g.group_id=:group_id AND g.is_active=1 AND g.is_deleted=0`
+
+// saveGroupPreferenceSQL 使用 Oracle MERGE 幂等更新或插入成员的群组通知开关。
 const saveGroupPreferenceSQL = `MERGE INTO n_group_notification_preferences p
 USING (SELECT :user_id AS user_id,:group_id AS group_id,:is_enabled AS is_enabled FROM dual) src
 ON (p.user_id=src.user_id AND p.group_id=src.group_id)
 WHEN MATCHED THEN UPDATE SET p.is_enabled=src.is_enabled,p.updated_at=SYSTIMESTAMP
 WHEN NOT MATCHED THEN INSERT (user_id,group_id,is_enabled) VALUES (src.user_id,src.group_id,src.is_enabled)`
+
+// groupAuditLogsSQL 在一次查询中返回群组存在标志、管理层权限标志、日志总数以及当前页按时间倒序的审计记录。
 const groupAuditLogsSQL = `WITH active_group AS (
   SELECT group_id FROM n_groups WHERE group_id=:group_id AND is_active=1 AND is_deleted=0
 ), allowed_group AS (
@@ -69,6 +79,7 @@ FROM (SELECT COUNT(*) AS total FROM ranked) t
 LEFT JOIN ranked r ON r.rn BETWEEN :start_row AND :end_row
 ORDER BY r.rn`
 
+// readGroupPreference 查询指定用户在群组中的通知偏好；群组不存在返回 404 错误，非活跃成员返回 422 拒绝提示。
 func readGroupPreference(ctx context.Context, db publicProfileQueryer, viewer, group int64, denied string) (groupPreference, error) {
 	var result groupPreference
 	var member sql.NullInt64
@@ -89,6 +100,9 @@ func readGroupPreference(ctx context.Context, db publicProfileQueryer, viewer, g
 	return result, nil
 }
 
+// GroupNotificationPreference 读写群组成员的通知偏好：
+// enabled 为 nil 时执行只读查询（首次默认开启且无记录时以当前 UTC 时间补齐 updated_at）；
+// 非空时开启事务锁定群组并校验成员身份，MERGE 落盘后回读核验结果再提交。
 func (s OracleSessions) GroupNotificationPreference(ctx context.Context, viewer, group int64, enabled *bool) (groupPreference, error) {
 	if enabled == nil {
 		result, err := readGroupPreference(ctx, s.DB, viewer, group, "只有群组成员可以查看通知设置")
@@ -129,12 +143,14 @@ func (s OracleSessions) GroupNotificationPreference(ctx context.Context, viewer,
 	return result, nil
 }
 
+// groupAuditRow 是审计日志 SQL 结果集的原始可空扫描载体。
 type groupAuditRow struct {
 	id, group, actor, target, post, comment sql.NullInt64
 	action, detail, ip                      sql.NullString
 	created                                 sql.NullTime
 }
 
+// GroupAuditLogs 分页查询群组审计日志（仅 owner/admin/moderator 可访问），并对日志中的操作者与目标用户按 ID 去重缓存回填资料。
 func (s OracleSessions) GroupAuditLogs(ctx context.Context, viewer, group int64, page SessionPage, storage StorageURLPolicy) ([]groupAuditItem, int64, error) {
 	rows, err := s.DB.QueryContext(ctx, groupAuditLogsSQL, sql.Named("user_id", viewer), sql.Named("group_id", group),
 		sql.Named("start_row", page.Start), sql.Named("end_row", page.End))
@@ -163,6 +179,7 @@ func (s OracleSessions) GroupAuditLogs(ctx context.Context, viewer, group int64,
 		return nil, 0, &groupMembershipFailure{422, "无权查看审计日志"}
 	}
 
+	// 请求级局部缓存用户资料；已删除或不可见用户的资料降级为空指针而不中断日志展示。
 	profiles := make(map[int64]*PublicUser)
 	profile := func(id int64) (*PublicUser, error) {
 		if id == 0 {
@@ -192,6 +209,7 @@ func (s OracleSessions) GroupAuditLogs(ctx context.Context, viewer, group int64,
 		if err != nil {
 			return nil, 0, err
 		}
+		// 审计详情若本身是合法 JSON 则按 RawMessage 原样嵌套返回，否则退回纯字符串。
 		var details any
 		if r.detail.String != "" {
 			if json.Valid([]byte(r.detail.String)) {
@@ -208,6 +226,7 @@ func (s OracleSessions) GroupAuditLogs(ctx context.Context, viewer, group int64,
 	return items, total, nil
 }
 
+// groupAdminRoute 接管 GET/PUT /api/v2/groups/{id}/notification-preference 与 GET /api/v2/groups/{id}/audit-logs 路由。
 func groupAdminRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repo SessionRepository, storage StorageURLPolicy) bool {
 	path, ok := strings.CutPrefix(r.URL.EscapedPath(), "/api/v2/groups/")
 	id, route, matched := strings.Cut(path, "/")
@@ -232,6 +251,7 @@ func groupAdminRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenMa
 			respond(w, 400, 40001, "请求体必须是 JSON 对象", nil)
 			return true
 		}
+		// 兼容布尔值、数值 1 以及常见真值字符串（"1"/"true"/"yes"），其余值均按 false 处理。
 		var value any
 		_ = json.Unmarshal(object["is_enabled"], &value)
 		flag := false

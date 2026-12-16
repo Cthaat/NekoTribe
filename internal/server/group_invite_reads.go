@@ -1,3 +1,5 @@
+// 本文件实现群组邀请只读链路：群管理侧邀请列表查询（GET /api/v2/groups/{id}/invites）与按邀请码预览群详情（GET /api/v2/groups/invite-codes/{code}）。
+// 同时提供群组模块广泛复用的错误映射（groupInviteReadError）、用户公开资料加载（readGroupPublicUser）与邀请分页解析能力。
 package server
 
 import (
@@ -13,6 +15,7 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
 
+// groupInviteSummary 表示邀请记录中内嵌的精简群组摘要。
 type groupInviteSummary struct {
 	ID          int64   `json:"group_id"`
 	Name        string  `json:"name"`
@@ -23,6 +26,7 @@ type groupInviteSummary struct {
 	MemberCount int64   `json:"member_count"`
 }
 
+// groupInviteItem 表示单条群组邀请详情，供群管理侧邀请列表与用户个人定向邀请收件箱共用。
 type groupInviteItem struct {
 	ID        int64              `json:"invite_id"`
 	Code      *string            `json:"invite_code"`
@@ -38,6 +42,7 @@ type groupInviteItem struct {
 	Valid     bool               `json:"is_valid"`
 }
 
+// groupInvitePreview 表示通过邀请码预览时返回的完整群详情、邀请人信息及附言。
 type groupInvitePreview struct {
 	Group   groupDetail `json:"group"`
 	Inviter PublicUser  `json:"inviter"`
@@ -45,11 +50,13 @@ type groupInvitePreview struct {
 	Valid   bool        `json:"is_valid"`
 }
 
+// groupInviteReadStore 定义群组邀请列表与邀请码预览的只读仓储接口。
 type groupInviteReadStore interface {
 	GroupInvites(context.Context, int64, int64, SessionPage, string, StorageURLPolicy) ([]groupInviteItem, int64, error)
 	GroupInvitePreview(context.Context, int64, string, StorageURLPolicy) (groupInvitePreview, error)
 }
 
+// groupInviteListSQL 在单次 CTE 查询中校验活跃群组与管理层查看权限，支持按 status 过滤并按创建时间倒序分页。
 const groupInviteListSQL = `SELECT allowed,total,invite_id,invite_code,status,message,max_uses,used_count,
  expires_at,created_at,group_id,group_name,group_slug,group_description,group_avatar_url,group_privacy,
  group_member_count,inviter_id,invitee_id,is_valid
@@ -73,24 +80,29 @@ SELECT s.allowed,t.total,e.invite_id,e.invite_code,e.status,e.message,e.max_uses
 FROM invite_scope s CROSS JOIN (SELECT COUNT(*) AS total FROM eligible) t
 LEFT JOIN eligible e ON e.rn BETWEEN :start_row AND :end_row
 ) ORDER BY rn`
+// groupInvitePreviewSQL 按邀请码匹配公开或面向当前用户的记录；最多取 2 行以探测异常重复邀请码。
 const groupInvitePreviewSQL = `SELECT v.group_id,v.inviter_id,v.message,
  CASE WHEN g.is_active=1 AND g.is_deleted=0 THEN v.is_valid ELSE 0 END AS is_valid
 FROM v_group_invite_details v JOIN n_groups g ON g.group_id=v.group_id
 WHERE v.invite_code=:invite_code AND (v.invitee_id IS NULL OR v.invitee_id=:viewer_id)
 ORDER BY v.invite_id ASC FETCH FIRST 2 ROWS ONLY`
 
+// groupInviteCodePattern 限制合法邀请码为 1~32 位 ASCII 字母或数字。
 var groupInviteCodePattern = regexp.MustCompile("^[a-zA-Z0-9]{1,32}$")
 
+// inviteCodeFromPath 反转义并裁剪路径中的邀请码，统一转为大写以便与存储值精确比对。
 func inviteCodeFromPath(raw string) (string, bool) {
 	decoded, err := url.PathUnescape(raw)
 	code := strings.TrimFunc(decoded, jsTrimSpace)
 	return strings.ToUpper(code), err == nil && groupInviteCodePattern.MatchString(code)
 }
 
+// invitePublicUser 在连接池上读取指定用户的公开档案并规范化头像 URL。
 func (s OracleSessions) invitePublicUser(ctx context.Context, viewer, target int64, storage StorageURLPolicy) (PublicUser, error) {
 	return readGroupPublicUser(ctx, s.DB, viewer, target, storage)
 }
 
+// readGroupPublicUser 按当前查看者视角读取用户公开资料并按存储策略规范化头像；用户不存在时返回 errGroupMemberProfileMissing。
 func readGroupPublicUser(ctx context.Context, db publicProfileQueryer, viewer, target int64, storage StorageURLPolicy) (PublicUser, error) {
 	profile, found, err := readPublicProfile(ctx, db, viewer, target)
 	if err != nil {
@@ -106,6 +118,7 @@ func readGroupPublicUser(ctx context.Context, db publicProfileQueryer, viewer, t
 	return profile, nil
 }
 
+// GroupInvites 分页查询指定群组下的邀请列表（仅 owner/admin/moderator 可见），支持按状态筛选。
 func (s OracleSessions) GroupInvites(ctx context.Context, viewer, group int64, page SessionPage, status string, storage StorageURLPolicy) ([]groupInviteItem, int64, error) {
 	rows, err := s.DB.QueryContext(ctx, groupInviteListSQL, sql.Named("viewer_id", viewer), sql.Named("group_id", group), sql.Named("start_row", page.Start), sql.Named("end_row", page.End), sql.Named("status_filter", status))
 	if err != nil {
@@ -114,6 +127,7 @@ func (s OracleSessions) GroupInvites(ctx context.Context, viewer, group int64, p
 	return s.readGroupInvites(ctx, viewer, rows, storage)
 }
 
+// readGroupInvites 消费群邀请或个人收件箱结果集，区分群不存在/无权限/空列表，并逐条回填邀请人与被邀请人公开档案。
 func (s OracleSessions) readGroupInvites(ctx context.Context, viewer int64, rows *sql.Rows, storage StorageURLPolicy) ([]groupInviteItem, int64, error) {
 	var err error
 	defer rows.Close()
@@ -171,6 +185,7 @@ func (s OracleSessions) readGroupInvites(ctx context.Context, viewer int64, rows
 	return items, total, nil
 }
 
+// GroupInvitePreview 校验邀请码唯一且有效后，加载并返回目标群完整详情与邀请人资料。
 func (s OracleSessions) GroupInvitePreview(ctx context.Context, viewer int64, code string, storage StorageURLPolicy) (groupInvitePreview, error) {
 	rows, err := s.DB.QueryContext(ctx, groupInvitePreviewSQL, sql.Named("invite_code", code), sql.Named("viewer_id", viewer))
 	if err != nil {
@@ -188,6 +203,7 @@ func (s OracleSessions) GroupInvitePreview(ctx context.Context, viewer int64, co
 	if rows.Scan(&group, &inviter, &msg, &valid) != nil {
 		return groupInvitePreview{}, errSessionStore
 	}
+	// 若存在重复邀请码记录或记录本身已失效/群组未激活，统一按 422 无效或过期拒绝预览。
 	duplicate := rows.Next()
 	if rows.Err() != nil || rows.Close() != nil {
 		return groupInvitePreview{}, errSessionStore
@@ -209,6 +225,7 @@ func (s OracleSessions) GroupInvitePreview(ctx context.Context, viewer int64, co
 	return groupInvitePreview{Group: detail, Inviter: profile, Message: nullableString(msg), Valid: true}, nil
 }
 
+// groupInviteReadError 将群组邀请、评论、管理等子模块的领域错误统一映射为 HTTP 状态码与业务错误码。
 func groupInviteReadError(w http.ResponseWriter, err error) {
 	var failure *groupMembershipFailure
 	switch {
@@ -225,6 +242,7 @@ func groupInviteReadError(w http.ResponseWriter, err error) {
 	}
 }
 
+// groupInviteReadsRoute 分发邀请码预览（GET /api/v2/groups/invite-codes/{code}）与群组邀请列表（GET /api/v2/groups/{id}/invites）。
 func groupInviteReadsRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repo SessionRepository, storage StorageURLPolicy) bool {
 	path, ok := strings.CutPrefix(r.URL.EscapedPath(), "/api/v2/groups/")
 	if !ok || r.Method != http.MethodGet {
@@ -282,6 +300,7 @@ func groupInviteReadsRoute(w http.ResponseWriter, r *http.Request, codec *auth.T
 	return true
 }
 
+// writeGroupInvitePage 以统一分页信封输出群组邀请列表（nil 切片规整为空数组 []）。
 func writeGroupInvitePage(w http.ResponseWriter, list []groupInviteItem, total int64, page SessionPage) {
 	if list == nil {
 		list = []groupInviteItem{}

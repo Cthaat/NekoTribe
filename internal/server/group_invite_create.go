@@ -1,3 +1,5 @@
+// 本文件实现创建群组邀请（POST /api/v2/groups/{id}/invites）的 HTTP 路由、参数校验、Oracle 持久化及定向邀请实时通知。
+// 支持两类邀请：面向不特定用户的随机公开邀请码（可配 max_uses），以及指向单个用户的定向邀请（强制单次使用并触发站内通知）。
 package server
 
 import (
@@ -17,12 +19,14 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
 
+// groupInviteInput 封装校验通过后的创建邀请参数（定向目标用户可选，默认 1 次可用、168 小时过期）。
 type groupInviteInput struct {
 	Target         *int64
 	MaxUses, Hours int64
 	Message        *string
 }
 
+// groupInviteCreated 表示新建邀请的响应结构；notice 字段仅在服务端内部携带定向通知落盘结果以驱动后续实时推送。
 type groupInviteCreated struct {
 	ID      int64   `json:"invite_id"`
 	Code    *string `json:"invite_code"`
@@ -31,11 +35,13 @@ type groupInviteCreated struct {
 	notice  *notificationStored
 }
 
+// groupInviteCreateStore 定义创建群组邀请及实时推送前按 ID 回查通知的仓储能力。
 type groupInviteCreateStore interface {
 	CreateGroupInvite(context.Context, int64, int64, groupInviteInput) (groupInviteCreated, error)
 	NotificationByID(context.Context, int64, int64) (NotificationItem, bool, error)
 }
 
+// 邀请落盘、UTC 过期时间回读、目标用户活跃度校验、通知偏好及群/邀请人名称查询 SQL。
 const insertGroupInviteSQL = `INSERT INTO n_group_invites (invite_id,group_id,inviter_id,invitee_id,invite_code,max_uses,message,expires_at)
 VALUES (:invite_id,:group_id,:inviter_id,:invitee_id,:invite_code,:max_uses,:message,SYSTIMESTAMP+NUMTODSINTERVAL(:expire_hours,'HOUR'))`
 const groupInviteExpirySQL = `SELECT TO_CHAR(SYS_EXTRACT_UTC(FROM_TZ(expires_at,TO_CHAR(SYSTIMESTAMP,'TZH:TZM'))),'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"') AS expires_at FROM n_group_invites WHERE invite_id=:invite_id`
@@ -43,6 +49,7 @@ const groupInviteTargetSQL = `SELECT user_id FROM n_users WHERE user_id=:target 
 const groupInvitePreferenceSQL = `SELECT is_enabled FROM n_group_notification_preferences WHERE group_id=:group_id AND user_id=:user_id`
 const groupInviteNamesSQL = `SELECT g.name,COALESCE(u.display_name,u.username) AS inviter_name FROM n_groups g JOIN n_users u ON u.user_id=:inviter_id WHERE g.group_id=:group_id`
 
+// parseGroupInviteInput 校验并解析创建邀请 JSON 请求体；若指定 invitee_id 则强制将 max_uses 收敛为 1。
 func parseGroupInviteInput(raw []byte) (groupInviteInput, string) {
 	out := groupInviteInput{MaxUses: 1, Hours: 168}
 	var fields map[string]json.RawMessage
@@ -87,6 +94,8 @@ func parseGroupInviteInput(raw []byte) (groupInviteInput, string) {
 	return out, ""
 }
 
+// CreateGroupInvite 在事务内校验群组活跃性与发起者成员资格，生成公开邀请码或校验定向被邀请人，
+// 落盘邀请记录与（定向场景下的）站内通知，提交后刷新被邀请人的未读状态。
 func (s OracleSessions) CreateGroupInvite(ctx context.Context, viewer, group int64, in groupInviteInput) (groupInviteCreated, error) {
 	var out groupInviteCreated
 	tx, err := s.DB.BeginTx(ctx, nil)
@@ -114,6 +123,7 @@ func (s OracleSessions) CreateGroupInvite(ctx context.Context, viewer, group int
 		return out, errSessionStore
 	}
 
+	// 公开邀请码与定向邀请互斥分支：前者生成 128-bit 随机大写十六进制码，后者校验不能邀自己且目标尚无任何成员记录。
 	if in.Target == nil {
 		var random [16]byte
 		if _, err = rand.Read(random[:]); err != nil {
@@ -168,6 +178,7 @@ func (s OracleSessions) CreateGroupInvite(ctx context.Context, viewer, group int
 	return out, nil
 }
 
+// storeGroupInviteNotice 在创建邀请事务内写入定向邀请站内通知；若被邀请人显式关闭了该群通知偏好则跳过落盘。
 func storeGroupInviteNotice(ctx context.Context, tx *sql.Tx, viewer, group, target, invite int64, message *string) (*notificationStored, error) {
 	var enabled int64
 	gb := sql.Named("group_id", group)
@@ -182,6 +193,7 @@ func storeGroupInviteNotice(ctx context.Context, tx *sql.Tx, viewer, group, targ
 	if tx.QueryRowContext(ctx, groupInviteNamesSQL, gb, sql.Named("inviter_id", viewer)).Scan(&name, &inviter) != nil {
 		return nil, errSessionStore
 	}
+	// 按 UTF-8 字符边界将通知标题截断至 200 字节以内，防止超过数据库列宽限制。
 	title := inviter + " 邀请你加入 " + name
 	for len(title) > 200 {
 		_, n := utf8.DecodeLastRuneInString(title)
@@ -198,6 +210,7 @@ func storeGroupInviteNotice(ctx context.Context, tx *sql.Tx, viewer, group, targ
 		ResourceID: &invite, Priority: "normal", MetadataJSON: fmt.Sprintf(`{"group_id":%d,"invite_id":%d,"event":"group_invite_created"}`, group, invite)})
 }
 
+// groupInviteCreateRoute 处理 POST /api/v2/groups/{id}/invites；定向邀请落库后尽力执行实时 WebSocket/推送广播。
 func groupInviteCreateRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repo SessionRepository, config RefreshConfig) bool {
 	path, prefixed := strings.CutPrefix(r.URL.EscapedPath(), "/api/v2/groups/")
 	id, match := strings.CutSuffix(path, "/invites")
@@ -228,6 +241,7 @@ func groupInviteCreateRoute(w http.ResponseWriter, r *http.Request, codec *auth.
 		groupInviteReadError(w, err)
 		return true
 	}
+	// 仅在定向邀请生成了允许实时推送的通知且配置了发布器时回查水合并推送，失败仅记日志不阻断成功响应。
 	if in.Target != nil && out.notice != nil && out.notice.PushEnabled && config.NotificationPublisher != nil {
 		item, found, err := store.NotificationByID(r.Context(), *in.Target, out.notice.ID)
 		if err == nil && found {

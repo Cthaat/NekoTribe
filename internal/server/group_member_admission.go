@@ -1,3 +1,6 @@
+// 本文件实现群组成员管理写接口：入群审批（通过/拒绝）、移除成员、调整角色以及禁言/解除禁言。
+// 事务内严格校验群组活跃状态、操作者职级门槛及“仅允许操作低于自身职级的非群主/非封禁成员”的层级不变量，
+// 每次真实变更均同步落盘审计日志并在提交后触发目标用户的未读状态刷新。
 package server
 
 import (
@@ -14,6 +17,7 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
 
+// groupAdmissionAction 标识群组成员管理写动作类型，同时作为审计日志的 action 字段值。
 type groupAdmissionAction string
 
 const (
@@ -25,6 +29,7 @@ const (
 	groupUnmute  groupAdmissionAction = "unmute_member"
 )
 
+// groupMemberChange 封装一次成员管理请求的具体动作及可选目标角色、禁言时长（小时）与原因。
 type groupMemberChange struct {
 	action groupAdmissionAction
 	role   string
@@ -32,12 +37,15 @@ type groupMemberChange struct {
 	reason string
 }
 
+// groupAdmissionStore 定义群组成员管理写操作的仓储契约；禁言动作成功时返回 UTC 禁言截止时间字符串。
 type groupAdmissionStore interface {
 	ManageGroupMember(context.Context, int64, int64, int64, groupMemberChange) (string, error)
 }
 
+// approval 判断当前动作是否属于待审批入群申请处理（通过或拒绝，路径目标 ID 为 member_id 而非 user_id）。
 func (a groupAdmissionAction) approval() bool { return a == groupApprove || a == groupReject }
 
+// permission 返回当前动作对应的中文越权拒绝提示文案。
 func (a groupAdmissionAction) permission() string {
 	switch a {
 	case groupRole:
@@ -53,6 +61,7 @@ func (a groupAdmissionAction) permission() string {
 	}
 }
 
+// 群组成员审批、角色调整、禁言/解禁、禁言截止时间回读及审计日志写入 SQL。
 const groupApprovalTargetSQL = `SELECT user_id,role,status FROM n_group_members WHERE group_id=:group_id AND member_id=:member_id FOR UPDATE`
 const groupApproveSQL = `UPDATE n_group_members SET status='active' WHERE group_id=:group_id AND member_id=:member_id AND status='pending' AND role='member'`
 const groupRejectSQL = `DELETE FROM n_group_members WHERE group_id=:group_id AND member_id=:member_id AND status='pending' AND role='member'`
@@ -62,6 +71,7 @@ const groupMuteSQL = `UPDATE n_group_members SET status='muted',mute_until=SYSTI
 const groupUnmuteSQL = `UPDATE n_group_members SET status='active',mute_until=NULL,ban_reason=NULL WHERE group_id=:group_id AND user_id=:user_id AND status='muted' AND role<>'owner'`
 const groupMuteUntilSQL = `SELECT TO_CHAR(SYS_EXTRACT_UTC(FROM_TZ(mute_until,TO_CHAR(SYSTIMESTAMP,'TZH:TZM'))),'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"') AS mute_until FROM n_group_members WHERE group_id=:group_id AND user_id=:user_id`
 
+// groupMemberRank 将群角色映射为递增权限等级（owner=4 > admin=3 > moderator=2 > member=1），未知角色返回 0。
 func groupMemberRank(role string) int {
 	switch role {
 	case "owner":
@@ -77,6 +87,8 @@ func groupMemberRank(role string) int {
 	}
 }
 
+// ManageGroupMember 在单事务内执行成员审批、移除、改角色或禁言/解禁：
+// 校验群组活跃、操作者职级门槛（改角色需 admin+，其余需 moderator+）以及目标成员的层级与状态限制，落盘后写审计并刷新目标未读。
 func (s OracleSessions) ManageGroupMember(ctx context.Context, viewer, group, target int64, change groupMemberChange) (string, error) {
 	action := change.action
 	tx, err := s.DB.BeginTx(ctx, nil)
@@ -95,6 +107,7 @@ func (s OracleSessions) ManageGroupMember(ctx context.Context, viewer, group, ta
 		return "", errSessionStore
 	}
 
+	// 角色变更要求至少为 admin(3)，其余审批、移除与禁言类操作要求至少为 moderator(2) 且处于 active 状态。
 	permission := action.permission()
 	minimum := 2
 	if action == groupRole {
@@ -110,6 +123,7 @@ func (s OracleSessions) ManageGroupMember(ctx context.Context, viewer, group, ta
 		return "", errSessionStore
 	}
 
+	// 审批接口按 member_id 加行锁定位申请记录，其余成员管理接口按 user_id 定位成员。
 	userID := target
 	var role, status string
 	var query string
@@ -132,6 +146,7 @@ func (s OracleSessions) ManageGroupMember(ctx context.Context, viewer, group, ta
 	if err != nil {
 		return "", errSessionStore
 	}
+	// 禁止对群主、操作者本人、已被封禁成员或职级不低于自己的成员执行管理操作，防止越权与提权。
 	targetRank := groupMemberRank(role)
 	if userID == owner || userID == viewer || targetRank == 0 || targetRank >= rank || status == "banned" {
 		return "", &groupMembershipFailure{422, permission}
@@ -147,6 +162,7 @@ func (s OracleSessions) ManageGroupMember(ctx context.Context, viewer, group, ta
 			return "", &groupMembershipFailure{422, permission}
 		}
 		if action == groupRole {
+			// 新角色必须严格低于操作者自身职级；若目标已是该角色则直接幂等成功返回，不写冗余审计。
 			newRank := groupMemberRank(change.role)
 			if newRank < 1 || newRank >= rank {
 				return "", &groupMembershipFailure{422, permission}
@@ -164,6 +180,7 @@ func (s OracleSessions) ManageGroupMember(ctx context.Context, viewer, group, ta
 			data, _ := json.Marshal(map[string]any{"duration_hours": change.hours, "reason": change.reason})
 			details = string(data)
 		} else {
+			// 成员本就未被禁言时幂等返回，不重复修改状态或写审计日志。
 			if status == "active" {
 				return "", nil
 			}
@@ -188,6 +205,7 @@ func (s OracleSessions) ManageGroupMember(ctx context.Context, viewer, group, ta
 	return expiry, nil
 }
 
+// groupAdmissionRoute 接管成员审批、移除、角色变更（兼容 /role 与 /roles）及禁言/解禁五类管理端点。
 func groupAdmissionRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repo SessionRepository) bool {
 	path, matched := strings.CutPrefix(r.URL.EscapedPath(), "/api/v2/groups/")
 	parts := strings.Split(path, "/")

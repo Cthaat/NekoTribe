@@ -1,3 +1,6 @@
+// 本文件负责全局搜索历史表（N_USER_SEARCH_HISTORY）的运行时 Schema 校验与 Oracle 持久化操作。
+// 提供搜索记录的 MERGE 写入、基于稳定排序游标的分页遍历以及单条/全量历史删除能力。
+// 关键不变量：表结构与索引由外部迁移工具维护，本模块每次操作前先核验契约与索引完整性再执行 DML/查询。
 package server
 
 import (
@@ -10,6 +13,7 @@ import (
 
 // This is the B1.1 shape from the frozen GLOBAL-SEARCH-SCHEMA-CATALOG.
 // The shared Nuxt migration CLI owns DDL; its deployment is independent.
+// 定义 N_USER_SEARCH_HISTORY 的最小必需列与级联外键结构，供运行时 Schema 校验比对。
 var historyTableStep = schemaStep{
 	Kind: "table", Table: "N_USER_SEARCH_HISTORY",
 	Columns: json.RawMessage(`[
@@ -20,6 +24,8 @@ var historyTableStep = schemaStep{
 	Constraints: []schemaConstraint{{Type: "R", Columns: []string{"USER_ID"}, ReferencedTable: "N_USERS", ReferencedColumns: []string{"USER_ID"}, DeleteRule: "CASCADE"}},
 }
 
+// checkHistoryIndex 校验搜索历史两列复合索引的归属表、唯一性、VALID 状态及列排序方向；
+// 当 Oracle 19c 对降序索引生成 SYS_NC* 虚拟列名时，会解析 user_ind_expressions 中的 LONG 表达式核对真实列名。
 func checkHistoryIndex(ctx context.Context, conn *sql.Conn, name, uniqueness, column, direction string) error {
 	const query = `SELECT i.table_name,i.uniqueness,i.status,c.column_name,c.descend
  FROM user_indexes i JOIN user_ind_columns c ON c.index_name=i.index_name AND c.table_name=i.table_name
@@ -64,6 +70,8 @@ func checkHistoryIndex(ctx context.Context, conn *sql.Conn, name, uniqueness, co
 // non-null result is known without evaluating application SQL.
 var historyLiteralDefault = regexp.MustCompile(`^(?:'(?:[^']|'')+'|[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?)$`)
 
+// historyExtraColumnOK 校验表上额外扩展列是否允许在本模块省略插入：
+// 仅放行可空列、内置时间函数默认值以及正则匹配到的非空字面量默认值。
 func historyExtraColumnOK(row schemaRow) bool {
 	if schemaText(row["NULLABLE"]) == "Y" {
 		return true
@@ -76,6 +84,7 @@ func historyExtraColumnOK(row schemaRow) bool {
 	return historyLiteralDefault.MatchString(value)
 }
 
+// searchHistoryConnection 获取专用连接并校验当前 schema、历史表列定义及唯一/近期排序两个核心索引。
 func (s OracleSessions) searchHistoryConnection(ctx context.Context) (*sql.Conn, error) {
 	conn, err := s.DB.Conn(ctx)
 	if err != nil {
@@ -90,6 +99,7 @@ func (s OracleSessions) searchHistoryConnection(ctx context.Context) (*sql.Conn,
 	return conn, nil
 }
 
+// historyMergeSQL 以 (user_id, normalized_query) 为键执行幂等 upsert，并统一以 UTC 时间戳刷新 updated_at。
 const historyMergeSQL = `MERGE INTO n_user_search_history h USING
  (SELECT :owner user_id,:term normalized_query,:display display_query FROM dual) src
  ON (h.user_id=src.user_id AND h.normalized_query=src.normalized_query)
@@ -97,6 +107,7 @@ const historyMergeSQL = `MERGE INTO n_user_search_history h USING
  WHEN NOT MATCHED THEN INSERT (user_id,normalized_query,display_query,updated_at)
  VALUES(src.user_id,src.normalized_query,src.display_query,SYS_EXTRACT_UTC(SYSTIMESTAMP))`
 
+// SaveSearch 写入或刷新用户的单条搜索历史记录；遇并发 MERGE 引发的 ORA-00001 时在事务内重试一次。
 func (s OracleSessions) SaveSearch(ctx context.Context, owner int64, term, display string) error {
 	if owner <= 0 || term == "" || display == "" {
 		return errSessionStore
@@ -124,6 +135,8 @@ func (s OracleSessions) SaveSearch(ctx context.Context, owner int64, term, displ
 	return nil
 }
 
+// VisitSearchHistory 按最近更新时间倒序、规范词二进制字典序升序流式遍历用户搜索历史，
+// 支持通过 (stamp, key) 复合游标精准续读，避免同微秒记录或 NLS 排序规则差异导致的分页错乱。
 func (s OracleSessions) VisitSearchHistory(ctx context.Context, owner int64, stamp, key string, limit int, visit func(key, display, stamp string)) error {
 	if owner <= 0 || limit < 1 || limit > 51 {
 		return errSessionStore
@@ -159,6 +172,7 @@ func (s OracleSessions) VisitSearchHistory(ctx context.Context, owner int64, sta
 	return nil
 }
 
+// DeleteSearchHistory 删除指定用户的单条或全部搜索历史；强制要求 clear 与空 term 保持一致，返回删除行数。
 func (s OracleSessions) DeleteSearchHistory(ctx context.Context, owner int64, term string, clear bool) (int64, error) {
 	if owner <= 0 || clear != (term == "") {
 		return 0, errSessionStore

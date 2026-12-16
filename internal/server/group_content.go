@@ -1,3 +1,5 @@
+// 本文件实现群组内容只读链路（群组帖子列表、单帖详情及帖子评论列表）的 HTTP 路由与 Oracle 查询。
+// 查询层通过 CTE 统一执行群组隐私/成员权限校验与双向拉黑过滤，并由 Go 层回填作者公开资料、规范化媒体 URL 及帖子投票/Markdown 扩展。
 package server
 
 import (
@@ -13,6 +15,7 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
 
+// groupContentRequest 封装群组帖子或评论列表/单条查询的参数集合。
 type groupContentRequest struct {
 	group, post int64
 	commentID   int64
@@ -21,10 +24,12 @@ type groupContentRequest struct {
 	order       string
 }
 
+// groupContentStore 定义群组帖子与评论读取的仓储契约。
 type groupContentStore interface {
 	ReadGroupContent(context.Context, int64, groupContentRequest, StorageURLPolicy) (any, int64, error)
 }
 
+// groupPost 表示返回给客户端的群组帖子详情（含可选的投票与 Markdown 扩展）。
 type groupPost struct {
 	ID           int64      `json:"post_id"`
 	Group        int64      `json:"group_id"`
@@ -43,6 +48,7 @@ type groupPost struct {
 	Markdown     *string    `json:"markdown,omitempty"`
 }
 
+// groupComment 表示群组帖子下的单条评论及其点赞、删除权限与被回复人信息。
 type groupComment struct {
 	ID        int64       `json:"comment_id"`
 	Post      int64       `json:"post_id"`
@@ -58,6 +64,7 @@ type groupComment struct {
 }
 
 // go-oracledb requires SELECT as the first keyword for a read.
+// groupContentPostsSQL 在单次查询中校验群组访问权与双向拉黑，按“置顶 > 公告 > 发布时间倒序”排序并返回分页数据与总数。
 const groupContentPostsSQL = `SELECT group_allowed,total,post_id,group_id,author_id,content,media_urls,
   is_pinned,is_announcement,likes_count,comments_count,views_count,created_at,updated_at,is_liked_by_me
 FROM (
@@ -89,6 +96,7 @@ FROM (SELECT COUNT(*) AS total FROM ranked) t
 LEFT JOIN ranked r ON r.rn BETWEEN :start_row AND :end_row
 ) ORDER BY rn`
 
+// groupContentCommentsSQL 联合校验群组与目标帖子可见性，过滤拉黑作者并屏蔽被拉黑/停用的被回复人，支持 popular/oldest/newest 排序与单条定位。
 const groupContentCommentsSQL = `WITH allowed_group AS (
   SELECT g.group_id
   FROM n_groups g
@@ -138,28 +146,33 @@ FROM (SELECT COUNT(*) AS total FROM ranked) t
 LEFT JOIN ranked r ON r.rn BETWEEN :start_row AND :end_row
 ORDER BY r.rn`
 
+// groupPostRow 是群组帖子查询结果的原始扫描结构体。
 type groupPostRow struct {
 	id, group, author, pinned, announcement, likes, comments, views, liked sql.NullInt64
 	content, media                                                         sql.NullString
 	created, updated                                                       sql.NullTime
 }
 
+// scan 将结果行扫描进当前帖子行载体，同时提取群组访问权限标记与总记录数。
 func (r *groupPostRow) scan(row interface{ Scan(...any) error }, allowed, total *int64) error {
 	return row.Scan(allowed, total, &r.id, &r.group, &r.author, &r.content, &r.media, &r.pinned, &r.announcement,
 		&r.likes, &r.comments, &r.views, &r.created, &r.updated, &r.liked)
 }
 
+// groupCommentRow 是群组评论查询结果的原始扫描结构体。
 type groupCommentRow struct {
 	id, post, author, parent, reply, likes, liked, canDelete sql.NullInt64
 	content                                                  sql.NullString
 	created, updated                                         sql.NullTime
 }
 
+// destinations 按 SQL 投影列顺序返回扫描目标指针切片，供列表查询与创建后回读复用。
 func (r *groupCommentRow) destinations() []any {
 	return []any{&r.id, &r.post, &r.author, &r.parent, &r.reply, &r.content, &r.likes,
 		&r.created, &r.updated, &r.liked, &r.canDelete}
 }
 
+// hydrateGroupComment 为原始评论行补齐作者公开资料以及（当回复目标可见时的）被回复用户资料。
 func hydrateGroupComment(ctx context.Context, db publicProfileQueryer, viewer int64, r groupCommentRow, storage StorageURLPolicy) (groupComment, error) {
 	author, err := readGroupPublicUser(ctx, db, viewer, r.author.Int64, storage)
 	if err != nil {
@@ -180,6 +193,7 @@ func hydrateGroupComment(ctx context.Context, db publicProfileQueryer, viewer in
 	return item, nil
 }
 
+// ReadGroupContent 按请求读取群组评论或帖子；读取帖子时借用单一连接顺带水合投票与 Markdown 扩展字段。
 func (s OracleSessions) ReadGroupContent(ctx context.Context, viewer int64, req groupContentRequest, storage StorageURLPolicy) (any, int64, error) {
 	if req.comments {
 		return readGroupContent(ctx, s.DB, viewer, req, storage)
@@ -208,6 +222,7 @@ func (s OracleSessions) ReadGroupContent(ctx context.Context, viewer int64, req 
 	return result, total, err
 }
 
+// hydrateGroupPostExtras 在同一数据库连接上为群组帖子附加读取关联投票和 Markdown 富文本内容。
 func hydrateGroupPostExtras(ctx context.Context, conn *sql.Conn, viewer int64, post *groupPost) error {
 	var err error
 	post.Poll, err = readPostPoll(ctx, conn, &viewer, postPollTarget{group: post.Group, post: post.ID}, true)
@@ -218,6 +233,7 @@ func hydrateGroupPostExtras(ctx context.Context, conn *sql.Conn, viewer int64, p
 	return err
 }
 
+// readGroupContent 执行帖子或评论的分页/单条 SQL 查询，校验群组与帖子可见标记后逐条回填领域对象。
 func readGroupContent(ctx context.Context, db groupDetailQueryer, viewer int64, req groupContentRequest, storage StorageURLPolicy) (any, int64, error) {
 	query := groupContentPostsSQL
 	option := "post_type"
@@ -261,6 +277,7 @@ func readGroupContent(ctx context.Context, db groupDetailQueryer, viewer int64, 
 	if rows.Err() != nil || rows.Close() != nil {
 		return nil, 0, errSessionStore
 	}
+	// 先确认群组可见，再区分“指定帖子不存在/不可见”与“列表结果为空”两种语义。
 	if allowed != 1 {
 		return nil, 0, errGroupDetailMissing
 	}
@@ -292,6 +309,7 @@ func readGroupContent(ctx context.Context, db groupDetailQueryer, viewer int64, 
 	return items, total, nil
 }
 
+// hydrateGroupPost 将帖子原始行转换为对外结构，补齐作者公开资料并按存储策略逐个规范化逗号分隔的媒体 URL。
 func hydrateGroupPost(ctx context.Context, db publicProfileQueryer, viewer int64, r groupPostRow, storage StorageURLPolicy) (groupPost, error) {
 	author, err := readGroupPublicUser(ctx, db, viewer, r.author.Int64, storage)
 	if err != nil {
@@ -317,6 +335,7 @@ func hydrateGroupPost(ctx context.Context, db publicProfileQueryer, viewer int64
 	return item, nil
 }
 
+// groupContentDate 将可空时间戳格式化为标准 ISO 字符串，空值退回空串。
 func groupContentDate(value sql.NullTime) string {
 	if date := profileDate(value); date != nil {
 		return *date
@@ -324,6 +343,7 @@ func groupContentDate(value sql.NullTime) string {
 	return ""
 }
 
+// groupContentRoute 处理 GET /api/v2/groups/{id}/posts[/{post_id}[/comments]] 读请求，校验筛选/排序参数并返回分页元数据。
 func groupContentRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repo SessionRepository, storage StorageURLPolicy) bool {
 	path, ok := strings.CutPrefix(r.URL.EscapedPath(), "/api/v2/groups/")
 	parts := strings.Split(path, "/")
@@ -349,6 +369,7 @@ func groupContentRoute(w http.ResponseWriter, r *http.Request, codec *auth.Token
 		}
 	}
 	if req.comments {
+		// 指定 comment_id 时强制收缩分页窗口为 1 条，用于精准定位单条评论。
 		if ids, exists := values["comment_id"]; exists {
 			if len(ids) != 1 || !publicID.MatchString(ids[0]) {
 				respond(w, 400, 40001, "comment_id 参数错误", nil)
@@ -414,6 +435,7 @@ func groupContentRoute(w http.ResponseWriter, r *http.Request, codec *auth.Token
 	return true
 }
 
+// groupContentPostID 反转义路径段并校验其为不带前导零且不超过 maxSocketID 的正整数 ID。
 func groupContentPostID(value string) (int64, bool) {
 	raw, err := url.PathUnescape(value)
 	id, parseErr := strconv.ParseInt(raw, 10, 64)
