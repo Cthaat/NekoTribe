@@ -1,3 +1,8 @@
+// AI 审核建议入口按钮与交互对话框。
+// 负责管理针对举报/内容的 AI 审核建议全生命周期：历史记录拉取与分页加载、流式生成与手动中断、
+// 显式技能选择、评分反馈提交、会话删除二次确认，以及引用规则弹窗与原帖/评论路由跳转。
+// 全程监听 `tokenStoreProvider` 会话变更与 `apiClientProvider` 实例切换，一旦会话变动即取消在途请求并锁定界面。
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,19 +20,25 @@ import 'ai_quota_notice.dart';
 import 'ai_skill_metadata.dart';
 import 'public_terms_dialog.dart';
 
+/// 触发 AI 审核建议弹窗的按钮；当目标类型或 ID 不受支持时自动隐藏。
 class ModerationAdviceButton extends StatelessWidget {
   const ModerationAdviceButton({
     super.key,
     required this.kind,
     required this.targetId,
   });
+
+  /// 被审核目标的业务类型标识（例如帖子、评论或举报项）。
   final String kind;
+
+  /// 被审核目标的主键 ID。
   final int targetId;
 
   @override
   Widget build(BuildContext context) {
     final target = moderationAdviceTarget(kind, targetId);
     if (target == null) return const SizedBox.shrink();
+    // 提前捕获弹窗外层的 GoRouter，便于弹窗内点击引用来源时直接导航。
     final router = GoRouter.maybeOf(context);
     return OutlinedButton(
       onPressed: () => showLiquidGlassDialog<void>(
@@ -39,11 +50,17 @@ class ModerationAdviceButton extends StatelessWidget {
   }
 }
 
+/// 审核建议弹窗内互斥执行的请求类型枚举。
 enum _Request { history, older, generate, feedback, remove }
 
+/// AI 审核建议主交互弹窗，负责协调接口状态机与审核员操作。
 class _ModerationAdviceDialog extends ConsumerStatefulWidget {
   const _ModerationAdviceDialog({required this.target, this.router});
+
+  /// 标准化后的审核目标描述。
   final ModerationAdviceTarget target;
+
+  /// 可选路由器，用于从建议引用来源跳转回对应帖子或群组帖子。
   final GoRouter? router;
 
   @override
@@ -54,12 +71,14 @@ class _ModerationAdviceDialog extends ConsumerStatefulWidget {
 class _ModerationAdviceDialogState
     extends ConsumerState<_ModerationAdviceDialog> {
   ModerationAdviceHistory? _history;
+  // 待二次确认删除的会话快照；绑定到当时的 history 对象以防误删过期会话。
   ({
     ModerationAdviceHistory history,
     String id,
     ModerationAdviceMessage? message,
   })?
   _deleteConfirm;
+  // 当前唯一在途请求的取消令牌；非空时阻止并发操作。
   CancelToken? _active;
   _Request? _busy;
   bool _generating = false;
@@ -77,12 +96,14 @@ class _ModerationAdviceDialogState
   void initState() {
     super.initState();
     final store = ref.read(tokenStoreProvider);
+    // 初始化时若正处于登录态切换窗口，直接标记过期并阻止后续请求。
     _expired = store.isSessionChanging;
     if (_expired) _notice = 'sessionChanged';
     _stopListening = store.listenSessionChanges(_expire);
     ref.listenManual(apiClientProvider, (previous, next) {
       if (!identical(previous, next)) _expire();
     });
+    // 等待首帧挂载完成（确保 context 与本地化已就绪）后再拉取初始历史与可用性。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _load(_Request.history);
     });
@@ -95,6 +116,7 @@ class _ModerationAdviceDialogState
     super.dispose();
   }
 
+  /// 会话或客户端实例发生变化时立即作废当前弹窗状态并取消在途请求，防止跨账号数据串扰。
   void _expire() {
     if (!mounted || _expired) return;
     _active?.cancel();
@@ -114,13 +136,16 @@ class _ModerationAdviceDialogState
     });
   }
 
+  /// 统一串行调度历史加载、分页加载、流式生成、反馈评分与会话删除请求。
   Future<void> _load(
     _Request mode, {
     ({ModerationAdviceMessage message, ModerationRating rating})? feedback,
   }) async {
     final store = ref.read(tokenStoreProvider);
+    // 严格串行互斥：有在途请求、弹窗已失效或正在切换登录态时直接忽略。
     if (_active != null || _expired || store.isSessionChanging) return;
     final previous = _history;
+    // 仅当删除确认所绑定的历史对象仍是当前视图时才允许执行删除。
     final deleteId =
         mode == _Request.remove && previous == _deleteConfirm?.history
         ? _deleteConfirm?.id
@@ -145,6 +170,7 @@ class _ModerationAdviceDialogState
     final locale = AppLocalizations.of(context).locale.languageCode == 'en'
         ? 'en'
         : 'zh';
+    // 每次异步恢复后校验该闭包，保证挂载态、取消令牌、会话修订号及客户端实例均未 drift。
     bool valid() =>
         mounted &&
         identical(_active, token) &&
@@ -158,6 +184,7 @@ class _ModerationAdviceDialogState
       _active = token;
       _busy = mode;
       _deleteConfirm = null;
+      // 评分反馈与加载更早记录需保留现有列表上下文，其余操作先清空旧历史避免展示陈旧内容。
       if (feedback == null && mode != _Request.older) _history = null;
       if (mode == _Request.history) {
         _availability = 'loading';
@@ -167,10 +194,12 @@ class _ModerationAdviceDialogState
       }
       _notice = null;
     });
+    // 记录流式生成是否已成功落库，用于在后续回刷历史失败时给出更准确的提示。
     var generationSaved = false;
     try {
       var insufficient = false;
       if (mode == _Request.generate && previous != null) {
+        // 尚无会话时按需创建，随后以流式增量方式接收模型输出预览。
         final id =
             previous.conversationId ?? await api.create(widget.target, token);
         if (!valid()) return;
@@ -197,6 +226,7 @@ class _ModerationAdviceDialogState
         });
       }
       if (feedback != null && previous != null) {
+        // 评分反馈走原地更新路径：成功返回确认后的消息体，返回 null 表示并发冲突需刷新。
         final confirmed = await api.rate(
           feedback.message,
           feedback.rating,
@@ -225,6 +255,7 @@ class _ModerationAdviceDialogState
         await api.remove(deleteId, token);
         if (!valid()) return;
       }
+      // 全量拉取历史时并发查询审核 AI 工作流可用性与技能版本，减少等待耗时。
       final statusRequest = mode == _Request.history
           ? _readAvailability(AiWritingApi(client), token, valid)
           : Future<void>.value();
@@ -241,6 +272,7 @@ class _ModerationAdviceDialogState
     } catch (error) {
       if (!valid()) return;
       final status = error is ApiException ? error.statusCode : null;
+      // 生成阶段命中限流/配额不足时保留原历史并展示等待重试倒计时提示。
       final retry = mode == _Request.generate ? aiQuotaRetry(error) : null;
       setState(() {
         if (retry != null) {
@@ -251,10 +283,12 @@ class _ModerationAdviceDialogState
         }
         _history = null;
         if (deleteId != null) {
+          // 删除接口异常时无法确定服务端是否已删，提示未知状态由用户刷新确认。
           _notice = 'deleteUnknown';
           return;
         }
         _notice = switch (status) {
+          // 若建议已落库但随后刷新历史因非权限/不存在错误失败，提示用户结果已保存可重试刷新。
           _
               when generationSaved &&
                   status != 401 &&
@@ -280,6 +314,7 @@ class _ModerationAdviceDialogState
     }
   }
 
+  /// 进入删除二次确认状态；传入 `message` 表示删除对应历史旧会话，省略则删除当前主会话。
   void _askDelete([ModerationAdviceMessage? message]) {
     final history = _history;
     if (_busy != null || _expired || history == null) return;
@@ -292,6 +327,7 @@ class _ModerationAdviceDialogState
     }
   }
 
+  /// 主动取消正在进行的流式生成请求并清理预览文本。
   void _stopGeneration() {
     if (!_generating || _active == null) return;
     _active!.cancel();
@@ -304,6 +340,7 @@ class _ModerationAdviceDialogState
     });
   }
 
+  /// 读取本地资源中的社区审核规则文档并弹出条款详情对话框。
   void _openRule(ModerationRule reference) {
     final l10n = AppLocalizations.of(context);
     final rule = readModerationRule(
@@ -317,6 +354,7 @@ class _ModerationAdviceDialogState
     );
   }
 
+  /// 根据建议引用的来源实体构造普通帖子或群组帖子路由（可选附带评论定位参数）并跳转。
   void _openSource(ModerationAdviceSource source) {
     if (!mounted ||
         _expired ||
@@ -340,6 +378,7 @@ class _ModerationAdviceDialogState
     widget.router?.push<void>(location);
   }
 
+  /// 查询审核工作流开关、moderation 技能配置与模型配置修订号；查询异常时降级为 `unknown`。
   Future<void> _readAvailability(
     AiWritingApi api,
     CancelToken token,
@@ -365,6 +404,7 @@ class _ModerationAdviceDialogState
     }
   }
 
+  /// 格式化规则展示文案，版本哈希截取前 8 位便于界面紧凑展示。
   String _ruleLabel(AppLocalizations l10n, ModerationRule rule) => l10n
       .t('moderation.advice.rule')
       .replaceAll('{id}', '${rule.id}')
@@ -382,6 +422,7 @@ class _ModerationAdviceDialogState
       return '${material.formatShortDate(date)} $time';
     }
 
+    // 优先展示正在进行的请求状态，空闲时回落至结果提示文案。
     final status = switch (_busy) {
       _Request.history || _Request.older => 'loading',
       _Request.generate => 'generating',
@@ -391,6 +432,7 @@ class _ModerationAdviceDialogState
     };
     final history = _history;
     final confirmation = _deleteConfirm;
+    // 记录已展示删除按钮的旧会话 ID，保证同一历史会话只渲染一个删除入口。
     final historicalConversations = <String>{};
     final availability = _availability;
     return LiquidGlassAlertContent(
@@ -486,6 +528,7 @@ class _ModerationAdviceDialogState
                 timestamp(message.createdAt),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
+              // 非当前主会话的历史消息组，仅在其首次出现时渲染历史会话删除按钮。
               if (message.conversationId != history.conversationId &&
                   historicalConversations.add(message.conversationId))
                 OutlinedButton(

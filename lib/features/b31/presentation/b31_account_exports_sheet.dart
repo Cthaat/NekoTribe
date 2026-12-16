@@ -1,3 +1,7 @@
+// B31 账号数据导出底部弹窗。
+// 支持选择归档格式（JSON/Markdown/ZIP）、发起异步导出任务、手动刷新任务进度，
+// 并在任务进入 `ready` 状态后触发下载，同时通过横幅反馈 409 冲突/未就绪、410 已过期与服务不可用等异常。
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -11,6 +15,7 @@ import '../../../shared/widgets/glass/liquid_glass_overlays.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../data/b31_client_api.dart';
 
+/// 打开 B31 账号数据导出底部弹窗。
 Future<void> showB31AccountExportsSheet({required BuildContext context}) {
   return showLiquidGlassBottomSheet<void>(
     context: context,
@@ -18,6 +23,7 @@ Future<void> showB31AccountExportsSheet({required BuildContext context}) {
   );
 }
 
+/// 账号数据导出交互弹窗组件，串行管理创建、刷新与下载三个操作状态。
 class B31AccountExportsSheet extends ConsumerStatefulWidget {
   const B31AccountExportsSheet({super.key});
 
@@ -31,9 +37,11 @@ class _B31AccountExportsSheetState
   String _format = 'json';
   B31ExportJob? _job;
   B31ExportDownload? _lastDownload;
+  // 操作互斥锁，避免并发触发创建、轮询与下载请求。
   bool _busy = false;
   String? _bannerText;
 
+  /// 按当前选中的 `_format` 创建新的账号导出任务，并按错误码细分冲突与不可用提示。
   Future<void> _startExport() async {
     if (_busy) return;
     final l10n = AppLocalizations.of(context);
@@ -51,6 +59,7 @@ class _B31AccountExportsSheetState
     } catch (e) {
       if (!mounted) return;
       setState(() {
+        // 409 表示已有在途导出任务冷却中；404/503 表示后端未开启导出特性。
         if (B31ClientApi.isConflictError(e)) {
           _bannerText = l10n.t('b31.exports.conflict');
         } else if (B31ClientApi.isUnavailableError(e)) {
@@ -64,6 +73,7 @@ class _B31AccountExportsSheetState
     }
   }
 
+  /// 查询当前 `_job` 的最新生成进度并刷新展示卡片。
   Future<void> _refreshStatus() async {
     final current = _job;
     if (current == null || _busy) return;
@@ -82,6 +92,7 @@ class _B31AccountExportsSheetState
     }
   }
 
+  /// 下载已完成的归档文件，区分 410 文件过期与 409 尚未生成就绪两类业务错误。
   Future<void> _download() async {
     final current = _job;
     if (current == null || _busy) return;
@@ -199,6 +210,7 @@ class _B31AccountExportsSheetState
                           onPressed: _busy ? null : _refreshStatus,
                           child: Text(l10n.t('common.refresh')),
                         ),
+                        // 仅当导出任务状态推进至 ready 时展示下载按钮。
                         if (_job!.status == 'ready')
                           FilledButton(
                             key: const Key('b31-export-download'),

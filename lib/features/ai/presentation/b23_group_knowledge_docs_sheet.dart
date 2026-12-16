@@ -1,3 +1,7 @@
+// B23 群组知识库文档管理底部弹窗。
+// 提供群组内知识库文档的游标分页浏览、详情读取、新建、编辑与删除能力；
+// 更新与删除操作均携带文档 `revision` 实现乐观并发控制，遇到 409 冲突时提示并支持重载最新版本。
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -11,6 +15,7 @@ import '../../../shared/widgets/glass/liquid_glass_overlays.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../data/b23_ai_reading_api.dart';
 
+/// 打开指定群组的知识库文档管理底部弹窗。
 Future<void> showB23GroupKnowledgeDocsSheet({
   required BuildContext context,
   required int groupId,
@@ -21,9 +26,11 @@ Future<void> showB23GroupKnowledgeDocsSheet({
   );
 }
 
+/// 群组知识库文档列表与内联编辑器弹窗组件。
 class B23GroupKnowledgeDocsSheet extends ConsumerStatefulWidget {
   const B23GroupKnowledgeDocsSheet({super.key, required this.groupId});
 
+  /// 所属群组 ID，用于隔离知识库文档的读写接口。
   final int groupId;
 
   @override
@@ -37,12 +44,14 @@ class _B23GroupKnowledgeDocsSheetState
   final _contentController = TextEditingController();
 
   List<B23KnowledgeDocMetadata> _docs = const [];
+  // 游标分页参数：下一页查询以此文档 ID 之前的数据为起点。
   int? _nextBeforeId;
   bool _hasNext = false;
   bool _loading = true;
   bool _loadingMore = false;
   bool _saving = false;
   bool _unavailable = false;
+  // 当保存或删除因服务端 revision 变化触发 409 冲突时置为 true。
   bool _conflict = false;
   bool _creating = false;
   String? _errorText;
@@ -62,6 +71,7 @@ class _B23GroupKnowledgeDocsSheetState
     super.dispose();
   }
 
+  /// 加载知识库文档元数据列表；`loadMore` 为 true 时基于 `_nextBeforeId` 追加下一页。
   Future<void> _load({bool loadMore = false}) async {
     final req = ++_requestId;
     setState(() {
@@ -80,6 +90,7 @@ class _B23GroupKnowledgeDocsSheetState
             groupId: widget.groupId,
             beforeId: loadMore ? _nextBeforeId : null,
           );
+      // 丢弃已失效或非最新序号的响应，防止分页和刷新结果互相覆盖。
       if (!mounted || req != _requestId) return;
       setState(() {
         _docs = loadMore ? [..._docs, ...res.items] : res.items;
@@ -107,6 +118,7 @@ class _B23GroupKnowledgeDocsSheetState
     }
   }
 
+  /// 获取单篇文档完整正文并同步到表单，同时清除先前的版本冲突状态。
   Future<void> _openDoc(int docId) async {
     final l10n = AppLocalizations.of(context);
     setState(() => _conflict = false);
@@ -134,6 +146,7 @@ class _B23GroupKnowledgeDocsSheetState
     }
   }
 
+  /// 切换到新建文档模式，清空当前选中文档与表单输入。
   void _startCreate() {
     setState(() {
       _selected = null;
@@ -144,6 +157,7 @@ class _B23GroupKnowledgeDocsSheetState
     });
   }
 
+  /// 提交新建或更新文档请求；更新分支携带本地 `revision` 校验并发冲突。
   Future<void> _save() async {
     if (_saving) return;
     final l10n = AppLocalizations.of(context);
@@ -153,6 +167,7 @@ class _B23GroupKnowledgeDocsSheetState
       _conflict = false;
     });
     try {
+      // 新建模式：创建成功后将新文档置顶并按 docId 去重。
       if (_creating || _selected == null) {
         final created = await api.createKnowledgeDoc(
           groupId: widget.groupId,
@@ -167,6 +182,7 @@ class _B23GroupKnowledgeDocsSheetState
         });
         return;
       }
+      // 编辑模式：附带当前 revision 执行乐观锁更新，成功后原地替换列表项元数据。
       final updated = await api.updateKnowledgeDoc(
         groupId: widget.groupId,
         docId: _selected!.docId,
@@ -183,6 +199,7 @@ class _B23GroupKnowledgeDocsSheetState
       });
     } catch (e) {
       if (!mounted) return;
+      // 命中 409 版本冲突时展示内联冲突横幅，引导用户重新拉取服务端版本。
       if (B23AiReadingApi.isConflictError(e)) {
         setState(() => _conflict = true);
       } else {
@@ -200,6 +217,7 @@ class _B23GroupKnowledgeDocsSheetState
     }
   }
 
+  /// 携带当前 `revision` 删除已选文档，并在成功后将其从本地列表中移除。
   Future<void> _deleteSelected() async {
     final target = _selected;
     if (target == null || _saving) return;
@@ -321,6 +339,7 @@ class _B23GroupKnowledgeDocsSheetState
                               child: Text(l10n.t('b23.knowledge.load_more')),
                             ),
                           ),
+                        // 仅在处于新建态或已选中文档时展开内联编辑区，并按需渲染版本冲突恢复横幅。
                         if (_creating || _selected != null) ...[
                           const SizedBox(height: 12),
                           if (_conflict)

@@ -1,3 +1,7 @@
+// B31 推送订阅与通知偏好设置底部弹窗。
+// 集中管理推送总开关、免打扰时段与时区局部更新，以及 Web Push 订阅端点的列表展示、
+// 手动登记（依赖 `B31ClientApi` 前置 URL/密钥校验）与解绑删除。
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -11,6 +15,7 @@ import '../../../shared/widgets/glass/liquid_glass_overlays.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../data/b31_client_api.dart';
 
+/// 打开 B31 推送订阅与通知偏好设置底部弹窗。
 Future<void> showB31PushAndPrefsSheet({required BuildContext context}) {
   return showLiquidGlassBottomSheet<void>(
     context: context,
@@ -18,6 +23,7 @@ Future<void> showB31PushAndPrefsSheet({required BuildContext context}) {
   );
 }
 
+/// 通知偏好与 Web Push 订阅管理组合弹窗组件。
 class B31PushAndPrefsSheet extends ConsumerStatefulWidget {
   const B31PushAndPrefsSheet({super.key});
 
@@ -40,6 +46,7 @@ class _B31PushAndPrefsSheetState extends ConsumerState<B31PushAndPrefsSheet> {
   bool _saving = false;
   bool _unavailable = false;
   String? _errorText;
+  // 递增请求序号，防止重复拉取偏好与订阅列表时旧回调覆盖界面。
   int _reqId = 0;
 
   @override
@@ -59,6 +66,7 @@ class _B31PushAndPrefsSheetState extends ConsumerState<B31PushAndPrefsSheet> {
     super.dispose();
   }
 
+  /// 依次拉取通知偏好与已绑定推送订阅，并用服务端偏好值回填免打扰时间及时区输入框。
   Future<void> _load() async {
     final req = ++_reqId;
     setState(() {
@@ -94,6 +102,7 @@ class _B31PushAndPrefsSheetState extends ConsumerState<B31PushAndPrefsSheet> {
     }
   }
 
+  /// 提交局部通知偏好补丁（开关切换或免打扰时段/时区保存），通过 `_saving` 避免并发写覆盖。
   Future<void> _patch(Map<String, dynamic> patch) async {
     if (_saving) return;
     final l10n = AppLocalizations.of(context);
@@ -114,6 +123,7 @@ class _B31PushAndPrefsSheetState extends ConsumerState<B31PushAndPrefsSheet> {
     }
   }
 
+  /// 登记或更新一条 Web Push 订阅；命中本地 `ArgumentError` 或服务端 400/422 时提示格式无效。
   Future<void> _registerSubscription() async {
     final l10n = AppLocalizations.of(context);
     try {
@@ -128,6 +138,7 @@ class _B31PushAndPrefsSheetState extends ConsumerState<B31PushAndPrefsSheet> {
       _endpointController.clear();
       _p256dhController.clear();
       _authController.clear();
+      // upsert 可能复用既有订阅 ID，将新返回项置顶并按 ID 去重。
       setState(() {
         _subs = [created, ..._subs.where((s) => s.id != created.id)];
       });
@@ -144,6 +155,7 @@ class _B31PushAndPrefsSheetState extends ConsumerState<B31PushAndPrefsSheet> {
     }
   }
 
+  /// 解绑并从本地列表中移除指定 ID 的推送订阅。
   Future<void> _deleteSubscription(String id) async {
     try {
       await ref.read(b31ClientApiProvider).deletePushSubscription(id);

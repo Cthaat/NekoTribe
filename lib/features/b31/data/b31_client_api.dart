@@ -1,3 +1,7 @@
+// B31 客户端扩展功能的数据模型、本地校验规则与 REST API 客户端。
+// 覆盖四大业务域：Web Push 订阅与防 SSRF 校验、通知偏好与免打扰时间窗计算、
+// 多段串推（Thread）创建与读取、自定义用户列表及时间线，以及账号数据导出归档与二进制下载。
+
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -7,24 +11,46 @@ import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/utils/json_utils.dart';
 
+/// 编译期开关：默认是否启用 B31 客户端特性入口。
 const bool kB31ClientEnabledDefault = bool.fromEnvironment(
   'NEKOTRIBE_B31_CLIENT_ENABLED',
   defaultValue: true,
 );
 
+/// 单用户允许注册的 Web Push 订阅数量上限。
 const int b31MaxPushSubscriptions = 10;
+
+/// 推送端点 URL 的 UTF-8 最大字节数限制。
 const int b31MaxPushEndpointBytes = 2048;
+
+/// 单条串推（Thread）最多包含的帖子段数。
 const int b31MaxThreadPosts = 25;
+
+/// 串推单段正文允许的最大 Unicode 字符数。
 const int b31MaxPostContentChars = 2000;
+
+/// 单用户可创建的自定义列表数量上限。
 const int b31MaxListsPerUser = 20;
+
+/// 单个自定义列表允许包含的成员数量上限。
 const int b31MaxListMembers = 200;
+
+/// 自定义列表名称的最大字符数。
 const int b31MaxListNameChars = 64;
+
+/// 自定义列表描述的最大字符数。
 const int b31MaxListDescChars = 256;
 
+/// 支持的账号导出归档格式白名单。
 const List<String> b31ExportFormats = ['json', 'markdown', 'zip'];
+
+/// 支持的串推帖子可见性白名单。
 const List<String> b31PostVisibilities = ['public', 'followers', 'private'];
+
+/// 支持的自定义列表可见性白名单。
 const List<String> b31ListVisibilities = ['public', 'private'];
 
+// 禁止作为 Web Push 推送端点的内网/保留域名后缀，用于客户端侧防 SSRF。
 const List<String> _blockedPushSuffixes = [
   'localhost',
   'local',
@@ -32,17 +58,22 @@ const List<String> _blockedPushSuffixes = [
   'home.arpa',
   'onion',
 ];
+// 未填充 Base64URL 字符集正则（用于校验 p256dh/auth 密钥）。
 final RegExp _b64UrlRegex = RegExp(r'^[A-Za-z0-9_-]+$');
+// RFC 1035/1123 标准 DNS 标签校验正则。
 final RegExp _dnsLabelRegex = RegExp(
   r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$',
   caseSensitive: false,
 );
+// 用于识别十进制/八进制/十六进制纯数字主机标签（拒绝 IP 字面量绕过）。
 final RegExp _numericLabelRegex = RegExp(
   r'^(?:0x[0-9a-f]+|0[0-7]+|\d+)$',
   caseSensitive: false,
 );
+// 24 小时制 HH:MM 格式校验正则。
 final RegExp _hhmmRegex = RegExp(r'^([01]\d|2[0-3]):([0-5]\d)$');
 
+/// 已登记的 Web Push 推送订阅记录。
 class B31PushSubscription {
   const B31PushSubscription({
     required this.id,
@@ -72,6 +103,7 @@ class B31PushSubscription {
   }
 }
 
+/// 用户的通知通道开关、免打扰时段与时区偏好配置。
 class B31NotificationPreferences {
   const B31NotificationPreferences({
     required this.userId,
@@ -152,6 +184,7 @@ class B31NotificationPreferences {
   }
 }
 
+/// 串推（Thread）中的单条帖子项，包含所属串 ID 与段序号。
 class B31ThreadPost {
   const B31ThreadPost({
     required this.id,
@@ -184,6 +217,7 @@ class B31ThreadPost {
   }
 }
 
+/// 完整串推聚合对象，按顺序包含该串推下的全部 `B31ThreadPost`。
 class B31PostThread {
   const B31PostThread({required this.threadId, required this.posts});
 
@@ -198,6 +232,7 @@ class B31PostThread {
   }
 }
 
+/// 用户创建的自定义关注列表元数据。
 class B31UserList {
   const B31UserList({
     required this.id,
@@ -233,6 +268,7 @@ class B31UserList {
   }
 }
 
+/// 账号数据导出任务的状态与过期元数据。
 class B31ExportJob {
   const B31ExportJob({
     required this.id,
@@ -265,6 +301,7 @@ class B31ExportJob {
   }
 }
 
+/// 账号导出归档下载结果，携带 MIME 类型与原始字节内容。
 class B31ExportDownload {
   const B31ExportDownload({required this.contentType, required this.bytes});
 
@@ -272,11 +309,13 @@ class B31ExportDownload {
   final Uint8List bytes;
 }
 
+/// B31 模块的统一 API 客户端与前置输入校验器集合。
 class B31ClientApi {
   B31ClientApi(this._client);
 
   final ApiClient _client;
 
+  /// 判断异常是否属于功能未开启或服务端不可用（404/503 及对应业务错误码）。
   static bool isUnavailableError(Object error) {
     return error is ApiException &&
         (error.statusCode == 404 ||
@@ -285,16 +324,19 @@ class B31ClientApi {
             error.code == 50301);
   }
 
+  /// 判断异常是否属于资源状态冲突（409，如导出任务已存在或尚未就绪）。
   static bool isConflictError(Object error) {
     return error is ApiException &&
         (error.statusCode == 409 || error.code == 40901);
   }
 
+  /// 判断异常是否属于资源已过期（410，如归档文件超出保留期）。
   static bool isExpiredError(Object error) {
     return error is ApiException &&
         (error.statusCode == 410 || error.code == 41001);
   }
 
+  /// 判断异常是否属于请求参数校验失败（400/422 及对应业务错误码）。
   static bool isValidationError(Object error) {
     return error is ApiException &&
         (error.statusCode == 422 ||
@@ -303,15 +345,18 @@ class B31ClientApi {
             error.code == 40001);
   }
 
+  /// 严格校验并规范化 Web Push 订阅端点 URL，拒绝非 HTTPS、非 443 端口、IP 字面量及内网保留后缀。
   static String validatePushEndpoint(String raw) {
     if (raw.isEmpty || utf8.encode(raw).length > b31MaxPushEndpointBytes) {
       throw ArgumentError.value(raw, 'endpoint', 'Invalid push endpoint length');
     }
+    // 禁止控制字符、空格与反斜杠，避免不同 URL 解析器对 authority 解释不一致。
     for (final rune in raw.runes) {
       if (rune <= 0x20 || rune == 0x7f || rune == 0x5c) {
         throw ArgumentError.value(raw, 'endpoint', 'Illegal character in URL');
       }
     }
+    // 在进入 Uri.tryParse 前预先拦截 userinfo（@）、百分号编码主机与空端口（尾随冒号）。
     final authorityMatch = RegExp(
       r'^https://([^/?#]*)',
       caseSensitive: false,
@@ -335,6 +380,7 @@ class B31ClientApi {
       throw ArgumentError.value(raw, 'endpoint', 'Only port 443 allowed');
     }
     var host = uri.host.toLowerCase();
+    // 禁止 IPv6 字面量与带冒号主机，再规范化根域尾随点号并校验公网 FQDN 结构。
     if (host.startsWith('[') && host.endsWith(']')) {
       throw ArgumentError.value(raw, 'endpoint', 'IPv6 literal forbidden');
     }
@@ -354,17 +400,21 @@ class B31ClientApi {
     if (!labels.every((label) => _dnsLabelRegex.hasMatch(label))) {
       throw ArgumentError.value(raw, 'endpoint', 'Invalid DNS label');
     }
+    // 拒绝全部为数值形式（含 0x/八进制变体）或顶级标签为纯数字的主机，拦截 IPv4 绕过。
     if (labels.every((label) => _numericLabelRegex.hasMatch(label)) ||
         RegExp(r'^\d+$').hasMatch(labels.last)) {
       throw ArgumentError.value(raw, 'endpoint', 'IP literal forbidden');
     }
+    // 剥离 URL fragment，保证相同端点的服务端幂等去重。
     return uri.removeFragment().toString();
   }
 
+  /// 校验 Web Push `p256dh` 公钥与 `auth` 鉴权密钥的未填充 Base64URL 编码及解码字节规范。
   static ({String p256dh, String auth}) validatePushKeys({
     required String p256dh,
     required String auth,
   }) {
+    // 65 字节未压缩 P-256 公钥在无填充 Base64URL 下固定为 87 字符，且首字节必须为 0x04。
     if (p256dh.length != 87 || !_b64UrlRegex.hasMatch(p256dh)) {
       throw ArgumentError.value(p256dh, 'p256dh', 'Must be 87 Base64URL chars');
     }
@@ -372,6 +422,7 @@ class B31ClientApi {
     if (pubBytes.length != 65 || pubBytes[0] != 0x04) {
       throw ArgumentError.value(p256dh, 'p256dh', 'Must be 65B 0x04 key');
     }
+    // 16 字节随机 auth 密钥在无填充 Base64URL 下固定为 22 字符。
     if (auth.length != 22 || !_b64UrlRegex.hasMatch(auth)) {
       throw ArgumentError.value(auth, 'auth', 'Must be 22 Base64URL chars');
     }
@@ -382,12 +433,14 @@ class B31ClientApi {
     return (p256dh: p256dh, auth: auth);
   }
 
+  /// 为无 `=` 填充的 Base64URL 字符串补齐长度后解码为原始字节数组。
   static Uint8List _decodeBase64UrlUnpadded(String raw) {
     final padLen = (4 - (raw.length % 4)) % 4;
     final padded = raw + ('=' * padLen);
     return base64Url.decode(padded);
   }
 
+  /// 将 `HH:MM` 格式的时间文本解析为当日零点起的分钟偏移量（0..1439）。
   static int parseHhMmMinutes(String raw) {
     final match = _hhmmRegex.firstMatch(raw);
     if (match == null) {
@@ -396,6 +449,7 @@ class B31ClientApi {
     return int.parse(match.group(1)!) * 60 + int.parse(match.group(2)!);
   }
 
+  /// 判断给定的本地分钟偏移是否落入用户配置的免打扰时间段，支持跨午夜区间与全天静默。
   static bool isInQuietHoursLocal({
     required int localMinutes,
     required B31NotificationPreferences prefs,
@@ -403,11 +457,13 @@ class B31ClientApi {
     if (!prefs.quietHoursEnabled) return false;
     final start = parseHhMmMinutes(prefs.quietStart);
     final end = parseHhMmMinutes(prefs.quietEnd);
+    // 起止相同视为全天免打扰；start < end 为同日左闭右开区间；否则按跨午夜两段判断。
     if (start == end) return true;
     if (start < end) return localMinutes >= start && localMinutes < end;
     return localMinutes >= start || localMinutes < end;
   }
 
+  /// 校验串推各段内容非空且不超过单段字符数与总段数上限，转换为接口提交结构。
   static List<Map<String, String>> validateThreadItems(List<String> items) {
     if (items.isEmpty || items.length > b31MaxThreadPosts) {
       throw ArgumentError.value(items, 'items', 'Must have 1..25 items');
@@ -421,6 +477,7 @@ class B31ClientApi {
     ];
   }
 
+  /// 校验并裁剪自定义列表名称（1..64 个 Unicode 字符）。
   static String validateListName(String raw) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty || trimmed.runes.length > b31MaxListNameChars) {
@@ -429,6 +486,7 @@ class B31ClientApi {
     return trimmed;
   }
 
+  /// 校验并裁剪自定义列表简介（最多 256 个 Unicode 字符，允许为空）。
   static String validateListDescription(String raw) {
     final trimmed = raw.trim();
     if (trimmed.runes.length > b31MaxListDescChars) {
@@ -441,6 +499,7 @@ class B31ClientApi {
     return trimmed;
   }
 
+  /// 校验导出格式是否位于 `b31ExportFormats` 白名单内。
   static String validateExportFormat(String raw) {
     if (!b31ExportFormats.contains(raw)) {
       throw ArgumentError.value(raw, 'format', 'Must be json|markdown|zip');
@@ -448,6 +507,7 @@ class B31ClientApi {
     return raw;
   }
 
+  /// 拉取当前用户的全部 Web Push 订阅记录。
   Future<List<B31PushSubscription>> listPushSubscriptions({
     CancelToken? cancelToken,
   }) {
@@ -459,6 +519,7 @@ class B31ClientApi {
     );
   }
 
+  /// 注册或更新一条 Web Push 订阅，发送前先执行本地端点与加密密钥强校验。
   Future<B31PushSubscription> upsertPushSubscription({
     required String endpoint,
     required String p256dh,
@@ -482,6 +543,7 @@ class B31ClientApi {
     );
   }
 
+  /// 删除指定 ID 的 Web Push 订阅记录。
   Future<void> deletePushSubscription(
     String id, {
     CancelToken? cancelToken,
@@ -495,6 +557,7 @@ class B31ClientApi {
     );
   }
 
+  /// 获取当前用户的通知偏好与免打扰设置。
   Future<B31NotificationPreferences> getNotificationPreferences({
     CancelToken? cancelToken,
   }) {
@@ -505,6 +568,7 @@ class B31ClientApi {
     );
   }
 
+  /// 局部更新通知偏好配置；若补丁包含免打扰起止时间则先校验 `HH:MM` 格式。
   Future<B31NotificationPreferences> updateNotificationPreferences(
     Map<String, dynamic> patch, {
     CancelToken? cancelToken,
@@ -524,6 +588,7 @@ class B31ClientApi {
     );
   }
 
+  /// 原子发布一条包含多段帖子的串推（Thread）。
   Future<B31PostThread> createPostThread({
     required List<String> items,
     String visibility = 'public',
@@ -542,6 +607,7 @@ class B31ClientApi {
     );
   }
 
+  /// 根据串推内任意帖子 ID 查询完整的串推帖子列表。
   Future<B31PostThread> getPostThread(
     int postId, {
     CancelToken? cancelToken,
@@ -554,6 +620,7 @@ class B31ClientApi {
     );
   }
 
+  /// 获取当前用户拥有的自定义列表清单。
   Future<List<B31UserList>> listUserLists({CancelToken? cancelToken}) {
     return _client.requestData<List<B31UserList>>(
       '/api/v2/lists',
@@ -563,6 +630,7 @@ class B31ClientApi {
     );
   }
 
+  /// 创建一个新的自定义用户列表。
   Future<B31UserList> createUserList({
     required String name,
     String description = '',
@@ -587,6 +655,7 @@ class B31ClientApi {
     );
   }
 
+  /// 查询单个自定义列表的详情元数据。
   Future<B31UserList> getUserList(int listId, {CancelToken? cancelToken}) {
     return _client.requestData<B31UserList>(
       '/api/v2/lists/$listId',
@@ -595,6 +664,7 @@ class B31ClientApi {
     );
   }
 
+  /// 局部修改自定义列表的名称、简介或可见性。
   Future<B31UserList> updateUserList({
     required int listId,
     String? name,
@@ -616,6 +686,7 @@ class B31ClientApi {
     );
   }
 
+  /// 删除指定自定义列表。
   Future<void> deleteUserList(int listId, {CancelToken? cancelToken}) async {
     await _client.request<dynamic>(
       '/api/v2/lists/$listId',
@@ -624,6 +695,7 @@ class B31ClientApi {
     );
   }
 
+  /// 向指定自定义列表添加成员并返回更新后的列表信息。
   Future<B31UserList> addUserListMember({
     required int listId,
     required int userId,
@@ -637,6 +709,7 @@ class B31ClientApi {
     );
   }
 
+  /// 从指定自定义列表移除成员并返回更新后的列表信息。
   Future<B31UserList> removeUserListMember({
     required int listId,
     required int userId,
@@ -650,6 +723,7 @@ class B31ClientApi {
     );
   }
 
+  /// 获取自定义列表成员发布的帖子时间线。
   Future<List<B31ThreadPost>> getUserListTimeline(
     int listId, {
     CancelToken? cancelToken,
@@ -662,6 +736,7 @@ class B31ClientApi {
     );
   }
 
+  /// 发起指定格式的账号数据导出异步任务。
   Future<B31ExportJob> createAccountExport({
     required String format,
     CancelToken? cancelToken,
@@ -676,6 +751,7 @@ class B31ClientApi {
     );
   }
 
+  /// 轮询指定导出任务的最新状态与过期时间。
   Future<B31ExportJob> getAccountExportStatus(
     String id, {
     CancelToken? cancelToken,
@@ -689,12 +765,14 @@ class B31ClientApi {
     );
   }
 
+  /// 以原始字节流形式下载已就绪的账号导出归档包，并将非 2xx 响应转换为 `ApiException`。
   Future<B31ExportDownload> downloadAccountExport(
     String id, {
     CancelToken? cancelToken,
   }) async {
     final trimmed = id.trim();
     if (trimmed.isEmpty) throw ArgumentError.value(id, 'id', 'Missing id');
+    // 绕过 JSON 统一解包逻辑直接通过底层 Dio 拉取二进制文件体。
     final response = await _client.raw.get<List<int>>(
       '/api/v2/account/exports/${Uri.encodeComponent(trimmed)}/download',
       cancelToken: cancelToken,
@@ -702,6 +780,7 @@ class B31ClientApi {
     );
     final status = response.statusCode ?? 0;
     if (status < 200 || status >= 300) {
+      // 按统一约定推导业务错误码（如 409 -> 40901，410 -> 41001）便于上层识别冲突与过期。
       throw ApiException(
         code: status * 100 + 1,
         statusCode: status,

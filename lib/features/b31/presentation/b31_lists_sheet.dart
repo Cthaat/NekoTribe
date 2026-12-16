@@ -1,3 +1,7 @@
+// B31 自定义用户列表管理底部弹窗。
+// 负责加载用户的自定义列表及配额计数、创建与删除列表、选中列表后拉取成员时间线，
+// 以及按用户 ID 添加成员并同步刷新对应列表的成员计数与时间线内容。
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -11,6 +15,7 @@ import '../../../shared/widgets/glass/liquid_glass_overlays.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../data/b31_client_api.dart';
 
+/// 打开 B31 自定义用户列表管理底部弹窗。
 Future<void> showB31ListsSheet({required BuildContext context}) {
   return showLiquidGlassBottomSheet<void>(
     context: context,
@@ -18,6 +23,7 @@ Future<void> showB31ListsSheet({required BuildContext context}) {
   );
 }
 
+/// 自定义用户列表与成员时间线展示弹窗组件。
 class B31ListsSheet extends ConsumerStatefulWidget {
   const B31ListsSheet({super.key});
 
@@ -38,6 +44,7 @@ class _B31ListsSheetState extends ConsumerState<B31ListsSheet> {
   bool _busy = false;
   bool _unavailable = false;
   String? _errorText;
+  // 递增请求序号，防止重复拉取列表时旧响应覆盖新数据。
   int _reqId = 0;
 
   @override
@@ -54,6 +61,7 @@ class _B31ListsSheetState extends ConsumerState<B31ListsSheet> {
     super.dispose();
   }
 
+  /// 拉取当前用户的全部自定义列表，并区分功能不可用与加载失败状态。
   Future<void> _load() async {
     final req = ++_reqId;
     setState(() {
@@ -81,6 +89,7 @@ class _B31ListsSheetState extends ConsumerState<B31ListsSheet> {
     }
   }
 
+  /// 创建自定义列表，成功后清空表单并将新列表追加至本地列表集合。
   Future<void> _createList() async {
     if (_busy) return;
     final l10n = AppLocalizations.of(context);
@@ -107,6 +116,7 @@ class _B31ListsSheetState extends ConsumerState<B31ListsSheet> {
     }
   }
 
+  /// 选中目标列表并拉取其成员时间线；查询失败时回退为空时间线。
   Future<void> _openList(B31UserList list) async {
     setState(() {
       _selected = list;
@@ -126,6 +136,7 @@ class _B31ListsSheetState extends ConsumerState<B31ListsSheet> {
     }
   }
 
+  /// 解析输入的用户 ID 并加入当前选中列表，随后立即重拉该列表时间线以保持视图同步。
   Future<void> _addMember() async {
     final target = _selected;
     final userId = int.tryParse(_memberIdController.text.trim());
@@ -140,6 +151,7 @@ class _B31ListsSheetState extends ConsumerState<B31ListsSheet> {
           .getUserListTimeline(updated.id);
       if (!mounted) return;
       _memberIdController.clear();
+      // 同步更新当前选中项、列表清单中的成员数以及成员时间线帖子。
       setState(() {
         _selected = updated;
         _lists = _lists.map((l) => l.id == updated.id ? updated : l).toList();
@@ -158,6 +170,7 @@ class _B31ListsSheetState extends ConsumerState<B31ListsSheet> {
     }
   }
 
+  /// 删除指定列表；若删除的正好是当前选中列表则一并清空选中态与时间线。
   Future<void> _deleteList(int id) async {
     if (_busy) return;
     setState(() => _busy = true);

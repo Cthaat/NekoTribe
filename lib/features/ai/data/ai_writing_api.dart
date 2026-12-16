@@ -1,3 +1,7 @@
+// AI 写作助手、知识库问答（公开/个人/群组）及全局 AI 可用性检查的数据模型与 API 客户端。
+// 向上游提供功能可用性与技能元数据探测、会话与消息分页 CRUD 以及流式生成调用；
+// 内部对知识库作用域约束、引用凭证格式、技能列表一致性与助手消息序号回执执行严格校验。
+
 import 'ai_stream.dart';
 
 import 'package:dio/dio.dart';
@@ -7,6 +11,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/utils/json_utils.dart';
 import 'ai_model_version.dart';
 
+/// 单个 AI 业务技能（Skill）的可用性元数据，用于 UI 展示与显式选择开关控制。
 class AiSkillAvailability {
   const AiSkillAvailability({
     required this.id,
@@ -23,6 +28,7 @@ class AiSkillAvailability {
   final bool explicitSelection;
 }
 
+/// 全局 AI 各业务域的开关与模型推理就绪状态快照。
 class AiAvailability {
   const AiAvailability({
     required this.knowledge,
@@ -43,6 +49,7 @@ class AiAvailability {
   final Map<String, AiSkillAvailability> skills;
   final int? modelConfigRevision;
 
+  // 后端协议固定的 4 个业务域与对应 `skill_id` 映射表。
   static const _skillIds = {
     'knowledge': 'knowledge-answer',
     'writing': 'writing-draft',
@@ -50,6 +57,9 @@ class AiAvailability {
     'moderation': 'moderation-advice',
   };
 
+  /// 计算群组草稿或审核建议工作流的综合展示状态：`disabled`、`unconfigured` 或 `enabled`。
+  ///
+  /// 优先检查功能总开关（关闭即 `disabled`），其次检查推理通道是否已配置（未配置即 `unconfigured`）。
   String workflowStatus({required bool forModeration}) {
     if ((forModeration ? moderation : group) == false) return 'disabled';
     if ((forModeration ? moderationInference : groupInference) == false) {
@@ -58,6 +68,7 @@ class AiAvailability {
     return 'enabled';
   }
 
+  // 解析可选的布尔功能标志；字段不存在返回 `null`，存在但非布尔类型则判定协议异常。
   static bool? _workflowFlag(Map data, String name) {
     if (!data.containsKey(name)) return null;
     final value = data[name];
@@ -65,6 +76,8 @@ class AiAvailability {
     return value;
   }
 
+  // 解码并校验技能清单：要求覆盖全部 4 个固定用途、无重复、版本号为正安全整数，
+  // 且每项技能的 `enabled` 状态必须与顶层对应业务域开关保持一致。
   static Map<String, AiSkillAvailability> _decodeSkills(
     Object? raw,
     Map<String, bool?> availability,
@@ -105,6 +118,7 @@ class AiAvailability {
     return Map.unmodifiable(skills);
   }
 
+  /// 从 `/ai/availability` 响应解析可用性快照，兼容不含 `inference` 字段的旧版服务端。
   factory AiAvailability.fromJson(Map<String, dynamic> data) {
     final knowledge = data['knowledge'], writing = data['writing'];
     if (knowledge is! bool || writing is! bool) {
@@ -132,6 +146,7 @@ class AiAvailability {
             'moderation': moderation,
           })
         : const <String, AiSkillAvailability>{};
+    // 兼容未下发 `inference` 细分字段的服务端版本。
     if (!data.containsKey('inference')) {
       return AiAvailability(
         knowledge: knowledge,
@@ -164,8 +179,10 @@ class AiAvailability {
   }
 }
 
+/// 知识库问答的检索上下文范围：全站公开、个人内容或特定群组。
 enum AiKnowledgeScope { public, personal, group }
 
+/// 写作或知识库 AI 会话记录。
 class AiConversation {
   const AiConversation({
     required this.id,
@@ -181,6 +198,8 @@ class AiConversation {
   final String updatedAt;
   final AiKnowledgeScope knowledgeScope;
   final int? groupId;
+
+  /// 解析并校验单条会话数据；对知识库会话强制校验 `group` 作用域与 `groupId` 的充要绑定关系。
   factory AiConversation.fromJson(Map<String, dynamic> data) {
     final id = data['conversation_id'],
         purpose = data['purpose'],
@@ -194,6 +213,7 @@ class AiConversation {
       'group' => AiKnowledgeScope.group,
       _ => throw const FormatException('Invalid knowledge scope'),
     };
+    // 校验 `groupId` 为合法安全正整数，且知识库会话为 `group` 作用域时必须且仅此时携带 `groupId`。
     if (id is! String ||
         id.isEmpty ||
         purpose is! String ||
@@ -217,12 +237,14 @@ class AiConversation {
   }
 }
 
+/// AI 会话列表分页响应容器。
 class AiConversationPage {
   const AiConversationPage({required this.items, required this.nextCursor});
   final List<AiConversation> items;
   final String? nextCursor;
 }
 
+/// 知识库问答助手回复中附带的可溯源引用条目（帖子、评论、群组内容或公开服务条款）。
 class AiKnowledgeCitation {
   const AiKnowledgeCitation({
     required this.kind,
@@ -237,6 +259,7 @@ class AiKnowledgeCitation {
   final int? groupId;
   final String? version;
 
+  /// 解析并校验引用条目：验证来源类别、64 位版本哈希、群组字段互斥性及条款编号范围（1..8）。
   factory AiKnowledgeCitation.fromJson(Map<String, dynamic> data) {
     final kind = data['kind'],
         id = data['id'],
@@ -244,6 +267,8 @@ class AiKnowledgeCitation {
         postId = data['post_id'],
         groupId = data['group_id'];
     final group = kind == 'group_post' || kind == 'group_comment';
+    // 校验群组来源必须同时给出有效 `post_id` 与 `group_id`；非群组来源不得包含 `group_id`；
+    // 公开条款 `terms` 编号限定 1..8 且不得附带 `post_id`。
     if ((!group && kind != 'post' && kind != 'comment' && kind != 'terms') ||
         id is! int ||
         id < 1 ||
@@ -274,6 +299,7 @@ class AiKnowledgeCitation {
   }
 }
 
+/// 写作或知识库会话中的单条对话消息。
 class AiWritingMessage {
   const AiWritingMessage({
     required this.id,
@@ -293,6 +319,7 @@ class AiWritingMessage {
   final int? configRevision;
   final List<AiKnowledgeCitation> citations;
 
+  /// 解析并校验单条对话消息，仅接受 `user` / `assistant` 角色并过滤助手侧模型元数据。
   factory AiWritingMessage.fromJson(Map<String, dynamic> json) {
     final id = json['message_id'];
     final sequence = json['sequence_no'];
@@ -327,12 +354,15 @@ class AiWritingMessage {
   }
 }
 
+/// AI 写作、知识库问答与可用性探测的 API 客户端。
 class AiWritingApi {
   AiWritingApi(this._client);
   final ApiClient _client;
 
+  /// 获取当前全局 AI 功能可用性与技能配置状态。
   Future<AiAvailability> availability() => availabilityWithCancel(null);
 
+  /// 获取全局 AI 可用性快照，支持通过 `CancelToken` 在弹窗关闭或会话切换时中止请求。
   Future<AiAvailability> availabilityWithCancel(CancelToken? token) =>
       _client.requestData<AiAvailability>(
         ApiPaths.aiAvailability,
@@ -340,12 +370,14 @@ class AiWritingApi {
         decode: (raw) => AiAvailability.fromJson(toMap(raw)),
       );
 
+  /// 读取单条 AI 会话的详情元数据。
   Future<AiConversation> readConversation(String id) =>
       _client.requestData<AiConversation>(
         '${ApiPaths.aiConversations}/${Uri.encodeComponent(id)}',
         decode: (raw) => AiConversation.fromJson(toMap(raw)),
       );
 
+  /// 按用途、知识库范围或群组 ID 过滤并分页查询历史会话列表（每页上限 50 条）。
   Future<AiConversationPage> listConversations({
     String? afterId,
     String? purpose,
@@ -377,6 +409,7 @@ class AiWritingApi {
     },
   );
 
+  /// 创建新的写作辅助会话并返回会话 ID。
   Future<String> createConversation({String? title}) =>
       _client.requestData<String>(
         ApiPaths.aiConversations,
@@ -391,6 +424,7 @@ class AiWritingApi {
         },
       );
 
+  /// 创建新的知识库问答会话（可指定检索作用域与所属群组）并返回会话 ID。
   Future<String> createKnowledgeConversation({
     String? title,
     AiKnowledgeScope? knowledgeScope,
@@ -413,6 +447,9 @@ class AiWritingApi {
     },
   );
 
+  /// 触发知识库问答生成；支持自定义检索词、显式选择 `knowledge-answer` 技能与 SSE 流式增量回调。
+  ///
+  /// 若检索证据不足返回 `false`；生成成功并校验助手消息回执后返回 `true`。
   Future<bool> generateKnowledge(
     String id, {
     String? searchPhrase,
@@ -436,6 +473,7 @@ class AiWritingApi {
     decode: (data) {
       final result = toMap(data);
       final status = result['status'];
+      // 服务端无足够相关资料作答时返回 `insufficient_evidence` 且不产生助手消息。
       if (status == 'insufficient_evidence' && result['message'] == null) {
         return false;
       }
@@ -447,6 +485,7 @@ class AiWritingApi {
     },
   );
 
+  /// 向指定会话追加一条用户消息，并校验回执后返回服务端分配的消息序号 `sequence_no`。
   Future<int> appendMessage(String id, String content) =>
       _client.requestData<int>(
         '${ApiPaths.aiConversations}/${Uri.encodeComponent(id)}/messages',
@@ -455,6 +494,7 @@ class AiWritingApi {
         decode: (data) => _messageReceiptSequence(data, id, 'user'),
       );
 
+  /// 触发写作助手回复生成；支持显式选择 `writing-draft` 技能、期望序号校验及 SSE 流式预览。
   Future<void> generate(
     String id, {
     CancelToken? cancelToken,
@@ -479,6 +519,7 @@ class AiWritingApi {
     );
   }
 
+  // 校验助手生成回执合法，并在提供 `expectedSequence` 时要求新序号严格为 `expectedSequence + 1`。
   void _validateAssistantReceipt(
     Object? raw,
     String id,
@@ -490,6 +531,7 @@ class AiWritingApi {
     }
   }
 
+  // 校验消息写入/生成回执的会话归属、角色与合法序号范围并返回 `sequence_no`。
   int _messageReceiptSequence(Object? raw, String id, String role) {
     final receipt = toMap(raw);
     final message = receipt['message_id'];
@@ -506,6 +548,7 @@ class AiWritingApi {
     return sequence;
   }
 
+  /// 删除指定的 AI 会话。
   Future<void> deleteConversation(String id) async {
     await _client.request<void>(
       '${ApiPaths.aiConversations}/${Uri.encodeComponent(id)}',
@@ -514,6 +557,7 @@ class AiWritingApi {
     );
   }
 
+  /// 分页拉取指定会话的消息列表（单页上限 50 条），同时验证消息会话归属一致性与 ID 去重。
   Future<List<AiWritingMessage>> listMessages(
     String id, {
     int afterSequence = 0,

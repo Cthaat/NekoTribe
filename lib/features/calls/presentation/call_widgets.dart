@@ -1,3 +1,7 @@
+// 音视频通话入口菜单与全局顶部悬浮通话面板组件。
+// `CallMenu` 提供发起语音/视频通话的弹出菜单；`CallOverlay` 包裹应用根视图，监听 `callControllerProvider`
+// 在活跃通话或存在结束/错误反馈时渲染液态玻璃浮层，并在应用退出请求时主动挂断释放通话资源。
+
 import 'dart:async';
 import 'dart:ui' show AppExitResponse;
 
@@ -13,9 +17,11 @@ import '../data/call_media.dart';
 import '../data/call_signaling.dart';
 import 'call_controller.dart';
 
+/// 聊天页顶部使用的通话模式选择菜单（语音通话 / 视频通话）。
 class CallMenu extends StatelessWidget {
   const CallMenu({super.key, required this.onSelected});
 
+  /// 用户选定具体通话模式后的回调。
   final ValueChanged<CallMode> onSelected;
 
   @override
@@ -33,9 +39,11 @@ class CallMenu extends StatelessWidget {
   }
 }
 
+/// 全局通话浮层容器，挂载于应用内容之上并监听应用退出生命周期以清理活跃通话。
 class CallOverlay extends ConsumerStatefulWidget {
   const CallOverlay({super.key, required this.child});
 
+  /// 被包裹的主应用页面子树。
   final Widget child;
 
   @override
@@ -48,6 +56,7 @@ class _CallOverlayState extends ConsumerState<CallOverlay> {
   @override
   void initState() {
     super.initState();
+    // 桌面/系统触发退出应用前主动发送挂断并释放媒体设备，避免对端长时间等待超时。
     _lifecycle = AppLifecycleListener(
       onExitRequested: () async {
         ref.read(callControllerProvider).end();
@@ -69,6 +78,7 @@ class _CallOverlayState extends ConsumerState<CallOverlay> {
       fit: StackFit.expand,
       children: [
         widget.child,
+        // 仅当存在进行中通话、通话结束归因或媒体层错误时叠加顶部液态玻璃通话面板。
         if (call.phase != null ||
             call.outcome != null ||
             call.mediaError != null)
@@ -92,6 +102,7 @@ class _CallOverlayState extends ConsumerState<CallOverlay> {
   }
 }
 
+/// 通话浮层内部面板：按 `CallController` 状态展示标题、画中画视频流与阶段对应操作按钮。
 class _CallPanel extends StatelessWidget {
   const _CallPanel({required this.call});
 
@@ -103,6 +114,7 @@ class _CallPanel extends StatelessWidget {
     final phase = call.phase;
     final remote = call.remoteVideo;
     final local = call.localVideo;
+    // 将当前通话阶段（或结束后的错误/归因）映射为对应多语言状态文案键。
     final status = switch (phase) {
       CallPhase.incoming =>
         call.mode == CallMode.video
@@ -133,6 +145,7 @@ class _CallPanel extends StatelessWidget {
               ),
             ),
             if (call.peerName case final name?) Text(name),
+            // 视频通话且本远端渲染器均已初始化时，以远端为主画面、本地镜像小窗叠加于右下角。
             if (call.mode == CallMode.video && remote != null && local != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -159,6 +172,7 @@ class _CallPanel extends StatelessWidget {
                 ),
               ),
             const SizedBox(height: 8),
+            // 按通话阶段动态切换操作区：来电展示接听/拒绝，呼出中为取消，已接通为挂断，结束后为关闭。
             Wrap(
               alignment: WrapAlignment.end,
               spacing: 8,
@@ -195,6 +209,7 @@ class _CallPanel extends StatelessWidget {
     );
   }
 
+  /// 优先根据媒体层错误映射提示键，其次按信令结束归因返回对应文案键。
   String _outcomeText() => switch (call.mediaError) {
     CallMediaError.unsupported => 'call.unsupported',
     CallMediaError.insecure => 'call.insecure',

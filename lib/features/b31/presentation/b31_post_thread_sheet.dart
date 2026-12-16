@@ -1,3 +1,7 @@
+// B31 串推（Post Thread）的撰写器与阅读器底部弹窗。
+// 撰写器支持维护 1..`b31MaxThreadPosts` 个动态输入槽位并设置可见性后原子发布；
+// 阅读器按 `postId` 拉取所属完整串推，按段序号依次呈现并处理功能不可用降级。
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -11,6 +15,7 @@ import '../../../shared/widgets/glass/liquid_glass_overlays.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../data/b31_client_api.dart';
 
+/// 打开 B31 多段串推撰写底部弹窗。
 Future<void> showB31PostThreadComposerSheet({required BuildContext context}) {
   return showLiquidGlassBottomSheet<void>(
     context: context,
@@ -18,6 +23,7 @@ Future<void> showB31PostThreadComposerSheet({required BuildContext context}) {
   );
 }
 
+/// 打开指定帖子所属串推的完整阅读底部弹窗。
 Future<void> showB31PostThreadViewerSheet({
   required BuildContext context,
   required int postId,
@@ -28,6 +34,7 @@ Future<void> showB31PostThreadViewerSheet({
   );
 }
 
+/// 多段串推撰写弹窗，管理动态文本控制器列表与可见性配置。
 class B31PostThreadComposerSheet extends ConsumerStatefulWidget {
   const B31PostThreadComposerSheet({super.key});
 
@@ -38,6 +45,7 @@ class B31PostThreadComposerSheet extends ConsumerStatefulWidget {
 
 class _B31PostThreadComposerSheetState
     extends ConsumerState<B31PostThreadComposerSheet> {
+  // 始终至少保留 1 个段落输入控制器，避免提交空串推结构。
   final List<TextEditingController> _controllers = [TextEditingController()];
   String _visibility = 'public';
   bool _submitting = false;
@@ -50,11 +58,13 @@ class _B31PostThreadComposerSheetState
     super.dispose();
   }
 
+  /// 追加一个新的串推段落输入框，达到 `b31MaxThreadPosts` 上限时不再新增。
   void _addSlot() {
     if (_controllers.length >= b31MaxThreadPosts) return;
     setState(() => _controllers.add(TextEditingController()));
   }
 
+  /// 删除指定索引的段落输入框并释放其 `TextEditingController`，至少保留一段。
   void _removeSlot(int index) {
     if (_controllers.length <= 1) return;
     final removed = _controllers.removeAt(index);
@@ -62,6 +72,7 @@ class _B31PostThreadComposerSheetState
     setState(() {});
   }
 
+  /// 收集全部段落文本并调用串推发布接口；成功后关闭弹窗并给出轻提示。
   Future<void> _submit() async {
     if (_submitting) return;
     final l10n = AppLocalizations.of(context);
@@ -183,9 +194,11 @@ class _B31PostThreadComposerSheetState
   }
 }
 
+/// 完整串推阅读弹窗，按 `postId` 加载并顺序展示该串推的全部帖子卡片。
 class B31PostThreadViewerSheet extends ConsumerStatefulWidget {
   const B31PostThreadViewerSheet({super.key, required this.postId});
 
+  /// 串推内任意一篇帖子的 ID，后端据此解析整条串推。
   final int postId;
 
   @override
@@ -199,6 +212,7 @@ class _B31PostThreadViewerSheetState
   bool _loading = true;
   bool _unavailable = false;
   String? _errorText;
+  // 递增请求序号，防止过期加载回写组件状态。
   int _reqId = 0;
 
   @override
@@ -207,6 +221,7 @@ class _B31PostThreadViewerSheetState
     unawaited(_load());
   }
 
+  /// 拉取完整串推数据并区分服务不可用与普通加载异常。
   Future<void> _load() async {
     final req = ++_reqId;
     setState(() {

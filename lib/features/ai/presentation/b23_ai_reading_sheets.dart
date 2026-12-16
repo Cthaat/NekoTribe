@@ -1,3 +1,7 @@
+// B23 AI 阅读辅助系列底部弹窗（文本翻译、帖子摘要、频道摘要）。
+// 通过 `b23AiReadingApiProvider` 调用后端阅读能力接口，所有弹窗均内置递增请求序号防止
+// 连续切换选项时的响应乱序覆盖，并将服务不可用（降级态）与普通网络错误作区分提示。
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -11,6 +15,7 @@ import '../../../shared/widgets/glass/liquid_glass_overlays.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../data/b23_ai_reading_api.dart';
 
+/// 打开文本翻译底部弹窗，自动根据当前界面语言推断初始目标语种并触发翻译。
 Future<void> showB23TranslateSheet({
   required BuildContext context,
   required String text,
@@ -21,6 +26,7 @@ Future<void> showB23TranslateSheet({
   );
 }
 
+/// 打开指定帖子的 AI 摘要底部弹窗，支持在弹窗内动态切换是否包含评论上下文。
 Future<void> showB23PostSummarySheet({
   required BuildContext context,
   required int postId,
@@ -31,6 +37,7 @@ Future<void> showB23PostSummarySheet({
   );
 }
 
+/// 打开指定频道的 AI 消息摘要底部弹窗，支持切换参与汇总的最近消息条数窗口。
 Future<void> showB23ChannelDigestSheet({
   required BuildContext context,
   required int channelId,
@@ -45,9 +52,11 @@ Future<void> showB23ChannelDigestSheet({
   );
 }
 
+/// 文本翻译弹窗组件，支持在 `b23LanguageTags` 中选择目标语种并重新执行翻译。
 class B23TranslateSheet extends ConsumerStatefulWidget {
   const B23TranslateSheet({super.key, required this.text});
 
+  /// 待翻译的原始文本内容。
   final String text;
 
   @override
@@ -61,11 +70,13 @@ class _B23TranslateSheetState extends ConsumerState<B23TranslateSheet> {
   bool _unavailable = false;
   String? _errorText;
   B23TranslateResult? _result;
+  // 递增请求令牌，用于丢弃过期异步回调，避免后发先至覆盖最新译文。
   int _requestId = 0;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // 仅在首次依赖就绪时读取 Locale：中文界面默认译为英文，其余语境默认译为简体中文。
     if (_initializedLocale) return;
     _initializedLocale = true;
     final code = Localizations.localeOf(context).languageCode;
@@ -73,6 +84,7 @@ class _B23TranslateSheetState extends ConsumerState<B23TranslateSheet> {
     unawaited(_translate());
   }
 
+  /// 发起翻译请求并按请求序号更新加载态、译文结果或降级错误文案。
   Future<void> _translate() async {
     final l10n = AppLocalizations.of(context);
     final req = ++_requestId;
@@ -88,11 +100,13 @@ class _B23TranslateSheetState extends ConsumerState<B23TranslateSheet> {
             text: widget.text,
             targetLanguage: _targetLanguage,
           );
+      // 组件已卸载或已有更新的翻译请求发出时直接丢弃旧响应。
       if (!mounted || req != _requestId) return;
       setState(() => _result = result);
     } catch (e) {
       if (!mounted || req != _requestId) return;
       setState(() {
+        // 服务不可用（如特性关闭/503）使用柔和中性色文案，其余异常走错误态。
         if (B23AiReadingApi.isUnavailableError(e)) {
           _unavailable = true;
           _errorText = l10n.t('b23.common.unavailable');
@@ -217,9 +231,11 @@ class _B23TranslateSheetState extends ConsumerState<B23TranslateSheet> {
   }
 }
 
+/// 帖子 AI 摘要弹窗组件，支持切换是否将评论区一并纳入总结并展示溯源标签。
 class B23PostSummarySheet extends ConsumerStatefulWidget {
   const B23PostSummarySheet({super.key, required this.postId});
 
+  /// 需要生成摘要的目标帖子 ID。
   final int postId;
 
   @override
@@ -233,6 +249,7 @@ class _B23PostSummarySheetState extends ConsumerState<B23PostSummarySheet> {
   bool _unavailable = false;
   String? _errorText;
   B23PostSummaryResult? _result;
+  // 递增请求序号，防止频繁拨动“包含评论”开关引起旧结果回写。
   int _requestId = 0;
 
   @override
@@ -241,6 +258,7 @@ class _B23PostSummarySheetState extends ConsumerState<B23PostSummarySheet> {
     unawaited(_summarize());
   }
 
+  /// 调用帖子摘要接口，区分空结果、服务不可用与普通异常。
   Future<void> _summarize() async {
     final req = ++_requestId;
     setState(() {
@@ -356,6 +374,7 @@ class _B23PostSummarySheetState extends ConsumerState<B23PostSummarySheet> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(_result!.text!),
+                            // 当模型返回了引用的帖子或评论来源时，以紧凑 Chip 列出对应实体类型与 ID。
                             if (_result!.sources.isNotEmpty) ...[
                               const SizedBox(height: 10),
                               Wrap(
@@ -382,6 +401,7 @@ class _B23PostSummarySheetState extends ConsumerState<B23PostSummarySheet> {
   }
 }
 
+/// 频道最近消息 AI 摘要弹窗，支持按 10/20/30/50 条消息窗口动态重新汇总。
 class B23ChannelDigestSheet extends ConsumerStatefulWidget {
   const B23ChannelDigestSheet({
     super.key,
@@ -389,7 +409,10 @@ class B23ChannelDigestSheet extends ConsumerStatefulWidget {
     this.channelName,
   });
 
+  /// 目标频道 ID。
   final int channelId;
+
+  /// 可选的频道名称上下文。
   final String? channelName;
 
   @override
@@ -404,6 +427,7 @@ class _B23ChannelDigestSheetState
   bool _unavailable = false;
   String? _errorText;
   B23ChannelDigestResult? _result;
+  // 递增请求序号，确保快速切换消息条数上限时仅采纳最后一次请求的结果。
   int _requestId = 0;
 
   @override
@@ -412,6 +436,7 @@ class _B23ChannelDigestSheetState
     unawaited(_load());
   }
 
+  /// 按当前 `_limit` 拉取频道摘要并处理不可用/失败/空摘要分支。
   Future<void> _load() async {
     final req = ++_requestId;
     setState(() {
@@ -477,6 +502,7 @@ class _B23ChannelDigestSheetState
               ],
             ),
             const SizedBox(height: 8),
+            // 分段选择器控制参与摘要的最近消息条数，切换后立即重新请求。
             SegmentedButton<int>(
               segments: const [
                 ButtonSegment(value: 10, label: Text('10')),
@@ -525,6 +551,7 @@ class _B23ChannelDigestSheetState
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(_result!.text!),
+                            // 当摘要包含引用的频道消息来源时，以紧凑 Chip 展示来源消息 ID。
                             if (_result!.sources.isNotEmpty) ...[
                               const SizedBox(height: 10),
                               Wrap(
