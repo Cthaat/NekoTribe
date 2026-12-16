@@ -1,3 +1,8 @@
+/**
+ * SSR 安全的数值平滑过渡组合式函数（app/composables/useAnimatedNumber.ts）
+ * 职责：服务端渲染阶段直接输出目标数值避免水合差异，客户端挂载后通过 requestAnimationFrame
+ * 与三次方缓出曲线（ease-out cubic）将显示值平滑插值到最新目标值。
+ */
 // composables/useAnimatedNumber.ts
 import { ref, watch, onMounted, type Ref } from 'vue';
 
@@ -28,6 +33,7 @@ export function useAnimatedNumber(
         const startValue = animatedValue.value; // 从当前值开始动画
         const startTime = performance.now();
 
+        // 逐帧按三次方缓出曲线插值，直到进度达到 1 停止调度
         const step = (timestamp: number) => {
           const elapsed = timestamp - startTime;
           const progress = Math.min(elapsed / duration, 1);

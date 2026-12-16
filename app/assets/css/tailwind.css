@@ -223,6 +223,7 @@
   --sidebar-ring: rgba(140, 200, 255, 0.42);
 }
 
+/* 柔和玻璃强度预设（亮色/暗色）：通过提高底色不透明度并降低模糊与饱和度减轻视觉干扰 */
 html[data-glass-intensity='subtle'] {
   --glass-bg: rgba(250, 252, 255, 0.62);
   --glass-dock-bg: rgba(250, 252, 255, 0.58);
@@ -249,6 +250,7 @@ html.dark[data-glass-intensity='subtle'] {
   --glass-rim-bottom: rgba(160, 212, 255, 0.14);
 }
 
+/* 降低透明度无障碍偏好：统一将玻璃容器底色不透明度提升至 0.88 以保障可读性 */
 @media (prefers-reduced-transparency: reduce) {
   :root,
   html[data-glass-intensity='subtle'] {
@@ -275,6 +277,7 @@ html.dark[data-glass-intensity='subtle'] {
     @apply border-border outline-ring/50;
   }
 
+  /* 统一所有可用按钮与 .pressable 元素的指针手势、触控防双击延迟、键盘焦点环及按压微缩反馈 */
   :where(button, [data-slot='button'], .pressable):not(:disabled, [aria-disabled='true'], [data-disabled]) {
     cursor: pointer;
     touch-action: manipulation;
@@ -291,6 +294,7 @@ html.dark[data-glass-intensity='subtle'] {
     }
   }
 
+  /* 禁止根容器产生横向溢出滚动条；优先使用不破坏 sticky 定位的 overflow-x: clip，旧浏览器回退至 hidden */
   html,
   body,
   #__nuxt {
@@ -320,6 +324,7 @@ html.dark[data-glass-intensity='subtle'] {
     max-width: 100%;
   }
 
+  /* 同步系统原生表单/滚动条的明暗配色方案，并统一细滚动条视觉样式 */
   html {
     color-scheme: light;
     scrollbar-color: color-mix(in oklch, var(--muted-foreground) 38%, transparent) transparent;
@@ -385,6 +390,7 @@ html.dark[data-glass-intensity='subtle'] {
   - 不要求组件内改类名，直接通过父选择器覆盖
 */
 @layer utilities {
+  /* 移动端安全横向裁剪容器，阻止左右滑动穿透到浏览器手势或撑破视口 */
   .mobile-scroll-safe {
     width: 100%;
     min-width: 0;
@@ -399,6 +405,7 @@ html.dark[data-glass-intensity='subtle'] {
     }
   }
 
+  /* 移动端自适应操作按钮行；在窄屏下自动拉伸按钮或对话框底部操作为整行易于点击 */
   .mobile-action-row {
     display: flex;
     min-width: 0;
@@ -466,6 +473,7 @@ html.dark[data-glass-intensity='subtle'] {
     line-height: 1.35;
   }
 
+  /* 通用可按压控件的色彩、阴影、透明度与缩放过渡 */
   .pressable {
     transition: background-color var(--dur-fast) var(--ease-standard),
       color var(--dur-fast) var(--ease-standard),
@@ -476,6 +484,7 @@ html.dark[data-glass-intensity='subtle'] {
   }
 }
 
+/* 组件层：Bento 卡片/瓷砖表面、在线状态胶囊以及 Liquid Glass 材质与高光描边系统 */
 @layer components {
   .bento-card {
     background-color: var(--card);
@@ -494,6 +503,7 @@ html.dark[data-glass-intensity='subtle'] {
     border-radius: 9999px;
   }
 
+  /* 为所有液态玻璃元素建立相对定位上下文，供 ::before 渐变描边与内部层叠定位使用 */
   :where(
     .liquid-glass-dock,
     .liquid-glass-island,
@@ -504,11 +514,13 @@ html.dark[data-glass-intensity='subtle'] {
     position: relative;
   }
 
+  /* WebGL2 玻璃宿主容器使用独立层叠上下文，避免与外层混合模式/滤镜互相污染 */
   :where([data-glass-host]) {
     position: relative;
     isolation: isolate;
   }
 
+  /* 玻璃舞台柔光环境底图（亮色与暗色分别调整径向光斑透明度） */
   .liquid-glass-stage {
     background-image:
       radial-gradient(62% 54% at 22% 24%, rgba(0, 122, 255, 0.22) 0%, transparent 72%),
@@ -523,6 +535,7 @@ html.dark[data-glass-intensity='subtle'] {
       radial-gradient(68% 58% at 54% 86%, rgba(48, 209, 88, 0.14) 0%, transparent 74%);
   }
 
+  /* 各类液态玻璃载体（Dock、浮岛、弹窗、按钮）的毛玻璃背景、投影与 backdrop-filter 定义 */
   .liquid-glass-dock {
     background-color: var(--glass-dock-bg);
     box-shadow: var(--glass-shadow);
@@ -555,6 +568,7 @@ html.dark[data-glass-intensity='subtle'] {
     background-color: var(--glass-pill-active-bg);
   }
 
+  /* 利用 1px 内边距与 CSS mask-composite 挖空内容区，仅保留玻璃四周的斜向渐变高光边框 */
   .liquid-glass-dock::before,
   .liquid-glass-island::before,
   .liquid-glass-popover::before,
@@ -580,6 +594,7 @@ html.dark[data-glass-intensity='subtle'] {
     mask-composite: exclude;
   }
 
+  /* 在 Blink 引擎且非柔和/非滚动状态时，为 Dock 与按钮叠加 SVG 折射滤镜（滚动中暂时关闭以稳住帧率） */
   @media (prefers-reduced-motion: no-preference) {
     html[data-glass-engine='blink']:not([data-glass-intensity='subtle'], [data-glass-scrolling])
       :is(.liquid-glass-dock, .liquid-glass-button) {
@@ -588,6 +603,7 @@ html.dark[data-glass-intensity='subtle'] {
     }
   }
 
+  /* 降低透明度偏好下彻底关闭玻璃背景模糊与 SVG 折射，避免内容穿透造成阅读困难 */
   @media (prefers-reduced-transparency: reduce) {
     .liquid-glass-dock,
     .liquid-glass-island,
@@ -614,6 +630,7 @@ html.dark[data-glass-intensity='subtle'] {
   --glass-letter-ease: ease-out;
 }
 
+/* WebGL2 玻璃渲染器就绪后（data-glass-ready），剥离 CSS 回退背景/边框/模糊并隐藏回退 DOM 避免双层叠加 */
 [data-glass-host][data-glass-ready] {
   background: transparent !important;
   border-color: transparent !important;
@@ -638,6 +655,7 @@ html.dark[data-glass-intensity='subtle'] {
   animation: none;
 }
 
+/* 液态玻璃组件内部文本跑马灯、元素显隐、逐字浮现、图标描边与加载旋转关键帧 */
 @keyframes glass-marquee {
   to {
     transform: translateX(-50%);
@@ -706,6 +724,7 @@ html.dark[data-glass-intensity='subtle'] {
 }
 
 /* 页面与时间线动效 */
+/* 在支持 CSS linear() 缓动函数的浏览器中，将弹簧曲线升级为物理过冲采样点 */
 @supports (transition-timing-function: linear(0, 1)) {
   :root {
     --ease-spring-snappy: linear(0, .11, .34, .58, .78, .92, 1.01, 1.055, 1.066, 1.055, 1.034, 1.016, 1);
@@ -713,6 +732,7 @@ html.dark[data-glass-intensity='subtle'] {
     --ease-spring-gentle: linear(0, .08, .24, .42, .59, .73, .84, .92, .965, .995, 1.009, 1.01, 1);
   }
 }
+/* 液态滑动选择器（配合 useLiquidScrub）：按压拖动时按速度弹性拉伸胶囊并依邻近度混合各选项颜色与缩放 */
 .liquid-scrub { touch-action: pan-y; user-select: none; }
 .scrub-pill {
   transform: translateX(var(--scrub-x));
@@ -733,6 +753,7 @@ html.dark[data-glass-intensity='subtle'] {
   color: color-mix(in srgb, var(--scrub-color, var(--primary)) var(--active-mix), var(--muted-foreground));
   scale: calc(1 + .035 * var(--proximity));
 }
+/* Reka UI 选项卡指示胶囊，通过内置 CSS 变量驱动水平/垂直方向平滑位移与宽度自适应 */
 .tabs-pill {
   pointer-events: none;
   inset: var(--tab-inset, 3px) auto var(--tab-inset, 3px) 0;
@@ -756,6 +777,7 @@ html.dark[data-glass-intensity='subtle'] {
   [data-pressed='true'] .scrub-pill { transform: translateX(var(--scrub-x)); }
   [data-pressed='true'] [data-scrub-item] { scale: 1; }
 }
+/* 移动端按主导航索引方向（由 useTabTransitionDirection 写入 data-tab-direction）执行左右滑动切页，并接入 View Transitions API */
 @media (width < 768px) {
   html[data-tab-direction='forward'] { --page-in: 16vw; --page-out: -16vw; }
   html[data-tab-direction='back'] { --page-in: -16vw; --page-out: 16vw; }
@@ -771,6 +793,7 @@ main:has(> .page-leave-active), main > div:has(> .page-leave-active) { position:
 ::view-transition-old(page-content) { animation: page-out 180ms var(--ease-standard) both; }
 ::view-transition-new(page-content) { animation: page-in 220ms var(--ease-standard) both; }
 
+/* 信息流列表增删重排过渡与计数递增/递减上下翻转过渡 */
 .feed-enter-active {
   transition: opacity var(--dur-base) var(--ease-emphasized), transform var(--dur-base) var(--ease-emphasized);
 }
@@ -820,6 +843,7 @@ main:has(> .page-leave-active), main > div:has(> .page-leave-active) { position:
   transform: translateY(45%);
 }
 
+/* 极浅网格装饰底纹与点赞回弹、聊天气泡入场、输入中跳点、错峰渐显、骨架交叉淡入及弹簧胶囊动效 */
 .bg-subtle-grid {
   background-image:
     linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
@@ -907,6 +931,7 @@ main:has(> .page-leave-active), main > div:has(> .page-leave-active) { position:
   transform: translate3d(0, -12px, 0) scale(0.95);
 }
 
+/* 全局减少动态效果兜底：强制将所有动画/过渡压缩到极短时长并关闭平滑滚动 */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

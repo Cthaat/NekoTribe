@@ -1,3 +1,11 @@
+/*
+ * 内容区域与微交互动效样式表（app/assets/css/content-motion.css）
+ * 职责：定义骨架屏平滑交叉淡入淡出、零布局偏移（0 CLS）状态按钮层叠、里程表数字滚动、
+ * OTP 校验失败抖动、时间线列表/点赞/转发/收藏微交互以及流式光标与骨架扫光动效；
+ * 严格遵循 prefers-reduced-motion 与 prefers-reduced-transparency 系统无障碍降级策略。
+ */
+
+/* 触感缓动曲线变量，用于状态按钮、数字滚动与抖动等微交互 */
 :root {
   --ease-tactile: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -7,6 +15,7 @@
 .skeleton-swap > * { grid-area: 1 / 1; min-width: 0; }
 .skeleton-swap > .skeleton-crossfade-leave-active { pointer-events: none; }
 .skeleton-crossfade-enter-active, .skeleton-crossfade-leave-active { transition: opacity 180ms ease-out; }
+/* 列表离场项脱离文档流以配合 Vue TransitionGroup 的平滑位移；里程表新旧数字叠放于同一容器内 */
 .w3-list-leave-active { position: absolute; inset-inline: 0; pointer-events: none; }
 .odometer-out, .odometer-in { position: absolute; inset: 0; }
 
@@ -20,6 +29,7 @@
   gap: 0.5rem;
   transition: opacity 160ms var(--ease-tactile), transform 160ms var(--ease-tactile), filter 160ms var(--ease-tactile);
 }
+/* 非激活层通过缩放、轻度模糊与禁用指针事件隐藏，保持占位宽度不变 */
 .stateful-btn-layer[data-active='false'] {
   opacity: 0;
   transform: scale(0.96);
@@ -32,7 +42,9 @@
   filter: none;
 }
 
+/* 仅在用户未开启“减少动态效果”时启用位移动画、弹簧反馈与 SVG 路径描边动效 */
 @media (prefers-reduced-motion: no-preference) {
+  /* 里程表式数字上下滚动进出场，方向由组件传入的 --roll 变量控制 */
   .odometer-in { animation: w3-roll-in 190ms var(--ease-tactile) both; }
   .odometer-out { animation: w3-roll-out 190ms var(--ease-tactile) both; }
   @keyframes w3-roll-in {
@@ -44,6 +56,7 @@
     to { opacity: 0; filter: blur(2px); transform: translate3d(0, calc(-1 * var(--roll)), 0); }
   }
 
+  /* 验证码（OTP）校验失败时的水平衰减抖动提示 */
   @keyframes otp-error-shake {
     0%, 100% { transform: translate3d(0, 0, 0); }
     20% { transform: translate3d(-5px, 0, 0); }
@@ -53,6 +66,7 @@
   }
   .otp-shake-active { animation: otp-error-shake 300ms var(--ease-tactile); }
 
+  /* 列表重排与增删过渡，以及关注按钮宽度/勾选描边、转发旋转、收藏折角与回复高亮反馈 */
   .w3-list-move, .w3-list-enter-active, .w3-list-leave-active {
     transition: transform 240ms cubic-bezier(.2,.75,.25,1), opacity 180ms ease-out;
   }
@@ -67,6 +81,7 @@
   .w3-highlight { animation: w3-reply 1100ms ease-out; }
   @keyframes w3-reply { 20%, 42% { background-color: var(--accent); } }
 }
+/* 减少动态效果降级：关闭旧数字离场、骨架屏/状态按钮过渡与错误抖动，改用清晰焦点轮廓指示高亮项 */
 @media (prefers-reduced-motion: reduce) {
   .odometer-out { display: none; }
   .w3-highlight:focus { outline: 2px solid var(--ring); outline-offset: -2px; }
@@ -75,6 +90,7 @@
   .stateful-btn-layer[data-active='false'] { transform: none; }
   .otp-shake-active { animation: none; }
 }
+/* 流式文本输出尾部光标，在动效与透明度均允许时启用呼吸闪烁与骨架屏扫光特效 */
 .w3-cursor { display: inline-block; width: .4em; height: 1em; margin-inline-start: .15em; vertical-align: -.1em; background: currentColor; }
 @media (prefers-reduced-motion: no-preference) and (prefers-reduced-transparency: no-preference) {
   .w3-cursor { animation: w3-breathe 1000ms ease-in-out infinite alternate; }
@@ -87,12 +103,14 @@
   }
   @keyframes w3-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 }
+/* 降低透明度降级：以纯底色替代半透明扫光，关闭透明度相关的列表与骨架屏渐变 */
 @media (prefers-reduced-transparency: reduce) {
   .w3-shimmer { background: var(--secondary); }
   .skeleton-crossfade-enter-active, .skeleton-crossfade-leave-active { transition: none; }
   .w3-list-enter-from, .w3-list-leave-to { opacity: 1; }
 }
 
+/* 减少动态效果或降低透明度任一开启时，骨架切换直接瞬时显隐避免重影 */
 @media (prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce) {
   .skeleton-crossfade-enter-from { opacity: 1; }
   .skeleton-crossfade-leave-active { visibility: hidden; }

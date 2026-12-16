@@ -1,6 +1,12 @@
+/**
+ * 通用分页帖子信息流容器（app/composables/usePostFeed.ts）
+ * 职责：抽象时间线/个人页/书签等分页帖子列表的响应式状态与生命周期方法，
+ * 通过递增请求序号防止乱序响应回写，支持即时清空失效、局部删除及原地 patch 更新。
+ */
 import { reactive } from 'vue';
 import type { PageViewModel, PostVM } from '@/types/posts';
 
+/** `usePostFeed` 初始化配置：日志标识、页大小及分页数据加载器 */
 interface UsePostFeedOptions<T> {
   debugName?: string;
   pageSize?: number;
@@ -10,6 +16,7 @@ interface UsePostFeedOptions<T> {
   ) => Promise<PageViewModel<T>>;
 }
 
+/** 信息流响应式状态与对外操作契约 */
 export interface PostFeedState<T = PostVM> {
   page: number;
   pageSize: number;
@@ -27,6 +34,7 @@ export interface PostFeedState<T = PostVM> {
   ) => void;
 }
 
+/** 用于控制台结构化错误日志的扁平化异常快照 */
 interface SerializedFeedError {
   name?: string;
   message: string;
@@ -36,6 +44,7 @@ interface SerializedFeedError {
   stack?: string;
 }
 
+/** 递归将错误载荷转换为纯可序列化值 */
 function toSerializable(value: unknown): unknown {
   if (
     value === null ||
@@ -61,6 +70,7 @@ function toSerializable(value: unknown): unknown {
   return String(value);
 }
 
+/** 从未知异常提取状态码、响应体与堆栈供诊断日志输出 */
 function serializeFeedError(error: unknown): SerializedFeedError {
   const candidate = error as {
     name?: string;
@@ -91,6 +101,7 @@ function serializeFeedError(error: unknown): SerializedFeedError {
   };
 }
 
+/** 输出带信息流实例前缀的生命周期调试日志 */
 function logPostFeed(
   debugName: string,
   message: string,
@@ -102,6 +113,7 @@ function logPostFeed(
   );
 }
 
+/** 创建带防乱序请求令牌与原地更新能力的分页帖子信息流状态对象 */
 export function usePostFeed<T extends { id: number } = PostVM>(
   options: UsePostFeedOptions<T>
 ): PostFeedState<T> {
@@ -116,6 +128,7 @@ export function usePostFeed<T extends { id: number } = PostVM>(
     error: null,
     total: 0,
     totalPages: 1,
+    /** 推进请求令牌作废所有在途拉取，并同步清空当前列表与错误状态 */
     invalidate(this: PostFeedState<T>): void {
       request++;
       this.posts = [];
@@ -124,6 +137,7 @@ export function usePostFeed<T extends { id: number } = PostVM>(
       this.loading = false;
       this.error = null;
     },
+    /** 按当前 page / pageSize 拉取一页数据；仅当返回时仍为最新请求才更新列表与分页总数 */
     async refresh(this: PostFeedState<T>): Promise<void> {
       const current = ++request;
       this.loading = true;
@@ -175,6 +189,7 @@ export function usePostFeed<T extends { id: number } = PostVM>(
         if (current === request) this.loading = false;
       }
     },
+    /** 从本地列表中移除指定帖子并同步修正总数与总页数（用于删除后的即时反馈） */
     removePost(this: PostFeedState<T>, postId: number): void {
       this.posts = this.posts.filter(
         post => post.id !== postId
@@ -189,6 +204,7 @@ export function usePostFeed<T extends { id: number } = PostVM>(
         remaining: this.posts.length
       });
     },
+    /** 按帖子 ID 原地应用更新器函数（用于点赞、收藏、转发等乐观/确认态回写） */
     patchPost(
       this: PostFeedState<T>,
       postId: number,

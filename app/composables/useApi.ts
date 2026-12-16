@@ -1,3 +1,9 @@
+/**
+ * 统一 HTTP 请求传输层（app/composables/useApi.ts）
+ * 职责：封装基于 ofetch 的 `apiFetch`，统一处理 SSR/CSR 接口基址解析、服务端认证头透传、
+ * 客户端设备指纹与链路追踪请求头、日志敏感字段脱敏、认证会话变更中断保护、未读访问观测、
+ * 浏览器端单次 401 令牌刷新重放，以及面向用户展示的错误消息归一化。
+ */
 import { getCurrentInstance } from 'vue';
 import type { $Fetch, FetchError, FetchOptions, MappedResponseType } from 'ofetch';
 import { withJsonAccept } from '~/utils/apiHeaders';
@@ -17,11 +23,13 @@ type ApiFetchHeaders =
     ? THeaders
     : HeadersInit;
 
+/** Vue 当前组件实例类型描述符，用于提取调用来源组件名写入追踪头 */
 interface ComponentDescriptor {
   name?: string;
   __name?: string;
 }
 
+/** 结构化日志与错误解析使用的扁平化 API 错误快照 */
 interface SerializedApiError {
   name?: string;
   message: string;
@@ -37,6 +45,7 @@ interface ApiErrorResponse {
   _data?: unknown;
 }
 
+/** 兼容 ofetch / FetchError / 自定义业务异常的原始错误载体形状 */
 interface ApiErrorCarrier {
   name?: string;
   message?: string;
@@ -50,8 +59,10 @@ interface ApiErrorCarrier {
 }
 
 type NuxtAppContext = ReturnType<typeof tryUseNuxtApp>;
+/** 持久化于 localStorage 的浏览器设备指纹键名 */
 const DEVICE_FINGERPRINT_KEY = 'nekotribe:device-fingerprint';
 
+/** 递归将任意错误载荷转换为可安全序列化输出的基础值/纯对象结构 */
 function toSerializable(value: unknown): unknown {
   if (
     value === null ||
@@ -77,6 +88,7 @@ function toSerializable(value: unknown): unknown {
   return String(value);
 }
 
+/** 从异常对象及其底层 HTTP 响应中提取统一的错误诊断快照 */
 function serializeApiError(error: unknown): SerializedApiError {
   const candidate = error as ApiErrorCarrier;
 
@@ -106,6 +118,7 @@ const commonErrorFallbacks: Record<CommonErrorKey, string> = {
   networkError: 'Network error'
 };
 
+/** 优先通过 Nuxt `$i18n` 翻译通用错误文案，在上下文不可用时回退至内置英文文案 */
 function translateCommonError(key: CommonErrorKey): string {
   const fallback = commonErrorFallbacks[key];
   try {
@@ -129,6 +142,7 @@ function translateCommonError(key: CommonErrorKey): string {
   return fallback;
 }
 
+/** 读取非空字符串字段并裁剪首尾空白 */
 function readMessageField(value: unknown): string | null {
   if (typeof value !== 'string') {
     return null;
@@ -137,6 +151,10 @@ function readMessageField(value: unknown): string | null {
   return normalized.length > 0 ? normalized : null;
 }
 
+/**
+ * 对错误响应载荷执行广度优先遍历（最大深度限制 + 循环引用防重），
+ * 按优先级提取第一条可读的业务错误提示文本。
+ */
 function collectPayloadMessage(
   payload: unknown,
   maxDepth = 4
@@ -222,6 +240,7 @@ function collectPayloadMessage(
   return null;
 }
 
+/** 判断消息是否为底层技术细节（过长文本、裸状态短语、堆栈、网络/解析异常），避免直接展示给用户 */
 function isTechnicalErrorMessage(message: string): boolean {
   const normalized = message.trim();
   if (!normalized) {
@@ -254,6 +273,7 @@ function isTechnicalErrorMessage(message: string): boolean {
   );
 }
 
+/** 判断错误文本是否指向网络连接失败或超时 */
 function isNetworkErrorMessage(message: string): boolean {
   return (
     /failed to fetch/i.test(message) ||
@@ -263,6 +283,10 @@ function isNetworkErrorMessage(message: string): boolean {
   );
 }
 
+/**
+ * 解析面向前端 UI 展示的安全错误文案：
+ * 优先使用服务端返回的非技术性业务消息，其次回退到通用网络错误、操作失败或未知错误的多语言文案。
+ */
 function resolveApiErrorMessage(
   details: SerializedApiError
 ): string {
@@ -304,6 +328,7 @@ function resolveApiErrorMessage(
   return translateCommonError('unknownError');
 }
 
+/** 将未知异常归一化为携带安全 message 与完整 HTTP/载荷元数据的 Error 实例 */
 function normalizeApiError(error: unknown): Error {
   const details = serializeApiError(error);
   const message = resolveApiErrorMessage(details);
@@ -326,6 +351,7 @@ function normalizeApiError(error: unknown): Error {
   return normalized;
 }
 
+/** 生成客户端请求追踪 ID（优先使用 Web Crypto UUID，降级使用时间戳+随机数） */
 function createClientRequestId(): string {
   if (
     typeof crypto !== 'undefined' &&
@@ -346,6 +372,7 @@ function queryPayload(
   return sanitizeLogPayload(candidate.query);
 }
 
+/** 判断日志字段名是否属于凭证、令牌或密码等敏感键 */
 function isSensitiveLogKey(key: string): boolean {
   const normalized = key.trim().toLowerCase();
   return (
@@ -362,6 +389,7 @@ function isSensitiveLogKey(key: string): boolean {
   );
 }
 
+/** 递归脱敏待打印日志对象，将敏感键的值统一替换为 `[redacted]` */
 function sanitizeLogPayload(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map(sanitizeLogPayload);
@@ -401,6 +429,7 @@ function logApiError(
   console.error('[api:error]', payload);
 }
 
+/** 在已捕获或当前的 Nuxt 上下文中执行异步回调，防止跨 await 丢失 Pinia/Nuxt 实例绑定 */
 async function runWithNuxtContext<T>(
   nuxtApp: NuxtAppContext,
   callback: () => Promise<T>
@@ -417,6 +446,7 @@ async function runWithNuxtContext<T>(
   return await callback();
 }
 
+/** 获取当前触发请求的 Vue 组件名称（用于诊断日志与链路追踪头） */
 function getComponentName(): string | undefined {
   const inst = getCurrentInstance();
   const component = inst?.type as
@@ -425,6 +455,7 @@ function getComponentName(): string | undefined {
   return component?.name || component?.__name;
 }
 
+/** 从调用栈中提取首条非依赖库业务代码位置作为请求来源标识 */
 function buildStackSource(): string {
   try {
     throw new Error('trace');
@@ -442,6 +473,7 @@ function buildStackSource(): string {
   }
 }
 
+/** 将 Headers / 元组数组 / 普通对象形态的请求头统一规整为键值字典 */
 function headersToRecord(
   headers: ApiFetchHeaders | undefined
 ): Record<string, string> {
@@ -467,6 +499,7 @@ function headersToRecord(
   );
 }
 
+/** SSR 阶段透传客户端原始请求中的 cookie 与 authorization 头，确保服务端渲染鉴权一致 */
 function getForwardedRequestHeaders(
   isServer: boolean
 ): Record<string, string> {
@@ -484,6 +517,7 @@ function getForwardedRequestHeaders(
   }
 }
 
+/** 将包含非 Latin-1 字符的头值编码为 `utf8:` 前缀的 URI 安全形式，避免 Fetch 报非法头值错误 */
 function toSafeHeaderValue(value: string): string {
   try {
     if (/[^\x00-\xFF]/.test(value)) {
@@ -495,6 +529,7 @@ function toSafeHeaderValue(value: string): string {
   }
 }
 
+/** 对写入追踪头的 URL/路由路径中的敏感查询参数值执行脱敏替换 */
 function sanitizeUrlLikeForHeader(value: string): string {
   return value.replace(
     /([?&](?:access_token|refresh_token|token|password|new_password|confirm_password|authorization|secret|client_secret|code)=)[^&#\s]*/gi,
@@ -514,6 +549,7 @@ function createClientDeviceFingerprint(): string {
 
 let fallbackDeviceFingerprint = '';
 
+/** 生成浏览器端设备指纹并缓存于 localStorage；存储受限时降级至当前会话内存缓存 */
 function getClientDeviceHeaders(
   isServer: boolean
 ): Record<string, string> {
@@ -551,6 +587,7 @@ function getClientDeviceHeaders(
   };
 }
 
+/** 判断路径是否为刷新令牌相关端点，用于防止 401 刷新逻辑陷入递归死循环 */
 function isRefreshPath(path: string): boolean {
   const normalizedPath = normalizeApiPath(path);
   return (
@@ -559,6 +596,7 @@ function isRefreshPath(path: string): boolean {
   );
 }
 
+/** 剥离查询参数与哈希，将相对或绝对接口路径规范化为纯 pathname */
 function normalizeApiPath(path: string): string {
   try {
     return new URL(path, 'http://localhost').pathname;
@@ -567,6 +605,7 @@ function normalizeApiPath(path: string): string {
   }
 }
 
+/** 判断路径是否属于登录/注册/OTP/通行密钥/OAuth/2FA/重置密码等认证入口，401 时不应触发令牌刷新 */
 function isAuthEntryPath(path: string): boolean {
   const normalizedPath = normalizeApiPath(path);
   return (
@@ -586,17 +625,20 @@ function isAuthEntryPath(path: string): boolean {
   );
 }
 
+/** 检查异常是否对应 HTTP 401 未认证响应 */
 function isUnauthorized(error: unknown): boolean {
   const candidate = error as FetchError | null | undefined;
   return candidate?.response?.status === 401 || candidate?.statusCode === 401;
 }
 
+/** 构造标准化 AbortError，用于认证会话切换或外部 AbortSignal 中断时中止在途请求 */
 function cancelledRequest(message: string): Error {
   const error = new Error(message);
   error.name = 'AbortError';
   return error;
 }
 
+/** 在每个生命周期钩子执行前后校验请求活性，防止旧会话或已取消请求的回调污染当前状态 */
 async function runGuardedHooks<TContext>(
   hooks: ((context: TContext) => unknown) | ReadonlyArray<(context: TContext) => unknown> | undefined,
   context: TContext,
@@ -610,10 +652,18 @@ async function runGuardedHooks<TContext>(
   }
 }
 
+/**
+ * NekoTribe 核心 API 请求函数：
+ * - 自动绑定认证队列版本号（authRevision），登录态切换时即时中止过期请求；
+ * - 注入链路追踪、设备指纹与 SSR 凭证转发头，并记录未读状态访问；
+ * - 在客户端遭遇可恢复 401 时，统一刷新令牌并最多重放一次原请求（排除认证入口、敏感校验与媒体上传 POST）；
+ * - 统一脱敏日志并抛出经过用户文案归一化的 Error。
+ */
 export const apiFetch = async <T, R extends 'json' | 'blob' | 'stream' = 'json'>(
   path: string,
   options: ApiFetchOptions<R> = {}
 ): Promise<MappedResponseType<R, T>> => {
+  // 捕获发起请求时的认证修订号与未读访问观测器，后续所有阶段都以此校验请求是否已被新会话取代
   const nuxtApp = tryUseNuxtApp();
   const authQueue = nuxtApp ? authQueueFor(nuxtApp) : null;
   const authRevision = authQueue?.revision;
@@ -637,6 +687,7 @@ export const apiFetch = async <T, R extends 'json' | 'blob' | 'stream' = 'json'>
     }
   })();
 
+  // 采集当前路由、组件、调用栈与平台标识，注入脱敏后的链路追踪请求头
   const traceHeaders: Record<string, string> = {};
   if (route?.fullPath) {
     traceHeaders['x-client-route'] = toSafeHeaderValue(
@@ -687,6 +738,7 @@ export const apiFetch = async <T, R extends 'json' | 'blob' | 'stream' = 'json'>
     onResponseError: context => runGuardedHooks(options.onResponseError, context, assertActiveRequest)
   };
 
+  // 链接预览接口的查询参数可能含隐私外链，日志中强制整段脱敏
   const requestLogPayload = {
     requestId,
     method: String(options.method ?? 'GET'),
@@ -715,6 +767,7 @@ export const apiFetch = async <T, R extends 'json' | 'blob' | 'stream' = 'json'>
     return response;
   } catch (error) {
     assertActiveRequest();
+    // 仅在浏览器端对非认证入口、非刷新端点、非 OTP/2FA/销户校验的 401 执行单次刷新与重放
     if (
       // Only the browser can receive the rotated session cookies from this fetch.
       !isServer && nuxtApp && isUnauthorized(error) &&
@@ -739,6 +792,7 @@ export const apiFetch = async <T, R extends 'json' | 'blob' | 'stream' = 'json'>
           }
         );
         assertActiveRequest();
+        // 媒体上传 POST 请求体可能已被消费或具有非幂等副作用，刷新令牌后不自动重放，由调用方提示重传
         if (String(options.method ?? 'GET').toUpperCase() === 'POST' &&
             ['/api/v2/media', '/api/v2/media/private'].includes(normalizeApiPath(path))) {
           throw error;
@@ -754,6 +808,7 @@ export const apiFetch = async <T, R extends 'json' | 'blob' | 'stream' = 'json'>
         return response;
       } catch (retryError) {
         assertActiveRequest();
+        // 令牌刷新后重放仍然返回 401，说明会话已彻底失效，主动清理本地认证状态
         if (retried && isUnauthorized(retryError)) {
           nuxtApp.runWithContext(() => preferenceStore?.clearAuthState());
         }

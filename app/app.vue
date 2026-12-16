@@ -1,10 +1,18 @@
+<!--
+  Nuxt 应用根组件（app/app.vue）
+  职责：挂载全局液态玻璃 SVG 滤镜定义、仅客户端渲染的全局浮层（Toast 通知与 WebRTC 通话弹窗）以及页面布局宿主；
+  同时启动全局指针高光追踪（useGlassGlint），并将站点 SEO 元信息与 <html lang> 响应当前语言环境。
+-->
 <template>
   <div>
+    <!-- 全局液态玻璃折射 SVG 滤镜定义，供支持 Blink 引擎的玻璃表面通过 url(#nekotribe-liquid-refract) 引用 -->
     <LiquidGlassFilterDefs />
+    <!-- 仅客户端挂载的全局交互浮层，避免 SSR 阶段水合不一致 -->
     <ClientOnly>
       <Toaster position="bottom-right" />
       <WebRtcCallDialog />
     </ClientOnly>
+    <!-- 路由布局与页面出口 -->
     <NuxtLayout>
       <NuxtPage />
     </NuxtLayout>
@@ -17,9 +25,12 @@ import WebRtcCallDialog from '@/components/WebRtcCallDialog.vue'
 import { Toaster } from "@/components/ui/sonner"
 import '~/assets/css/glass-overlays.css'
 import { useGlassGlint } from '@/composables/useGlassGlint'
+// 注册全局指针高光追踪，在指针滑过玻璃表面时动态更新 --glint-x / --glint-y 与 data-glint 属性
 useGlassGlint()
+// 接入统一多语言上下文，驱动下方 SEO 文案与文档语言属性的响应式更新
 const { t, locale } = useAppLocale()
 
+// 使用 getter 函数声明 SEO / OpenGraph / Twitter 元信息，使语言切换时能即时响应更新
 useSeoMeta({
   title: () => t('app.brand.name'),
   description: () => t('app.meta.description'),
@@ -32,6 +43,7 @@ useSeoMeta({
   twitterImage: '/icon.png',
 });
 
+// 将当前激活语言同步到 <html lang> 并注册站点图标
 useHead({
   htmlAttrs: {
     lang: () => locale.value

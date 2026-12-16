@@ -1,3 +1,8 @@
+/**
+ * 群组列表分页与统计状态控制器（app/composables/useGroupList.ts）
+ * 职责：统一管理“发现 / 我的 / 热门”三种模式下的群组分页加载、统计摘要计算及增删改操作
+ * （创建、加入、退出、局部更新），并通过递增请求序号与认证队列修订号防止跨会话响应污染。
+ */
 import {
   buildGroupStats,
   countJoinedGroups,
@@ -18,14 +23,17 @@ import type {
   GroupStatsData
 } from '@/types/groups';
 
+/** 群组列表查询模式：发现、已加入、热门 */
 type GroupListMode = 'discover' | 'mine' | 'popular';
 
+/** `useGroupList` 入参配置：模式、筛选条件 Ref 与每页条数 */
 interface UseGroupListOptions {
   mode: MaybeRef<GroupListMode>;
   filters: Ref<GroupFiltersData>;
   pageSize?: number;
 }
 
+/** `useGroupList` 对外暴露的分页列表、统计信息与变更方法 */
 interface UseGroupListReturn {
   page: Ref<number>;
   pageSize: Ref<number>;
@@ -46,6 +54,7 @@ interface UseGroupListReturn {
   ) => void;
 }
 
+/** 生成清零后的默认群组统计对象 */
 function defaultStats(): GroupStatsData {
   return {
     totalGroups: 0,
@@ -57,6 +66,7 @@ function defaultStats(): GroupStatsData {
   };
 }
 
+/** 创建支持多模式切换、分页追加与身份隔离的群组列表控制器 */
 export function useGroupList(
   options: UseGroupListOptions
 ): UseGroupListReturn {
@@ -70,10 +80,12 @@ export function useGroupList(
   const total = ref(0);
   const hasNext = ref(false);
   const stats = ref<GroupStatsData>(defaultStats());
+  // request 用于丢弃乱序返回；currentSession 校验作用域未销毁且认证会话未切换
   let request = 0;
   let disposed = false;
   const currentSession = (revision: number) =>
     !disposed && auth.revision === revision && !auth.isIdentityChanging;
+  // 认证身份变更时立刻推进请求令牌并重置列表与统计，避免展示旧账号数据
   const unsubscribe = auth.subscribe(() => {
     request++;
     page.value = 1;
@@ -90,6 +102,7 @@ export function useGroupList(
     unsubscribe();
   });
 
+  /** 按当前模式拉取指定页群组，并在非 popular 模式下补充计算已加入数量与汇总统计 */
   async function loadPage(
     nextPage: number,
     append: boolean
@@ -117,6 +130,7 @@ export function useGroupList(
               pageSize.value
             );
 
+      // 仅最新一次请求可回写状态；popular 模式不依赖个人统计摘要，直接返回
       if (request !== current) return;
       page.value = nextPage;
       groups.value = append
@@ -127,6 +141,7 @@ export function useGroupList(
 
       if (mode === 'popular') return;
 
+      // “发现”模式需额外查询个人已加入群组总数以构造完整统计面板
       const joinedCount =
         mode === 'mine'
           ? result.total
@@ -154,15 +169,18 @@ export function useGroupList(
     }
   }
 
+  /** 重置到第一页并重新加载 */
   async function refresh(): Promise<void> {
     await loadPage(1, false);
   }
 
+  /** 追加加载下一页（正在加载或无更多数据时直接跳过） */
   async function loadMore(): Promise<void> {
     if (loading.value || !hasNext.value) return;
     await loadPage(page.value + 1, true);
   }
 
+  /** 按群组 ID 对当前已加载列表执行不可变局部更新 */
   function patchGroup(
     groupId: number,
     updater: (group: Group) => Group
@@ -172,6 +190,7 @@ export function useGroupList(
     );
   }
 
+  /** 创建新群组：popular 模式重新拉取榜单，其余模式直接前插列表并增量更新计数 */
   async function create(data: CreateGroupData): Promise<Group> {
     const revision = auth.revision;
     const group = await createGroup(data);
@@ -190,6 +209,7 @@ export function useGroupList(
     return group;
   }
 
+  /** 加入指定群组，完成后在会话未切换的前提下刷新列表 */
   async function join(groupId: number): Promise<string> {
     const revision = auth.revision;
     if (!currentSession(revision)) throw Error('GROUP_SESSION_CHANGED');
@@ -198,6 +218,7 @@ export function useGroupList(
     return status;
   }
 
+  /** 退出指定群组，完成后在会话未切换的前提下刷新列表 */
   async function leave(groupId: number): Promise<void> {
     const revision = auth.revision;
     if (!currentSession(revision)) throw Error('GROUP_SESSION_CHANGED');

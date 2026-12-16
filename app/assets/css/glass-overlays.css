@@ -1,7 +1,15 @@
+/*
+ * 玻璃拟态浮层与轨道指示样式表（app/assets/css/glass-overlays.css）
+ * 职责：为弹出层、抽屉、Sonner 通知、通话画中画（PiP）及悬浮上下文 HUD 提供顶部高光渐变与进出场动效；
+ * 配套 useSelectionRail（--rail-top/--rail-height 滑动选中背景）与 useGlassGlint（指针追踪高光），
+ * 并提供 reduced-motion 与 reduced-transparency 降级规则。
+ */
+
 /* The floating surfaces share the existing glass material and its intensity presets. */
 .glass-float, .glass-sheet, .glass-toast, .call-pip {
   background-image: linear-gradient(155deg, color-mix(in srgb, var(--glass-rim-top) 22%, transparent), transparent 44%);
 }
+/* 浮动弹出层打开/关闭时的短促位移动效，由 Radix/Reka UI 的 data-state 属性驱动 */
 .glass-float[data-state='open'] {
   animation: glass-arrive 200ms var(--ease-tactile, cubic-bezier(0.22, 1, 0.36, 1));
 }
@@ -14,6 +22,7 @@
   to { opacity: 0; transform: translateY(4px) scale(.98); }
 }
 
+/* 悬浮上下文状态胶囊（HUD）及其 Vue Transition 显隐过渡，启用等宽数字避免计数跳动 */
 .floating-context-hud {
   border-radius: 9999px;
   border: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
@@ -38,6 +47,7 @@
   transform: translate3d(0, 10px, 0) scale(0.96);
 }
 
+/* 抽屉与对话框遮罩层的开关时长区分：进入偏舒缓，关闭更利落 */
 .glass-sheet[data-state], [data-slot='sheet-overlay'][data-state] {
   animation-duration: 300ms;
   animation-timing-function: var(--ease-sheet, cubic-bezier(.2,.8,.2,1));
@@ -48,6 +58,7 @@
 [data-slot='dialog-overlay'][data-state='open'] { animation-duration: 280ms; }
 [data-slot='dialog-overlay'][data-state='closed'] { animation-duration: 180ms; }
 
+/* Sonner 全局通知气泡：使用轻柔弹簧曲线并在未挂载初态施加微幅下沉缩放 */
 [data-sonner-toaster] .glass-toast[data-sonner-toast] {
   transition-timing-function: var(--ease-spring-gentle, cubic-bezier(.2,.8,.3,1));
 }
@@ -55,6 +66,7 @@
   --y: translateY(6px) scale(.96);
 }
 
+/* 列表/侧边栏滑动选中轨道：由 useSelectionRail 测量目标项并注入 --rail-top / --rail-height */
 .selection-rail::before {
   content: '';
   position: absolute;
@@ -68,17 +80,20 @@
   transition: transform 240ms var(--ease-spring-snappy, cubic-bezier(.2,.85,.25,1.1)), height 180ms ease;
 }
 .sidebar-rail::before { border-radius: 999px; background: var(--primary-soft); }
+/* 精细指针设备（鼠标/触控板）上为侧边栏可按压项叠加定向微光悬停反馈 */
 @media (hover: hover) and (pointer: fine) {
   .sidebar-rail .pressable:hover {
     background-image: linear-gradient(115deg, color-mix(in srgb, var(--primary) 8%, transparent), transparent 76%);
   }
 }
+/* 下拉菜单项过渡与顶部/底部玻璃导航栏渐变遮罩（提升文字在复杂背景上的可读性） */
 [data-slot='dropdown-menu-item'] {
   transition: background-color 140ms ease, color 140ms ease;
 }
 .glass-bar-scrim, .liquid-glass-dock {
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--background) 44%, transparent), color-mix(in srgb, var(--background) 18%, transparent));
 }
+/* 指针追踪径向高光：仅在支持悬停的精细指针且允许动效与透明时，响应 useGlassGlint 写入的 --glint-x/--glint-y */
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (prefers-reduced-transparency: no-preference) {
   [data-glint]::after {
     content: '';
@@ -89,10 +104,12 @@
     background: radial-gradient(110px circle at var(--glint-x) var(--glint-y), color-mix(in srgb, var(--glass-rim-top) 19%, transparent), transparent);
   }
 }
+/* 无障碍降级：关闭浮层进出场动画与轨道滑动过渡 */
 @media (prefers-reduced-motion: reduce) {
   .glass-float[data-state], .glass-sheet[data-state], [data-slot='dialog-overlay'], [data-slot='sheet-overlay'] { animation: none; }
   .selection-rail::before, [data-sonner-toaster] .glass-toast, .hud-pill-enter-active, .hud-pill-leave-active { transition: none; }
 }
+/* 无障碍降级：移除半透明高光渐变与背景模糊，改用不透明表面色确保对比度 */
 @media (prefers-reduced-transparency: reduce) {
   .glass-float, .glass-sheet, .glass-toast, .call-pip, .glass-bar-scrim, .liquid-glass-dock, .floating-context-hud {
     background-image: none;

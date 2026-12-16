@@ -1,25 +1,35 @@
+/**
+ * 页面滚动方向与浮栏自动隐藏状态机（app/composables/useScrollDirection.ts）
+ * 职责：计算归一化滚动进度与可滚动距离，结合阈值、防抖迟滞区间（hysteresis）以及顶部/底部显露保护，
+ * 输出供移动端底部 Dock 等导航栏使用的滚动方向与隐藏状态；通过 rAF 合批采样并遵循减少动态效果偏好。
+ */
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 
+/** 页面垂直滚动方向枚举 */
 export type ScrollDirection = 'up' | 'down' | 'idle';
 
+/** 归一化后的页面滚动几何指标 */
 export interface ScrollMetrics {
   scrollY: number;
   maxScroll: number;
   progress: number;
 }
 
+/** 滚动方向状态机的内部快照 */
 export interface ScrollDirectionState {
   lastY: number;
   direction: ScrollDirection;
   hidden: boolean;
 }
 
+/** 自动隐藏行为的阈值与迟滞配置项 */
 export interface ScrollDirectionOptions {
   threshold?: number;
   hysteresis?: number;
   topRevealOffset?: number;
 }
 
+/** 纯函数：基于滚动偏移、文档总高与视口高度计算安全钳制后的滚动进度（0..1） */
 export function computeScrollMetrics(
   scrollY: number,
   docHeight: number,
@@ -37,6 +47,12 @@ export function computeScrollMetrics(
   };
 }
 
+/**
+ * 纯函数：根据前后纵向偏移推进滚动方向与隐藏状态。
+ * - 短页面或靠近顶部（`<= topRevealOffset`）强制显露；
+ * - 靠近页面底部（距底 `<= 24px`）强制显露以确保页脚与分页控件可达；
+ * - 位移小于 `hysteresis` 时保持原态，防止触控板微小回弹导致导航栏高频闪烁。
+ */
 export function updateScrollDirection(
   prev: ScrollDirectionState,
   nextY: number,
@@ -85,6 +101,7 @@ export function updateScrollDirection(
   };
 }
 
+/** 监听全局窗口滚动与尺寸变化，提供经 rAF 节流的滚动进度、方向与隐藏状态 */
 export function useScrollDirection(options: ScrollDirectionOptions = {}) {
   const scrollY = ref(0);
   const maxScroll = ref(0);
@@ -98,6 +115,7 @@ export function useScrollDirection(options: ScrollDirectionOptions = {}) {
   let mediaQuery: MediaQueryList | null = null;
   let onMotionChange: ((event: MediaQueryListEvent) => void) | null = null;
 
+  /** 在动画帧内读取文档滚动位置并推进状态机；开启减少动效偏好时禁用自动隐藏 */
   function sample(): void {
     rafId = null;
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
@@ -119,11 +137,13 @@ export function useScrollDirection(options: ScrollDirectionOptions = {}) {
     isHidden.value = state.hidden;
   }
 
+  /** 合并同一渲染帧内的多次 scroll/resize 回调为单次 rAF 采样 */
   function onScroll(): void {
     if (rafId !== null) return;
     rafId = requestAnimationFrame(sample);
   }
 
+  /** 重置隐藏态与方向状态并立即重新采样当前视口位置 */
   function reset(): void {
     isHidden.value = false;
     state = { lastY: 0, direction: 'idle', hidden: false };
