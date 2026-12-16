@@ -1,3 +1,6 @@
+// 小组模块主界面：承载“发现 / 我的 / 邀请 / 热门”四个分页视图、新建群组弹窗及筛选/邀请处理交互。
+// 核心流程：主页面用 TabController 驱动分段切换；接受邀请时递增 _membershipRevision 触发“我的小组”重建同步。
+// 状态不变式：各子列表混入保活并监听会话与 API 变更，切换账号即置过期并丢弃在途分页响应；弹窗控制器延迟至帧末释放。
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -19,20 +22,30 @@ import '../domain/group_draft_metadata.dart';
 import '../domain/group_models.dart';
 import 'group_image_upload.dart';
 
+/// 小组模块主页面，支持指定初始标签页 `initialTab` 及从通知深链聚焦单条群组邀请 `inviteId`。
 class GroupsScreen extends ConsumerStatefulWidget {
   const GroupsScreen({super.key, this.initialTab = 0, this.inviteId});
 
+  /// 初始选中的标签页索引（越界时自动钳制在合法范围内）。
   final int initialTab;
+
+  /// 可选的定向聚焦邀请 ID；非空时“邀请”页仅展示该条邀请并在顶栏显示“查看全部”入口。
   final int? inviteId;
 
   @override
   ConsumerState<GroupsScreen> createState() => _GroupsScreenState();
 }
 
+/// `GroupsScreen` 的状态管理类，负责标签页联动、成员关系版本号维护及创建群组弹窗流程。
 class _GroupsScreenState extends ConsumerState<GroupsScreen>
     with TickerProviderStateMixin {
+  /// 控制四个标签页与顶部液态玻璃分段控件同步的控制器。
   late final TabController _tabController;
+
+  /// 成员关系修订号：接受邀请后递增，用于驱动“我的小组”子视图通过 Key 变更重新拉取。
   int _membershipRevision = 0;
+
+  /// 四个固定标签页配置（发现、我的、邀请、热门）。
   final List<_GroupsTab> _tabs = [
     _GroupsTab(mode: 'discover', titleKey: 'group.discover'),
     _GroupsTab(mode: 'my', titleKey: 'group.my'),
@@ -43,6 +56,7 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen>
   @override
   void initState() {
     super.initState();
+    // 对外部路由传入的 initialTab 做边界钳制，避免 TabController 构造越界断言
     _tabController = TabController(
       length: _tabs.length,
       vsync: this,
@@ -65,6 +79,7 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen>
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final social = SocialColors.of(context);
+    // 移动端窄屏下存在底部悬浮导航栏，FAB 需额外向上避让 80px
     final dockInset = MediaQuery.sizeOf(context).width < AppBreakpoints.medium
         ? 80.0
         : 0.0;
@@ -82,6 +97,7 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen>
           ),
         ),
         actions: [
+          // 处于单条邀请深链视图时，提供一键切回全量邀请列表的入口
           if (widget.inviteId != null)
             TextButton(
               onPressed: () => context.replace('/groups/invites'),
@@ -119,6 +135,7 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen>
           ),
         ),
       ),
+      // 四个子列表通过 PageStorageKey 隔离滚动位置；“我的”与“邀请”额外绑定业务版本/聚焦 ID
       body: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
@@ -168,6 +185,7 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen>
     );
   }
 
+  /// 弹出新建小组表单对话框，支持头像/封面上传预览，提交成功后自动跳转至新群组详情页。
   Future<void> _showCreateGroupDialog(
     BuildContext context,
     WidgetRef ref,
@@ -183,6 +201,7 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen>
     var uploadingCover = false;
     final l10n = AppLocalizations.of(context);
 
+    // 头像与封面共享单飞行上传互斥锁，避免同时打开多个系统选图器导致状态覆盖
     Future<void> pickImage({
       required bool cover,
       required void Function(void Function()) setDialogState,
@@ -235,6 +254,7 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                // 群头像上传与预览区
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
@@ -284,6 +304,7 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen>
                   ],
                 ),
                 const SizedBox(height: 12),
+                // 群封面图上传与 108px 预览区
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -349,6 +370,7 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen>
                   ],
                 ),
                 const SizedBox(height: 12),
+                // 群基础信息与属性选择：名称、简介、可见性、分类、标签
                 TextField(
                   key: const Key('group-create-name-field'),
                   controller: name,
@@ -425,6 +447,7 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen>
             ),
             FilledButton(
               onPressed: () {
+                // 群名称与简介均为必填项，未填写时阻止提交
                 final groupName = name.text.trim();
                 final groupDescription = description.text.trim();
                 if (groupName.isEmpty || groupDescription.isEmpty) return;
@@ -448,6 +471,7 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen>
       ),
     );
     // Controllers may still be referenced during route teardown.
+    // 延迟至当前帧结束后销毁控制器，避免弹窗退场动画期间 TextField 访问已释放实例
     WidgetsBinding.instance.addPostFrameCallback((_) {
       name.dispose();
       description.dispose();
@@ -455,6 +479,7 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen>
     });
     if (result == null) return;
     try {
+      // 非公开群组（private / secret）默认开启入群审批，发帖权限默认对全员开放
       final group = await ref
           .read(groupsApiProvider)
           .createGroup(
@@ -479,6 +504,7 @@ class _GroupsScreenState extends ConsumerState<GroupsScreen>
   }
 }
 
+/// 创建群组对话框提交后回传的不可变表单草稿。
 class _CreateGroupDraft {
   const _CreateGroupDraft({
     required this.name,
@@ -499,16 +525,20 @@ class _CreateGroupDraft {
   final List<String> tags;
 }
 
+/// 小组顶部标签页的元数据定义（列表模式标识与本地化标题键）。
 class _GroupsTab {
   _GroupsTab({required this.mode, required this.titleKey});
   final String mode;
   final String titleKey;
 }
 
+/// 群组列表筛选条件的记录类型（关键词、隐私级别、分类）。
 typedef _GroupFilter = ({String search, String? privacy, String? category});
 
+/// 默认未启用任何筛选条件的常量。
 const _noGroupFilter = (search: '', privacy: null, category: null);
 
+/// 通用群组列表视图，复用于“发现（discover）”“我的（my）”“热门（popular）”三个标签页。
 class _GroupsList extends ConsumerStatefulWidget {
   const _GroupsList({
     super.key,
@@ -517,15 +547,24 @@ class _GroupsList extends ConsumerStatefulWidget {
     this.emptyActionLabelKey,
     this.onEmptyAction,
   });
+
+  /// 列表拉取模式：`discover`、`my` 或 `popular`。
   final String mode;
+
+  /// 无数据时的本地化提示文案键。
   final String emptyMessageKey;
+
+  /// 可选的空态主操作按钮文案键。
   final String? emptyActionLabelKey;
+
+  /// 空态主操作回调。
   final VoidCallback? onEmptyAction;
 
   @override
   ConsumerState<_GroupsList> createState() => _GroupsListState();
 }
 
+/// `_GroupsList` 的保活状态类，处理分页加载、筛选弹窗、去重合并及会话失效保护。
 class _GroupsListState extends ConsumerState<_GroupsList>
     with AutomaticKeepAliveClientMixin {
   List<V2Group> _items = [];
@@ -533,7 +572,11 @@ class _GroupsListState extends ConsumerState<_GroupsList>
   bool _loadingMore = false;
   bool _hasNext = false;
   int _page = 1;
+
+  /// 单调递增的请求代次，用于丢弃切换筛选或会话失效前发出的迟到响应。
   int _request = 0;
+
+  /// 会话切换标记，为 `true` 时锁定列表并展示会话变更提示。
   bool _expired = false;
   _GroupFilter _filter = _noGroupFilter;
   late final VoidCallback _stopSessionListener;
@@ -557,6 +600,7 @@ class _GroupsListState extends ConsumerState<_GroupsList>
     super.dispose();
   }
 
+  /// 会话失效时废除在途请求、清空列表与筛选条件，防止跨账号数据残留。
   void _expire() {
     if (!mounted || _expired) return;
     _request++;
@@ -567,6 +611,7 @@ class _GroupsListState extends ConsumerState<_GroupsList>
     });
   }
 
+  /// 按当前 `mode` 分发至对应的群组查询接口（热门不支持分页筛选）。
   Future<PagedResult<V2Group>> _fetchPage(int page) async {
     final api = ref.read(groupsApiProvider);
     if (widget.mode == 'popular') {
@@ -589,6 +634,7 @@ class _GroupsListState extends ConsumerState<_GroupsList>
           );
   }
 
+  /// 打开关键词/隐私/分类组合筛选弹窗，仅在筛选条件确实发生变化时重拉首页。
   Future<void> _editFilters() async {
     if (_expired) return;
     var (:search, :privacy, :category) = _filter;
@@ -683,6 +729,7 @@ class _GroupsListState extends ConsumerState<_GroupsList>
     await _load();
   }
 
+  /// 重置分页并加载第一页群组数据。
   Future<void> _load() async {
     if (_expired) return;
     final request = ++_request;
@@ -714,6 +761,7 @@ class _GroupsListState extends ConsumerState<_GroupsList>
     }
   }
 
+  /// 触底增量加载下一页并按 `groupId` 去重合并，防止列表动态偏移产生重复卡片。
   Future<void> _loadMore() async {
     if (_expired || _loadingMore || !_hasNext || _loading) return;
     final request = _request;
@@ -750,6 +798,7 @@ class _GroupsListState extends ConsumerState<_GroupsList>
       return EmptyView(message: l10n.t('visibility.sessionChanged'));
     }
     final topInset = MediaQuery.paddingOf(context).top;
+    // 热门模式无顶部筛选条，直接展示结果区
     if (widget.mode == 'popular') {
       return SkeletonCrossFade(loading: _loading, child: _buildResults(context, filtered: false, topInset: topInset));
     }
@@ -759,7 +808,9 @@ class _GroupsListState extends ConsumerState<_GroupsList>
     return Stack(
       fit: StackFit.expand,
       children: [
+        // 列表顶部额外预留 52px 给悬浮的筛选胶囊按钮，避免遮挡首行卡片
         SkeletonCrossFade(loading: _loading, child: _buildResults(context, filtered: filtered, topInset: topInset + 52)),
+        // 右上角悬浮筛选入口，存在激活筛选条件时亮起角标与主题色
         Positioned(
           left: 16,
           right: 16,
@@ -819,6 +870,7 @@ class _GroupsListState extends ConsumerState<_GroupsList>
     );
   }
 
+  /// 构建列表结果主体：依次处理加载骨架、错误重试、分场景空态及自适应多列网格。
   Widget _buildResults(
     BuildContext context, {
     required bool filtered,
@@ -827,6 +879,7 @@ class _GroupsListState extends ConsumerState<_GroupsList>
     final l10n = AppLocalizations.of(context);
     if (_loading) return LoadingView(layout: SkeletonLayout.groups, top: topInset + 8, singleColumn: widget.mode == 'popular');
     if (_error != null) return ErrorView(error: _error!, onRetry: _load);
+    // 空态细分：热门重试 / 筛选无匹配一键清空 / 常规引导动作（创建或发现）
     if (_items.isEmpty && !_hasNext) {
       if (widget.mode == 'popular') {
         return EmptyView(
@@ -854,6 +907,7 @@ class _GroupsListState extends ConsumerState<_GroupsList>
     }
     return LayoutBuilder(
       builder: (context, constraints) {
+        // 热门模式保持单列榜单体验；其余模式按宽度每 340px 递增一列，最多 3 列
         final columns = widget.mode == 'popular'
             ? 1
             : (constraints.maxWidth / 340).floor().clamp(1, 3);
@@ -862,6 +916,7 @@ class _GroupsListState extends ConsumerState<_GroupsList>
           edgeOffset: topInset,
           child: NotificationListener<ScrollNotification>(
             onNotification: (n) {
+              // 距离列表底部 200px 以内时提前触发下一页加载
               if (n.metrics.pixels >= n.metrics.maxScrollExtent - 200) {
                 unawaited(_loadMore());
               }
@@ -896,6 +951,7 @@ class _GroupsListState extends ConsumerState<_GroupsList>
                         group: g,
                         privacyLabel: privacyLabel,
                         onTap: () async {
+                          // 从群组详情页返回后自动刷新，及时同步加群/退群及成员数变更
                           await context.push('/groups/${g.slug}');
                           if (mounted && !_expired) await _load();
                         },
@@ -926,16 +982,21 @@ class _GroupsListState extends ConsumerState<_GroupsList>
   }
 }
 
+/// 待处理群组邀请列表视图，支持全量分页列表及单条 `inviteId` 深链聚焦处理。
 class _InvitesList extends ConsumerStatefulWidget {
   const _InvitesList({super.key, required this.onAccepted, this.inviteId});
 
+  /// 用户成功接受邀请后的回调，用于通知父页面刷新“我的小组”。
   final VoidCallback onAccepted;
+
+  /// 可选的定向邀请 ID，非空时仅筛选并展示该条邀请。
   final int? inviteId;
 
   @override
   ConsumerState<_InvitesList> createState() => _InvitesListState();
 }
 
+/// `_InvitesList` 的保活状态类，处理邀请分页拉取、响应互斥锁、回执校验及安全跳转。
 class _InvitesListState extends ConsumerState<_InvitesList>
     with AutomaticKeepAliveClientMixin {
   List<V2GroupInvite> _items = [];
@@ -943,7 +1004,11 @@ class _InvitesListState extends ConsumerState<_InvitesList>
   bool _loadingMore = false;
   bool _hasNext = false;
   int _page = 1;
+
+  /// 邀请加载代次，用于避免并发翻页或会话失效后的旧数据回写。
   int _loadVersion = 0;
+
+  /// 邀请接受/拒绝操作互斥锁，防止同一时间重复响应或与翻页交错。
   bool _responding = false;
   bool _expired = false;
   late final VoidCallback _stopInviteSessionListener;
@@ -967,6 +1032,7 @@ class _InvitesListState extends ConsumerState<_InvitesList>
     super.dispose();
   }
 
+  /// 会话变更失效处理：清空邀请列表、重置响应锁并递增版本号废弃在途请求。
   void _expire() {
     if (!mounted || _expired) return;
     _loadVersion++;
@@ -978,6 +1044,7 @@ class _InvitesListState extends ConsumerState<_InvitesList>
     });
   }
 
+  /// 拉取邀请首页；若存在 `widget.inviteId`，额外按 ID 过滤并禁用后续翻页。
   Future<void> _load() async {
     if (!mounted || _expired) return;
     final version = ++_loadVersion;
@@ -1012,6 +1079,7 @@ class _InvitesListState extends ConsumerState<_InvitesList>
     }
   }
 
+  /// 追加下一页待处理邀请并按 `inviteId` 去重合并。
   Future<void> _loadMore() async {
     if (!mounted ||
         _expired ||
@@ -1045,6 +1113,7 @@ class _InvitesListState extends ConsumerState<_InvitesList>
     }
   }
 
+  /// 响应群组邀请（接受或拒绝）：强校验服务端回执，接受后刷新“我的小组”并提供安全跳转快捷入口。
   Future<void> _respond(V2GroupInvite invite, bool accept) async {
     if (_expired || _responding || _loading || _loadingMore) return;
     final groupId = invite.group?['group_id'];
@@ -1056,6 +1125,7 @@ class _InvitesListState extends ConsumerState<_InvitesList>
           .read(groupsApiProvider)
           .respondInvite(inviteId: invite.inviteId, accept: accept);
       if (!mounted || _expired) return;
+      // 核对回执中的邀请 ID、目标群组 ID 与最终状态，防止错配响应误导用户
       if (receipt.inviteId != invite.inviteId ||
           receipt.groupId != groupId ||
           receipt.status != (accept ? 'accepted' : 'rejected')) {
@@ -1069,6 +1139,7 @@ class _InvitesListState extends ConsumerState<_InvitesList>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(l10n.t(key)),
+          // 对 slug 执行路径遍历字符校验（排除 . / .. / 斜杠），确保路由跳转安全
           action:
               accept &&
                   slug is String &&
@@ -1094,6 +1165,7 @@ class _InvitesListState extends ConsumerState<_InvitesList>
         SnackBar(content: Text(l10n.t('group.invite_response.unknown'))),
       );
     } finally {
+      // 无论成功或失败均重拉列表与服务端对齐，完成后再解除响应互斥锁
       if (mounted && !_expired) {
         await _load();
         if (mounted && !_expired) setState(() => _responding = false);
@@ -1133,6 +1205,7 @@ class _InvitesListState extends ConsumerState<_InvitesList>
         padding: EdgeInsets.fromLTRB(16, topInset + 8, 16, 108),
         itemCount: _items.length + (_hasNext ? 1 : 0),
         itemBuilder: (_, i) {
+          // 末尾分页加载更多按钮或加载指示器
           if (i >= _items.length) {
             return Padding(
               padding: const EdgeInsets.symmetric(vertical: 16),
@@ -1207,6 +1280,7 @@ class _InvitesListState extends ConsumerState<_InvitesList>
                       ],
                     ),
                   ),
+                  // 接受/拒绝按钮在任意请求执行中置灰防并发点击
                   Column(
                     children: [
                       IconButton(
@@ -1239,6 +1313,7 @@ class _InvitesListState extends ConsumerState<_InvitesList>
   }
 }
 
+/// 群组网格卡片组件：自适应有无封面布局（含 Hero 过渡）、头像首字回退及成员/加入状态徽章。
 class _GroupSocialCard extends StatelessWidget {
   const _GroupSocialCard({
     required this.group,
@@ -1250,6 +1325,7 @@ class _GroupSocialCard extends StatelessWidget {
   final String privacyLabel;
   final VoidCallback onTap;
 
+  /// 按 Unicode Rune 提取群名首字符作为无头像占位符，避免拆分代理对字符。
   String _initialFor(String name) {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return 'G';
@@ -1274,6 +1350,7 @@ class _GroupSocialCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // 有封面时顶部展示带 Hero 标签的封面条，并将隐私徽章叠加于右上角
           if (hasCover)
             Hero(
               tag: 'group-cover-${g.groupId}',
@@ -1323,6 +1400,7 @@ class _GroupSocialCard extends StatelessWidget {
                 children: [
                   Row(
                     children: [
+                      // 群头像（缺失时渲染居中大写首字符）
                       Container(
                         width: 44,
                         height: 44,
@@ -1360,6 +1438,7 @@ class _GroupSocialCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
+                      // 无封面时将隐私徽章平铺在标题行右侧
                       if (!hasCover) ...[
                         const SizedBox(width: 8),
                         Container(
@@ -1395,6 +1474,7 @@ class _GroupSocialCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                   const Spacer(),
+                  // 底部元信息行：等宽数字成员数 + 当前成员加入状态胶囊
                   Row(
                     children: [
                       Icon(

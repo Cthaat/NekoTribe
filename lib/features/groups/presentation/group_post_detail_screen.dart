@@ -1,3 +1,6 @@
+// 小组帖子详情页：支持按群组 slug 或 groupId 加载帖子及分页评论，并支持单条引用评论深链模式。
+// 核心流程：先校验群组与帖子归属关系，再分页加载评论；提供帖子置顶/点赞/分享、AI 讨论摘要跳转及成员评论交互。
+// 状态不变式：监听会话与 API Provider 变更，切号后立即置为过期并清空草稿；所有异步回调均以修订版本号防并发覆盖。
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -23,6 +26,10 @@ import '../../posts/presentation/post_poll_card.dart';
 import '../../posts/presentation/post_markdown_body.dart';
 import '../domain/group_models.dart';
 
+/// 小组帖子详情页入口组件。
+///
+/// 调用方必须且仅能传入 `slug` 或 `groupId` 其中之一定位所属群组；
+/// 当传入 `commentId` 时进入单条被引用评论的聚焦视图，隐藏排序与翻页。
 class GroupPostDetailScreen extends ConsumerStatefulWidget {
   const GroupPostDetailScreen({
     super.key,
@@ -32,9 +39,16 @@ class GroupPostDetailScreen extends ConsumerStatefulWidget {
     this.commentId,
   }) : assert((slug == null) != (groupId == null));
 
+  /// 群组路由短标识，与 `groupId` 二选一。
   final String? slug;
+
+  /// 群组数字 ID，与 `slug` 二选一。
   final int? groupId;
+
+  /// 目标小组帖子 ID。
   final int postId;
+
+  /// 可选的聚焦评论 ID；非空时仅加载并展示该条引用评论。
   final int? commentId;
 
   @override
@@ -42,10 +56,14 @@ class GroupPostDetailScreen extends ConsumerStatefulWidget {
       _GroupPostDetailScreenState();
 }
 
+/// `GroupPostDetailScreen` 的状态管理类，负责详情与评论的加载、权限判断及并发安全变更。
 class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
+  // 当前群组、帖子实体及已加载评论列表
   V2Group? _group;
   V2GroupPost? _post;
   List<V2GroupComment> _comments = [];
+
+  // 主体加载与评论分页/排序状态
   bool _loading = true;
   bool _loadingMoreComments = false;
   bool _loadingComments = false;
@@ -55,18 +73,28 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
   bool _commentsHasNext = false;
   int _commentsPage = 1;
   Object? _error;
+
+  // 会话失效标记、各类变更互斥锁及全量加载版本号
   bool _expired = false;
   bool _postMutationPending = false;
   bool _summaryPending = false;
   final _pendingCommentLikes = <int>{};
   int _loadRevision = 0;
   VoidCallback? _stopSession;
+
+  /// 页面是否仍处于挂载且未因会话切换而失效的活跃状态。
   bool get _active => mounted && !_expired;
+
+  // 评论输入框、焦点控制及当前回复目标
   final _commentController = TextEditingController();
   final _commentFocus = FocusNode();
   V2GroupComment? _replyTarget;
   bool _submittingComment = false;
+
+  /// 仅当当前用户处于群组正式成员（`active`）状态时允许发表或回复评论。
   bool get _canComment => _group?.membership.status == 'active';
+
+  /// 是否满足触发 AI 讨论摘要的前置条件：页面有效、非单评论聚焦模式、公开且启用的群组，且帖子正文非空。
   bool get _canSummarizeDiscussion =>
       _active &&
       !_loading &&
@@ -79,6 +107,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
   @override
   void initState() {
     super.initState();
+    // 绑定会话令牌与 API 实例变更监听，切号或登出时立即令当前详情页失效，防止敏感内容残留
     final store = ref.read(tokenStoreProvider);
     _expired = store.isSessionChanging;
     _stopSession = store.listenSessionChanges(_expire);
@@ -96,6 +125,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
     super.dispose();
   }
 
+  /// 会话失效处理：清空敏感数据与未发送评论草稿，并递增评论请求代次以丢弃在途回调。
   void _expire() {
     if (!_active) return;
     _commentController.clear();
@@ -109,6 +139,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
     });
   }
 
+  /// 发起 AI 讨论摘要跳转：跳往写作页前向服务端二次确认帖子正文、群组公开状态及已阅评论，避免私密或过期内容外泄。
   Future<void> _summarizeDiscussion() async {
     final group = _group;
     final post = _post;
@@ -119,6 +150,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
         !requireAuthenticatedAction(context, ref)) {
       return;
     }
+    // 捕获请求发起时的会话修订号、加载版本、评论排序及用户已见评论集合，用于全链路防漂移校验
     final store = ref.read(tokenStoreProvider);
     final revision = store.revision;
     final loadRevision = _loadRevision;
@@ -142,6 +174,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
     if (!current()) return;
     setState(() => _summaryPending = true);
     try {
+      // 仅在界面已有已阅评论时拉取首页评论做交集核对，防止将用户尚未看到的新评论混入摘要草稿
       final confirmed = seen.isEmpty
           ? const <V2GroupComment>[]
           : (await api.comments(
@@ -157,6 +190,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
         postId: post.postId,
       );
       if (!current()) return;
+      // 实时复核群组最新可见性与启用状态，防止群组已改为私密或被停用
       final visibility = await api.getGroupById(group.groupId);
       if (!current()) return;
       if (updated.postId != post.postId ||
@@ -166,6 +200,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
           visibility.isActive != 1) {
         throw const FormatException('Group discussion is unavailable');
       }
+      // 通过 seen.remove 去重并仅汇总用户已在当前页面浏览过的确认评论
       final draft = discussionTextDraft(
         postId: updated.postId,
         visibility: visibility.privacy,
@@ -202,6 +237,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
     }
   }
 
+  /// 全量加载群组元数据、帖子详情及首页评论；每次触发递增 `_loadRevision` 淘汰旧请求。
   Future<void> _load() async {
     if (!_active) return;
     final revision = ++_loadRevision;
@@ -223,6 +259,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
           ? await api.getGroup(widget.slug!)
           : await api.getGroupById(targetGroup);
       if (!valid()) return;
+      // 强校验返回群组与路由参数一致，防止异常路由或错配回包污染详情上下文
       if (group.groupId <= 0 ||
           (targetGroup != null && group.groupId != targetGroup) ||
           (widget.slug != null && group.slug != widget.slug)) {
@@ -233,6 +270,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
         postId: widget.postId,
       );
       if (!valid()) return;
+      // 确认帖子归属目标群组且 ID 与路由一致
       if (post.groupId != group.groupId || post.postId != widget.postId) {
         throw const FormatException('Unexpected group post');
       }
@@ -252,9 +290,11 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
     }
   }
 
+  /// 拉取帖子评论列表；`append` 为 `false` 时重置拉取首页，为 `true` 时追加下一页。
   Future<void> _readComments({bool append = false}) async {
     final post = _post;
     final target = widget.commentId;
+    // 单评论聚焦模式禁止翻页，同时拦截并发重复翻页或无下一页请求
     if (!_active ||
         post == null ||
         _loading ||
@@ -267,6 +307,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
     }
     final revision = _loadRevision;
     final request = ++_commentRequest;
+    // 双版本号校验，确保排序切换或下拉全量刷新后丢弃过时评论页响应
     bool current() =>
         _active &&
         revision == _loadRevision &&
@@ -295,6 +336,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
           );
       if (!current()) return;
       setState(() {
+        // 按 commentId 去重合并并过滤掉非当前帖子或非目标引用评论的异常记录
         _comments = {
           for (final comment in [..._comments, ...page.items])
             if (comment.postId == post.postId &&
@@ -310,6 +352,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
     } catch (e) {
       if (!current()) return;
       setState(() {
+        // 首页加载失败展示内联错误区，翻页失败则保留已有评论并通过 SnackBar 提示
         if (!append) _commentsError = e;
         _loadingComments = false;
         _loadingMoreComments = false;
@@ -322,12 +365,14 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
     }
   }
 
+  /// 将 ISO-8601 时间戳格式化为本地日期时间；解析失败时原样回退。
   String _formatDate(String iso) {
     final dt = DateTime.tryParse(iso);
     if (dt == null) return iso;
     return DateFormat.yMMMd().add_Hm().format(dt.toLocal());
   }
 
+  /// 切换当前帖子的置顶状态。
   Future<void> _togglePin() => _mutatePost((post) async {
     final pinned = await ref
         .read(groupsApiProvider)
@@ -339,6 +384,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
     return (V2GroupPost current) => current.copyWith(isPinned: pinned);
   });
 
+  /// 切换当前帖子的点赞状态并同步服务端返回的最新点赞数。
   Future<void> _toggleLike() => _mutatePost((post) async {
     final state = await ref
         .read(groupsApiProvider)
@@ -351,6 +397,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
         current.copyWith(isLikedByMe: state.liked, likesCount: state.count);
   });
 
+  /// 帖子级写操作通用包装器：负责登录态检查、单飞行互斥锁、版本校验与 404 已删态同步。
   Future<void> _mutatePost(
     Future<V2GroupPost Function(V2GroupPost)> Function(V2GroupPost) mutate,
   ) async {
@@ -369,6 +416,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
       if (valid()) setState(() => _post = update(_post!));
     } catch (error) {
       if (!valid()) return;
+      // 若服务端返回 404 说明帖子已被删除，立即清空正文与评论并切入错误视图
       if (error is ApiException && error.isNotFound) {
         setState(() {
           _post = null;
@@ -384,6 +432,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
     }
   }
 
+  /// 发表新评论或回复选中的父评论，校验字节长度上限与服务端回执一致性。
   Future<void> _submitComment() async {
     final post = _post;
     final target = _replyTarget;
@@ -396,6 +445,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
     }
     if (target != null && target.postId != post.postId) return;
     if (!requireAuthenticatedAction(context, ref)) return;
+    // 与后端约束一致：按 UTF-8 编码后的字节数限制为 1000 字节以内
     final text = _commentController.text.trim();
     if (text.isEmpty || utf8.encode(text).length > 1000) return;
     final revision = _loadRevision;
@@ -412,6 +462,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
             parentCommentId: target?.commentId,
           );
       if (!current()) return;
+      // 校验回执中的 postId、JS 安全整数范围内的 commentId 以及父评论指向，避免异常回执误报成功
       if (created.postId != post.postId ||
           created.commentId < 1 ||
           created.commentId > 9007199254740991 ||
@@ -430,6 +481,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
           SnackBar(content: Text(l10n.t('post.comment.reply_sent'))),
         );
       }
+      // 常规视图下重拉评论首页使新评论按当前排序规则展示；单评论聚焦模式不刷新列表
       if (widget.commentId == null) await _readComments();
     } catch (e) {
       if (!current()) return;
@@ -448,6 +500,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
     }
   }
 
+  /// 将指定评论设为回复目标并聚焦底部评论输入框。
   void _replyTo(V2GroupComment comment) {
     if (!_active ||
         !_canComment ||
@@ -459,6 +512,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
     _commentFocus.requestFocus();
   }
 
+  /// 删除指定评论：服务端成功后先乐观移除本地项并扣减计数，再刷新列表同步最新分页。
   Future<void> _deleteComment(V2GroupComment comment) async {
     if (_group == null || _post == null) return;
     if (!requireAuthenticatedAction(context, ref)) return;
@@ -492,6 +546,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
     }
   }
 
+  /// 切换单条评论点赞状态；按评论 ID 粒度防连点，热度排序模式下重拉以保持顺序准确。
   Future<void> _toggleCommentLike(V2GroupComment comment) async {
     final post = _post;
     final id = comment.commentId;
@@ -514,6 +569,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
             liked: !comment.isLikedByMe,
           );
       if (!valid()) return;
+      // 按热度排序时点赞会改变评论名次，直接重拉列表；其他排序原地局部更新即可
       if (_commentSort == 'popular' && widget.commentId == null) {
         await _readComments();
         return;
@@ -532,6 +588,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
       });
     } catch (error) {
       if (!valid()) return;
+      // 评论已被删除时（404）直接从当前列表剔除
       if (error is ApiException && error.isNotFound) {
         setState(
           () => _comments = _comments
@@ -547,6 +604,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
     }
   }
 
+  /// 生成帖子（或指定引用评论）分享链接并复制至剪贴板；剪贴板不可用时降级为手动复制弹窗。
   Future<void> _sharePost() async {
     final post = _post;
     if (!_active || _loading || _error != null || post == null) return;
@@ -572,6 +630,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
         ).showSnackBar(SnackBar(content: Text(l10n.t('group.share_copied'))));
       }
     } catch (_) {
+      // 浏览器权限或平台剪贴板异常时，回退弹窗展示可选中文本供用户手动复制
       if (!current()) return;
       await showDialog<void>(
         context: context,
@@ -589,6 +648,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
     }
   }
 
+  /// 构建底部固定评论输入栏，包含回复目标提示条、UTF-8 字节长度实时校验与发送按钮。
   Widget _buildCommentComposer(AppLocalizations l10n, ThemeData theme) {
     final target = _replyTarget;
     return Container(
@@ -603,6 +663,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // 若存在回复目标，展示可取消的“正在回复 @xxx”提示栏
               if (target != null)
                 Row(
                   children: [
@@ -676,6 +737,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          // 仅已登录且满足公开活跃讨论条件时显示 AI 摘要入口
           if (signedIn && _canSummarizeDiscussion)
             IconButton(
               tooltip: l10n.t('ai.writing.summarize_post'),
@@ -695,6 +757,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
             ),
         ],
       ),
+      // 页面主状态机：会话失效 -> 加载中 -> 错误重试 -> 空态 -> 帖子详情与评论列表
       body: _expired
           ? Center(child: Text(l10n.t('visibility.sessionChanged')))
           : _loading
@@ -717,6 +780,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
                         child: ListView(
                           padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
                           children: [
+                            // 帖子头部：作者头像、昵称、发布时间与置顶切换按钮
                             Row(
                               children: [
                                 AppAvatar(
@@ -771,6 +835,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
                               ],
                             ),
                             const SizedBox(height: 14),
+                            // 正文区：优先渲染 Markdown 源码，其次回退纯文本，下方附加链接预览与投票卡
                             if (_post!.markdown case final source?)
                               PostMarkdownBody(source: source)
                             else
@@ -795,6 +860,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
                                 canWrite: _group?.canWritePosts ?? false,
                               ),
                             const SizedBox(height: 14),
+                            // 互动统计栏：可点击点赞指标及只读评论数、浏览数
                             Row(
                               children: [
                                 _PostMetric(
@@ -834,6 +900,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
                                 color: theme.dividerColor,
                               ),
                             ),
+                            // 评论区头部：单评论深链模式提供跳转查看全部评论入口，常规模式提供排序选择器
                             if (widget.commentId != null)
                               TextButton(
                                 onPressed: () => context.replace(
@@ -880,6 +947,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
                                   ),
                                 ],
                               ),
+                            // 评论区主体：加载中 / 错误重试 / 空态（区分被引用评论缺失） / 评论条目列表
                             if (_loadingComments)
                               const Center(child: CircularProgressIndicator())
                             else if (_commentsError != null)
@@ -910,6 +978,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
                                       ? () => _deleteComment(comment)
                                       : null,
                                 ),
+                            // 评论分页“加载更多”尾项
                             if (_commentsHasNext)
                               Padding(
                                 padding: const EdgeInsets.only(top: 8),
@@ -936,6 +1005,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
                         ),
                       ),
                     ),
+                    // 仅群组活跃成员可见并可交互的底部评论输入栏
                     if (_canComment) _buildCommentComposer(l10n, theme),
                   ],
                 ),
@@ -945,6 +1015,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
   }
 }
 
+/// 帖子互动指标单元（点赞、评论数、浏览数），封装高亮态及无障碍语义标签。
 class _PostMetric extends StatelessWidget {
   const _PostMetric({
     required this.icon,
@@ -995,6 +1066,7 @@ class _PostMetric extends StatelessWidget {
   }
 }
 
+/// 单条评论渲染组件，展示作者头像昵称、被回复对象标注、正文、点赞数及按权限开放的回复/删除操作。
 class _CommentTile extends StatelessWidget {
   const _CommentTile({
     required this.comment,

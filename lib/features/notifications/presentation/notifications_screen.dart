@@ -1,3 +1,6 @@
+// 通知中心主页面：提供收件箱与回收站切换、实时推送增量同步、多维度筛选、已读/删除/恢复操作及业务路由分发。
+// 核心流程：挂载时绑定 RealtimeService 与会话令牌存储；实时事件或断线重连后执行无闪烁软刷新，点击通知按类型解析目标路由。
+// 状态不变式：所有异步读写均通过 _captureMailboxOwner() 校验账号修订号与实时通道归属，防止切号期间跨账户状态串扰。
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -27,6 +30,7 @@ import '../domain/notification_models.dart';
 import 'unread_summary_controller.dart';
 import 'unread_summary_sheet.dart';
 
+/// 通知中心页面组件，支持收件箱/回收站管理与实时事件同步。
 class NotificationsScreen extends ConsumerStatefulWidget {
   const NotificationsScreen({super.key});
 
@@ -35,7 +39,9 @@ class NotificationsScreen extends ConsumerStatefulWidget {
       _NotificationsScreenState();
 }
 
+/// `NotificationsScreen` 的状态管理类，维护通知分页、实时连接状态、折叠动画与路由跳转竞态保护。
 class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
+  // 通知分页数据与加载状态
   List<V2Notification> _items = [];
   bool _loading = true;
   bool _refreshing = false;
@@ -43,16 +49,24 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   bool _hasNext = false;
   int _page = 1;
   Object? _error;
+
+  // 服务端筛选（未读、回收站、类型）与客户端本地标签筛选态
   bool _unreadOnly = false;
   bool _showDeleted = false;
   bool _markingListed = false;
   String? _type;
   String _clientCategory = 'all';
+
+  // 正在执行折叠退场动画的通知 ID 集合与展开安全设备 UA 的通知 ID 集合
   final _collapsing = <int>{};
   final Set<int> _expandedIds = <int>{};
   int? _unreadCount;
+
+  // 请求代次与点击跳转版本号，用于淘汰并发或过期异步回调
   int _loadGen = 0;
   int _openRevision = 0;
+
+  // 实时推送服务及订阅句柄
   late RealtimeService _realtime;
   StreamSubscription<RemoteEvents>? _statusSub;
   StreamSubscription<int>? _recoverySub;
@@ -65,6 +79,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     _attachRealtime(ref.read(realtimeServiceProvider));
     final store = ref.read(tokenStoreProvider);
     var sessionRevision = store.revision;
+    // 监听会话切换：revision 变化时立即清空旧账号信箱，待会话切换稳定且已登录后再通过微任务重拉
     _stopSessionListener = store.listenSessionChanges(() {
       if (!mounted) return;
       if (sessionRevision != store.revision) {
@@ -81,6 +96,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         });
       }
     });
+    // 实时服务实例替换时（如重建连接），解绑旧订阅、清空信箱并重新挂载拉取
     ref.listenManual(realtimeServiceProvider, (_, next) {
       _detachRealtime();
       _resetMailbox();
@@ -90,6 +106,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     _load();
   }
 
+  /// 清空当前信箱数据并递增 `_loadGen`，立即作废所有在途加载请求。
   void _resetMailbox() {
     _collapsing.clear();
     _loadGen++;
@@ -106,6 +123,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     });
   }
 
+  /// 绑定实时服务事件、连接状态流与断线重连恢复流，并触发连接。
   void _attachRealtime(RealtimeService service) {
     _realtime = service;
     _remoteEvents = service.remoteEvents;
@@ -118,6 +136,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       }
       setState(() => _remoteEvents = state);
     });
+    // 实时通道重连恢复后主动拉取一次，补齐断网期间遗漏的通知
     _recoverySub = service.recovery.listen((_) {
       if (!mounted ||
           !identical(_realtime, service) ||
@@ -129,6 +148,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     unawaited(service.connect());
   }
 
+  /// 解绑当前实时服务的事件监听与状态流订阅。
   void _detachRealtime() {
     _realtime.removeListener(_onRealtimeEvent);
     unawaited(_statusSub?.cancel());
@@ -142,6 +162,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     super.dispose();
   }
 
+  /// 收到通知相关的实时推送事件后触发不闪烁的软刷新。
   void _onRealtimeEvent(Map<String, dynamic> event) {
     if (!isNotificationRealtimeEvent(event['type'])) {
       return;
@@ -150,6 +171,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     unawaited(_load(soft: true));
   }
 
+  /// 捕获当前信箱的所有权快照，返回用于异步恢复后校验组件挂载、实时实例及会话修订号一致性的闭包。
   bool Function() _captureMailboxOwner() {
     final store = ref.read(tokenStoreProvider);
     final revision = store.revision;
@@ -161,6 +183,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         !store.isSessionChanging;
   }
 
+  /// 拉取第一页通知并视配置同步未读数；`soft` 为 `true` 时保留现有列表仅显示顶部进度条。
   Future<void> _load({bool soft = false}) async {
     final gen = ++_loadGen;
     final sameOwner = _captureMailboxOwner();
@@ -185,6 +208,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         showDeleted: _showDeleted,
       );
       if (!current()) return;
+      // 未启用全局未读汇总功能时，由本页独立拉取通知未读数并回写 Provider
       final unreadCount = unreadSummaryEnabled ? null : await api.unreadCount();
       if (!current()) return;
       setState(() {
@@ -203,6 +227,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     } catch (e) {
       if (!current()) return;
       setState(() {
+        // 软刷新失败不覆盖已有内容，仅以 SnackBar 反馈；硬加载失败才切入错误视图
         if (!soft) {
           _error = e;
         }
@@ -218,6 +243,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     }
   }
 
+  /// 触底追加下一页通知，通过 `notificationId` 去重防止新推送挤入导致跨页重复。
   Future<void> _loadMore() async {
     if (_loadingMore || !_hasNext || _loading || _refreshing) return;
     final gen = _loadGen;
@@ -255,6 +281,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     }
   }
 
+  /// 通知写操作统一执行器：负责会话所有权校验、未读汇总刷新、可选行折叠动画与失败兜底重拉。
   Future<void> _mutate(
     Future<void> Function(NotificationsApi) change, {
     bool refreshOnFailure = false,
@@ -268,6 +295,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       if (unreadSummaryEnabled) {
         unawaited(ref.read(unreadSummaryProvider.notifier).refresh());
       }
+      // 需要退场移除的条目先播放 AnimatedSize 折叠动画，等待动画完成后再软刷新列表
       if (collapse != null) {
         setState(() => _collapsing.add(collapse));
         final duration = AppMotion.resolve(context, AppMotion.base);
@@ -285,8 +313,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     }
   }
 
+  /// 将全部通知标记为已读。
   Future<void> _markAllRead() => _mutate((api) => api.markAllRead());
 
+  /// 当前是否允许执行“标记当前列表已读”：需处于收件箱、非加载中且存在有效未读通知。
   bool get _canMarkListed =>
       !_showDeleted &&
       !_loading &&
@@ -296,8 +326,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         (item) => !item.readFlag && !item.isDeleted && item.notificationId > 0,
       );
 
+  /// 将当前已加载的未读通知批量标为已读，按每批 1000 条分片请求以避免超出接口上限。
   Future<void> _markListedRead() async {
     if (!_canMarkListed) return;
+    // 过滤出合法 JS 安全整数范围内的未读通知 ID 并去重
     final ids = _items
         .where((item) => !item.readFlag && !item.isDeleted)
         .map((item) => item.notificationId)
@@ -319,18 +351,22 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     }
   }
 
+  /// 切换单条通知已读状态；在“仅看未读”视图下设为已读时启用折叠退场动画。
   Future<void> _setRead(V2Notification item, bool isRead) => _mutate(
     (api) =>
         api.setReadStatus(notificationId: item.notificationId, isRead: isRead),
     collapse: _unreadOnly && isRead ? item.notificationId : null,
   );
 
+  /// 软删除单条通知至回收站并播放行折叠退场动画。
   Future<void> _delete(V2Notification item) =>
       _mutate((api) => api.deleteNotification(item.notificationId), collapse: item.notificationId);
 
+  /// 从回收站恢复单条通知并播放行折叠退场动画。
   Future<void> _restore(V2Notification item) =>
       _mutate((api) => api.restoreNotification(item.notificationId), collapse: item.notificationId);
 
+  /// 将通知的动态 `metadata` 规范化为 `Map<String, dynamic>`，非 Map 时返回空表。
   Map<String, dynamic> _metadataRecord(V2Notification n) {
     final metadata = n.metadata;
     if (metadata is Map) {
@@ -341,6 +377,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     return const {};
   }
 
+  /// 从元数据字典宽松提取整型数值（兼容 `int`、`num` 与数字字符串）。
   int? _metadataNumber(Map<String, dynamic> metadata, String key) {
     final value = metadata[key];
     if (value is int) return value;
@@ -349,6 +386,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     return null;
   }
 
+  /// 从元数据字典宽松提取非空字符串（兼容标量数字与布尔值）。
   String? _metadataString(Map<String, dynamic> metadata, String key) {
     final value = metadata[key];
     if (value is String && value.isNotEmpty) return value;
@@ -356,6 +394,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     return null;
   }
 
+  /// 判断通知是否属于小组帖子或小组评论事件。
   bool _isGroupPostNotification(V2Notification n) {
     return n.resourceType == 'group_post' ||
         n.resourceType == 'group_comment' ||
@@ -363,6 +402,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         n.type == 'group_comment';
   }
 
+  /// 解析群组通知对应的路由 `slug`：优先读取元数据，缺失时通过 `myGroups` 按 `groupId` 反查。
   Future<String?> _groupSlugFor(
     V2Notification n,
     Map<String, dynamic> metadata,
@@ -386,8 +426,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     return null;
   }
 
+  /// 按通知类型、资源类型及元数据解析应用内详情路由；若关联实体不明确或不可跳转则返回 `null`。
   Future<String?> _detailRouteFor(V2Notification n) async {
     final metadata = _metadataRecord(n);
+    // 1. 群组邀请通知：核对 metadata.invite_id 与 resourceId，两者冲突时退回全量邀请列表
     if (n.type == 'group_invite' || n.resourceType == 'group_invite') {
       final cited = notificationTargetId(metadata['invite_id']);
       final resource = n.resourceType == 'group_invite'
@@ -400,7 +442,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           ? '/groups/invites'
           : '/groups/invites?invite=$invite';
     }
+    // 2. 登录安全提醒直达活跃设备管理页
     if (n.type == 'login_alert') return '/account/active';
+    // 3. 小组帖子或评论通知：统一交给小组链接构造器解析
     if (_isGroupPostNotification(n)) {
       final target = groupPostFromNotification(
         isComment:
@@ -412,6 +456,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       return target == null ? null : groupPostLocation(target);
     }
 
+    // 4. 普通帖子/评论通知：按优先级回退提取 postId，并校验 commentId 一致性以拼接定位参数
     final postId =
         notificationTargetId(metadata['target_post_id']) ??
         notificationTargetId(metadata['post_id']) ??
@@ -430,6 +475,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           : '/posts/$postId?comment=$commentId';
     }
 
+    // 5. 用户主页通知
     if (n.resourceType == 'user' && n.resourceId != null) {
       return '/users/${n.resourceId}';
     }
@@ -438,6 +484,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       return '/users/$targetUserId';
     }
 
+    // 6. 群组主页通知（可能触发异步反查 slug）
     if (n.resourceType == 'group') {
       final groupSlug = await _groupSlugFor(n, metadata);
       if (groupSlug == null || groupSlug.isEmpty) return null;
@@ -446,6 +493,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     return null;
   }
 
+  /// 处理通知点击：通过 `_openRevision` 与栈顶路由校验防连点错跳，跳转同时异步标记已读。
   Future<void> _onTap(V2Notification n) async {
     if (n.isDeleted) return;
     final sameOwner = _captureMailboxOwner();
@@ -456,6 +504,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         revision == _openRevision &&
         ModalRoute.of(context)?.isCurrent == true;
 
+    // 私信通知需先拉取会话详情确认会话可用并提取对方显示名，再推入聊天页
     if (n.type == 'direct_message' || n.resourceType == 'direct_message') {
       final conversationId = notificationTargetId(
         _metadataRecord(n)['conversation_id'],
@@ -506,6 +555,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     }
   }
 
+  /// 切换右上角服务端类型筛选（`null` 表示全部类型），重置本地分类并重拉首页。
   void _setType(String? type) {
     setState(() {
       _type = type;
@@ -518,6 +568,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     _load();
   }
 
+  /// 切换顶部胶囊标签页：`unread` 走服务端未读筛选并重拉；`all`/`mentions`/`system` 在条件不变时仅做本地过滤。
   void _selectCategoryTab(String tab) {
     if (tab == 'unread') {
       if (_unreadOnly && _type == null && _clientCategory == 'all') return;
@@ -534,6 +585,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       return;
     }
 
+    // 若此前处于服务端“仅未读”或特定类型筛选状态，切回常规分类时需清除服务端过滤并重拉全量列表
     final needsReload = _unreadOnly || _type != null;
     setState(() {
       _clientCategory = tab;
@@ -551,6 +603,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     }
   }
 
+  /// 按当前客户端分类（`mentions` / `system` / `all`）对已拉取通知集合做前端过滤。
   List<V2Notification> get _visibleItems {
     if (_clientCategory == 'mentions') {
       return _items
@@ -574,6 +627,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     return _items;
   }
 
+  /// 根据通知类型返回对应的圆形徽章图标与主题语义色。
   ({IconData icon, Color color}) _typeBadgeStyle(
     BuildContext context,
     V2Notification n,
@@ -614,8 +668,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     }
   }
 
+  /// 顶部实时连接状态提示条的实测高度，用于动态校正列表顶部内边距。
   double _remoteStatusHeight = 40;
 
+  /// 构建顶栏底部的四项胶囊分类切换条（全部 / 未读 / 提及 / 系统）。
   Widget _buildUnderlineTabs(BuildContext context, AppLocalizations l10n) {
     final theme = Theme.of(context);
     final radius = BorderRadius.circular(AppRadius.pill);
@@ -685,6 +741,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     );
   }
 
+  /// 将 ISO-8601 时间格式化为精确本地时间，供时间标签的 Tooltip 展示。
   String _formatDate(String iso) {
     final dt = DateTime.tryParse(iso);
     if (dt == null) return iso;
@@ -698,9 +755,11 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     final social = SocialColors.of(context);
     final locale = Localizations.localeOf(context);
     final visible = _visibleItems;
+    // 未读数来源按特性开关在全局未读汇总与本页接口结果间切换
     final unread = unreadSummaryEnabled
         ? ref.watch(summaryNotificationCount)
         : _unreadCount;
+    // 计算透明玻璃顶栏（状态栏 + 工具栏 + 分段栏）以及条件显示的实时状态条总占位高度
     const tabsHeight = 58.0;
     final topInset =
         kToolbarHeight + tabsHeight + MediaQuery.paddingOf(context).top;
@@ -724,6 +783,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
+            // 存在未读通知时在标题右侧显示未读计数胶囊
             if ((unread ?? 0) > 0) ...[
               const SizedBox(width: 8),
               Container(
@@ -744,6 +804,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           ],
         ),
         actions: [
+          // 未读汇总底部抽屉入口（按开关且登录可见）
           if (unreadSummaryEnabled &&
               ref.watch(authSessionProvider).isAuthenticated)
             IconButton(
@@ -755,6 +816,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                 builder: (_) => const UnreadSummarySheet(),
               ),
             ),
+          // 服务端通知类型精准筛选菜单
           PopupMenuButton<String>(
             tooltip: l10n.t('notification.filter'),
             icon: const Icon(Icons.filter_list),
@@ -796,6 +858,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
               ),
             ],
           ),
+          // 收件箱与回收站视图切换按钮
           IconButton(
             key: const Key('notifications-toggle-trash'),
             onPressed: () {
@@ -812,6 +875,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
               _showDeleted ? 'notification.inbox' : 'notification.trash',
             ),
           ),
+          // 仅收件箱视图展示“已读当前列表”与“全部已读”快捷操作
           if (!_showDeleted)
             IconButton(
               key: const Key('notifications-mark-listed-read'),
@@ -848,6 +912,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           child: Stack(
             fit: StackFit.expand,
             children: [
+              // 主体通知列表层：骨架屏 / 错误重试 / 空态 / 支持下拉软刷新与触底翻页的通知列表
               SkeletonCrossFade(loading: _loading, child: _loading
                   ? ListView.separated(
                       padding: EdgeInsets.fromLTRB(16, listInset + 8, 16, 108),
@@ -873,6 +938,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                       edgeOffset: listInset,
                       child: NotificationListener<ScrollNotification>(
                         onNotification: (n) {
+                          // 距列表底部 200px 以内时预加载下一页通知
                           if (n.metrics.pixels >=
                               n.metrics.maxScrollExtent - 200) {
                             unawaited(_loadMore());
@@ -898,10 +964,12 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                             }
                             final n = visible[i];
                             final badge = _typeBadgeStyle(context, n);
+                            // 安全通知中的原始 User-Agent 会被拆分出来以便单独折叠展示
                             final formatted = formatSecurityMessage(n.message);
                             final isExpanded = _expandedIds.contains(
                               n.notificationId,
                             );
+                            // 通知卡片主体：未读项叠加主色浅底与蓝点标识，已删项禁用点击跳转
                             final rowContent = AnimatedContainer(
                               duration: AppMotion.resolve(
                                 context,
@@ -1039,6 +1107,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                                                     height: 1.4,
                                                   ),
                                             ),
+                                            // 安全通知存在设备 UA 时提供可展开的等宽原始信息块
                                             if (formatted.rawUserAgent !=
                                                 null) ...[
                                               const SizedBox(height: 6),
@@ -1133,6 +1202,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                                           ],
                                         ),
                                       ),
+                                      // 单条通知更多操作菜单（按已读/回收站状态动态拼装）
                                       PopupMenuButton<String>(
                                         key: ValueKey(
                                           'notification-actions-${n.notificationId}',
@@ -1188,6 +1258,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                               ),
                             );
 
+                            // 左右滑动快捷手势：右滑切换已读/恢复，左滑删除；confirmDismiss 恒返回 false，交由接口与折叠动画驱动真实移除
                             final swipeable = Dismissible(
                               key: ValueKey(
                                 'notification-swipe-${n.notificationId}',
@@ -1241,6 +1312,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                               child: rowContent,
                             );
 
+                            // 结合 AnimatedSize 与 StaggeredEntrance 实现入场错峰与删除/已读平滑折叠退场
                             return AnimatedSize(key: ValueKey(n.notificationId),
                               alignment: Alignment.topCenter,
                               duration: AppMotion.resolve(context, AppMotion.base),
@@ -1260,6 +1332,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                         ),
                       ),
                     )),
+              // 实时通道连接中或不可用时的顶栏下方状态横幅，实测高度后回写 _remoteStatusHeight 调整列表偏移
               if (showRemoteStatus)
                 Positioned(
                   top: topInset,
@@ -1299,6 +1372,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                     },
                   ),
                 ),
+              // 软刷新期间叠加于列表顶缘的细线进度条
               if (_refreshing && _items.isNotEmpty)
                 Positioned(
                   top: listInset,

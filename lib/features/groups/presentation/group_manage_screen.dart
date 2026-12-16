@@ -1,3 +1,8 @@
+// 群组管理页，供群主、管理员及版主维护群组基础资料、权限配置、邀请链接、成员审批与治理。
+// 核心流程：拉取群组详情并校验管理角色，同步拉取首页成员与通知偏好回填表单；支持成员分页加载与按当前页数重拉。
+// 上下游交互：调用 `groupsApiProvider` 执行资料更新与成员治理；解散群组时通知 `unreadSummaryProvider` 刷新未读权限状态；
+// AppBar 入口按角色与开关衔接审计日志、AI 群组草稿及 B23 群知识库文档面板。
+
 import 'dart:async' show unawaited;
 
 import 'package:flutter/material.dart';
@@ -22,13 +27,16 @@ import 'group_invite_recipient_dialog.dart';
 import '../domain/group_models.dart';
 import 'group_image_upload.dart';
 
+/// 判断指定角色是否具备进入群组管理页及执行治理操作的权限。
 bool _canManageGroup(String? role) {
   return role == 'owner' || role == 'admin' || role == 'moderator';
 }
 
+/// 群组设置与成员治理主页面，按群组 `slug` 加载目标群组。
 class GroupManageScreen extends ConsumerStatefulWidget {
   const GroupManageScreen({super.key, required this.slug});
 
+  /// 待管理群组的唯一路由标识。
   final String slug;
 
   @override
@@ -36,6 +44,7 @@ class GroupManageScreen extends ConsumerStatefulWidget {
 }
 
 class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
+  // 表单与搜索输入控制器
   final _name = TextEditingController();
   final _description = TextEditingController();
   final _tags = TextEditingController();
@@ -43,6 +52,8 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
   final _inviteExpireHours = TextEditingController(text: '168');
   final _deleteConfirm = TextEditingController();
   final _memberSearch = TextEditingController();
+
+  // 群组资料、通知偏好与成员分页状态（`_membersRevision` 用于拦截并发重拉产生的过期响应）
   V2Group? _group;
   V2GroupNotificationPreference? _notificationPreference;
   List<V2GroupMember> _members = [];
@@ -50,12 +61,16 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
   int _membersRevision = 0;
   bool _membersHasNext = false;
   bool _membersLoadingMore = false;
+
+  // 可编辑表单字段草稿状态
   String? _avatarUrl;
   String? _coverUrl;
   String _privacy = 'public';
   String _category = 'tech';
   String _postPermission = 'all';
   bool _joinApproval = false;
+
+  // 页面加载与各项写操作互斥标志
   bool _loading = true;
   bool _saving = false;
   bool _deleting = false;
@@ -84,14 +99,17 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
     super.dispose();
   }
 
+  /// 成员搜索词变更时触发本地列表重绘。
   void _refreshMemberSearch() {
     if (mounted) setState(() {});
   }
 
+  /// 过滤出待管理员审批的入群申请成员。
   List<V2GroupMember> get _pendingMembers {
     return _members.where((member) => member.status == 'pending').toList();
   }
 
+  /// 过滤出非待审成员，并按搜索框内容在昵称与用户名上做大小写不敏感匹配。
   List<V2GroupMember> get _managedMembers {
     final query = _memberSearch.text.trim().toLowerCase();
     final activeMembers = _members
@@ -107,6 +125,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
     }).toList();
   }
 
+  /// 拉取群组资料、首页成员列表与通知偏好，并校验管理角色及将合法枚举值回填表单。
   Future<void> _load() async {
     final revision = ++_membersRevision;
     setState(() {
@@ -118,6 +137,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
       final api = ref.read(groupsApiProvider);
       final group = await api.getGroup(widget.slug);
       if (!mounted || revision != _membersRevision) return;
+      // 非群主/管理员/版主直接阻断渲染并展示无权限空态。
       if (!_canManageGroup(group.membership.role)) {
         setState(() {
           _group = group;
@@ -130,6 +150,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
       if (!mounted || revision != _membersRevision) return;
       V2GroupNotificationPreference? preference;
       try {
+        // 通知偏好接口降级容错：读取失败时不阻塞群组管理主流程。
         preference = await api.getNotificationPreference(group.groupId);
       } catch (_) {}
       if (!mounted || revision != _membersRevision) return;
@@ -146,6 +167,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
         _tags.text = group.tags.join(', ');
         _avatarUrl = group.avatarUrl ?? '';
         _coverUrl = group.coverUrl ?? '';
+        // 服务端返回未知枚举值时回退默认安全选项，防止下拉组件断言失败。
         _privacy = groupPrivacyValues.contains(group.privacy)
             ? group.privacy
             : 'public';
@@ -171,6 +193,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
     }
   }
 
+  /// 分页加载下一页群组成员，并按 `memberId` 合并去重。
   Future<void> _loadMoreMembers() async {
     final group = _group;
     if (group == null || _membersLoadingMore || !_membersHasNext || _loading) {
@@ -202,6 +225,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
     }
   }
 
+  /// 成员治理操作后按当前已浏览页数（上限 50 页）从第 1 页顺序重拉，保证列表与服务端状态一致。
   Future<void> _reloadMembers() async {
     final group = _group;
     if (group == null || _loading) return;
@@ -238,6 +262,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
     }
   }
 
+  /// 保存群组名称、简介、头像/封面、隐私级别、分类、标签以及入群与发帖权限配置。
   Future<void> _save() async {
     if (_group == null || _saving) return;
     setState(() => _saving = true);
@@ -275,6 +300,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
     }
   }
 
+  /// 更新当前用户针对该群组的通知推送偏好开关。
   Future<void> _setNotifications(bool enabled) async {
     if (_group == null || _notificationSaving) return;
     setState(() => _notificationSaving = true);
@@ -297,6 +323,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
     }
   }
 
+  /// 选取并上传群组头像（`cover: false`）或封面图（`cover: true`），上传互斥且结果暂存于本地表单状态。
   Future<void> _pickGroupImage({required bool cover}) async {
     if (_uploadingAvatar || _uploadingCover) return;
     setState(() {
@@ -337,6 +364,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
     }
   }
 
+  /// 变更指定成员的群内角色并重拉成员列表。
   Future<void> _changeMemberRole(V2GroupMember member, String role) async {
     if (_group == null) return;
     try {
@@ -361,6 +389,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
     }
   }
 
+  /// 批准（`approved: true`）或拒绝（`approved: false`）待审成员的入群申请。
   Future<void> _approveMember(V2GroupMember member, bool approved) async {
     if (_group == null) return;
     try {
@@ -391,6 +420,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
     }
   }
 
+  /// 将群主身份转让给目标活跃成员，并整页重载以刷新当前操作者的降级权限视图。
   Future<void> _transferOwnership(V2GroupMember member) async {
     if (_group == null) return;
     try {
@@ -414,6 +444,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
     }
   }
 
+  /// 对指定成员实施默认 24 小时禁言并刷新成员状态。
   Future<void> _muteMember(V2GroupMember member) async {
     if (_group == null) return;
     try {
@@ -433,6 +464,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
     }
   }
 
+  /// 解除指定成员的禁言状态并刷新成员列表。
   Future<void> _unmuteMember(V2GroupMember member) async {
     if (_group == null) return;
     try {
@@ -448,6 +480,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
     }
   }
 
+  /// 将指定成员移出群组并刷新成员列表。
   Future<void> _removeMember(V2GroupMember member) async {
     if (_group == null) return;
     try {
@@ -468,6 +501,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
     }
   }
 
+  /// 生成通用群组邀请码；若服务端返回邀请码则弹出液态玻璃对话框供用户一键复制。
   Future<void> _createInvite() async {
     if (_group == null) return;
     try {
@@ -535,6 +569,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
     }
   }
 
+  /// 校验邀请有效期（1~8760 小时）后弹出定向邀请指定用户的对话框。
   Future<void> _inviteRecipient(V2Group group) async {
     final l10n = AppLocalizations.of(context);
     final hours = int.tryParse(_inviteExpireHours.text.trim());
@@ -558,12 +593,14 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
     );
   }
 
+  /// 解散并删除群组：强制要求确认输入框与群名称完全一致，成功后通知未读摘要并跳转回 `/groups`。
   Future<void> _deleteGroup() async {
     final group = _group;
     if (group == null || _deleting || _deleteConfirm.text != group.name) {
       return;
     }
     setState(() => _deleting = true);
+    // 捕获未读摘要权限变更句柄，删群后即时刷新全局未读计数。
     final permissionChanged = unreadSummaryEnabled
         ? ref.read(unreadSummaryProvider.notifier).capturePermissionChange()
         : null;
@@ -594,6 +631,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
       appBar: AppBar(
         title: Text(l10n.t('group.manage')),
         actions: [
+          // 群组审计日志入口：仅活跃管理员可见
           if (!_loading &&
               _error == null &&
               group != null &&
@@ -608,6 +646,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
                 ),
               ),
             ),
+          // AI 群组草稿入口
           if (!_loading &&
               _error == null &&
               group != null &&
@@ -624,6 +663,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
                 ),
               ),
             ),
+          // B23 群知识库文档管理面板：仅开启特性开关的活跃群主可见
           if (ref.watch(b23AiReadingEnabledProvider) &&
               !_loading &&
               _error == null &&
@@ -663,6 +703,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
                 child: ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
+                    // 群头像上传与清除区
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
@@ -715,6 +756,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
                       ],
                     ),
                     const SizedBox(height: 16),
+                    // 群封面上传、清除与预览区
                     Row(
                       children: [
                         Expanded(
@@ -778,6 +820,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
                             ),
                     ),
                     const SizedBox(height: 16),
+                    // 群组基础信息、隐私/分类、入群审批及发帖权限表单
                     TextField(
                       key: const Key('group-manage-name-field'),
                       controller: _name,
@@ -892,6 +935,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
                       ),
                     ],
                     const SizedBox(height: 12),
+                    // 邀请参数配置与保存/邀请操作按钮组
                     Row(
                       children: [
                         Expanded(
@@ -972,6 +1016,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
                       ),
                     ],
                     const SizedBox(height: 24),
+                    // 危险操作区（仅群主可见）：输入完整群名称后解锁删除群组按钮
                     if (isOwner) ...[
                       Text(
                         l10n.t('group.danger_title'),
@@ -1016,6 +1061,7 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
                       ),
                       const SizedBox(height: 24),
                     ],
+                    // 成员治理区：待审入群申请队列 + 支持本地搜索与分页的成员列表
                     Text(
                       l10n.t('group.members_title'),
                       style: theme.textTheme.titleSmall?.copyWith(
@@ -1133,12 +1179,14 @@ class _GroupManageScreenState extends ConsumerState<GroupManageScreen> {
   }
 }
 
+/// 将输入字符串解析为正整数，空值、非法格式或小于 1 时回退到 `fallback`。
 int _positiveInt(String value, {required int fallback}) {
   final parsed = int.tryParse(value.trim());
   if (parsed == null || parsed < 1) return fallback;
   return parsed;
 }
 
+/// 待审批入群成员行，展示申请者头像/账号及批准、拒绝快捷按钮。
 class _PendingMemberRow extends StatelessWidget {
   const _PendingMemberRow({
     required this.member,
@@ -1206,6 +1254,7 @@ class _PendingMemberRow extends StatelessWidget {
   }
 }
 
+/// 群组成员管理行，按当前操作者角色与目标身份动态展示改角色、禁言/解禁、移出及转让群主菜单。
 class _MemberRow extends StatelessWidget {
   const _MemberRow({
     required this.member,
@@ -1362,6 +1411,7 @@ class _MemberRow extends StatelessWidget {
   }
 }
 
+/// 成员群内角色胶囊标签。
 class _RoleChip extends StatelessWidget {
   const _RoleChip({required this.role});
 

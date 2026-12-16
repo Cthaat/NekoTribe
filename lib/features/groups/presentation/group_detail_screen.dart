@@ -1,3 +1,8 @@
+// 群组详情页，负责展示群组资料、成员状态操作及分页帖子流，并支持从云端草稿恢复发帖。
+// 核心流程：订阅会话与 API 变更以防止跨账号数据残留，按可见性加载群组和帖子，
+// 提供成员加入/退出、触底分页以及支持 Markdown/图片/投票/本地与云端草稿的发帖弹窗。
+// 上下游交互：调用 `groupsApiProvider` 读写群组与帖子，退群时通知 `unreadSummaryProvider` 刷新未读权限状态。
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -34,12 +39,19 @@ import '../../posts/presentation/post_poll_composer.dart';
 import '../domain/group_models.dart';
 import 'group_image_upload.dart';
 
+/// 群组详情页，可按 `slug` 常规进入，或通过 `GroupDetailScreen.resumeDraft` 仅承载云端草稿续写。
 class GroupDetailScreen extends ConsumerStatefulWidget {
+  /// 按群组唯一标识 `slug` 打开群组详情页。
   const GroupDetailScreen({super.key, required this.slug}) : resumeDraft = null;
+
+  /// 续写云端群组草稿的轻量路由入口，首帧后自动弹出编辑器并在关闭后退回。
   const GroupDetailScreen.resumeDraft({super.key, required this.resumeDraft})
     : slug = '';
 
+  /// 目标群组的路由标识（草稿续写模式下为空字符串）。
   final String slug;
+
+  /// 待恢复编辑的云端草稿及其作用域信息。
   final ScopedPostDraft? resumeDraft;
 
   @override
@@ -47,6 +59,7 @@ class GroupDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
+  // 群组详情、帖子列表与分页状态
   V2Group? _group;
   List<V2GroupPost> _posts = [];
   bool _loading = true;
@@ -54,9 +67,13 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
   bool _hasNext = false;
   int _page = 1;
   Object? _error;
+
+  // 成员操作与发帖弹窗的并发互斥状态
   bool _busy = false;
   bool _composing = false;
   DialogRoute<bool>? _composerRoute;
+
+  // 会话失效标记与请求代际序号，用于拦截切号或切群组后的过期异步回写
   bool _expired = false;
   int _request = 0;
   late final VoidCallback _stopSessionListener;
@@ -76,6 +93,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
     if (draft == null) {
       _load();
     } else {
+      // 草稿续写模式无需先加载群组详情，等首帧挂载后直接打开编辑器并在关闭后退出宿主路由。
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted || _expired) return;
         await _composePost(cloud: draft);
@@ -99,6 +117,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
     if (oldWidget.slug != widget.slug) _expire();
   }
 
+  /// 标记当前页面会话已失效：作废所有在途请求、关闭发帖弹窗并清空群组与帖子数据。
   void _expire() {
     if (!mounted || _expired) return;
     _request++;
@@ -110,6 +129,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
     });
   }
 
+  /// 通过微任务安全移除仍处于激活状态的发帖弹窗，避免在构建或销毁周期内同步修改路由栈。
   void _dismissComposer() {
     final route = _composerRoute;
     if (route != null) {
@@ -119,6 +139,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
     }
   }
 
+  /// 重新加载群组资料与首页帖子列表，并校验返回数据与当前 `slug` 一致。
   Future<void> _load() async {
     if (!mounted || _expired) return;
     final request = ++_request;
@@ -137,6 +158,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       if (group.groupId <= 0 || group.slug != widget.slug) {
         throw const FormatException('Unexpected group');
       }
+      // 仅公开群组或活跃成员有权限拉取群内帖子，非成员浏览私密群时不发起帖子请求。
       final posts = group.privacy == 'public' || _activeMember(group)
           ? await api.posts(group.groupId, page: 1, size: _pageSize)
           : null;
@@ -159,6 +181,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
     }
   }
 
+  /// 触底分页加载下一页群组帖子，受 `_request` 序号保护避免与整页刷新竞态。
   Future<void> _loadMorePosts() async {
     if (_expired || _loadingMore || !_hasNext || _loading || _group == null) {
       return;
@@ -186,6 +209,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
     }
   }
 
+  /// 执行加入群组、退出群组或撤回入群申请，并在成功后整页重载同步权限与帖子可见性。
   Future<void> _toggleMembership() async {
     final group = _group;
     if (_expired ||
@@ -196,6 +220,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       return;
     }
     final api = ref.read(groupsApiProvider);
+    // 预先捕获未读摘要权限变更句柄，确保退群后及时剔除该群组的未读统计。
     final permissionChanged = unreadSummaryEnabled
         ? ref.read(unreadSummaryProvider.notifier).capturePermissionChange()
         : null;
@@ -222,6 +247,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
     }
   }
 
+  /// 打开当前群组的云端草稿列表页，并复用 `_composePost` 作为续写编辑器入口。
   Future<void> _openCloudDrafts() async {
     final group = _group;
     if (_expired ||
@@ -243,12 +269,15 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
     );
   }
 
+  /// 弹出群组发帖编辑器并处理提交。
+  /// 支持从本地草稿自动恢复或基于 `cloud` 云端草稿续写，涵盖纯文本/Markdown、图片附件、公告与投票。
   Future<void> _composePost({
     ScopedPostDraft? cloud,
     BuildContext? host,
   }) async {
     final group = _group;
     final groupId = cloud?.draft.payload.groupId ?? group?.groupId;
+    // 前置守卫：常规发帖需校验可写权限；续写云端草稿需校验群组一致且草稿作用域仍有效。
     if (_expired ||
         _composing ||
         groupId == null ||
@@ -284,6 +313,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
     final l10n = AppLocalizations.of(context);
     final auth = ref.read(authSessionProvider);
     final tokens = ref.read(tokenStoreProvider);
+    // 仅新建帖子且当前会话有效时启用本地草稿会话，避免覆盖正在编辑的云端草稿。
     final local = cloud == null &&
             (auth.isAuthenticated || auth.loading) &&
             !tokens.isSessionChanging
@@ -307,6 +337,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
           builder: (context, update) {
             if (local != null && !restoreStarted) {
               restoreStarted = true;
+              // 异步读取本地缓存草稿，若弹窗未结束且未被用户抢先编辑则通过递增 `textRevision` 刷新输入框。
               unawaited(local.restore().then((saved) {
                 if (saved == null ||
                     dialogEnded ||
@@ -327,6 +358,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                 });
               }));
             }
+            // 纯文本按 UTF-8 字节数校验 4000 字节上限，草稿操作中或已发布时锁定编辑。
             final bytes = utf8.encode(draft.trim()).length;
             final validContent = usingMarkdown
                 ? isValidPostMarkdown(markdown)
@@ -450,6 +482,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                                 if (!dialogCurrent() || raw == null) return;
                                 final url = raw.trim();
                                 final uri = Uri.tryParse(url);
+                                // 校验返回图片地址为安全的相对路径或 http(s) URL，且不含逗号以免破坏后端逗号分隔拼接格式。
                                 if (uri == null ||
                                     url.contains(',') ||
                                     !((url.startsWith('/') &&
@@ -462,6 +495,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                                   );
                                 }
                                 if (attachments.contains(url)) return;
+                                // 所有图片 URL 逗号拼接后受 2000 UTF-8 字节上限约束。
                                 if (utf8
                                         .encode([...attachments, url].join(','))
                                         .length >
@@ -579,6 +613,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       final confirmed = await nav.push(route);
       dialogEnded = true;
       if (!current()) return;
+      // 若用户已在弹窗内通过云端草稿动作完成发布，则直接刷新群组列表而不再重复发帖。
       if (receipt?.status == PostDraftStatus.published) {
         if (widget.resumeDraft == null) await _load();
         return;
@@ -599,6 +634,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         poll: poll,
         markdown: usingMarkdown ? markdown : null,
       );
+      // 仅清理与本次已发布内容匹配的本地草稿快照，避免误删后续新编辑内容。
       unawaited(local?.clearPublished(publishedLocal));
       if (!current()) return;
       ScaffoldMessenger.of(
@@ -628,6 +664,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       if (!identical(previous, next)) _expire();
     });
     final l10n = AppLocalizations.of(context);
+    // 草稿续写路由仅展示占位脚手架，实际交互完全在自动弹出的发帖对话框内完成。
     if (widget.resumeDraft != null) {
       return Scaffold(
         appBar: AppBar(
@@ -642,6 +679,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
     final theme = Theme.of(context);
     final social = SocialColors.of(context);
     final scheme = theme.colorScheme;
+    // 移动端窄屏为底部悬浮导航栏预留 FAB 底部间距。
     final dockInset = MediaQuery.sizeOf(context).width < AppBreakpoints.medium
         ? 80.0
         : 0.0;
@@ -714,6 +752,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                   onRefresh: _load,
                   child: NotificationListener<ScrollNotification>(
                     onNotification: (n) {
+                      // 距列表底部不足 200px 时自动预加载下一页帖子。
                       if (n.metrics.pixels >= n.metrics.maxScrollExtent - 200) {
                         _loadMorePosts();
                       }
@@ -722,6 +761,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 108),
                       children: [
+                        // 群组头部信息卡片：封面图（带 Hero 转场）、头像、元信息、简介、标签及成员操作按钮
                         SurfaceCard(
                           padding: EdgeInsets.zero,
                           child: Column(
@@ -865,6 +905,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                           ),
                         ),
                         const SizedBox(height: 12),
+                        // 群组帖子流区域：区分非公开群组无权限提示与普通空列表
                         if (_posts.isEmpty)
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 12),
@@ -904,12 +945,16 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
   }
 }
 
+/// 判断角色是否为群主、管理员或版主（拥有群组管理与公告发布权限）。
 bool _canManageGroup(String? role) {
   return role == 'owner' || role == 'admin' || role == 'moderator';
 }
 
+/// 判断当前用户是否为该群组的活跃（非待审、非禁言）成员。
 bool _activeMember(V2Group group) => group.membership.status == 'active';
 
+/// 判断当前用户是否可执行加入、退出或撤回入群申请操作。
+/// 群主不可直接退群，非成员不可主动申请加入 `secret` 隐藏群组。
 bool _canChangeMembership(V2Group group) {
   final status = group.membership.status;
   if (status == 'pending') return true;
@@ -921,6 +966,7 @@ bool _canChangeMembership(V2Group group) {
       group.privacy != 'secret';
 }
 
+/// 根据成员身份状态返回成员操作按钮对应的国际化文案 key。
 String _membershipLabel(V2Group group) {
   if (group.membership.status == 'pending') return 'group.cancel_request';
   if (_activeMember(group) || group.membership.status == 'muted') {
@@ -933,6 +979,7 @@ String _membershipLabel(V2Group group) {
       : 'group.membership_unavailable';
 }
 
+/// 群组头部的图标+文本元信息项（成员数、隐私级别等）。
 class _MetaPiece extends StatelessWidget {
   const _MetaPiece({required this.icon, required this.text});
   final IconData icon;
@@ -957,6 +1004,7 @@ class _MetaPiece extends StatelessWidget {
   }
 }
 
+/// 群组详情页中的单条帖子摘要卡片，展示作者、置顶/公告标记、正文、投票、图片及互动数据。
 class _GroupPostTile extends StatelessWidget {
   const _GroupPostTile({
     required this.post,
