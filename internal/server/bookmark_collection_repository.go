@@ -1,3 +1,6 @@
+// bookmark_collection_repository.go 实现书签收藏夹的 Oracle 持久化仓储层：
+// 提供带可见性过滤的收藏夹统计与单帖探测读取、基于用户级与收藏夹级行锁的创建/修改/删除（含重名及 50 上限校验），
+// 以及将帖子加入或移出收藏夹时的基础书签自动补齐与二次可见性校验。
 package server
 
 import (
@@ -7,8 +10,12 @@ import (
 	"strings"
 )
 
+// bookmarkCollectionUTC 为 Oracle 数据库端 UTC 时间表达式，保证各字段时间口径一致。
 const bookmarkCollectionUTC = "SYS_EXTRACT_UTC(SYSTIMESTAMP)"
 
+// bookmarkCollectionReadSQL 查询用户收藏夹详情及每个收藏夹的有效帖子计数：
+// 子查询同时关联 n_post_bookmarks、v_post_feed_item 与 fn_can_view_post，排除已取消收藏、删除或无权查看的帖子；
+// 当 :probe_post 非 0 时，额外返回该收藏夹是否包含指定帖子。
 const bookmarkCollectionReadSQL = `SELECT c.collection_id,c.name,c.description,c.icon_key,c.sort_order,
  NVL(m.item_count,0),CASE WHEN :probe_post=0 THEN NULL ELSE NVL(m.contains_post,0) END,
  TO_CHAR(c.created_at,'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"'),
@@ -25,6 +32,7 @@ LEFT JOIN (
 WHERE c.owner_id=:user_id AND (:collection_id=0 OR c.collection_id=:collection_id)
 ORDER BY c.sort_order,c.collection_id`
 
+// readBookmarkCollections 读取指定用户的全部（id=0）或单个收藏夹记录；probe>0 时填充每项的 ContainsPost 标志。
 func readBookmarkCollections(ctx context.Context, q schemaQueryer, owner, id, probe int64) ([]bookmarkCollection, error) {
 	rows, err := q.QueryContext(ctx, bookmarkCollectionReadSQL, sql.Named("user_id", owner), sql.Named("collection_id", id), sql.Named("probe_post", probe))
 	if err != nil {
@@ -52,6 +60,7 @@ func readBookmarkCollections(ctx context.Context, q schemaQueryer, owner, id, pr
 	return items, nil
 }
 
+// ListBookmarkCollections 在同一物理连接上先验证书签收藏夹 Schema 就绪，再返回按 sort_order/collection_id 排序的收藏夹列表。
 func (s OracleSessions) ListBookmarkCollections(ctx context.Context, owner, probe int64) ([]bookmarkCollection, error) {
 	conn, err := s.DB.Conn(ctx)
 	if err != nil {
@@ -64,6 +73,7 @@ func (s OracleSessions) ListBookmarkCollections(ctx context.Context, owner, prob
 	return readBookmarkCollections(ctx, conn, owner, 0, probe)
 }
 
+// bookmarkDBError 将 Oracle 缺表/缺对象异常转换为 errBookmarkSchema，其余错误归为 errSessionStore。
 func bookmarkDBError(err error) error {
 	if privateMediaSchemaMissing(err) {
 		return errBookmarkSchema
@@ -71,8 +81,10 @@ func bookmarkDBError(err error) error {
 	return errSessionStore
 }
 
+// bookmarkCollectionOwnerSQL 校验目标收藏夹归属于指定用户。
 const bookmarkCollectionOwnerSQL = `SELECT collection_id FROM n_bookmark_collections WHERE owner_id=:user_id AND collection_id=:collection_id`
 
+// lockBookmarkCollection 使用 FOR UPDATE 锁定用户指定的收藏夹行，不存在时返回 errBookmarkMissing。
 func lockBookmarkCollection(ctx context.Context, tx *sql.Tx, owner, id int64) error {
 	var found int64
 	err := tx.QueryRowContext(ctx, bookmarkCollectionOwnerSQL+" FOR UPDATE", sql.Named("user_id", owner), sql.Named("collection_id", id)).Scan(&found)
@@ -85,6 +97,8 @@ func lockBookmarkCollection(ctx context.Context, tx *sql.Tx, owner, id int64) er
 	return nil
 }
 
+// startBookmarkCollectionWrite 开启写事务，先校验 Schema 就绪并锁定拥有者用户行（lockBookmarkOwner），
+// 将同一用户的并发收藏夹写操作串行化以保障重名校验与数量上限不变量。
 func startBookmarkCollectionWrite(ctx context.Context, db *sql.DB, owner int64) (*sql.Tx, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -101,6 +115,8 @@ func startBookmarkCollectionWrite(ctx context.Context, db *sql.DB, owner int64) 
 	return tx, nil
 }
 
+// WriteBookmarkCollection 在单一事务内执行收藏夹的新建（id=0）、更新（id>0, remove=false）或删除（remove=true）；
+// 非删除分支在落库后同事务回读完整收藏夹摘要返回。
 func (s OracleSessions) WriteBookmarkCollection(ctx context.Context, owner, id int64, patch map[string]any, remove bool) (*bookmarkCollection, error) {
 	tx, err := startBookmarkCollectionWrite(ctx, s.DB, owner)
 	if err != nil {
@@ -138,9 +154,11 @@ func (s OracleSessions) WriteBookmarkCollection(ctx context.Context, owner, id i
 	return collection, nil
 }
 
+// saveBookmarkCollection 执行收藏夹的重名检查、新建配额检查（单用户最多 50 个）、序列取号与动态字段 DML 落库。
 func saveBookmarkCollection(ctx context.Context, tx *sql.Tx, owner, id int64, patch map[string]any) (int64, error) {
 	user := sql.Named("user_id", owner)
 	if name, set := patch["name"]; set {
+		// 检查同用户下除当前收藏夹外是否存在重名。
 		const duplicates = `SELECT COUNT(*) FROM n_bookmark_collections WHERE owner_id=:user_id AND name=:name AND collection_id<>:collection_id`
 		var count int
 		if err := tx.QueryRowContext(ctx, duplicates, user, sql.Named("name", name), sql.Named("collection_id", id)).Scan(&count); err != nil {
@@ -162,6 +180,7 @@ func saveBookmarkCollection(ctx context.Context, tx *sql.Tx, owner, id int64, pa
 		if err := tx.QueryRowContext(ctx, `SELECT seq_bookmark_collection_id.NEXTVAL FROM dual`).Scan(&id); err != nil {
 			return 0, bookmarkDBError(err)
 		}
+		// 序列号须落在 JS Number.MAX_SAFE_INTEGER（2^53-1）范围内，防止前端 JSON 精度丢失。
 		if id < 1 || id > 9007199254740991 {
 			return 0, errBookmarkSchema
 		}
@@ -188,6 +207,9 @@ func saveBookmarkCollection(ctx context.Context, tx *sql.Tx, owner, id int64, pa
 	return id, nil
 }
 
+// SetBookmarkCollectionItem 将指定帖子加入（assign=true）或移出（assign=false）目标收藏夹：
+// 加入操作会自动幂等补写基础书签表 n_post_bookmarks，并在写入前后两次校验帖子可见性及关联记录一致性，
+// 避免并发删帖、变更可见性或取消书签造成孤立的收藏夹成员记录。
 func (s OracleSessions) SetBookmarkCollectionItem(ctx context.Context, owner, collection, id int64, assign bool) error {
 	tx, err := startBookmarkCollectionWrite(ctx, s.DB, owner)
 	if err != nil {
@@ -207,9 +229,11 @@ func (s OracleSessions) SetBookmarkCollectionItem(ctx context.Context, owner, co
 		if !visible {
 			return errBookmarkMissing
 		}
+		// 归入收藏夹隐含“已收藏该帖”，先确保基础书签记录存在。
 		if _, err := postTxExecute(ctx, tx, insertBookmarkSQL, post, user); err != nil {
 			return err
 		}
+		// 仅当基础书签存在且收藏夹内尚无该帖时插入，保证重复 PUT 幂等且不破坏外键约束。
 		query = `INSERT INTO n_bookmark_collection_items (collection_id,owner_id,post_id)
 SELECT :collection_id,:user_id,:post_id FROM dual WHERE
 EXISTS (SELECT 1 FROM n_post_bookmarks WHERE post_id=:post_id AND user_id=:user_id)
@@ -219,6 +243,7 @@ AND NOT EXISTS (SELECT 1 FROM n_bookmark_collection_items WHERE collection_id=:c
 		return bookmarkDBError(err)
 	}
 	if assign {
+		// 提交前再次确认帖子仍可见且“书签+收藏夹成员”成对存在，拦截并发删帖或并发取消书签。
 		visible, err := bookmarkVisible(ctx, tx, owner, id)
 		if err != nil {
 			return err

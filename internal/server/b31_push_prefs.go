@@ -1,3 +1,6 @@
+// b31_push_prefs.go 实现 B3.1 Web Push 订阅管理与用户通知偏好/免打扰时段（Quiet Hours）：
+// 内置严格的 Push Endpoint SSRF 防护校验、RFC 8291 P-256/auth 密钥校验、IANA 时区与跨午夜免打扰判定，
+// 并提供并发安全的内存存储与 `/api/v2/push/subscriptions`、`/api/v2/notifications/preferences` 路由。
 package server
 
 import (
@@ -20,11 +23,13 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
 
+// Web Push 订阅数量与 Endpoint URL 字节上限常量。
 const (
 	b31MaxPushSubscriptionsPerUser = 10
 	b31MaxPushEndpointBytes        = 2048
 )
 
+// SSRF 域名后缀黑名单以及 DNS 标签、无填充 Base64URL、HH:MM 时刻校验正则。
 var (
 	b31BlockedSuffixes = []string{"localhost", "local", "internal", "home.arpa", "onion"}
 	b31DNSLabelRe      = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
@@ -32,6 +37,7 @@ var (
 	b31HHMMRe          = regexp.MustCompile(`^([01]\d|2[0-3]):([0-5]\d)$`)
 )
 
+// b31PushSubscription 表示用户的单条 Web Push 端点订阅；p256dh 与 auth 密钥仅保存于服务端不回显。
 type b31PushSubscription struct {
 	ID        string `json:"id"`
 	UserID    int64  `json:"userId"`
@@ -43,6 +49,7 @@ type b31PushSubscription struct {
 	auth      string
 }
 
+// b31NotificationPrefs 表示用户的分渠道通知开关及按本地时区生效的免打扰时段配置。
 type b31NotificationPrefs struct {
 	UserID            int64  `json:"userId"`
 	Mentions          bool   `json:"mentions"`
@@ -59,12 +66,14 @@ type b31NotificationPrefs struct {
 	UpdatedAt         string `json:"updatedAt"`
 }
 
+// b31Runtime 为 B3.1 推送订阅与通知偏好提供互斥锁保护的内存态容器。
 type b31Runtime struct {
 	mu    sync.Mutex
 	subs  map[string]*b31PushSubscription
 	prefs map[int64]b31NotificationPrefs
 }
 
+// newB31Runtime 初始化空的 B3.1 推送与通知偏好运行时。
 func newB31Runtime() *b31Runtime {
 	return &b31Runtime{
 		subs:  make(map[string]*b31PushSubscription),
@@ -72,16 +81,21 @@ func newB31Runtime() *b31Runtime {
 	}
 }
 
+// b31Enabled 检查 B3.1 扩展特性总开关（默认开启，仅当 GO_B31_ENABLE=0 时关闭）。
 func b31Enabled() bool {
 	return os.Getenv("GO_B31_ENABLE") != "0"
 }
 
+// b31NewID 生成 128 位密码学随机十六进制任务/订阅标识。
 func b31NewID() string {
 	var buf [16]byte
 	_, _ = rand.Read(buf[:])
 	return hex.EncodeToString(buf[:])
 }
 
+// validatePushEndpointGo 对客户端上报的 Web Push Endpoint 执行多层防 SSRF 校验并输出规范化 URL：
+// 拒绝控制字符/反斜杠、非 HTTPS、内嵌凭据或空端口、非 443 端口、裸 IP 字面量、单标签域名、
+// 内网保留后缀及非法 DNS 标签，最后剥离 URL Fragment。
 func validatePushEndpointGo(raw string) (string, error) {
 	if raw == "" || len(raw) > b31MaxPushEndpointBytes {
 		return "", errors.New("Push endpoint 无效或过长")
@@ -95,6 +109,7 @@ func validatePushEndpointGo(raw string) (string, error) {
 	if !strings.HasPrefix(strings.ToLower(raw), "https://") {
 		return "", errors.New("Push endpoint 必须为 HTTPS")
 	}
+	// 在 url.Parse 之前手动拦截 authority 段中的 @/%/尾随冒号，防止解析器差异绕过。
 	rest := raw[len("https://"):]
 	authPart := rest
 	if idx := strings.IndexAny(rest, "/?#"); idx >= 0 {
@@ -110,6 +125,7 @@ func validatePushEndpointGo(raw string) (string, error) {
 	if port := parsed.Port(); port != "" && port != "443" {
 		return "", errors.New("Push endpoint 仅允许 443 端口")
 	}
+	// 规范化主机名（去末尾根点并小写），排除裸 IP、单标签内网名及受限后缀。
 	host := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
 	if host == "" || len(host) > 253 {
 		return "", errors.New("Push endpoint 主机名无效")
@@ -134,6 +150,8 @@ func validatePushEndpointGo(raw string) (string, error) {
 	return parsed.String(), nil
 }
 
+// validatePushKeysGo 校验 Web Push 订阅加密密钥对象：
+// p256dh 必须为无填充 Base64URL 编码的 65 字节未压缩 P-256 公钥（首字节 0x04），auth 必须为 16 字节。
 func validatePushKeysGo(raw interface{}) (string, string, error) {
 	obj, ok := raw.(map[string]interface{})
 	if !ok {
@@ -155,6 +173,7 @@ func validatePushKeysGo(raw interface{}) (string, string, error) {
 	return p256dh, authKey, nil
 }
 
+// parseHhMmMinutesGo 将 24 小时制 HH:MM 字符串换算为当日午夜起的分钟偏移量（0..1439）。
 func parseHhMmMinutesGo(raw string) (int, error) {
 	m := b31HHMMRe.FindStringSubmatch(raw)
 	if m == nil {
@@ -165,6 +184,7 @@ func parseHhMmMinutesGo(raw string) (int, error) {
 	return h*60 + min, nil
 }
 
+// isValidIANATZGo 借助内嵌 time/tzdata 校验时区字符串是否为合法的 IANA 时区名称。
 func isValidIANATZGo(tz string) bool {
 	if tz == "" || len(tz) > 64 {
 		return false
@@ -175,6 +195,8 @@ func isValidIANATZGo(tz string) bool {
 	return true
 }
 
+// isInQuietHoursGo 判断给定时刻在用户配置时区下是否落入免打扰区间：
+// 起止相等视为全天免打扰；start < end 为同日半开区间 [start, end)；start > end 为跨午夜区间。
 func isInQuietHoursGo(instant time.Time, prefs b31NotificationPrefs) (bool, error) {
 	if !prefs.QuietHoursEnabled {
 		return false, nil
@@ -202,6 +224,7 @@ func isInQuietHoursGo(instant time.Time, prefs b31NotificationPrefs) (bool, erro
 	return nowMin >= start || nowMin < end, nil
 }
 
+// defaultNotificationPrefsGo 构造用户尚未自定义偏好时的默认通知配置（全渠道开启、免打扰关闭、默认 UTC 22:00-07:00）。
 func defaultNotificationPrefsGo(userID int64) b31NotificationPrefs {
 	return b31NotificationPrefs{
 		UserID:         userID,
@@ -219,6 +242,7 @@ func defaultNotificationPrefsGo(userID int64) b31NotificationPrefs {
 	}
 }
 
+// listPushSubscriptions 按创建时间升序返回指定用户的全部 Push 订阅副本。
 func (rt *b31Runtime) listPushSubscriptions(userID int64) []b31PushSubscription {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
@@ -232,6 +256,8 @@ func (rt *b31Runtime) listPushSubscriptions(userID int64) []b31PushSubscription 
 	return out
 }
 
+// upsertPushSubscription 幂等注册或刷新用户的 Web Push 订阅：
+// 同一用户相同规范化 Endpoint 直接原地更新密钥与 UA；新 Endpoint 受单用户最多 10 条配额限制。
 func (rt *b31Runtime) upsertPushSubscription(userID int64, body map[string]interface{}, ua string) (*b31PushSubscription, int, string) {
 	epRaw, _ := body["endpoint"].(string)
 	endpoint, err := validatePushEndpointGo(epRaw)
@@ -258,6 +284,7 @@ func (rt *b31Runtime) upsertPushSubscription(userID int64, body map[string]inter
 			continue
 		}
 		count++
+		// 同用户同 Endpoint 视为设备重订阅，覆盖刷新加密密钥而不占用额外配额。
 		if existing.Endpoint == endpoint {
 			existing.p256dh = p256dh
 			existing.auth = authKey
@@ -287,6 +314,7 @@ func (rt *b31Runtime) upsertPushSubscription(userID int64, body map[string]inter
 	return &copyVal, 0, ""
 }
 
+// deletePushSubscription 删除归属当前用户的指定 Push 订阅，不存在或非本人返回 false。
 func (rt *b31Runtime) deletePushSubscription(userID int64, id string) bool {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
@@ -298,6 +326,7 @@ func (rt *b31Runtime) deletePushSubscription(userID int64, id string) bool {
 	return true
 }
 
+// getPrefs 读取用户当前通知偏好，尚未保存过记录时回落为默认配置。
 func (rt *b31Runtime) getPrefs(userID int64) b31NotificationPrefs {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
@@ -307,6 +336,8 @@ func (rt *b31Runtime) getPrefs(userID int64) b31NotificationPrefs {
 	return defaultNotificationPrefsGo(userID)
 }
 
+// patchPrefs 对用户通知偏好执行原子局部更新：
+// 严格校验各布尔开关、HH:MM 免打扰起止时间与 IANA 时区，任一字段非法则中止且不写回内存态。
 func (rt *b31Runtime) patchPrefs(userID int64, body map[string]interface{}) (b31NotificationPrefs, int, string) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
@@ -365,6 +396,7 @@ func (rt *b31Runtime) patchPrefs(userID int64, body map[string]interface{}) (b31
 	return next, 0, ""
 }
 
+// b31PushPrefsRoute 处理 Web Push 订阅与通知偏好全部 HTTP 路由，均要求登录态（interactionActor）。
 func b31PushPrefsRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repository SessionRepository, rt *b31Runtime) bool {
 	if !b31Enabled() || rt == nil {
 		return false

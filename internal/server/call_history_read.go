@@ -1,3 +1,6 @@
+// call_history_read.go 实现 B2.2 通话历史的 Oracle 只读分页查询：
+// 关联单聊受众 CTE（direct_audience）校验查看者权限，按数据库 UTC 时钟过滤最近 90 天记录，
+// 并以 (ended_at DESC, NLSSORT(call_id, 'NLS_SORT=BINARY') DESC) 稳定二进制序提供复合游标翻页。
 package server
 
 import (
@@ -5,9 +8,14 @@ import (
 	"database/sql"
 )
 
+// Oracle UTC 时间表达式与 90 天通话历史可见窗口常量。
 const callOracleUTC = `SYS_EXTRACT_UTC(SYSTIMESTAMP)`
 const callRetention = `INTERVAL '90' DAY`
 
+// readCallHistorySQL 查询当前查看者有权访问的 90 天内通话记录：
+// - 结合 direct_audience 确认会话有效且 caller/callee 严格匹配该单聊会话的双方用户；
+// - 动态推导对端 peer_id 与呼叫方向（outgoing/incoming）；
+// - 使用 NLSSORT(..., 'NLS_SORT=BINARY') 保证不同会话 NLS 排序规则下 call_id 次级排序与游标比较完全一致。
 const readCallHistorySQL = `WITH ` + chatReadDirectAudienceCTE + `, clock AS (SELECT ` + callOracleUTC + ` AS stamp FROM dual)
 SELECT h.call_id,h.conversation_id,
  CASE WHEN h.caller_id=:viewer_id THEN h.callee_id ELSE h.caller_id END,
@@ -26,6 +34,8 @@ WHERE ((h.caller_id=a.user_low_id AND h.callee_id=a.user_high_id)
   AND NLSSORT(h.call_id,'NLS_SORT=BINARY')<NLSSORT(:before_id,'NLS_SORT=BINARY')))
 ORDER BY h.ended_at DESC,NLSSORT(h.call_id,'NLS_SORT=BINARY') DESC FETCH FIRST :sample_count ROWS ONLY`
 
+// ReadCallHistory 在只读事务内先验 B2.2 Schema 就绪，随后多取 1 条（page.limit+1）供路由层判断 has_next，
+// 并对每行返回的 call_id、会话/对端 ID 及各时间戳做防御性格式校验。
 func (s OracleSessions) ReadCallHistory(ctx context.Context, viewer int64, page callHistoryPage, cfg callHistoryConfig) ([]callHistoryEntry, error) {
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {

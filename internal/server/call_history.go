@@ -1,3 +1,6 @@
+// call_history.go 实现 B2.2 通话历史记录的配置加载、复合游标解析与查询路由 `/api/v2/calls/history`：
+// 负责读取读写特性开关与 Schema 目录，校验 limit 及成对的 (before_at, before_call_id) 游标参数，
+// 委托仓储查询并基于“多取 1 条”策略返回带 has_next 与 next_before 的分页列表。
 package server
 
 import (
@@ -10,14 +13,17 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
 
+// callHistoryPath 定义通话历史记录列表的 HTTP GET 路径。
 const callHistoryPath = "/api/v2/calls/history"
 
+// callHistoryConfig 控制通话历史的读/写特性开关、记录来源模式及已校验的 B2.2 Schema 目录。
 type callHistoryConfig struct {
 	recordingBasis string
 	read, record   bool
 	catalog        *schemaCatalog
 }
 
+// loadCallHistory 从环境变量加载通话历史配置（默认启用读与写，设为 "0" 关闭），任一启用时加载契约目录。
 func loadCallHistory(lookup func(string) (string, bool)) callHistoryConfig {
 	read, _ := lookup("NEKOTRIBE_CALL_HISTORY")
 	record, _ := lookup("NEKOTRIBE_CALL_HISTORY_RECORD")
@@ -30,16 +36,21 @@ func loadCallHistory(lookup func(string) (string, bool)) callHistoryConfig {
 	return cfg
 }
 
+// callHistoryCursor 表示按 (ended_at DESC, call_id DESC) 倒序翻页的复合游标。
 type callHistoryCursor struct {
 	At string `json:"before_at"`
 	ID string `json:"before_call_id"`
 }
 
+// callHistoryPage 封装单次通话历史分页请求的页大小（默认 20，最大 50）与可选前翻游标。
 type callHistoryPage struct {
 	limit  int64
 	before callHistoryCursor
 }
 
+// parseCallHistoryPage 严格解析通话历史查询参数：
+// 拒绝同名多值与未知键；校验 limit(1..50)、UTC 毫秒时间戳 before_at 与 WebRTC call_id 格式，
+// 并要求 before_at 与 before_call_id 必须成对提供或同时缺省。
 func parseCallHistoryPage(raw string) (callHistoryPage, bool) {
 	page := callHistoryPage{limit: 20}
 	params, err := url.ParseQuery(raw)
@@ -72,9 +83,11 @@ func parseCallHistoryPage(raw string) (callHistoryPage, bool) {
 			return page, false
 		}
 	}
+	// 复合游标两个字段必须同时存在或同时为空，避免半游标导致分页顺序错位。
 	return page, (page.before.At != "") == (page.before.ID != "")
 }
 
+// callHistoryEntry 表示返回给客户端的单条通话历史记录（含方向、音视频模式、终态结果与起止时间）。
 type callHistoryEntry struct {
 	ID           string  `json:"call_id"`
 	Conversation int64   `json:"conversation_id"`
@@ -87,10 +100,13 @@ type callHistoryEntry struct {
 	EndedAt      string  `json:"ended_at"`
 }
 
+// callHistoryStore 定义通话历史分页读取所需的仓储接口。
 type callHistoryStore interface {
 	ReadCallHistory(context.Context, int64, callHistoryPage, callHistoryConfig) ([]callHistoryEntry, error)
 }
 
+// callHistoryRoute 处理 `GET /api/v2/calls/history`：
+// 完成登录鉴权与游标解析后查询仓储（仓储多取 1 条），据此截断并生成 next_before 游标返回。
 func callHistoryRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repository SessionRepository, cfg RefreshConfig) bool {
 	if !cfg.callHistory.read || r.Method != http.MethodGet || r.URL.EscapedPath() != callHistoryPath {
 		return false
@@ -115,6 +131,7 @@ func callHistoryRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenM
 		respond(w, 503, 50301, "通话记录暂不可用", nil)
 		return true
 	}
+	// 仓储返回 limit+1 条时说明仍有下一页，截断尾部并用本页最后一条构造复合翻页游标。
 	var next *callHistoryCursor
 	if int64(len(hits)) > page.limit {
 		hits = hits[:page.limit]
