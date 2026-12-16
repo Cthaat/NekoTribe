@@ -1,3 +1,5 @@
+// session_list.go 实现用户在线会话列表分页查询接口（GET /api/v2/auth/sessions）。
+// 兼容旧版 Nuxt/H3 查询串与 JS 数字解析语义，并在 Oracle 单次查询中同时计算总数与当前页区间。
 package server
 
 import (
@@ -16,7 +18,10 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
 
+// SessionPage 表示经边界钳制后的会话分页参数及 1-based 行号窗口 [Start, End]。
 type SessionPage struct{ Page, PageSize, Start, End float64 }
+
+// SessionItem 表示返回给前端的单条在线设备会话视图。
 type SessionItem struct {
 	SessionID      string `json:"session_id"`
 	DeviceInfo     string `json:"device_info"`
@@ -25,6 +30,8 @@ type SessionItem struct {
 	CreatedAt      string `json:"created_at"`
 	IsCurrent      bool   `json:"is_current"`
 }
+
+// sessionListRepository 抽象按用户分页检索未吊销会话的仓储契约。
 type sessionListRepository interface {
 	ListSessions(context.Context, int64, SessionPage) ([]SessionItem, int64, error)
 }
@@ -32,6 +39,7 @@ type sessionListRepository interface {
 var decimalNumber = regexp.MustCompile(`^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$`)
 var radixNumber = regexp.MustCompile(`^0(?:[xX][0-9a-fA-F]+|[bB][01]+|[oO][0-7]+)$`)
 
+// parseSessionQuery 按 H3 语义解析查询字符串，非法百分号编码仍保留键值以正确识别重复参数。
 // H3 keeps a parameter when percent decoding fails, so it still counts as a
 // duplicate. net/url.ParseQuery drops malformed parameters instead.
 func parseSessionQuery(raw string) url.Values {
@@ -57,6 +65,8 @@ func parseSessionQuery(raw string) url.Values {
 	return values
 }
 
+// sessionQueryNumber 按 JS Number() 规则解析单值正数查询参数（支持十进制/科学计数法及 0x/0b/0o 前缀）。
+// 若参数缺失、重复、非正数、NaN/Inf 或格式非法，统一回退到 fallback。
 func sessionQueryNumber(values url.Values, key string, fallback float64) float64 {
 	v := values[key]
 	if len(v) != 1 {
@@ -72,6 +82,7 @@ func sessionQueryNumber(values url.Values, key string, fallback float64) float64
 		case 'o', 'O':
 			radix = 8
 		}
+		// 使用 big.Int 解析任意长度进制字面量再转 float64，与 JS 数值解析保持一致。
 		n, ok := new(big.Int).SetString(text[2:], radix)
 		if !ok {
 			return fallback
@@ -91,12 +102,16 @@ func sessionQueryNumber(values url.Values, key string, fallback float64) float64
 	}
 	return number
 }
+
+// sessionPagination 计算分页参数并钳制安全上限（page: 1..10000，page_size: 1..100）。
 func sessionPagination(values url.Values) SessionPage {
 	page := math.Min(math.Max(sessionQueryNumber(values, "page", 1), 1), 10000)
 	size := math.Min(math.Max(sessionQueryNumber(values, "page_size", 20), 1), 100)
 	return SessionPage{Page: page, PageSize: size, Start: (page-1)*size + 1, End: page * size}
 }
 
+// sessionListSQL 使用 CTE 与 LEFT JOIN 在单次扫描中返回总数与分页窗口；
+// 即使请求页码越界仍返回一行含准确 total 的记录，避免二次 COUNT 查询。
 const sessionListSQL = `WITH eligible AS (
   SELECT session_id, device_info, ip_address, last_accessed_at, created_at,
          ROW_NUMBER() OVER (ORDER BY last_accessed_at DESC, session_id ASC) AS rn
@@ -108,6 +123,8 @@ FROM (SELECT COUNT(*) AS total FROM eligible) t
 LEFT JOIN eligible e ON e.rn BETWEEN :start_row AND :end_row
 ORDER BY e.rn`
 
+// ListSessions 在独占连接上查询指定用户的未吊销会话分页列表与总条数。
+// 连接或结果集关闭失败时会清空返回值并上报 errSessionStore，确保不向上游暴露半截结果。
 func (s OracleSessions) ListSessions(ctx context.Context, user int64, page SessionPage) (items []SessionItem, total int64, err error) {
 	conn, e := s.DB.Conn(ctx)
 	if e != nil {
@@ -138,6 +155,7 @@ func (s OracleSessions) ListSessions(ctx context.Context, user int64, page Sessi
 		if e = rows.Scan(&total, &id, &device, &ip, &last, &created); e != nil {
 			return nil, 0, errSessionStore
 		}
+		// 当结果为空或页码越界时 LEFT JOIN 仅产出带 total 的空会话行，需跳过构建条目。
 		if !id.Valid {
 			continue
 		}
@@ -156,6 +174,7 @@ func (s OracleSessions) ListSessions(ctx context.Context, user int64, page Sessi
 	return items, total, nil
 }
 
+// listSessions 处理当前用户的在线会话分页查询请求，并为每条记录标记 is_current 标识。
 func listSessions(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repository SessionRepository) {
 	token := accessToken(r)
 	if token == "" {

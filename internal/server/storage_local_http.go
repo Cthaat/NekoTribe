@@ -1,3 +1,5 @@
+// storage_local_http.go 实现 /storage/* 文件读取服务、旧版 /upload(s)/* 退役拦截及存储配置解析。
+// 支持本地目录（防符号链接与路径穿越的 os.OpenRoot 隔离读取）、S3 透传、HTTP Range 分片以及默认头像内置兜底。
 package server
 
 import (
@@ -14,6 +16,7 @@ import (
 	"time"
 )
 
+// LocalStorageConfig 封装本地文件系统与可选 S3 对象存储的运行参数、媒体契约开关及删除适配器。
 type LocalStorageConfig struct {
 	provider, storeID   string
 	localStoreID        string
@@ -27,6 +30,7 @@ type LocalStorageConfig struct {
 	s3                  *s3Storage
 }
 
+// localStorageConfig 从环境变量加载存储配置；当 STORAGE_TYPE=s3 但缺少必要配置时标记 Unsupported。
 func localStorageConfig(lookup func(string) (string, bool)) LocalStorageConfig {
 	get := func(key string) string { v, _ := lookup(key); return strings.TrimSpace(v) }
 	root := get("STORAGE_PATH")
@@ -53,6 +57,7 @@ func localStorageConfig(lookup func(string) (string, bool)) LocalStorageConfig {
 	return config
 }
 
+// localMIME 定义公开静态文件常见扩展名对应的安全 Content-Type 映射，未知类型一律回退为二进制流。
 var localMIME = map[string]string{
 	".avif": "image/avif", ".webp": "image/webp",
 	".oga": "audio/ogg", ".opus": "audio/ogg", ".spx": "audio/ogg",
@@ -65,8 +70,10 @@ var localMIME = map[string]string{
 	".xls": "application/vnd.ms-excel", ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".xml": "application/xml", ".zip": "application/zip",
 }
 
+// defaultAvatar 为内置 64x64 默认头像 PNG 的 Base64 编码，当存储中不存在 default-avatar.png 时用于兜底返回。
 const defaultAvatar = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAA/UlEQVR42u2YOw4CMQxENyOuyg2oKai5AbejouQI9FCQOJOf8lyuVva8OJE/6fl6HyubjsUNAAAAAAAAAJa2UyO/t/vj68v1cm4RKNl7oV/pTTHUU33ODyMBMsV5GdRZvZ1B/dV7GagDFWdpSQIZAAAAAMLtjaUvIgPRs3S1pbYMFAkyNtXOK5QpyzsSmN/AX3H2gSY12k4vPFJSyAA49tkLucbCmvcdfMT27UgYQ5OoD7vVJOrDzjWP+lgITaU+EGibOtDt+EvDUYkBAGATgEbzVH24na5QtyQUBdKQbZQxhEZt1FzONWop63JbtVZZeKSkkAEAAAAAADCHfQBIWmGUrvIeKwAAAABJRU5ErkJggg=="
 
+// retiredStorageRoute 拦截已退役的旧版 /upload/* 与 /uploads/* 路径并返回 410 Gone 迁移提示。
 func retiredStorageRoute(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
@@ -88,20 +95,26 @@ func retiredStorageRoute(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+// serveLocalStorage 提供不带数据库仓储的公开存储读取入口（主要用于测试或非受管文件）。
 func serveLocalStorage(w http.ResponseWriter, r *http.Request, config LocalStorageConfig) {
 	serveLocalStorageWithRepo(w, r, config, nil)
 }
+
+// serveLocalStorageWithRepo 处理 /storage/* 公开资源读取：校验路径键、阻断 temp/private 目录直访、
+// 处理配置缺失降级，并将受管媒体键路由到数据库元数据核验流程。
 func serveLocalStorageWithRepo(w http.ResponseWriter, r *http.Request, config LocalStorageConfig, repo SessionRepository) {
 	key, err := normalizeLocalFileKey(strings.TrimPrefix(r.URL.Path, "/storage/"))
 	if err != nil {
 		http.Error(w, "Invalid storage path", http.StatusBadRequest)
 		return
 	}
+	// 严禁通过公开 /storage/ 入口直接访问临时区或私有目录对象。
 	prefix, _, _ := strings.Cut(key, "/")
 	if strings.EqualFold(prefix, "temp") || strings.EqualFold(prefix, "private") {
 		http.NotFound(w, r)
 		return
 	}
+	// 若后端被配置为不可用（如 S3 参数不完整），仅对受管前缀报 503，其余走常规不存在/默认头像兜底。
 	if config.Unsupported {
 		if _, managed := s3ManagedKey(key); !managed {
 			storageReadError(w, r, key, os.ErrNotExist, false)
@@ -110,6 +123,7 @@ func serveLocalStorageWithRepo(w http.ResponseWriter, r *http.Request, config Lo
 		storageHTTPError(w, false, http.StatusServiceUnavailable, "Storage unavailable")
 		return
 	}
+	// 保留媒体目录（如媒体上传资产）需先核验数据库记录合法性再输出文件内容。
 	if reservedMediaKey(key) {
 		serveVerifiedMedia(w, r, repo, config, key, false)
 		return
@@ -117,6 +131,8 @@ func serveLocalStorageWithRepo(w http.ResponseWriter, r *http.Request, config Lo
 	serveStorageObject(w, r, config, key, false)
 }
 
+// serveStorageObject 执行实际的对象内容读取与传输（S3 模式直接代理，本地模式使用 os.OpenRoot 隔离读取）。
+// 支持逐段拒绝符号链接、Range 单区间断点续传（206/416）、Last-Modified/ETag 生成及 HEAD 响应。
 func serveStorageObject(w http.ResponseWriter, r *http.Request, config LocalStorageConfig, key string, private bool) {
 	if config.s3 != nil {
 		config.s3.serve(w, r, key, private)
@@ -126,12 +142,14 @@ func serveStorageObject(w http.ResponseWriter, r *http.Request, config LocalStor
 	if rootPath == "" {
 		rootPath = "./storage"
 	}
+	// 使用 os.OpenRoot 将文件访问严格限制在存储根目录内，防止符号链接逃逸与目录穿越。
 	root, err := os.OpenRoot(rootPath)
 	if err != nil {
 		storageReadError(w, r, key, err, private)
 		return
 	}
 	defer root.Close()
+	// 逐级检查路径组件，确保中间段均为真实目录、末段为普通文件且全程无符号链接。
 	parts := strings.Split(key, "/")
 	for i := range parts {
 		info, err := root.Lstat(filepath.Join(parts[:i+1]...))
@@ -154,6 +172,7 @@ func serveStorageObject(w http.ResponseWriter, r *http.Request, config LocalStor
 		return
 	}
 	defer file.Close()
+	// 打开后再次 Stat 确认文件句柄指向普通文件，缩小 Lstat 与 Open 之间的 TOCTOU 窗口。
 	info, err := file.Stat()
 	if err != nil {
 		storageHTTPError(w, private, http.StatusInternalServerError, "Internal Server Error")
@@ -177,6 +196,7 @@ func serveStorageObject(w http.ResponseWriter, r *http.Request, config LocalStor
 	h := w.Header()
 	setStorageReadHeaders(h, key, private)
 	h.Set("Last-Modified", info.ModTime().UTC().Format(http.TimeFormat))
+	// 按文件大小与毫秒修改时间构造与 Nuxt 端一致的 ETag。
 	millis := float64(info.ModTime().UnixNano()) / float64(time.Millisecond)
 	h.Set("ETag", fmt.Sprintf("\"%d-%s\"", size, strconv.FormatFloat(millis, 'f', -1, 64)))
 	length := size
@@ -197,6 +217,8 @@ func serveStorageObject(w http.ResponseWriter, r *http.Request, config LocalStor
 	_, _ = io.CopyN(w, file, int64(length))
 }
 
+// setStorageReadHeaders 写入防嗅探、Range 能力、Content-Type 与缓存响应头。
+// 私有媒体强制以二进制附件下载且禁止缓存，公开资源按后缀推断 MIME 并开启长期不可变缓存。
 func setStorageReadHeaders(h http.Header, key string, private bool) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Accept-Ranges", "bytes")
@@ -208,6 +230,7 @@ func setStorageReadHeaders(h http.Header, key string, private bool) {
 	}
 	base := path.Base(key)
 	extension := path.Ext(base)
+	// 类似 ".env" 的隐藏文件不将整段文件名视为扩展名。
 	if extension == base {
 		extension = ""
 	}
@@ -219,6 +242,7 @@ func setStorageReadHeaders(h http.Header, key string, private bool) {
 	h.Set("Cache-Control", "public, max-age=31536000, immutable")
 }
 
+// storageHTTPError 根据资源公开/私有属性选用标准 JSON 私有错误或纯文本 HTTP 错误响应。
 func storageHTTPError(w http.ResponseWriter, private bool, status int, publicMessage string) {
 	if private {
 		respondPrivateMediaError(w, status)
@@ -227,6 +251,7 @@ func storageHTTPError(w http.ResponseWriter, private bool, status int, publicMes
 	http.Error(w, publicMessage, status)
 }
 
+// storageReadError 统一映射文件读取错误：对缺失的公开 default-avatar.png 返回内置 PNG 兜底，其余返回 404/500。
 func storageReadError(w http.ResponseWriter, r *http.Request, key string, err error, private bool) {
 	if errors.Is(err, os.ErrNotExist) {
 		if !private && key == "default-avatar.png" {

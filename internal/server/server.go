@@ -1,3 +1,5 @@
+// server.go 构建 Go 后端主 HTTP 处理器，负责全量路由分发、遥测包装、Access Token 提取、
+// 统一 JSON 响应编码以及基于白名单与路径语义的 CORS 预检控制。
 package server
 
 import (
@@ -11,23 +13,29 @@ import (
 	"strings"
 )
 
+// SessionRepository 定义认证会话的核心生命周期操作，其他业务仓储接口通常通过类型断言按需扩展。
 type SessionRepository interface {
 	Touch(context.Context, auth.Claims) (int64, error)
 	Revoke(context.Context, int64, string) (int64, error)
 	RevokeOthers(context.Context, int64, string) (int64, error)
 }
 
+// CorsPolicy 定义允许跨域访问的源白名单以及是否自动放行本机环回地址（开发模式）。
 type CorsPolicy struct {
 	Origins   []string
 	Localhost bool
 }
 
+// NewHandler 使用默认 RefreshConfig 构造带可观测性中间件的根 HTTP 处理器。
 func NewHandler(codec *auth.TokenManager, repository SessionRepository, cors CorsPolicy) http.Handler {
 	return NewHandlerWithConfig(codec, repository, cors, RefreshConfig{})
 }
 
+// NewHandlerWithConfig 根据完整运行配置初始化遥测指标（按开关裁剪未启用的 AI 子系统指标并关联 Oracle 连接池）
+// 并返回包裹全量路由分发器的 observedHTTP 处理器。
 func NewHandlerWithConfig(codec *auth.TokenManager, repository SessionRepository, cors CorsPolicy, refresh RefreshConfig) http.Handler {
 	t := newTelemetry(refresh.metricsToken)
+	// 根据功能开关裁剪或注册对应 AI 指标槽位，避免指标端点暴露未启用能力。
 	if refresh.aiTranslation != nil {
 		t.translation = true
 	} else {
@@ -42,6 +50,7 @@ func NewHandlerWithConfig(codec *auth.TokenManager, repository SessionRepository
 	if !refresh.channelDigestEnabled {
 		delete(t.metrics.ai, channelDigestOperation)
 	}
+	// 当底层仓储为 OracleSessions 时挂载 DB 句柄以采集连接池运行状态。
 	switch repo := repository.(type) {
 	case OracleSessions:
 		t.oracle = repo.DB
@@ -51,6 +60,7 @@ func NewHandlerWithConfig(codec *auth.TokenManager, repository SessionRepository
 	return observedHTTP{telemetry: t, next: newHTTPRoutes(codec, repository, cors, refresh)}
 }
 
+// newHTTPRoutes 装配所有 HTTP/WebSocket 业务路由及其前置上下文注入、CORS、准入控制与会话吊销兜底逻辑。
 func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors CorsPolicy, refresh RefreshConfig) http.Handler {
 	refresh = refresh.defaults()
 	if refresh.unreadSummary && refresh.unreadCacheEnabled {
@@ -62,6 +72,7 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 	b31RT := newB31Runtime()
 	b31Social := newB31SocialState()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 1. 按功能开关向请求 Context 注入 Schema 目录、特性配置与事件发布器，供下游仓储与处理器读取。
 		if refresh.b23Schema != nil {
 			r = r.WithContext(refresh.WithSchemaCatalog(r.Context()))
 		}
@@ -80,6 +91,7 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 		if refresh.chatThread.effectiveJoinVerified {
 			r = r.WithContext(context.WithValue(r.Context(), chatThreadContextKey{}, refresh.chatThread))
 		}
+		// 2. 对私有媒体内容路径预置禁缓存与防 MIME 嗅探头，先于 CORS 预检生效。
 		privateMediaID, privateMedia := privateMediaContentSegment(r.URL.EscapedPath())
 		if privateMedia {
 			w.Header().Set("Cache-Control", "private, no-store")
@@ -88,6 +100,7 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 				w.Header().Set("Allow", "GET, HEAD, OPTIONS")
 			}
 		}
+		// 3. 统一处理 CORS 响应头与 OPTIONS 预检、已退役情感分析路由及优先 AI/OG 路由。
 		if preflight(w, r, cors) {
 			return
 		}
@@ -101,12 +114,14 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 		if b32OgMetaRoute(w, r) {
 			return
 		}
+		// 4. 所有 /api/v2/ 请求默认禁止缓存并执行准入控制（如全局限流/访问策略拦截）。
 		if path, ok := strings.CutPrefix(r.URL.EscapedPath(), "/api/v2/"); ok {
 			w.Header().Set("Cache-Control", "private, no-store")
 			if rejectAtAdmission(w, r, refresh, path) {
 				return
 			}
 		}
+		// 5. 分发书签合集、帖子修订、私有媒体下载、未读同步与静态/退役存储路径。
 		if refresh.bookmarkCollections && bookmarkCollectionsRoute(w, r, codec, repository) {
 			return
 		}
@@ -141,6 +156,7 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			respond(w, 200, 200, "ok", map[string]string{"status": "ok", "service": "nekotribe-go"})
 			return
 		}
+		// 6. 分发模块化子路由：AI 对话/视觉/用户模型、社交列表与导出、全局搜索、私信、群组与群聊频道。
 		if userProviderRoute(w, r, codec, repository, refresh.userProvider) || aiMediaVisionRoute(w, r, codec, repository, refresh) || aiConversationRoute(w, r, codec, repository, refresh) || b31PushPrefsRoute(w, r, codec, repository, b31RT) || b31Social.handleListsThreadsRoute(w, r, codec, repository) || b31Social.handleExportsRoute(w, r, codec, repository) {
 			return
 		}
@@ -186,6 +202,7 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			chatChannelWriteRoute(w, r, codec, repository) {
 			return
 		}
+		// 7. 分发实时通知 WebSocket、基础认证（登录/OTP/注册）及媒体/头像上传路由。
 		if r.Method == http.MethodGet && r.URL.EscapedPath() == "/_ws" {
 			notificationWebSocket(w, r, codec, repository, cors, refresh)
 			return
@@ -477,6 +494,7 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 				}
 			}
 		}
+		// 8. 兜底匹配会话吊销路由 DELETE /api/v2/auth/sessions/{id|others}；未匹配路径统一返回 404。
 		const prefix = "/api/v2/auth/sessions/"
 		path := r.URL.EscapedPath()
 		if !strings.HasPrefix(path, prefix) || strings.TrimPrefix(path, prefix) == "" || strings.Contains(strings.TrimPrefix(path, prefix), "/") {
@@ -504,6 +522,7 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			return
 		}
 		id := strings.TrimPrefix(path, prefix)
+		// 特殊标识 others 表示保留当前会话并吊销其他所有设备会话。
 		if id == "others" {
 			n, err := repository.RevokeOthers(r.Context(), claims.UserID, claims.SessionID)
 			if err != nil {
@@ -522,6 +541,7 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			respond(w, 404, 40401, "会话不存在", nil)
 			return
 		}
+		// 若吊销的是当前请求自身所在会话，顺带下发失效 Cookie 清理浏览器凭证。
 		if id == claims.SessionID {
 			for _, name := range []string{"access_token", "refresh_token"} {
 				http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", MaxAge: -1})
@@ -533,6 +553,7 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 
 var bearerPrefix = regexp.MustCompile(`(?i)^Bearer\s+`)
 
+// accessToken 提取请求中的 Access Token：优先读取 access_token Cookie（并反转义），其次剥离 Authorization 的 Bearer 前缀。
 func accessToken(r *http.Request) string {
 	if c, err := r.Cookie("access_token"); err == nil && c.Value != "" {
 		value, err := url.PathUnescape(c.Value)
@@ -543,6 +564,8 @@ func accessToken(r *http.Request) string {
 	}
 	return strings.TrimSpace(bearerPrefix.ReplaceAllString(r.Header.Get("Authorization"), ""))
 }
+
+// respond 输出统一格式的 JSON API 响应；若状态码为错误且底层 ResponseWriter 接管了定制错误协议则优先委托写入。
 func respond(w http.ResponseWriter, status, code int, message string, data interface{}) {
 	if status >= http.StatusBadRequest {
 		if transport, ok := w.(bookmarkJSONWriter); ok {
@@ -567,6 +590,7 @@ func respond(w http.ResponseWriter, status, code int, message string, data inter
 const allowedHeaders = "authorization,content-type,accept,origin,x-requested-with,x-request-id,x-client-platform,x-client-route,x-client-component,x-client-source,x-client-referer,x-device-fingerprint,x-device-info"
 const allowedMethods = "GET,POST,PUT,PATCH,DELETE,OPTIONS"
 
+// normalizeOrigin 严格校验 CORS Origin 的规范形式（仅允许小写 http/https 源，拒绝路径、查询串、默认端口与畸形端口）。
 func normalizeOrigin(origin string) string {
 	u, e := url.Parse(origin)
 	if e != nil || u == nil || u.User != nil || strings.ContainsAny(origin, "?#") || u.Path != "" || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || strings.HasSuffix(u.Host, ":") || origin != strings.TrimSpace(origin) {
@@ -583,6 +607,8 @@ func normalizeOrigin(origin string) string {
 	}
 	return origin
 }
+
+// allows 判断给定 Origin 是否满足配置白名单或（启用 Localhost 时）属于本机环回地址。
 func (p CorsPolicy) allows(origin string) bool {
 	if normalizeOrigin(origin) == "" {
 		return false
@@ -599,14 +625,20 @@ func (p CorsPolicy) allows(origin string) bool {
 	host := u.Hostname()
 	return host == "localhost" || host == "::1" || regexp.MustCompile(`^127(?:\.\d{1,3}){3}$`).MatchString(host)
 }
+
+// preflight 处理跨域响应头注入与 OPTIONS 预检应答。
+// 根据路径类别动态调整允许方法、请求头与暴露头（如 API 限流头、媒体 Range 头及知识文档能力头）；
+// 若请求为 OPTIONS 则直接写回 204/403 并返回 true 终止后续路由分发。
 func preflight(w http.ResponseWriter, r *http.Request, p CorsPolicy) bool {
 	w.Header().Add("Vary", "Origin, Access-Control-Request-Method, Access-Control-Request-Headers")
 	methods, headersAllowed := allowedMethods, allowedHeaders
 	exposedHeaders := "content-length,content-type,Retry-After," + observabilityPolicy.RequestIDHeader
 	path := r.URL.EscapedPath()
+	// /api/v2/ 响应额外暴露标准限流配额响应头。
 	if strings.HasPrefix(path, "/api/v2/") {
 		exposedHeaders += ",RateLimit-Limit,RateLimit-Remaining,RateLimit-Reset"
 	}
+	// 公开存储与私有媒体只读路径收敛为 GET/HEAD/OPTIONS，并允许 Range 断点续传。
 	_, privateMedia := privateMediaContentSegment(path)
 	publicStorage := strings.HasPrefix(path, "/storage/") && len(path) > len("/storage/")
 	if privateMedia || publicStorage {
@@ -619,6 +651,7 @@ func preflight(w http.ResponseWriter, r *http.Request, p CorsPolicy) bool {
 	}
 	origin := r.Header.Get("Origin")
 	valid := p.allows(origin)
+	// 预检阶段逐一校验客户端声明的目标方法与自定义请求头均落在白名单内。
 	method, hasMethod := r.Header["Access-Control-Request-Method"]
 	if r.Method == http.MethodOptions && hasMethod && (len(method) == 0 || !contains(strings.Split(methods, ","), method[0])) {
 		valid = false
@@ -656,6 +689,7 @@ func preflight(w http.ResponseWriter, r *http.Request, p CorsPolicy) bool {
 		w.Header().Set("Access-Control-Max-Age", "86400")
 	}
 	if r.Method == http.MethodOptions {
+		// 非跨域（无 Origin）或通过白名单校验的预检返回 204；非法来源拒绝为 403。
 		if origin == "" || valid {
 			w.WriteHeader(204)
 		} else {
@@ -665,6 +699,8 @@ func preflight(w http.ResponseWriter, r *http.Request, p CorsPolicy) bool {
 	}
 	return false
 }
+
+// contains 判断字符串切片中是否存在精确匹配的目标值。
 func contains(values []string, value string) bool {
 	for _, v := range values {
 		if v == value {

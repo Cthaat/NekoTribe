@@ -1,3 +1,6 @@
+// schema_readiness.go 实现 Oracle 数据库特性 Schema 就绪性校验引擎。
+// 基于嵌入式 JSON 契约目录，在单条连接上无缓存地核对 Schema 属主、迁移台账校验和以及表/列/约束/序列/索引定义，
+// 防止在迁移缺失、漂移或未生效状态下开放对应业务接口。
 package server
 
 import (
@@ -14,6 +17,7 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/contracts"
 )
 
+// schemaColumn 描述契约中期望的单个数据列元信息（类型、可空性、默认值与字符/字节长度语义）。
 type schemaColumn struct {
 	Name          string  `json:"name"`
 	Type          string  `json:"type"`
@@ -22,6 +26,8 @@ type schemaColumn struct {
 	CharUsed      string  `json:"charUsed"`
 	UseDataLength bool    `json:"-"`
 }
+
+// schemaConstraint 描述契约中期望的表级约束（Check/主键/唯一键/外键及级联删除规则）。
 type schemaConstraint struct {
 	Name              string   `json:"name"`
 	Type              string   `json:"type"`
@@ -31,6 +37,8 @@ type schemaConstraint struct {
 	ReferencedColumns []string `json:"referencedColumns"`
 	DeleteRule        string   `json:"deleteRule"`
 }
+
+// schemaStep 描述单个特性目录中的一项迁移检查步骤（table/column/sequence/index）。
 type schemaStep struct {
 	ID               string             `json:"id"`
 	Kind             string             `json:"kind"`
@@ -42,6 +50,8 @@ type schemaStep struct {
 	MaxValue         int64              `json:"maxValue"`
 	Directions       []string           `json:"directions"`
 }
+
+// schemaCatalog 对应 contracts 中嵌入的特性 Schema 契约清单，含台账表定义、迁移校验和及特性检查步骤。
 type schemaCatalog struct {
 	ID                 string            `json:"id"`
 	Revision           int               `json:"revision"`
@@ -52,11 +62,16 @@ type schemaCatalog struct {
 		Steps []schemaStep `json:"steps"`
 	} `json:"feature"`
 }
+
+// schemaRow 以大写列名为键保存从 Oracle 数据字典读取的单行元数据。
 type schemaRow map[string]any
+
+// schemaQueryer 抽象支持只读字典查询的数据库连接或事务对象。
 type schemaQueryer interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
+// schemaText 将 Oracle 驱动返回的任意标量列安全转换为字符串，nil 返回空串。
 func schemaText(v any) string {
 	switch x := v.(type) {
 	case nil:
@@ -69,6 +84,8 @@ func schemaText(v any) string {
 		return fmt.Sprint(x)
 	}
 }
+
+// schemaInt 解析数据字典中的整型元数据（如精度、长度、序列步长），并兼容驱动返回浮点/科学计数法文本的情况。
 func schemaInt(v any) (int64, bool) {
 	if v == nil {
 		return 0, true
@@ -90,12 +107,14 @@ func schemaInt(v any) (int64, bool) {
 	return int64(n), true
 }
 
+// normalizeSchemaExpression 归一化默认值与 Check 约束表达式，消除 Oracle 字典改写带来的空白、引号和括号差异。
 // Match Nuxt's expression normalization: SQL syntax is case-insensitive, quoted
 // string contents are not. Only simple literal IN lists may be reordered.
 func normalizeSchemaExpression(value string) string {
 	var b strings.Builder
 	quoted := false
 	characters := []rune(value)
+	// 第一阶段：保留单引号字符串字面量原样，引号外去除空白与双引号并统一转为大写。
 	for i := 0; i < len(characters); i++ {
 		c := characters[i]
 		if c == '\'' {
@@ -118,6 +137,7 @@ func normalizeSchemaExpression(value string) string {
 		}
 	}
 	s := b.String()
+	// 第二阶段：剥离包裹整个表达式的多余外层括号，注意避免剥离如 (A)AND(B) 的非整体括号。
 	for strings.HasPrefix(s, "(") && strings.HasSuffix(s, ")") {
 		depth := 0
 		inQuote := false
@@ -148,6 +168,7 @@ func normalizeSchemaExpression(value string) string {
 		}
 		s = s[1 : len(s)-1]
 	}
+	// 第三阶段：对形如 COL IN('a','b') 的纯字面量集合排序并去重，容忍枚举顺序差异。
 	re := regexp.MustCompile(`^([A-Z][A-Z0-9_]*)IN\((.*)\)$`)
 	if m := re.FindStringSubmatch(s); m != nil {
 		parts := strings.Split(m[2], ",")
@@ -173,6 +194,7 @@ func normalizeSchemaExpression(value string) string {
 	return s
 }
 
+// schemaColumnMatches 比对契约列定义与 Oracle 字典实际列属性（可空、默认值及 NUMBER/VARCHAR2/TIMESTAMP 类型细节）。
 func schemaColumnMatches(expected schemaColumn, actual schemaRow) bool {
 	nullable := "N"
 	if expected.Nullable {
@@ -188,6 +210,7 @@ func schemaColumnMatches(expected schemaColumn, actual schemaRow) bool {
 	if normalizeSchemaExpression(schemaText(actual["DATA_DEFAULT"])) != normalizeSchemaExpression(defaultValue) {
 		return false
 	}
+	// 匹配 NUMBER 或 NUMBER(precision[,scale])；无精度约束时要求字典中精度与标度均为 NULL。
 	n := regexp.MustCompile(`^NUMBER(?:\((\d+)(?:,(\d+))?\))?$`).FindStringSubmatch(expected.Type)
 	if n != nil {
 		if schemaText(actual["DATA_TYPE"]) != "NUMBER" {
@@ -211,6 +234,7 @@ func schemaColumnMatches(expected schemaColumn, actual schemaRow) bool {
 		}
 		return precision == want && scale == wantScale
 	}
+	// 匹配 VARCHAR2(n)；启用 RequiresRecorded 且为字节语义（B）时改用 DATA_LENGTH 校验字节上限。
 	v := regexp.MustCompile(`^VARCHAR2\((\d+)\)$`).FindStringSubmatch(expected.Type)
 	if v != nil {
 		lengthField := "CHAR_LENGTH"
@@ -222,13 +246,16 @@ func schemaColumnMatches(expected schemaColumn, actual schemaRow) bool {
 		return ok && schemaText(actual["DATA_TYPE"]) == "VARCHAR2" && length == want &&
 			(expected.CharUsed == "" || schemaText(actual["CHAR_USED"]) == expected.CharUsed)
 	}
+	// Oracle 默认 TIMESTAMP 在字典中表现为 TIMESTAMP(6)。
 	if expected.Type == "TIMESTAMP" {
 		return schemaText(actual["DATA_TYPE"]) == "TIMESTAMP(6)"
 	}
 	return schemaText(actual["DATA_TYPE"]) == expected.Type
 }
 
+// schemaRows 执行只读 SELECT 字典查询，并将每行结果规范化为以大写列名为键的 schemaRow 切片。
 func schemaRows(ctx context.Context, q schemaQueryer, query string, args ...any) ([]schemaRow, error) {
+	// 防御性限制仅执行 SELECT 语句，杜绝校验路径触发写操作。
 	if !strings.HasPrefix(strings.ToUpper(strings.TrimSpace(query)), "SELECT ") {
 		return nil, errSessionStore
 	}
@@ -272,6 +299,7 @@ func schemaRows(ctx context.Context, q schemaQueryer, query string, args ...any)
 	return result, nil
 }
 
+// sameSchemaStrings 按顺序逐项比较两个字符串切片（用于约束列与引用列顺序校验）。
 func sameSchemaStrings(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
@@ -283,10 +311,13 @@ func sameSchemaStrings(a, b []string) bool {
 	}
 	return true
 }
+
+// checkSchemaTable 校验目标表的存在性、所有契约列定义及全部已启用且生效的约束。
 func checkSchemaTable(ctx context.Context, q schemaQueryer, step schemaStep) error {
 	return checkSchemaTableColumns(ctx, q, step, nil)
 }
 
+// checkSchemaTableColumns 在校验契约列与约束的基础上，可选通过 extraOK 审核表中额外已部署列（如避免非空无默认值列破坏写入）。
 // An insert-sensitive feature can validate additional deployed columns without
 // repeating the dictionary queries or imposing its rules on unrelated tables.
 func checkSchemaTableColumns(ctx context.Context, q schemaQueryer, step schemaStep, extraOK func(schemaRow) bool) error {
@@ -323,6 +354,7 @@ FROM XMLTABLE('/ROWSET/ROW' PASSING DBMS_XMLGEN.GETXMLTYPE(
 			return errSessionStore
 		}
 	}
+	// 若调用方提供 extraOK，则逐一检查不在契约中的额外列是否安全兼容。
 	if extraOK != nil {
 		known := map[string]bool{}
 		for _, col := range expected {
@@ -334,6 +366,7 @@ FROM XMLTABLE('/ROWSET/ROW' PASSING DBMS_XMLGEN.GETXMLTYPE(
 			}
 		}
 	}
+	// 读取表级约束及各约束涉及的有序字段与外键目标列。
 	constraints, err := schemaRows(ctx, q, `SELECT c.constraint_name, c.constraint_type, c.search_condition_vc, c.delete_rule, c.status, c.validated, r.table_name AS referenced_table, c.r_owner AS referenced_owner FROM user_constraints c LEFT JOIN user_constraints r ON r.constraint_name = c.r_constraint_name AND c.r_owner = USER WHERE c.table_name = :table_name`, sql.Named("table_name", step.Table))
 	if err != nil {
 		return errSessionStore
@@ -342,6 +375,7 @@ FROM XMLTABLE('/ROWSET/ROW' PASSING DBMS_XMLGEN.GETXMLTYPE(
 	if err != nil {
 		return errSessionStore
 	}
+	// 逐一匹配契约约束：必须处于 ENABLED 且 VALIDATED 状态，Check 约束比对归一化表达式，其余比对有序字段与外键规则。
 	for _, want := range step.Constraints {
 		matched := false
 		for _, got := range constraints {
@@ -377,18 +411,26 @@ FROM XMLTABLE('/ROWSET/ROW' PASSING DBMS_XMLGEN.GETXMLTYPE(
 	return nil
 }
 
+// schemaOwnerSQL 查询当前登录用户与生效的 CURRENT_SCHEMA，用于防范 ALTER SESSION 切换 schema 导致误判。
 const schemaOwnerSQL = `SELECT USER AS USER_NAME, SYS_CONTEXT('USERENV','CURRENT_SCHEMA') AS SCHEMA_NAME FROM dual`
 
+// schemaOwnerMatches 确认当前数据库连接用户与 CURRENT_SCHEMA 完全一致。
 func schemaOwnerMatches(ctx context.Context, q schemaQueryer) bool {
 	owner, err := schemaRows(ctx, q, schemaOwnerSQL)
 	return err == nil && len(owner) == 1 && schemaText(owner[0]["USER_NAME"]) != "" && schemaText(owner[0]["USER_NAME"]) == schemaText(owner[0]["SCHEMA_NAME"])
 }
 
+// validateFeatureSchema 校验指定特性的完整 Schema 契约：
+// 1. 核对目录 ID、步骤数与期望 revision；
+// 2. 校验 Schema 属主与迁移台账（优先走 b23 选择器，否则走旧版台账校验和）；
+// 3. 逐项检查该特性的所有表、列、序列与索引步骤（media-delete-outbox 仅校验出箱与资产两张表）。
 func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaCatalog, feature string) error {
+	// media-delete-outbox 复用 media-multipart 目录，但仅检查出箱与媒体资产两张核心表。
 	outboxOnly := feature == "media-delete-outbox"
 	if outboxOnly {
 		feature = "media-multipart"
 	}
+	// 白名单校验特性名、契约目录 ID 与步骤数量，防止误传或篡改目录文件。
 	valid := feature == "two-factor" && catalog.ID == "AUTH-2FA-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 9 || feature == "media" && catalog.ID == "MEDIA-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1 || feature == "user-settings" && catalog.ID == "USER-SETTINGS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 5 || feature == "ai-conversations" && catalog.ID == "AI-CONVERSATION-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 6 || feature == "ai-skills" && catalog.ID == "AI-SKILL-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1
 	valid = valid || feature == "ai-user-provider" && catalog.ID == "AI-USER-PROVIDER-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1
 	valid = valid || feature == "direct-message-extras" && catalog.ID == "DIRECT-MESSAGE-EXTRAS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
@@ -416,6 +458,7 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 	if !schemaOwnerMatches(ctx, q) {
 		return errSessionStore
 	}
+	// 若上下文挂载了 b23 统一目录选择器则走其兼容性与台账校验，否则回退到旧版台账校验。
 	if choice := selectedSchemaCatalog(ctx); choice != nil {
 		if !choice.compatibleWith(catalog) {
 			return errSessionStore
@@ -437,6 +480,8 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 	return nil
 }
 
+// validateLegacySchemaLedger 核对旧版迁移台账表 n_schema_migrations 的结构与全部已记录步骤的校验和。
+// 允许通过上下文补充媒体目录与书签步骤的合法校验和，任何未知或失配的校验和均会导致校验失败。
 func validateLegacySchemaLedger(ctx context.Context, q schemaQueryer, catalog schemaCatalog) error {
 	ledger, err := schemaRows(ctx, q, `SELECT table_name AS NAME FROM user_tables WHERE table_name = :name`, sql.Named("name", catalog.Ledger.Table))
 	if err != nil {
@@ -454,6 +499,7 @@ func validateLegacySchemaLedger(ctx context.Context, q schemaQueryer, catalog sc
 			id := schemaText(record["STEP_ID"])
 			checksum := schemaText(record["CHECKSUM"])
 			expected, known := catalog.MigrationChecksums[id]
+			// 当前目录未收录该步骤时，尝试回退到上下文携带的媒体目录与书签契约补全。
 			if !known {
 				if cfg, ok := ctx.Value(mediaDraftContext{}).(LocalStorageConfig); ok && cfg.mediaCatalog != nil {
 					expected, known = cfg.mediaCatalog.MigrationChecksums[id]
@@ -467,6 +513,7 @@ func validateLegacySchemaLedger(ctx context.Context, q schemaQueryer, catalog sc
 	return nil
 }
 
+// checkLegacySchemaStep 按步骤类型（table/column、sequence、index）校验对应 Oracle 数据字典对象。
 func checkLegacySchemaStep(ctx context.Context, q schemaQueryer, step schemaStep) error {
 	switch step.Kind {
 	case "table", "column":
@@ -474,6 +521,7 @@ func checkLegacySchemaStep(ctx context.Context, q schemaQueryer, step schemaStep
 			return errSessionStore
 		}
 	case "sequence":
+		// 序列必须存在且为步长 1、不循环（CYCLE_FLAG = 'N'）。
 		r, err := schemaRows(ctx, q, `SELECT sequence_name, increment_by, cycle_flag FROM user_sequences WHERE sequence_name = :name`, sql.Named("name", step.Name))
 		if err != nil || len(r) == 0 {
 			return errSessionStore
@@ -483,6 +531,7 @@ func checkLegacySchemaStep(ctx context.Context, q schemaQueryer, step schemaStep
 			return errSessionStore
 		}
 	case "index":
+		// 索引必须归属目标表、有效（VALID）、非唯一且字段顺序与升序方向全部匹配。
 		r, err := schemaRows(ctx, q, `SELECT index_name, table_name, uniqueness, status FROM user_indexes WHERE index_name = :name`, sql.Named("name", step.Name))
 		if err != nil || len(r) == 0 || schemaText(r[0]["TABLE_NAME"]) != step.Table || schemaText(r[0]["UNIQUENESS"]) != "NONUNIQUE" || schemaText(r[0]["STATUS"]) != "VALID" {
 			return errSessionStore
@@ -506,6 +555,7 @@ func checkLegacySchemaStep(ctx context.Context, q schemaQueryer, step schemaStep
 	return nil
 }
 
+// Check*Schema 系列方法在单条独占 Oracle 连接上无缓存地复检各特性的库表就绪状态。
 // Hold the same Oracle session for the owner, ledger and all dictionary reads.
 // No ready result is cached; later requests recheck the deployed schema.
 func (s OracleSessions) CheckTwoFactorSchema(ctx context.Context) error {
@@ -526,6 +576,8 @@ func (s OracleSessions) CheckAISkillSchema(ctx context.Context) error {
 func (s OracleSessions) CheckAIUserProviderSchema(ctx context.Context) error {
 	return s.checkFeatureSchema(ctx, "ai-user-provider", contracts.AIUserProviderSchemaCatalog)
 }
+
+// checkFeatureSchema 反序列化嵌入式契约目录并在独占连接上执行校验，连接归还失败时亦视为校验不通过。
 func (s OracleSessions) checkFeatureSchema(ctx context.Context, feature string, data []byte) error {
 	var catalog schemaCatalog
 	if json.Unmarshal(data, &catalog) != nil {

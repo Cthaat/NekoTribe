@@ -1,3 +1,5 @@
+// tag_list.go 实现话题标签列表与热门话题分页接口（GET /api/v2/tags 与 GET /api/v2/tags/trending）。
+// 支持全量列表关键词模糊检索与热门标签筛选，并通过 Oracle CTE 单次查询返回总数与分页窗口。
 package server
 
 import (
@@ -9,6 +11,7 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
 
+// TagItem 表示标签列表中的单条话题视图及热度信息。
 type TagItem struct {
 	TagID         int64   `json:"tag_id"`
 	Name          string  `json:"name"`
@@ -17,15 +20,20 @@ type TagItem struct {
 	IsTrending    int64   `json:"is_trending"`
 	UpdatedAt     string  `json:"updated_at"`
 }
+
+// TagListQuery 封装标签分页窗口、可选模糊匹配模式 Q 及是否仅查询热门标签。
 type TagListQuery struct {
 	Page     SessionPage
 	Q        *string
 	Trending bool
 }
+
+// tagListStore 抽象标签分页检索的仓储能力。
 type tagListStore interface {
 	ListTags(context.Context, TagListQuery) ([]TagItem, int64, error)
 }
 
+// listTags 处理标签列表与热门标签请求：完成鉴权后解析分页与搜索条件，并返回带分页 meta 的 JSON 响应。
 func listTags(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repository SessionRepository, trending bool) {
 	token := accessToken(r)
 	if token == "" {
@@ -43,6 +51,7 @@ func listTags(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, 
 	}
 	values := parsePostListQuery(r.URL.RawQuery)
 	query := TagListQuery{Page: values.Page, Trending: trending}
+	// 仅非热门接口启用关键词模糊过滤（热门接口固定按 is_trending = 1 筛选）。
 	if !trending && values.Search != "" {
 		q := "%" + values.Search + "%"
 		query.Q = &q
@@ -69,6 +78,8 @@ func listTags(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, 
 		Meta    any       `json:"meta"`
 	}{200, "success", items, map[string]any{"page": query.Page.Page, "page_size": query.Page.PageSize, "total": total, "has_next": query.Page.End < float64(total)}})
 }
+
+// tagSQL 构造带稳定多级排序（热度分、使用次数、更新时间、ID 降序）的 CTE 分页查询与命名绑定参数。
 func tagSQL(query TagListQuery) (string, []any) {
 	where := "WHERE (:q IS NULL OR name_lower LIKE :q)"
 	args := []any{sql.Named("q", query.Q)}
@@ -87,6 +98,8 @@ func tagSQL(query TagListQuery) (string, []any) {
 	ORDER BY p.rn`
 	return rows, append(args, sql.Named("start_row", query.Page.Start), sql.Named("end_row", query.Page.End))
 }
+
+// ListTags 执行标签分页查询，跳过 LEFT JOIN 在页码越界或结果为空时产生的占位空行，并校验结果集关闭无错。
 func (s OracleSessions) ListTags(ctx context.Context, query TagListQuery) ([]TagItem, int64, error) {
 	rowsSQL, args := tagSQL(query)
 	var total int64
@@ -105,6 +118,7 @@ func (s OracleSessions) ListTags(ctx context.Context, query TagListQuery) ([]Tag
 			_ = rows.Close()
 			return nil, 0, errSessionStore
 		}
+		// LEFT JOIN 空行仅携带 total 计数值，不对应真实标签条目。
 		if !id.Valid {
 			continue
 		}
