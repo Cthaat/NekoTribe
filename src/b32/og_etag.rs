@@ -1,3 +1,7 @@
+// B3.2 公开 OpenGraph/SEO 元数据接口与后端隔离强 ETag 协商模块。
+// 提供 `/api/v2/public/og-meta` 公开查询：按字段严格字典序生成规范 JSON 并计算带后端前缀的 SHA-256 强 ETag，
+// 支持匿名请求的 `If-None-Match` 304 协商，同时强制已认证请求降级为 `private, no-store` 且对非公开记录统一返回 404。
+
 use std::collections::HashMap;
 
 use axum::{
@@ -14,13 +18,18 @@ use sha2::{Digest, Sha256};
 use crate::auth::sessions::{cors_middleware, CorsPolicy};
 use crate::httpx::{errors::ApiError, response::V2Response};
 
+/// B3.2 ETag 契约纪元标识，嵌入 ETag 前缀以便契约变更时自动使旧缓存失效。
 pub const CONTRACT_EPOCH: &str = "b32v1";
+/// 匿名公开请求的共享缓存控制头（允许 60 秒强缓存与 300 秒后台重验证）。
 pub const PUBLIC_CACHE_CONTROL: &str = "public, max-age=60, stale-while-revalidate=300";
+/// 携带认证凭据请求使用的私有不缓存头，防止 CDN/代理缓存用户态响应。
 pub const PRIVATE_CACHE_CONTROL: &str = "private, no-store";
+/// 告知中间缓存按认证头、Cookie 与压缩编码区分缓存变体。
 pub const VARY_VALUE: &str = "Authorization, Cookie, Accept-Encoding";
 
 // Fields strictly ordered alphabetically:
 // description, id, image, siteName, title, type, updatedAt, url.
+/// OpenGraph/SEO 公开元数据响应载荷；字段声明严格按序列化后的 JSON 键名字典序排列，以保证跨后端规范 JSON 摘要完全一致。
 #[derive(Debug, Clone, Serialize)]
 pub struct OgMetaPayload {
     pub description: String,
@@ -36,6 +45,7 @@ pub struct OgMetaPayload {
     pub url: String,
 }
 
+/// `/api/v2/public/og-meta` 的查询字符串参数（`type` 与 `id`）。
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct OgQuery {
     #[serde(rename = "type")]
@@ -43,14 +53,19 @@ pub struct OgQuery {
     pub id: Option<String>,
 }
 
+/// 检查 B3.2 路由功能开关是否开启；默认启用，仅在 `RUST_B32_ENABLE=0` 时关闭。
 pub fn enabled() -> bool {
     std::env::var("RUST_B32_ENABLE").as_deref() != Ok("0")
 }
 
+/// 将 `OgMetaPayload` 序列化为字段顺序确定的紧凑规范 JSON 字符串，作为 ETag 哈希输入。
 pub fn canonical_og_json(payload: &OgMetaPayload) -> String {
     serde_json::to_string(payload).unwrap_or_default()
 }
 
+/// 计算带后端标识隔离的强 ETag，格式为 `"{backend}-{CONTRACT_EPOCH}-{sha256前16位}"`。
+///
+/// 隔离 `backend` 前缀可确保多语言后端（Nuxt/Go/Rust）灰度和切流期间不会互认对方签发的 ETag。
 pub fn compute_backend_etag(payload: &OgMetaPayload, backend: &str) -> String {
     let canonical = canonical_og_json(payload);
     let digest = Sha256::digest(canonical.as_bytes());
@@ -58,6 +73,7 @@ pub fn compute_backend_etag(payload: &OgMetaPayload, backend: &str) -> String {
     format!("\"{backend}-{CONTRACT_EPOCH}-{}\"", &hex_full[..16])
 }
 
+/// 判断请求头 `If-None-Match` 是否强匹配目标 ETag：按逗号拆分列表、拒绝 `W/` 弱 ETag，仅接受字面精确一致项。
 pub fn matches_strong_if_none_match(header_value: Option<&str>, expected_etag: &str) -> bool {
     let Some(raw) = header_value else {
         return false;
@@ -67,6 +83,7 @@ pub fn matches_strong_if_none_match(header_value: Option<&str>, expected_etag: &
         .any(|tag| !tag.is_empty() && !tag.starts_with("W/") && tag == expected_etag)
 }
 
+/// 返回内置的示例 OG 元数据记录表，键为 `(type, id)`，值为 `(visibility, OgMetaPayload)`。
 fn default_records() -> HashMap<(&'static str, &'static str), (&'static str, OgMetaPayload)> {
     HashMap::from([
         (
@@ -120,9 +137,11 @@ fn default_records() -> HashMap<(&'static str, &'static str), (&'static str, OgM
     ])
 }
 
+/// 评估单次公开 OG 元数据请求并构造完整的 HTTP 响应（含 `ETag`/`Cache-Control`/`Vary`）。
 pub fn evaluate_og_request(query: &OgQuery, headers: &HeaderMap) -> Response {
     let kind = query.kind.as_deref().unwrap_or("");
     let id = query.id.as_deref().unwrap_or("").trim();
+    // 校验资源类型白名单及 ID 长度/控制字符，阻止畸形参数进入查询流程。
     if !matches!(kind, "post" | "user" | "group" | "tag")
         || id.is_empty()
         || id.len() > 128
@@ -135,6 +154,7 @@ pub fn evaluate_og_request(query: &OgQuery, headers: &HeaderMap) -> Response {
     let Some((vis, payload)) = records.get(&(kind, id)) else {
         return ApiError::not_found("公开元数据不存在").into_response();
     };
+    // 非公开记录与不存在记录返回完全一致的 404 错误，防止泄露私密内容存在性。
     if *vis != "public" {
         return ApiError::not_found("公开元数据不存在").into_response();
     }
@@ -146,6 +166,7 @@ pub fn evaluate_og_request(query: &OgQuery, headers: &HeaderMap) -> Response {
             .and_then(|v| v.to_str().ok())
             .is_some_and(|s| !s.trim().is_empty())
     };
+    // 检测请求是否携带非空认证凭据，决定缓存隔离策略与是否允许 304 协商。
     let authenticated = has_hdr(header::AUTHORIZATION) || has_hdr(header::COOKIE);
     let cache_control = if authenticated {
         PRIVATE_CACHE_CONTROL
@@ -156,6 +177,7 @@ pub fn evaluate_og_request(query: &OgQuery, headers: &HeaderMap) -> Response {
         .get(header::IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok());
 
+    // 仅匿名请求允许命中强 ETag 并返回 304 Not Modified；已认证请求始终返回完整 200 载荷并禁止共享缓存。
     let mut resp = if !authenticated && matches_strong_if_none_match(inm, &etag) {
         StatusCode::NOT_MODIFIED.into_response()
     } else {
@@ -174,12 +196,14 @@ pub fn evaluate_og_request(query: &OgQuery, headers: &HeaderMap) -> Response {
     resp
 }
 
+/// 构建公开 OG 元数据子路由并叠加指定的 CORS 中间件层。
 pub(crate) fn router(cors: CorsPolicy) -> Router {
     Router::new()
         .route("/api/v2/public/og-meta", get(route_handler))
         .layer(axum_middleware::from_fn_with_state(cors, cors_middleware))
 }
 
+/// `GET /api/v2/public/og-meta` 路由处理入口，直接委托给 `evaluate_og_request`。
 async fn route_handler(Query(query): Query<OgQuery>, headers: HeaderMap) -> Response {
     evaluate_og_request(&query, &headers)
 }
@@ -188,6 +212,7 @@ async fn route_handler(Query(query): Query<OgQuery>, headers: HeaderMap) -> Resp
 mod tests {
     use super::*;
 
+    /// 验证 ETag 哈希固定向量、304 强匹配、跨后端/弱 ETag 隔离、认证态私有缓存降级及私密记录 404 契约。
     #[test]
     fn etag_vectors_and_isolation_match_contract() {
         let mut h = HeaderMap::new();
