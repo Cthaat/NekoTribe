@@ -1,4 +1,8 @@
 //! B2.1 owner-scoped bookmark collections. Enabled only for the draft rollout.
+// B2.1 用户私有收藏夹（Bookmark Collections）CRUD 模块及收藏夹子系统公共原语。
+// 提供 `/api/v2/users/me/bookmark-collections` 与 `/{id}` 的查询、创建、更新、删除路由，
+// 并向 `bookmark_filter`、`bookmark_membership` 共享所有者行锁、原子事务封装、连接池错误映射与响应构造。
+// 关键不变量：所有写操作均先对 `n_users` 行加 `FOR UPDATE` 锁串行化同用户并发写；单用户上限 50 个且名称唯一。
 use axum::{
     body::{to_bytes, Body},
     extract::{Extension, OriginalUri, Path, State},
@@ -22,15 +26,22 @@ use crate::{
     posts::bookmark::{interaction_actor, interaction_identity},
 };
 
+/// JS 安全正整数上限（`Number.MAX_SAFE_INTEGER`），约束收藏夹与帖子 ID 合法范围。
 const MAX_ID: u64 = 9_007_199_254_740_991;
+/// 收藏夹自定义排序权重下限。
 const MIN_SORT_ORDER: i64 = -100_000;
+/// 收藏夹自定义排序权重上限。
 const MAX_SORT_ORDER: i64 = 100_000;
+/// 允许使用的收藏夹图标标识白名单。
 const ICONS: [&str; 6] = ["bookmark", "sparkles", "code", "book", "heart", "folder"];
+/// 单个用户允许创建的收藏夹数量上限。
 const MAX_COLLECTIONS: i64 = 50;
 
+/// 检查 B2.1 收藏夹特性开关（默认开启，仅当 `NEKOTRIBE_B21_BOOKMARK_COLLECTIONS == "0"` 时关闭）。
 pub(crate) fn enabled() -> bool {
     std::env::var("NEKOTRIBE_B21_BOOKMARK_COLLECTIONS").as_deref() != Ok("0")
 }
+/// 经校验后的创建收藏夹输入参数。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CreateInput {
     pub name: String,
@@ -39,6 +50,7 @@ pub struct CreateInput {
     pub sort_order: i64,
 }
 
+/// 经校验后的部分更新收藏夹输入；`description` 采用双层 `Option` 区分“未修改”与“显式置空”。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UpdateInput {
     pub name: Option<String>,
@@ -66,14 +78,17 @@ fn nullable_text_bind(key: &str, value: Option<&str>) -> (String, DbValue) {
     )
 }
 
+/// 构造与 JS `String.prototype.trim()` 对齐的去空白逻辑（保留 `\u{0085}`、裁剪 BOM `\u{feff}`）。
 fn js_trim(value: &str) -> &str {
     value.trim_matches(|c: char| (c.is_whitespace() && c != '\u{0085}') || c == '\u{feff}')
 }
 
+/// 检查字符串是否包含 ASCII 控制字符（如换行、NUL 等）。
 fn has_control(value: &str) -> bool {
     value.bytes().any(|b| b.is_ascii_control())
 }
 
+/// 严格解析规范正整数 ID：拒绝空串、前导零、非数字及超过 `MAX_ID` 的值。
 pub(super) fn parse_canonical_id(raw: &str, error_message: &'static str) -> Result<u64, ApiError> {
     if raw.is_empty() || raw.starts_with('0') || !raw.bytes().all(|b| b.is_ascii_digit()) {
         return Err(ApiError::bad_request(error_message));
@@ -84,6 +99,7 @@ pub(super) fn parse_canonical_id(raw: &str, error_message: &'static str) -> Resu
         .ok_or_else(|| ApiError::bad_request(error_message))
 }
 
+/// 从查询串提取可选的 `post_id` 参数；若重复传参或非规范正整数则拒绝并返回 400。
 fn parse_query_post_id(raw: &str) -> Result<Option<u64>, ApiError> {
     let url = reqwest::Url::parse(&format!("http://localhost/?{raw}")).expect("fixed URL");
     let values: Vec<_> = url.query_pairs().filter(|(k, _)| k == "post_id").collect();
@@ -99,6 +115,7 @@ fn parse_query_post_id(raw: &str) -> Result<Option<u64>, ApiError> {
     )?))
 }
 
+/// 校验收藏夹名称：裁剪后长度 1..=40 字符且不含 ASCII 控制字符。
 fn validate_name(value: &Value) -> Result<String, ApiError> {
     let raw = value
         .as_str()
@@ -113,6 +130,7 @@ fn validate_name(value: &Value) -> Result<String, ApiError> {
     Ok(trimmed.to_owned())
 }
 
+/// 校验收藏夹描述：`null` 或裁剪后为空白均规范化为 `None`，非空时长度上限 160 字符。
 fn validate_description(value: &Value) -> Result<Option<String>, ApiError> {
     if value.is_null() {
         return Ok(None);
@@ -130,6 +148,7 @@ fn validate_description(value: &Value) -> Result<Option<String>, ApiError> {
     Ok(Some(trimmed.to_owned()))
 }
 
+/// 校验图标键必须落在 `ICONS` 允许白名单内。
 fn validate_icon(value: &Value) -> Result<String, ApiError> {
     let raw = value
         .as_str()
@@ -140,6 +159,7 @@ fn validate_icon(value: &Value) -> Result<String, ApiError> {
     Ok(raw.to_owned())
 }
 
+/// 校验排序权重为 `[MIN_SORT_ORDER, MAX_SORT_ORDER]` 内的整数（兼容无小数部分的 JSON 浮点数）。
 fn validate_sort_order(value: &Value) -> Result<i64, ApiError> {
     if let Some(n) = value.as_i64() {
         if (MIN_SORT_ORDER..=MAX_SORT_ORDER).contains(&n) {
@@ -159,6 +179,7 @@ fn validate_sort_order(value: &Value) -> Result<i64, ApiError> {
     Err(ApiError::bad_request("sort_order 必须是有效整数"))
 }
 
+/// 解析并严格校验创建收藏夹 JSON 请求体，拒绝任何未声明字段并填充默认图标与排序值。
 fn parse_create_body(raw: &[u8]) -> Result<CreateInput, ApiError> {
     let value: Value =
         serde_json::from_slice(raw).map_err(|_| ApiError::bad_request("请求体必须是 JSON 对象"))?;
@@ -197,6 +218,7 @@ fn parse_create_body(raw: &[u8]) -> Result<CreateInput, ApiError> {
     })
 }
 
+/// 解析并校验部分更新收藏夹 JSON 请求体：禁止空对象或未知字段。
 fn parse_update_body(raw: &[u8]) -> Result<UpdateInput, ApiError> {
     let value: Value =
         serde_json::from_slice(raw).map_err(|_| ApiError::bad_request("请求体必须是 JSON 对象"))?;
@@ -231,6 +253,7 @@ fn row_text(row: &DbRow, key: &str) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
+/// 将数据库收藏夹查询行映射为接口 DTO，并按 `include_contains` 决定是否输出 `contains_post` 布尔字段。
 fn map_collection(row: &DbRow, include_contains: bool) -> Result<Value, DbError> {
     let collection_id = row_i64(row, "COLLECTION_ID")?;
     if !(1..=MAX_ID as i64).contains(&collection_id) {
@@ -270,12 +293,15 @@ fn map_collection(row: &DbRow, include_contains: bool) -> Result<Value, DbError>
     Ok(dto)
 }
 
+/// 所有者账号行锁 SQL：所有收藏夹与成员写事务先锁 `n_users` 行，串行化同一用户的并发变更。
 pub(super) const OWNER: &str =
     "SELECT user_id FROM n_users WHERE user_id=:user_id AND is_active=1 FOR UPDATE";
+/// 收藏夹行锁 SQL：在修改收藏夹或增删成员前锁定目标收藏夹并确认归属。
 pub(super) const LOCK_COLLECTION: &str =
     "SELECT collection_id,name,description,icon_key,sort_order FROM n_bookmark_collections
      WHERE owner_id=:user_id AND collection_id=:collection_id FOR UPDATE";
 
+// 收藏夹基础投影：`item_count` 仅统计仍存在于主收藏表、帖子未删且当前所有者仍可见的条目数。
 const PROJECTION: &str = r#"SELECT c.collection_id,c.name,c.description,c.icon_key,c.sort_order,
     (SELECT COUNT(*) FROM n_bookmark_collection_items i
       JOIN n_post_bookmarks b ON b.post_id=i.post_id AND b.user_id=i.owner_id
@@ -284,6 +310,7 @@ const PROJECTION: &str = r#"SELECT c.collection_id,c.name,c.description,c.icon_k
         AND fn_can_view_post(c.owner_id,p.post_id)=1) AS item_count,
     TO_CHAR(c.created_at,'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"') AS created_at,
     TO_CHAR(c.updated_at,'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"') AS updated_at"#;
+// 按需附加的子查询列：判断指定 `post_id` 是否已在该收藏夹内且帖子仍对所有者可见。
 const CONTAINS: &str = ", CASE WHEN EXISTS (
     SELECT 1 FROM n_bookmark_collection_items i
       JOIN n_post_bookmarks b ON b.post_id=i.post_id AND b.user_id=i.owner_id
@@ -295,6 +322,7 @@ pub(super) fn keys(actor: u64, collection: u64) -> BindMap {
     BindMap::from([num("user_id", actor), num("collection_id", collection)])
 }
 
+/// 查询当前用户的单个收藏夹（`collection.is_some()`）或按 `sort_order, collection_id` 排序的完整收藏夹列表。
 fn find(
     tx: &impl Transaction,
     actor: u64,
@@ -328,6 +356,7 @@ fn find(
     ))
 }
 
+/// 收藏夹存储层统一错误：区分底层 Oracle 错误与可直接返回给客户端的业务 `ApiError`。
 pub(super) enum StoreError {
     Oracle(DbError),
     Http(ApiError),
@@ -351,6 +380,7 @@ pub(super) fn unavailable() -> ApiError {
     ApiError::new(StatusCode::SERVICE_UNAVAILABLE, 50301, "收藏夹服务暂不可用")
 }
 
+/// 锁定当前操作者账号行，若用户不存在或已被停用则返回 404。
 pub(super) fn lock_owner(tx: &impl Transaction, actor: u64) -> StoreResult<()> {
     if tx
         .query(OWNER, BindMap::from([num("user_id", actor)]))?
@@ -361,6 +391,7 @@ pub(super) fn lock_owner(tx: &impl Transaction, actor: u64) -> StoreResult<()> {
     Ok(())
 }
 
+/// 原子写事务包装器：闭包成功时执行 `commit`，业务逻辑错误或提交失败时统一尝试 `rollback`。
 pub(super) fn write_atomic<T>(
     tx: &impl Transaction,
     work: impl FnOnce() -> StoreResult<T>,
@@ -375,6 +406,7 @@ pub(super) fn write_atomic<T>(
     result
 }
 
+/// 在 Oracle 阻塞线程池中执行闭包，并将 `DbError::SchemaNotReady` 统一映射为 50301 服务暂不可用。
 pub(super) async fn use_pool<T: Send + 'static>(
     pool: OraclePool,
     work: impl FnOnce(&::oracle::Connection) -> StoreResult<T> + Send + 'static,
@@ -398,6 +430,7 @@ fn write_binds(actor: u64, id: u64, input: &CreateInput) -> BindMap {
     ]);
     binds
 }
+/// 校验收藏夹名称在当前所有者名下未重复，冲突时返回 409。
 fn unique_name(tx: &impl Transaction, actor: u64, name: &str) -> StoreResult<()> {
     let rows = tx.query(
         "SELECT collection_id FROM n_bookmark_collections WHERE owner_id=:user_id AND name=:name",
@@ -408,6 +441,7 @@ fn unique_name(tx: &impl Transaction, actor: u64, name: &str) -> StoreResult<()>
     }
     Ok(())
 }
+/// 在持有所有者锁的事务内创建收藏夹：校验 50 个数量上限与名称唯一性，取序列生成 ID 落库并回读完整 DTO。
 fn insert(tx: &impl Transaction, actor: u64, item: CreateInput) -> StoreResult<Value> {
     let counts = tx.query(
         "SELECT COUNT(*) AS total FROM n_bookmark_collections WHERE owner_id=:user_id",
@@ -434,6 +468,7 @@ fn insert(tx: &impl Transaction, actor: u64, item: CreateInput) -> StoreResult<V
     find(tx, actor, Some(id), None)
 }
 
+/// 在持有所有者锁的事务内更新收藏夹：锁定目标行、改名时复核唯一性、合并未传字段后更新并回读 DTO。
 fn modify(tx: &impl Transaction, actor: u64, id: u64, patch: UpdateInput) -> StoreResult<Value> {
     let rows = tx.query(LOCK_COLLECTION, keys(actor, id))?;
     let current = rows.first().ok_or_else(missing_collection)?;
@@ -466,6 +501,7 @@ async fn body_bytes(body: Body) -> Result<axum::body::Bytes, ApiError> {
         .map_err(|_| ApiError::bad_request("收藏夹参数错误"))
 }
 
+/// 将处理结果封装为 JSON 响应（错误按 Nuxt/V2 兼容错误结构包装），并统一设置 `Cache-Control: private, no-store`。
 pub(super) fn respond<T: serde::Serialize>(
     uri: &axum::http::Uri,
     result: Result<T, ApiError>,
@@ -492,6 +528,7 @@ pub(super) fn respond<T: serde::Serialize>(
     response
 }
 
+/// 装配 B2.1 收藏夹 CRUD 路由；特性开关关闭时返回空路由不暴露接口。
 pub(crate) fn router() -> Router<NativeState> {
     if !enabled() {
         return Router::new();
@@ -507,6 +544,7 @@ pub(crate) fn router() -> Router<NativeState> {
         )
 }
 
+/// HTTP 处理器：`GET /api/v2/users/me/bookmark-collections`，支持可选 `?post_id=` 查询各收藏夹是否已收录该帖。
 async fn list(
     State(state): State<NativeState>,
     Extension(pool): Extension<OraclePool>,
@@ -527,6 +565,7 @@ async fn list(
     respond(&uri, result)
 }
 
+/// HTTP 处理器：`POST /api/v2/users/me/bookmark-collections`，创建新收藏夹。
 async fn create(
     State(state): State<NativeState>,
     Extension(pool): Extension<OraclePool>,
@@ -547,6 +586,7 @@ async fn create(
     respond(&uri, result)
 }
 
+/// HTTP 处理器：`PATCH /api/v2/users/me/bookmark-collections/{id}`，部分更新收藏夹属性。
 async fn update(
     State(state): State<NativeState>,
     Extension(pool): Extension<OraclePool>,
@@ -568,6 +608,7 @@ async fn update(
     respond(&uri, result)
 }
 
+/// HTTP 处理器：`DELETE /api/v2/users/me/bookmark-collections/{id}`，删除收藏夹（外键/级联关系随表约束清理）。
 async fn remove(
     State(state): State<NativeState>,
     Extension(pool): Extension<OraclePool>,
@@ -590,6 +631,7 @@ async fn remove(
     respond(&uri, result)
 }
 
+/// 收藏夹写操作公共执行器：校验 B2.1 表就绪度、开启原子事务并先锁定所有者行，再执行具体写入闭包。
 pub(super) async fn edit_collection(
     pool: OraclePool,
     actor: u64,

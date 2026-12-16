@@ -1,3 +1,6 @@
+// 帖子评论创建模块：处理 `POST /api/v2/posts/{id}/comments`。
+// 负责参数与正文校验、调用仓库落库评论（含发帖策略与父评论校验）、向帖子作者及被回复父评论作者
+// 持久化并推送实时通知，最后补全规范化作者头像与 `viewer_state` 返回完整评论 DTO。
 use crate::{
     auth::sessions::NativeState,
     httpx::{errors::ApiError, response::V2Response},
@@ -12,6 +15,7 @@ use axum::{
 use serde_json::Value;
 use serde_json::{json, Map};
 
+/// 评论创建事务返回状态：覆盖发布受限、成功创建以及帖子/父评论/评论不可访问等分支。
 #[derive(Debug, PartialEq)]
 pub enum CommentCreation {
     PublishForbidden,
@@ -21,6 +25,7 @@ pub enum CommentCreation {
     CommentUnavailable,
 }
 
+/// 评论落库后用于构建通知文案与 JSON 元数据的上下文（评论者昵称、帖子作者及双方摘要）。
 #[derive(Clone, Debug)]
 pub struct CommentNoticeContext {
     pub actor_name: String,
@@ -28,11 +33,13 @@ pub struct CommentNoticeContext {
     pub comment_excerpt: String,
     pub post_excerpt: String,
 }
+/// 被回复父评论的通知上下文（父评论作者 ID 与父评论摘要）。
 #[derive(Clone, Debug)]
 pub struct CommentParentNotice {
     pub author: Option<u64>,
     pub excerpt: String,
 }
+/// 待写入通知表的单条评论/回复通知载荷。
 #[derive(Clone, Debug)]
 pub struct CommentNoticeInput {
     pub recipient: u64,
@@ -42,6 +49,7 @@ pub struct CommentNoticeInput {
     pub message: String,
     pub metadata_json: String,
 }
+/// 通知写入成功后的索引句柄，包含接收者 ID、通知 ID 以及是否允许触发实时推送。
 #[derive(Clone, Debug)]
 pub struct StoredCommentNotification {
     pub recipient: u64,
@@ -49,6 +57,7 @@ pub struct StoredCommentNotification {
     pub push_enabled: bool,
 }
 
+/// 解析可选的 `parent_comment_id`：支持 `null`/空串（顶级评论）、无前导零数字字符串或 JS 安全范围内的整型数字。
 fn parent_id(value: Option<&Value>) -> Result<Option<u64>, ApiError> {
     let error = || ApiError::bad_request("parent_comment_id 参数错误");
     let number = match value {
@@ -75,6 +84,7 @@ fn parent_id(value: Option<&Value>) -> Result<Option<u64>, ApiError> {
     Ok(Some(number))
 }
 
+/// HTTP 处理器入口：创建帖子评论，并统一追加 `Cache-Control: private, no-store` 防止响应被缓存。
 pub(crate) async fn create(
     State(state): State<NativeState>,
     Path(raw): Path<String>,
@@ -87,6 +97,7 @@ pub(crate) async fn create(
     );
     response
 }
+/// 评论创建核心流程：鉴权与请求校验 -> 落库评论 -> 发送帖子作者与父评论作者通知 -> 拼装作者与视角状态。
 async fn create_inner(
     state: NativeState,
     raw: String,
@@ -126,6 +137,7 @@ async fn create_inner(
         .comment_notice_context(user, post, comment_id)
         .await
         .map_err(|_| ApiError::server_error("服务器内部错误"))?;
+    // 通知 1：若帖子作者存在（仓库查询层已排除评论者自评），写入并推送 `comment_created` 通知。
     if let Some(recipient) = notice.post_author {
         let meta=format!("{{\"post_id\":{post},\"target_post_id\":{post},\"comment_id\":{comment_id},\"comment_excerpt\":{},\"post_excerpt\":{},\"event\":\"comment_created\"}}",notice.comment_excerpt,notice.post_excerpt);
         let input = CommentNoticeInput {
@@ -138,6 +150,7 @@ async fn create_inner(
         };
         deliver(&state, &input).await?;
     }
+    // 通知 2：若为楼中楼回复，且父评论作者与帖子作者不同，额外发送 `comment_reply` 避免同一用户收到双份提醒。
     if let Some(parent) = parent {
         let parent_notice = state
             .repository
@@ -160,6 +173,7 @@ async fn create_inner(
             deliver(&state, &input).await?;
         }
     }
+    // 剥离仓库返回的扁平内部字段，校验作者一致后替换为带规范化头像 URL 的嵌套 `author` 与 `viewer_state`。
     let object = comment
         .as_object_mut()
         .ok_or_else(|| ApiError::server_error("服务器内部错误"))?;
@@ -192,6 +206,7 @@ async fn create_inner(
     );
     Ok(Json(V2Response::ok_with_message(comment, "comment created")).into_response())
 }
+/// 持久化单条评论通知，并在回读水合后按接收者推送开关向实时推送通道发布 `notification_created` 事件。
 async fn deliver(state: &NativeState, input: &CommentNoticeInput) -> Result<(), ApiError> {
     let stored = state
         .repository
@@ -217,6 +232,7 @@ async fn deliver(state: &NativeState, input: &CommentNoticeInput) -> Result<(), 
                         .is_ok(),
                     None => false,
                 };
+                // 实时通道不可用时仅输出日志而不报错，确保已提交的评论与站内通知落盘不受影响。
                 if !sent {
                     eprintln!("notification delivery unavailable");
                 }

@@ -1,3 +1,5 @@
+// 帖子评论删除模块：处理 `DELETE /api/v2/comments/{id}`。
+// 校验登录态与路径评论 ID 后委托仓库执行归属验证与删除，将结果映射为 404/422/200 并禁止缓存。
 use crate::{
     auth::sessions::NativeState,
     httpx::{errors::ApiError, response::V2Response},
@@ -9,6 +11,7 @@ use axum::{
     Json,
 };
 
+/// 评论删除仓库执行结果：区分评论不存在、非评论作者无权删除与删除成功。
 #[derive(Debug, PartialEq, Eq)]
 pub enum CommentDelete {
     Missing,
@@ -16,6 +19,7 @@ pub enum CommentDelete {
     Deleted,
 }
 
+/// HTTP 处理器入口：执行评论删除，并强制设置 `Cache-Control: private, no-store`。
 pub(crate) async fn remove(
     State(state): State<NativeState>,
     Path(raw): Path<String>,
@@ -28,6 +32,7 @@ pub(crate) async fn remove(
     );
     response
 }
+/// 评论删除核心流程：解析调用者身份与规范评论 ID，按仓库删除结果映射对应业务状态码。
 async fn remove_inner(
     state: NativeState,
     raw: String,

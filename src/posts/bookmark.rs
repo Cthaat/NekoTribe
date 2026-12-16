@@ -1,3 +1,6 @@
+// 帖子收藏、取消点赞交互处理器及通用交互态鉴权/ID 校验模块。
+// 收藏操作按 B2.1 收藏夹特性开关分流：开启时走 `bookmark_membership::ordinary` 以保障与收藏夹映射一致，
+// 关闭时走旧仓库接口；同时对外导出 `interaction_actor` 与 `interaction_identity` 供各类交互接口复用。
 use crate::{
     auth::{
         sessions::{access_token, NativeState},
@@ -13,6 +16,7 @@ use axum::{
 };
 use serde_json::json;
 
+/// HTTP 处理器：收藏帖子（`POST /api/v2/posts/{id}/bookmark`）。
 pub(crate) async fn save(
     State(state): State<NativeState>,
     Path(raw): Path<String>,
@@ -23,6 +27,7 @@ pub(crate) async fn save(
     route_bookmark(state, raw, uri, pool.map(|ext| ext.0), headers, true).await
 }
 
+/// HTTP 处理器：取消收藏帖子（`DELETE /api/v2/posts/{id}/bookmark`）。
 pub(crate) async fn remove(
     State(state): State<NativeState>,
     Path(raw): Path<String>,
@@ -32,6 +37,7 @@ pub(crate) async fn remove(
 ) -> Response {
     route_bookmark(state, raw, uri, pool.map(|ext| ext.0), headers, false).await
 }
+/// 按 B2.1 收藏夹开关分流普通收藏/取消收藏请求：启用时走事务级收藏夹感知路径，否则走旧仓库路径。
 async fn route_bookmark(
     state: NativeState,
     raw: String,
@@ -48,6 +54,7 @@ async fn route_bookmark(
             .into_response()
     }
 }
+/// 旧版收藏状态切换实现（未开启 B2.1 时使用）：鉴权并更新收藏表，帖子不可见时返回 404。
 async fn set_bookmark(
     state: NativeState,
     raw: String,
@@ -74,6 +81,7 @@ async fn set_bookmark(
     Ok(response)
 }
 
+/// HTTP 处理器：取消帖子点赞（`DELETE /api/v2/posts/{id}/like`），返回最新点赞数并禁止缓存。
 pub(crate) async fn remove_like(
     State(state): State<NativeState>,
     Path(raw): Path<String>,
@@ -97,6 +105,7 @@ pub(crate) async fn remove_like(
     Ok(response)
 }
 
+/// 校验当前请求登录态并将路径参数严格解析为无前导零、在 JS 安全整数范围内的正整数资源 ID。
 pub(crate) async fn interaction_identity(
     state: &NativeState,
     raw: &str,
@@ -114,6 +123,7 @@ pub(crate) async fn interaction_identity(
     Ok((user, id))
 }
 
+/// 通用交互鉴权函数：提取并校验 Access Token 签名/有效期，再通过 `repository.touch` 核验并刷新活跃会话。
 pub(crate) async fn interaction_actor(
     state: &NativeState,
     headers: &HeaderMap,
@@ -126,6 +136,7 @@ pub(crate) async fn interaction_actor(
         .codec
         .verify(&token, TokenKind::Access, (state.clock)())
         .map_err(|_| ApiError::unauthorized("Token无效或已过期"))?;
+    // touch 仅当数据库存在未吊销、未过期的对应会话时返回 1，否则视为凭证失效返回 401。
     if state.repository.touch(&claims).await.unwrap_or(0) != 1 {
         return Err(ApiError::unauthorized("Token无效或已过期"));
     }

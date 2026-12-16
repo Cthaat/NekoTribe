@@ -1,3 +1,7 @@
+// B1.3 S3 分片直传的合并、校验与对象晋升模块，由 `media::complete` 在完成上传阶段调用。
+// 核心流程：核对已传分片并触发 S3 `CompleteMultipartUpload` -> 拉取暂存文件（或恢复态下回读最终对象）
+// 校验字节长度、SHA-256、内容魔数与容器完整性 -> 为公开图片生成缩略图与中图预览 ->
+// 通过 `If-None-Match: *` 与溯源元数据头幂等晋升 `original`/`thumb`/`medium` 对象。
 use super::{
     completion_store::{Receipt, Session},
     direct_upload::{bad, conflict, down, PART},
@@ -20,15 +24,18 @@ use tokio::{
     io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
 };
 
+/// 对 S3 XML 请求体中的敏感字符（`&`/`<`/`>`/`"`）执行实体转义，防止 ETag 破坏 XML 结构。
 fn escaped(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
 }
+/// 构造指向当前会话 S3 多段上传 ID 的查询参数数组。
 fn upload_id(s: &Session) -> [(&'static str, String); 1] {
     [("uploadId", s.provider.clone())]
 }
+/// 使用空请求体摘要向会话命名空间内的指定 S3 对象键发起签名请求（如 `GET` 读取）。
 async fn object(
     s3: &S3Storage,
     s: &Session,
@@ -47,6 +54,7 @@ async fn object(
     .await
     .map_err(|_| down())
 }
+/// 核对 S3 已上传分片列表与客户端提交的 `Receipt` 完全一致，随后调用 `CompleteMultipartUpload` 合成暂存对象。
 async fn assemble(s3: &S3Storage, s: &Session, receipt: &Receipt) -> Result<(), ApiError> {
     let q = upload_id(s);
     let list = s3
@@ -69,6 +77,7 @@ async fn assemble(s3: &S3Storage, s: &Session, receipt: &Receipt) -> Result<(), 
     if parts.len() != receipt.parts.len() {
         return Err(conflict());
     }
+    // 逐片校验序号、预期字节数（末片可小于 PART）与 ETag，同时拼装 CompleteMultipartUpload XML。
     let mut body =
         String::from("<CompleteMultipartUpload xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">");
     for (part, want) in parts.into_iter().zip(&receipt.parts) {
@@ -103,6 +112,7 @@ async fn assemble(s3: &S3Storage, s: &Session, receipt: &Receipt) -> Result<(), 
         }
         bytes.extend(chunk);
     }
+    // S3 有时在 HTTP 200 响应体中返回 `<Error>` XML，需优先解析错误码并将分片失配映射为 409 冲突。
     if let Ok(error) = crate::storage::s3::xml::parse(&bytes, "Error") {
         return Err(match error.field("Code").unwrap_or("") {
             "InvalidPart" | "InvalidPartOrder" | "EntityTooSmall" => conflict(),
@@ -120,9 +130,11 @@ async fn assemble(s3: &S3Storage, s: &Session, receipt: &Receipt) -> Result<(), 
     Ok(())
 }
 
+/// 创建匿名临时文件用于流式暂存下载字节或编码后的预览图。
 async fn file() -> Result<File, ApiError> {
     Ok(File::from_std(tempfile::tempfile().map_err(|_| down())?))
 }
+/// 流式下载 S3 对象到临时文件并同步计算 SHA-256 摘要；超过 `limit` 时按 `content_error` 决定返回 400 或 503。
 async fn download(
     mut r: Response,
     limit: u64,
@@ -145,6 +157,8 @@ async fn download(
     out.seek(SeekFrom::Start(0)).await.map_err(|_| down())?;
     Ok((out, size, hex::encode(hash.finalize())))
 }
+/// 将验证后的文件（原图或派生预览图）以 `If-None-Match: *` 幂等晋升到最终 S3 对象键。
+/// 写入完整 B1.3 溯源元数据头；若命中 `412`（对象已存在），则回读并校验元数据、SHA-256 及派生图尺寸以实现安全重入。
 async fn promote(
     s3: &S3Storage,
     s: &Session,
@@ -188,6 +202,8 @@ async fn promote(
     if r.status().is_success() {
         return Ok(());
     }
+    // 412 表示目标键已存在（常见于前一次完成流程晋升后中断、当前重入恢复）：
+    // 回读现有对象，逐项校验上传 ID、源摘要、角色、MIME、实际字节摘要及派生图尺寸与 JPEG 合法性。
     if r.status() != 412 {
         return Err(down());
     }
@@ -226,6 +242,7 @@ async fn promote(
     }
     Ok(())
 }
+/// 执行直传收尾主流程：合并分片 -> 校验长度/SHA-256/真实类型/容器 -> 渲染公开预览 -> 晋升全部最终对象并返回 `MediaUpload`。
 pub(crate) async fn validate(
     s3: &S3Storage,
     s: &Session,
@@ -233,6 +250,7 @@ pub(crate) async fn validate(
     policy: &StorageUrlPolicy,
 ) -> Result<MediaUpload, ApiError> {
     assemble(s3, s, receipt).await?;
+    // 若处于恢复态且暂存对象已被前一次流程清理（404），则改从最终 original 键回读并强制校验其 B1.3 溯源头。
     let mut source = object(s3, s, &s.ns.stage, Method::GET).await?;
     let from_final = source.status() == 404 && s.recovering;
     if from_final {
@@ -248,6 +266,7 @@ pub(crate) async fn validate(
             }
         }
     }
+    // 首次完成流程下文件不合规返回 400；恢复态下已晋升对象出现内容异常视为存储一致性故障返回 503。
     let invalid = || if from_final { down() } else { bad() };
     let stored_mime = source.headers().get("content-type").and_then(|h| h.to_str().ok()).map(str::to_owned);
     let (mut bytes, len, hash) = download(source, s.size, !from_final).await?;
@@ -278,6 +297,7 @@ pub(crate) async fn validate(
             asset.height = Some(h);
         }
     }
+    // 仅对公开作用域图片渲染缩略图、中图与 BlurHash；私有媒体不生成公开预览变体。
     let rendered = if s.ns.public {
         preview::render(&mut bytes, &asset.mime_type)
             .await
@@ -285,6 +305,7 @@ pub(crate) async fn validate(
     } else {
         None
     };
+    // 先晋升原图，再按固定顺序晋升 thumb 与 medium 派生图并补充资产记录的预览元数据。
     promote(
         s3,
         s,
@@ -331,6 +352,7 @@ pub(crate) async fn validate(
 }
 
 // PNG and APNG use the shared bounded chunk classifier in content_detection.
+/// 针对特定媒体容器执行补充完整性校验（JPEG 需至少 4 字节、以 EOI `0xFFD9` 结尾且可解析图像宽高），随后复位文件指针。
 async fn verify_container(file: &mut File, mime: &str, size: u64) -> Result<(), ApiError> {
     if mime == "image/jpeg" {
         if size < 4 {

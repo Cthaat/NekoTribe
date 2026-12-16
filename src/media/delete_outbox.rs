@@ -1,3 +1,7 @@
+// 媒体异步删除 Outbox 模块：管理 `n_media_delete_outbox` 的入队预留、提交丢失确认与后台租约回收。
+// 上游由 `media::delete` 在删除资产事务内调用 `enqueue` 和 `confirmed`；后台常驻任务通过 `sweep`
+// 轮询到期记录，经 CAS 递增 `lease_epoch` 后调用 `delete_authority::remove` 完成受围栏保护的物理删除。
+// 关键不变量：入队与回收两次复核对象未被其他记录或历史 URL 别名共享，任何不确定状态均转 `held` 保留物理文件。
 use super::{
     delete::MediaDelete,
     delete_authority::{self, Disposition, Identity, Object},
@@ -15,11 +19,13 @@ use crate::{
 };
 use std::time::Duration;
 
+/// 删除 Outbox 执行上下文，封装存储配置与托管 URL 解析策略。
 pub(super) struct Context {
     pub config: LocalStorageConfig,
     pub policy: StorageUrlPolicy,
 }
 impl Context {
+    /// 解析当前存储后端类型（`s3`/`local`）及持久化存储实例 ID，校验不通过时返回 `SchemaNotReady`。
     fn binding(&self) -> Result<(&'static str, String), DbError> {
         if self.config.unsupported {
             return Err(DbError::SchemaNotReady);
@@ -43,9 +49,11 @@ impl Context {
         Ok(("local", id))
     }
 }
+/// 将字符串切片包装为 Oracle 绑定文本值。
 fn text(v: &str) -> DbValue {
     DbValue::String(v.to_owned())
 }
+/// 校验普通 Outbox 删除对象键：长度不超限、已规范化、排除 B1.3 直传键与 `temp/` 临时路径。
 fn allowed_key(key: &str) -> bool {
     key.len() <= 500
         && normalize_local_key(key).is_ok_and(|k| k == key)
@@ -55,12 +63,15 @@ fn allowed_key(key: &str) -> bool {
             .next()
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case("temp"))
 }
+/// 从媒体删除记录中解析出的单个待清理对象候选，记录其角色及可能的历史外部 URL。
 struct Candidate {
     role: &'static str,
     key: String,
     historical_url: Option<String>,
 }
 
+/// 从 `MediaDelete` 展开待删除对象候选（`original`/`thumb`/`medium`）。
+/// 校验显式 key 与 URL 反解结果的一致性，忽略私有规范内容接口 URL，并在存在中图时核对变体命名规范。
 fn candidates(ctx: &Context, media: i64, r: &MediaDelete) -> Result<Vec<Candidate>, DbError> {
     let parse = |url: Option<&str>| {
         ctx.policy
@@ -72,12 +83,14 @@ fn candidates(ctx: &Context, media: i64, r: &MediaDelete) -> Result<Vec<Candidat
         .key
         .as_deref()
         .is_some_and(crate::storage::local_policy::is_private_storage_key);
+    // 私有资产的 public_url 若指向规范内容读取路由 `/api/v2/media/{id}/content`，并非物理对象 URL，跳过解析。
     let (public, source) =
         if private_key && public_url == super::private_read::content_url(media).as_deref() {
             (None, None)
         } else {
             parse(public_url)?
         };
+    // 显式 storage_key 与从 public_url 解析出的 key 出现分歧时拒绝继续，防止误删错位对象。
     if matches!((&r.key, &public), (Some(a), Some(b)) if a != b) {
         return Err(DbError::SchemaNotReady);
     }
@@ -107,6 +120,7 @@ fn candidates(ctx: &Context, media: i64, r: &MediaDelete) -> Result<Vec<Candidat
         .collect())
 }
 
+/// 为全部候选对象请求代际预留证明，并在多个角色指向同一对象键时校验代际完全一致后合并去重。
 fn prove_candidates(
     candidates: Vec<Candidate>,
     kind: &str,
@@ -154,6 +168,7 @@ const SHARED: &str = r#"SELECT 1 FROM dual WHERE
  OR EXISTS (SELECT 1 FROM n_group_posts p WHERE INSTR(
  REGEXP_REPLACE(REGEXP_REPLACE(p.media_urls||',','[?#][^,]*',''),'[[:space:]]*,',','),
  :suffix||',')>0)"#;
+/// 检查给定对象键或 `/{key}` 尾路径是否仍被其他媒体、群组头像/封面或群组帖子引用。
 fn shared<T: Transaction>(tx: &T, media: i64, key: &str) -> Result<bool, DbError> {
     let binds = BindMap::from([
         ("media".into(), DbValue::I64(media)),
@@ -166,6 +181,8 @@ fn shared<T: Transaction>(tx: &T, media: i64, key: &str) -> Result<bool, DbError
 const INSERT:&str="INSERT INTO n_media_delete_outbox(media_id,object_role,owner_id,store_kind,store_id,object_key,identity_kind,identity_value,state,lease_epoch,next_attempt_at,lease_until)
  VALUES(:media,:role,:owner,:kind,:store,:key,:identity,:value,'pending',0,SYS_EXTRACT_UTC(SYSTIMESTAMP),NULL)";
 
+/// 在资产删除事务内登记所有候选对象的 Outbox 待删记录。
+/// 若发现任一候选键仍被其他记录共享则返回 `Ok(false)` 阻断删除；全部通过后预留代际并插入 `pending` 行。
 pub(super) fn enqueue<T: Transaction>(
     tx: &T,
     ctx: &Context,
@@ -211,20 +228,25 @@ pub(super) fn enqueue<T: Transaction>(
     Ok(true)
 }
 
+// 到期可认领条件：已到重试时间的 pending 记录，或租约已过期的 claimed 记录。
 const DUE:&str="((state='pending' AND next_attempt_at<=SYS_EXTRACT_UTC(SYSTIMESTAMP)) OR (state='claimed' AND lease_until<=SYS_EXTRACT_UTC(SYSTIMESTAMP)))";
+// 有效租约围栏条件：确保仅当前持有未过期 lease_epoch 的执行者能读写或确认任务状态。
 const LIVE:&str="media_id=:media AND object_role=:role AND state='claimed' AND lease_epoch=:epoch AND lease_until>SYS_EXTRACT_UTC(SYSTIMESTAMP)";
+/// 从查询结果行提取必填文本字段，缺失或类型不符时返回 `SchemaNotReady`。
 fn string(row: &DbRow, name: &str) -> Result<String, DbError> {
     row.get(name)
         .and_then(DbValue::as_str)
         .map(str::to_owned)
         .ok_or(DbError::SchemaNotReady)
 }
+/// 从查询结果行提取必填整数列，缺失或类型不符时返回 `SchemaNotReady`。
 fn number(row: &DbRow, name: &str) -> Result<i64, DbError> {
     row.get(name)
         .and_then(DbValue::as_i64)
         .ok_or(DbError::SchemaNotReady)
 }
 
+/// 通过原子 CAS 认领一条到期 Outbox 任务，递增 `lease_epoch` 并授予 30 秒租约，成功后提交并返回新纪元。
 fn claim<T: Transaction>(
     tx: &T,
     media: i64,
@@ -254,6 +276,7 @@ fn claim<T: Transaction>(
     Ok(Some(epoch))
 }
 
+/// 在持有有效租约纪元的前提下执行单条 Outbox 回收：复核数据库无存活引用后调用仲裁器物理删除并回写终态。
 fn recover<T: Transaction>(
     tx: &T,
     media: i64,
@@ -283,6 +306,7 @@ fn recover<T: Transaction>(
         identity_kind: string(row, "IDENTITY_KIND")?,
         identity_value: string(row, "IDENTITY_VALUE")?,
     };
+    // 物理删除前再次核查该 media_id 是否仍存活于核心业务表，避免历史异常数据导致误删。
     let pk = BindMap::from([("media".into(), DbValue::I64(media))]);
     let live = !tx
         .query(
@@ -294,6 +318,7 @@ fn recover<T: Transaction>(
             pk,
         )?
         .is_empty();
+    // 任一安全不变量被破坏（仍被引用、存储绑定漂移、非法键、存在共享别名）时直接转入 Held 保留物理对象。
     let result = if live
         || tuple.store_kind != kind
         || tuple.store_id != store
@@ -313,6 +338,7 @@ fn recover<T: Transaction>(
             "SYS_EXTRACT_UTC(SYSTIMESTAMP)+INTERVAL '60' SECOND",
         ),
     };
+    // 仅当租约纪元仍处于有效期内才确认状态迁移，若租约已被其他 worker 接管则回滚放弃写入。
     let mut ack = binds;
     ack.insert("state".into(), text(state));
     let sql=format!("UPDATE n_media_delete_outbox SET state=:state,lease_until=NULL,next_attempt_at={next} WHERE {LIVE}");
@@ -323,6 +349,7 @@ fn recover<T: Transaction>(
     }
 }
 
+/// 用于删除事务提交回执丢失后的补偿确认：当且仅当该用户的 Outbox 已落盘且媒体资产行已不存在时返回 `true`。
 pub(super) async fn confirmed(pool: &OraclePool, user: u64, id: f64) -> Result<bool, DbError> {
     let owner = i64::try_from(user).map_err(|_| DbError::SchemaNotReady)?;
     pool.run_blocking(move |db| {
@@ -341,6 +368,7 @@ pub(super) async fn confirmed(pool: &OraclePool, user: u64, id: f64) -> Result<b
     .await
 }
 
+/// 批量拉取最多 16 条当前存储实例的到期 Outbox 任务，并在各自独立事务中逐条认领与回收。
 async fn batch(pool: &OraclePool, ctx: &Context) -> Result<(), DbError> {
     let (kind, store) = ctx.binding()?;
     let selected = store.clone();
@@ -367,6 +395,7 @@ async fn batch(pool: &OraclePool, ctx: &Context) -> Result<(), DbError> {
     }
     Ok(())
 }
+/// 后台常驻清扫循环：每 30 秒触发一次 `batch` 驱动到期 Outbox 对象的物理回收。
 pub(crate) async fn sweep(pool: OraclePool, config: LocalStorageConfig, policy: StorageUrlPolicy) {
     let ctx = Context { config, policy };
     loop {

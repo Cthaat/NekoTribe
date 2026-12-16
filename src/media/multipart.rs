@@ -1,8 +1,12 @@
 //! Bounded streaming multipart parser; the caller authenticates before invoking it.
+// 有界流式 multipart/form-data 解析器：供公开上传、私有上传与自定义别名表单接口共用。
+// 解析期间流式将文件写入临时磁盘文件以控制内存占用，同时严格校验单文件/总文件/表单字段字节数、
+// 数量上限及整条流体积，并按作用域策略解析 `access_scope` 与首选文件字段。
 use super::upload_transaction::PrivateScope;
 use axum::body::Body;
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 
+/// multipart 请求体的各项安全配额上限（单文件字节、总文件字节、非文件字段字节、文件数与字段数）。
 #[derive(Clone, Copy)]
 pub struct Limits {
     pub file_bytes: u64,
@@ -24,6 +28,7 @@ impl Default for Limits {
     }
 }
 
+/// multipart 流式解析错误：区分格式/限额非法、访问作用域无效、缺少文件与本地暂存 I/O 失败。
 #[derive(Debug)]
 pub enum ParseError {
     Invalid,
@@ -32,6 +37,7 @@ pub enum ParseError {
     Storage,
 }
 
+/// 解析完成后选中的单个上传媒体，携带已重置到开头的临时文件句柄、元数据及解析后的私有作用域。
 pub struct SelectedMedia {
     pub file: tokio::fs::File,
     pub(crate) temp_path: Option<tempfile::TempPath>,
@@ -43,6 +49,7 @@ pub struct SelectedMedia {
     pub private_scope: Option<PrivateScope>,
 }
 
+/// 流式解析期间暂存的单个文件分片及其磁盘句柄。
 struct PartFile {
     file: tokio::fs::File,
     temp_path: Option<tempfile::TempPath>,
@@ -51,6 +58,7 @@ struct PartFile {
     size: u64,
 }
 
+/// 创建跨平台临时暂存文件：Windows 下保留 `TempPath` 维持路径生命周期，Unix 下使用匿名 unlinked 临时文件。
 fn create_staged_file() -> std::io::Result<(std::fs::File, Option<tempfile::TempPath>)> {
     #[cfg(windows)]
     {
@@ -63,6 +71,7 @@ fn create_staged_file() -> std::io::Result<(std::fs::File, Option<tempfile::Temp
     }
 }
 
+/// `access_scope` 表单字段的校验策略：忽略、可选（默认公开）或强制必须为私有作用域。
 #[derive(Clone, Copy)]
 enum ScopePolicy {
     Ignore,
@@ -70,6 +79,7 @@ enum ScopePolicy {
     RequiredPrivate,
 }
 
+/// 解析标准媒体上传表单：优先选取 `file`、备选 `media`，允许可选 `access_scope`。
 pub async fn parse(
     body: Body,
     boundary: &str,
@@ -78,6 +88,7 @@ pub async fn parse(
     parse_fields(body, boundary, limits, "media", ScopePolicy::Optional).await
 }
 
+/// 解析私有媒体上传表单：优先选取 `file`、备选 `media`，强制要求合法私有 `access_scope`（`chat`/`post`）。
 pub(crate) async fn parse_private(
     body: Body,
     boundary: &str,
@@ -86,6 +97,7 @@ pub(crate) async fn parse_private(
     parse_fields(body, boundary, limits, "media", ScopePolicy::RequiredPrivate).await
 }
 
+/// 解析指定备选文件字段名的上传表单（如头像/封面接口），忽略 `access_scope`。
 pub(crate) async fn parse_with_alias(
     body: Body,
     boundary: &str,
@@ -95,6 +107,7 @@ pub(crate) async fn parse_with_alias(
     parse_fields(body, boundary, limits, alias, ScopePolicy::Ignore).await
 }
 
+/// 流式遍历所有 multipart 字段并执行配额、落盘、字段优先级与作用域校验。
 async fn parse_fields(
     body: Body,
     boundary: &str,
@@ -174,6 +187,7 @@ async fn parse_fields(
                 mime,
                 size,
             };
+            // 仅保留首个 "file" 字段为主选、首个 alias 字段为备选；其余多余文件在校验配额后自动丢弃释放。
             if field_name == "file" && primary.is_none() {
                 primary = Some(item);
             } else if field_name == alias && alternate.is_none() {
@@ -184,6 +198,7 @@ async fn parse_fields(
             if fields > limits.fields {
                 return Err(ParseError::Invalid);
             }
+            // 同名文本字段仅采纳首次出现的值，但仍需流式消费并计入总字段字节配额，防止超大隐藏字段绕过限制。
             let target = match field_name.as_str() {
                 "alt_text" if alt_text.is_none() => Some(&mut alt_text),
                 "description" if description.is_none() => Some(&mut description),
@@ -211,12 +226,14 @@ async fn parse_fields(
             }
         }
     }
+    // 按作用域策略映射私有范围：RequiredPrivate 下缺省或 "public" 均视为非法作用域。
     let private_scope = match access_scope.as_deref() {
         None | Some("public") if !matches!(scope_policy, ScopePolicy::RequiredPrivate) => None,
         Some("chat") => Some(PrivateScope::Chat),
         Some("post") => Some(PrivateScope::Post),
         _ => return Err(ParseError::InvalidAccessScope),
     };
+    // 优先返回主选文件，否则退回备选字段，并将文件读指针复位到开头供后续嗅探与发布读取。
     let mut selected = primary.or(alternate).ok_or(ParseError::NoFile)?;
     selected
         .file

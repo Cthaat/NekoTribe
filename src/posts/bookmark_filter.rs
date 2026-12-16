@@ -1,3 +1,6 @@
+// B2.1 我的收藏按收藏夹筛选模块，服务于 `GET /api/v2/users/me/bookmarks?collection_id=...`。
+// 支持按具体收藏夹 ID 或 `unassigned`（未归入任何收藏夹）筛选帖子列表，通过单条 Oracle CTE 查询
+// 在同一语句快照内原子完成收藏夹归属检验、总数统计、可见性过滤与分页窗口截取。
 use crate::{
     auth::{
         readiness,
@@ -18,12 +21,14 @@ use super::{
     list::PostListQuery,
 };
 
+/// 收藏列表的收藏夹筛选条件：未归入任何收藏夹，或归属于指定收藏夹 ID。
 #[derive(Clone, Copy)]
 pub(super) enum Filter {
     Unassigned,
     Collection(u64),
 }
 
+/// 提取查询串中全部 `collection_id` 参数值，供检测是否存在筛选以及防止重复传参。
 fn parameters(raw: &str) -> Vec<String> {
     reqwest::Url::parse(&format!("http://localhost/?{raw}"))
         .expect("fixed URL")
@@ -33,12 +38,14 @@ fn parameters(raw: &str) -> Vec<String> {
         .collect()
 }
 
+/// 判断当前请求是否命中“我的收藏 + 收藏夹筛选”分流条件（需开启 B2.1 且携带 `collection_id`）。
 pub(super) fn requested(uri: &axum::http::Uri) -> bool {
     enabled()
         && uri.path() == "/api/v2/users/me/bookmarks"
         && !parameters(uri.query().unwrap_or_default()).is_empty()
 }
 
+/// 解析查询串中的单个 `collection_id`：仅接受 `"unassigned"` 或规范正整数，重复或非法值返回 400。
 pub(super) fn parse(raw: &str) -> Result<Filter, ApiError> {
     let invalid = "collection_id 参数错误";
     match parameters(raw).as_slice() {
@@ -48,6 +55,7 @@ pub(super) fn parse(raw: &str) -> Result<Filter, ApiError> {
     }
 }
 
+/// 构造单快照 CTE 分页查询 SQL 与绑定参数：结合可见性、主收藏、收藏夹归属、时间线与搜索过滤条件。
 fn statement(query: &PostListQuery, filter: Filter, actor: u64) -> (String, BindMap) {
     let columns = POST_DETAIL_SQL
         .split_once(" FROM v_post_feed_item v WHERE ")
@@ -62,8 +70,10 @@ fn statement(query: &PostListQuery, filter: Filter, actor: u64) -> (String, Bind
         " WHERE fn_can_view_post(:viewer_id,v.post_id)=1
           AND EXISTS (SELECT 1 FROM n_post_bookmarks b WHERE b.user_id=:viewer_id AND b.post_id=v.post_id)"
     );
+    // `owned` 表达式用于在同一查询内验证目标收藏夹归属当前用户；未归类筛选不依赖具体收藏夹，恒为 1。
     let owned = match filter {
         Filter::Unassigned => {
+            // 仅排除归属于当前用户“仍然存在的收藏夹”的帖子，防止残留脏映射误隐未归类帖子。
             condition.push_str(
                 " AND NOT EXISTS (
                 SELECT 1 FROM n_bookmark_collection_items i JOIN n_bookmark_collections c
@@ -108,6 +118,7 @@ fn statement(query: &PostListQuery, filter: Filter, actor: u64) -> (String, Bind
     (sql, binds)
 }
 
+/// 执行收藏夹筛选分页查询：先验表就绪度，再依控制行 `OWNED` 校验归属（无权返回 404），返回当前页帖子与总条数。
 pub(super) async fn list(
     pool: OraclePool,
     actor: u64,
@@ -118,12 +129,14 @@ pub(super) async fn list(
     use_pool(pool, move |db| {
         readiness::check_bookmark_collections(db)?;
         let rows = OracleTx::new(db).query(&sql, binds)?;
+        // 首行必由 totals CROSS JOIN gate 产出：OWNED != 1 表示指定收藏夹不存在或不属于当前用户。
         let first = rows.first().ok_or(DbError::SchemaNotReady)?;
         if row_number(first, "OWNED") != 1 {
             return Err(missing_collection().into());
         }
         let total =
             u64::try_from(row_number(first, "TOTAL")).map_err(|_| DbError::SchemaNotReady)?;
+        // 空页或越界页时 LEFT JOIN 会保留一行 POST_ID 为空的占位控制行，通过 POST_ID > 0 过滤掉。
         let posts = rows
             .iter()
             .filter(|r| row_number(r, "POST_ID") > 0)

@@ -1,3 +1,7 @@
+// 私有媒体受控读取模块：提供 `GET/HEAD /api/v2/media/{id}/content` 处理器与底层权限查询。
+// 通过只读事务结合 `chat_visibility::Visibility` 核验当前用户对私有附件的访问权限，
+// 校验规范化私有存储键后调用 `storage::local_http::read_private` 读取内容（支持 Range），
+// 并强制附加 `attachment`、`nosniff` 与 `private, no-store` 安全响应头。
 use crate::{
     auth::sessions::{NativeState, SessionStoreError, percent_decode},
     chat_visibility::Visibility,
@@ -24,9 +28,12 @@ use axum::{
 use serde::Deserialize;
 use std::sync::OnceLock;
 
+/// JavaScript 安全正整数上限（`Number.MAX_SAFE_INTEGER`），用于约束用户与媒体 ID 合法范围。
 const MAX_SAFE_ID: i64 = 9_007_199_254_740_991;
+/// 私有媒体内容受控下载路由模板。
 pub(crate) const CONTENT_ROUTE: &str = "/api/v2/media/{id}/content";
 
+/// 私有媒体访问权限查询结果：区分无权/不存在、Schema 未就绪以及允许读取（返回存储键与作用域）。
 pub enum Lookup {
     Missing,
     SchemaUnavailable,
@@ -36,9 +43,11 @@ pub enum Lookup {
     },
 }
 
+/// 经过作用域前缀验证与路径规范化的私有存储键新类型，保证只能指向 `private/chat/` 或 `private/post/`。
 pub(crate) struct PrivateKey(String);
 
 impl PrivateKey {
+    /// 校验原始键规范化后严格位于给定作用域（`chat`/`post`）对应的私有目录下。
     pub(crate) fn new(raw: &str, scope: &str) -> Option<Self> {
         let prefix = match scope {
             "chat" => "private/chat/",
@@ -49,16 +58,19 @@ impl PrivateKey {
         key.starts_with(prefix).then_some(Self(key))
     }
 
+    /// 返回已验证的规范私有存储键切片。
     pub(crate) fn as_str(&self) -> &str {
         &self.0
     }
 }
 
+/// 旧版私有媒体权限读取契约（`media-private-read.json`），作为缺少直传扩展附件表时的兼容回退 SQL。
 #[derive(Deserialize)]
 struct ReadContract {
     query: String,
 }
 
+/// 惰性加载并缓存旧版私有媒体权限读取 SQL。
 fn query() -> &'static str {
     static CONTRACT: OnceLock<ReadContract> = OnceLock::new();
     &CONTRACT
@@ -71,6 +83,8 @@ fn query() -> &'static str {
         .query
 }
 
+/// 在 Oracle 只读事务中判定 `viewer_id` 是否有权读取 `media_id` 对应的私有媒体。
+/// 自动协同聊天可见性过滤规则，并在事务结束前强制回滚释放快照；缺列/缺表时映射为 `SchemaUnavailable`。
 pub(crate) async fn lookup(
     pool: &OraclePool,
     viewer_id: i64,
@@ -92,6 +106,8 @@ pub(crate) async fn lookup(
                         ("media_id".into(), DbValue::I64(media_id)),
                     ]),
                     |sql, binds| {
+                        // 若已启用聊天可见性策略，必须向频道消息连接条件注入 `/* child:m */` 标记，
+                        // 使 `Visibility::query` 能精确施加消息可见性谓词。
                         const CHANNEL_ATTACHMENT: &str = "cm.media_id = a.media_id AND m.is_deleted = 0";
                         if visibility.installed() && !sql.contains(CHANNEL_ATTACHMENT) {
                             return Err(DbError::SchemaNotReady);
@@ -124,6 +140,7 @@ pub(crate) async fn lookup(
     }
 }
 
+/// 执行私有媒体权限查询：优先使用包含直传扩展附件表的最新 SQL，仅在确认当前 Schema 尚未创建该附件表时回退旧版契约。
 fn read_asset(
     tx: &impl Transaction,
     binds: BindMap,
@@ -139,10 +156,12 @@ fn read_asset(
     Ok(rows.into_iter().next())
 }
 
+/// 判断数据库错误是否属于 Oracle 缺列（ORA-00904）或表/视图不存在（ORA-00942）。
 pub(super) fn missing_schema(error: &DbError) -> bool {
     matches!(error, DbError::Oracle(error) if error.db_error().is_some_and(|error| matches!(error.code(), 904 | 942)))
 }
 
+/// 从 `/api/v2/media/{id}/content` 路径中提取并严格校验无前导零的正整数 `media_id`。
 fn media_id(path: &str) -> Option<i64> {
     let raw = path
         .strip_prefix("/api/v2/media/")?
@@ -156,20 +175,25 @@ fn media_id(path: &str) -> Option<i64> {
         .filter(|id| (1..=MAX_SAFE_ID).contains(id))
 }
 
+/// 返回统一 404 媒体不存在错误（权限不足与资源缺失统一返回 404 防探测）。
 fn missing() -> ApiError {
     ApiError::not_found("媒体不存在")
 }
 
+/// 返回统一 50301 媒体存储暂不可用错误，同时供直传与删除模块复用。
 pub(super) fn unavailable() -> ApiError {
     ApiError::new(StatusCode::SERVICE_UNAVAILABLE, 50301, "媒体存储暂不可用")
 }
 
+/// 生成合法 `media_id` 对应的规范私有内容访问路径 `/api/v2/media/{media_id}/content`。
 pub(crate) fn content_url(media_id: i64) -> Option<String> {
     (1..=MAX_SAFE_ID)
         .contains(&media_id)
         .then(|| format!("/api/v2/media/{media_id}/content"))
 }
 
+/// HTTP 处理器：处理 `GET`/`HEAD /api/v2/media/{id}/content` 私有媒体受控读取请求。
+/// 完成鉴权、权限查询、存储键合规性复核与 Range 读取，并强制注入防嗅探、禁止缓存与附件下载响应头。
 pub(crate) async fn read(
     State(state): State<NativeState>,
     OriginalUri(uri): OriginalUri,
@@ -195,6 +219,7 @@ pub(crate) async fn read(
             }) => {
                 let key = PrivateKey::new(&storage_key, &access_scope).ok_or_else(missing)?;
                 if crate::media::reconcile::direct_key(key.as_str()) {
+                    // B1.3 直传私有键须严格保持规范化无变形、以 /original 结尾，且路径内嵌的 media_id 与请求一致。
                     let id = media_id.to_string();
                     if key.as_str() != storage_key || !key.as_str().ends_with("/original")
                         || key.as_str().rsplit('/').nth(2) != Some(id.as_str()) {
@@ -221,6 +246,7 @@ pub(crate) async fn read(
                 return Err(ApiError::server_error("服务器内部错误"));
             }
             StatusCode::RANGE_NOT_SATISFIABLE => {
+                // 416 错误封装为统一 API 错误 JSON，但透传底层存储的 Content-Range 以符合 HTTP Range 语义。
                 let mut error =
                     ApiError::new(StatusCode::RANGE_NOT_SATISFIABLE, 41601, "请求范围无效")
                         .into_response();
@@ -233,6 +259,7 @@ pub(crate) async fn read(
             }
             StatusCode::OK | StatusCode::PARTIAL_CONTENT => {
                 let headers = response.headers_mut();
+                // 历史非 B1.3 私有对象强制按二进制流下发，避免浏览器内联执行；并剥离缓存校验头防止共享缓存复用。
                 if !key.as_str().contains("/b13/v1/") || !key.as_str().ends_with("/original") {
                     headers.insert(header::CONTENT_TYPE,HeaderValue::from_static("application/octet-stream"));
                 }

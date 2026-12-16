@@ -1,4 +1,7 @@
 //! Publish a request-owned temporary file under the configured local root.
+// 本地媒体原子发布模块：基于 cap_std 目录能力句柄与 same_file inode 核验，
+// 通过“私有 temp 暂存 -> sync_all 刷盘 -> hard_link 无覆盖发布”安全落盘，
+// 并在数据库事务明确回滚时按 inode 身份精确清理，防御目录替换、符号链接逃逸与并发覆盖。
 use cap_std::{
     ambient_authority,
     fs::{Dir, OpenOptions},
@@ -8,6 +11,7 @@ use std::{
     path::Path,
 };
 
+/// 在已打开的父目录句柄下安全创建或进入单级子目录，显式拒绝符号链接与非目录节点。
 fn child_dir(parent: &Dir, name: &str) -> io::Result<Dir> {
     match parent.create_dir(name) {
         Ok(()) => (),
@@ -24,6 +28,7 @@ fn child_dir(parent: &Dir, name: &str) -> io::Result<Dir> {
     parent.open_dir(name)
 }
 
+/// 请求独占的本地发布暂存区（`temp/publish-{uuid}`），持有目录与暂存文件的初始 inode 句柄用于防调包校验。
 struct Stage {
     parent: Dir,
     dir: Dir,
@@ -33,6 +38,7 @@ struct Stage {
 }
 
 impl Stage {
+    /// 创建仅当前用户可访问（Unix `0o700`）的独占暂存目录及内部 `data` 文件，并记录两者的初始 inode 句柄。
     fn new(parent: Dir) -> io::Result<(Self, cap_std::fs::File)> {
         let name = format!("publish-{}", uuid::Uuid::new_v4());
         let mut builder = cap_std::fs::DirBuilder::new();
@@ -64,6 +70,7 @@ impl Stage {
         Ok((stage, file))
     }
 
+    /// 核验暂存目录未被替换为符号链接或不同 inode 的目录。
     fn verify_directory(&self) -> io::Result<()> {
         let metadata = self.parent.symlink_metadata(&self.name)?;
         if metadata.file_type().is_symlink() || !metadata.is_dir() {
@@ -76,6 +83,7 @@ impl Stage {
         Ok(())
     }
 
+    /// 在执行硬链接发布前核验暂存目录、磁盘上 `data` 文件与调用方持有的文件句柄指向同一个 inode。
     fn verify_file(&self, original: &cap_std::fs::File) -> io::Result<()> {
         self.verify_directory()?;
         let metadata = self.dir.symlink_metadata("data")?;
@@ -96,6 +104,7 @@ impl Stage {
         Ok(())
     }
 }
+// 离开作用域时自动清理暂存区；若目录或文件 inode 已被外部替换则放弃删除并记告警，避免误删陌生文件。
 impl Drop for Stage {
     fn drop(&mut self) {
         if self.verify_directory().is_err() {
@@ -123,6 +132,7 @@ impl Drop for Stage {
 }
 
 /// Holds the published inode open; dropping this value never deletes the object.
+/// 已成功硬链接发布的本地文件句柄，记录从根到目标目录的路径与文件 inode，供事务明确回滚时精确清理。
 pub struct PublishedMedia {
     root: Dir,
     target: Dir,
@@ -133,8 +143,10 @@ pub struct PublishedMedia {
 
 impl PublishedMedia {
     /// Call only after a confirmed database rollback. A failed check preserves the object.
+    /// 仅在数据库事务已明确回滚后调用：重新从根目录无符号链接遍历并核对目录及文件 inode 一致后才执行删除。
     pub fn cleanup_after_confirmed_rollback(&self) -> io::Result<()> {
         let changed = || io::Error::other("published object changed");
+        // 从根句柄逐级重走路径，防止目标目录在发布后被移走或替换为符号链接。
         let mut current = self.root.try_clone()?;
         for name in &self.directories {
             let info = current.symlink_metadata(name)?;
@@ -157,6 +169,7 @@ impl PublishedMedia {
         if info.file_type().is_symlink() || !info.is_file() {
             return Err(changed());
         }
+        // 核对当前磁盘文件与发布时记录的文件 inode 一致，避免误删被并发覆盖的新对象。
         let current_file = self.target.open(&self.name)?;
         if same_file::Handle::from_file(current_file.into_std())? != self.identity {
             return Err(changed());
@@ -165,6 +178,7 @@ impl PublishedMedia {
     }
 }
 
+/// 媒体发布最终收敛错误分类：区分数据库 Schema 不可用与存储/事务故障。
 #[derive(Debug, PartialEq, Eq)]
 pub enum FinalizeError {
     SchemaUnavailable,
@@ -172,6 +186,7 @@ pub enum FinalizeError {
 }
 
 /// Preserve the object whenever the transaction result is missing or uncertain.
+/// 按数据库上传事务结果收尾本地发布对象：仅当 `cleanup_safe == true`（明确回滚）时删除文件，其余不确定结果一律保留。
 pub fn finalize<T>(
     object: PublishedMedia,
     result: Result<
@@ -200,6 +215,7 @@ pub fn finalize<T>(
 }
 
 /// Hard-link a complete staged copy into place, without replacing a destination.
+/// 将已打开源文件校验并拷贝到独占暂存区刷盘，再以 `hard_link` 原子发布到目标 key（目标已存在时拒绝覆盖）。
 pub fn publish(
     source: &mut std::fs::File,
     size: u64,
@@ -207,6 +223,7 @@ pub fn publish(
     key: &str,
 ) -> io::Result<PublishedMedia> {
     let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "invalid media object");
+    // 仅允许发布到 posts/、avatars/ 或规范化的私有存储前缀，并严格核验文件体积（1B..=500MiB）。
     let key = crate::storage::local_policy::normalize_local_key(key).map_err(|_| invalid())?;
     if !(key.starts_with("posts/")
         || key.starts_with("avatars/")
@@ -223,6 +240,7 @@ pub fn publish(
     let temp = child_dir(&root, "temp")?;
     let (stage, mut file) = Stage::new(temp)?;
     source.seek(SeekFrom::Start(0))?;
+    // 多读取 1 字节上限用于精确察觉源文件在校验后发生增长，随后强制 sync_all 落盘。
     let copied = io::copy(&mut source.take(size + 1), &mut file)?;
     if copied != size {
         return Err(invalid());
@@ -233,6 +251,7 @@ pub fn publish(
     let mut parts = key.split('/').peekable();
     while let Some(name) = parts.next() {
         if parts.peek().is_none() {
+            // 到达末级文件名：核验暂存文件未被篡改，通过 hard_link 原子落位并复核目标 inode 一致。
             stage.verify_file(&file)?;
             let identity = same_file::Handle::from_file(file.try_clone()?.into_std())?;
             stage.dir.hard_link("data", &target, name)?;
