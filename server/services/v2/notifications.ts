@@ -1,3 +1,6 @@
+// 站内通知核心服务：负责通知持久化（支持独立自动提交与两阶段事务后投递）、实时 WebSocket/Redis 跨实例推送、
+// 未读计数提示刷新，以及通知列表分页、单条/批量已读、软删除与回收站恢复接口。
+// 上游供帖子/群组/互动等业务服务与 `/api/v2/notifications/*` 路由调用，下游协作 `wsSession`、`redis` 与 `unread-hints`。
 import { hintUser } from './unread-hints';
 import type { H3Event } from 'h3';
 import type oracledb from 'oracledb';
@@ -36,6 +39,7 @@ import {
   v2MapNotification
 } from '~/server/models/v2';
 
+// 通知优先级枚举、创建通知入参与用户投递偏好结果结构。
 type V2NotificationPriority = 'low' | 'normal' | 'high' | 'urgent';
 
 interface V2CreateNotificationInput {
@@ -55,10 +59,12 @@ interface V2NotificationDelivery {
   canPush: boolean;
 }
 
+// 生成指定用户的 Redis Pub/Sub 通道名，用于集群多节点间转发实时通知事件。
 function notificationRedisChannel(userId: number): string {
   return `${REDIS_CHANNELS.USER_MESSAGE}${userId}`;
 }
 
+// 查询接收用户的通知投递偏好：同时校验用户处于激活状态、按通知类型的入库开关与全局实时推送开关。
 async function v2NotificationDelivery(
   connection: oracledb.Connection,
   userId: number,
@@ -84,6 +90,7 @@ async function v2NotificationDelivery(
     }
   );
 
+  // 用户不存在或已停用时直接拒绝落库与推送。
   if (!row) {
     return {
       canStore: false,
@@ -97,6 +104,7 @@ async function v2NotificationDelivery(
   };
 }
 
+// 按通知 ID 回读完整记录（截取 CLOB metadata_json 前 4000 字符）并补齐触发者公开资料。
 async function v2MapNotificationById(
   connection: oracledb.Connection,
   viewerId: number,
@@ -138,6 +146,7 @@ async function v2MapNotificationById(
   );
 }
 
+// 向目标用户发布实时通知事件：按需检查推送偏好后，附带本节点 server_id 同时推送本地 WS 会话与 Redis 频道（供其他节点转发并去重）。
 export async function v2PublishNotificationEvent(
   connection: oracledb.Connection,
   userId: number,
@@ -146,6 +155,7 @@ export async function v2PublishNotificationEvent(
   respectPushSetting = false
 ): Promise<void> {
   if (respectPushSetting) {
+    // 兼容顶层 notification_type 与嵌套 notification.type 两种载荷格式以解析通知类型。
     const notificationType = v2String(
       data.notification_type ??
         (data.notification &&
@@ -171,10 +181,12 @@ export async function v2PublishNotificationEvent(
     timestamp: Date.now()
   };
 
+  // 先本地直推降低延迟，再广播至 Redis 同步其他服务实例上的在线连接。
   await sendWsNotificationToUser(userId, message);
   await publishMessage(notificationRedisChannel(userId), message);
 }
 
+// 一步式创建并推送通知：自动提交落库后立即触发未读提示与实时推送，适用于非外层事务包裹场景。
 export async function v2CreateNotification(
   connection: oracledb.Connection,
   input: V2CreateNotificationInput
@@ -185,6 +197,7 @@ export async function v2CreateNotification(
   return stored.notification;
 }
 
+// 两阶段通知的中间态句柄，用于在业务事务提交后补发未读提示与实时推送。
 interface StoredNotification {
   userId: number;
   notificationType: string;
@@ -193,6 +206,7 @@ interface StoredNotification {
   pendingHint: boolean;
 }
 
+// 两阶段通知的第二阶段：在数据库事务提交后执行，补发延迟的未读提示并按用户推送开关广播新通知事件。
 export async function v2DeliverStoredNotification(
   connection: oracledb.Connection,
   stored: StoredNotification
@@ -205,11 +219,14 @@ export async function v2DeliverStoredNotification(
   });
 }
 
+// 两阶段通知的第一阶段：过滤非法接收者与自触发通知，校验偏好后写入 n_notifications；
+// autoCommit=false 时挂入外层事务并延迟 hintUser（由 pendingHint 标记），防止事务回滚导致提前推送脏提示。
 export async function v2StoreNotification(
   connection: oracledb.Connection,
   input: V2CreateNotificationInput,
   autoCommit: boolean
 ): Promise<StoredNotification | null> {
+  // 忽略无效用户 ID 及自己触发给自己的通知。
   if (input.userId <= 0) return null;
   if (input.actorId && input.actorId === input.userId) {
     return null;
@@ -279,6 +296,7 @@ export async function v2StoreNotification(
   return {userId: input.userId, notificationType: input.type, notification, canPush: delivery.canPush, pendingHint: !autoCommit};
 }
 
+// 分页查询当前用户的通知列表，支持按类型、仅未读与回收站（show_deleted）筛选，单次 SQL 同时返回分页数据与总条数。
 export async function v2ListNotifications(
   event: H3Event,
   connection: oracledb.Connection
@@ -331,6 +349,7 @@ export async function v2ListNotifications(
       end_row: page.end
     }
   );
+  // 过滤总计 LEFT JOIN 产生的空行（当总数存在但当前页越界或无数据时），再并发补齐触发者资料。
   const total = v2Number(rows[0]?.TOTAL);
   const notifications = await Promise.all(
     rows.filter(row => row.NOTIFICATION_ID != null).map(async row =>
@@ -353,6 +372,7 @@ export async function v2ListNotifications(
   );
 }
 
+// 更新单条通知的已读/未读状态并维护 read_at，校验归属权后刷新未读提示并广播实时同步事件。
 export async function v2SetNotificationReadStatus(
   event: H3Event,
   connection: oracledb.Connection,
@@ -405,6 +425,7 @@ export async function v2SetNotificationReadStatus(
   return v2Ok(data);
 }
 
+// 批量更新通知已读/未读状态：未传 notification_ids 或为空数组时更新全部未删通知，否则限定最多 1000 条正整数 ID 逐条更新。
 export async function v2BatchSetNotificationReadStatus(
   event: H3Event,
   connection: oracledb.Connection
@@ -421,6 +442,7 @@ export async function v2BatchSetNotificationReadStatus(
     is_read: v2Boolean(body.is_read)
   };
   const isRead = payload.is_read ? 1 : 0;
+  // 全量标记分支：一次性更新当前用户所有未删除通知并广播 all=true 事件。
   if (
     !payload.notification_ids ||
     payload.notification_ids.length === 0
@@ -450,6 +472,7 @@ export async function v2BatchSetNotificationReadStatus(
     return v2Ok({ updated_count: updated });
   }
 
+  // 指定 ID 列表分支：按归属用户逐条更新，仅在确实发生行变更时刷新未读提示。
   let updated = 0;
   for (const notificationId of payload.notification_ids) {
     const affected = await v2Execute(
@@ -483,6 +506,7 @@ export async function v2BatchSetNotificationReadStatus(
   return v2Ok({ updated_count: updated });
 }
 
+// 软删除当前用户的单条未删通知（写入 deleted_at），并广播删除事件同步多端状态。
 export async function v2DeleteNotification(
   event: H3Event,
   connection: oracledb.Connection,
@@ -527,6 +551,7 @@ export async function v2DeleteNotification(
   return v2Null('notification deleted');
 }
 
+// 从回收站恢复当前用户的单条已软删通知（清空 deleted_at），刷新未读提示并广播恢复事件。
 export async function v2RestoreNotification(
   event: H3Event,
   connection: oracledb.Connection,
@@ -566,6 +591,7 @@ export async function v2RestoreNotification(
   return v2Ok(data);
 }
 
+// 通知路由参数与辅助字段解析工具函数，供路由层复用。
 export function v2NotificationId(value: string): number {
   return v2RequiredNumber(value, 'notification_id');
 }
