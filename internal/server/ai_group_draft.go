@@ -1,3 +1,6 @@
+// 群运营草稿（周报/活动方案等）的契约解析、两阶段工具编排、证据摘要校验与落库实现。
+// 上游由 ai_conversation_http.go 的 group-generate 路由触发，下游协作群证据查询、可选情绪趋势工具、
+// 模型路由/配额限流与 ai_conversation_store.go 持久化层，确保草稿始终绑定可验证的群内真实证据。
 package server
 
 import (
@@ -17,6 +20,7 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/internal/ai"
 )
 
+// groupDraftDefinition 描述从嵌入契约加载的群运营草稿系统提示词、回溯天数及工具清单。
 type groupDraftDefinition struct {
 	System                  string
 	ActivityPlanInstruction string
@@ -25,12 +29,14 @@ type groupDraftDefinition struct {
 	Tools                   []groupDraftTool
 }
 
+// groupDraftTool 描述提供给模型的单个群运营工具声明。
 type groupDraftTool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
 	Parameters  json.RawMessage `json:"parameters"`
 }
 
+// groupDraftContract 在包初始化时解析并校验群草稿契约，确保核心提示词与 2 个内置工具完整存在。
 var groupDraftContract = func() groupDraftDefinition {
 	var config groupDraftDefinition
 	if json.Unmarshal(contracts.AIGroupDraft, &config) != nil || config.System == "" ||
@@ -40,6 +46,7 @@ var groupDraftContract = func() groupDraftDefinition {
 	return config
 }()
 
+// groupDraftRequest 封装群运营草稿生成接口的请求参数。
 type groupDraftRequest struct {
 	Kind             string `json:"kind"`
 	ExpectedSequence int64  `json:"expected_sequence"`
@@ -47,6 +54,7 @@ type groupDraftRequest struct {
 	searchTerm       *string
 }
 
+// parseGroupDraftRequest 严格解析群草稿请求体，校验字段白名单、重复键、UTF-16 代理对及各参数边界。
 func parseGroupDraftRequest(raw []byte) (groupDraftRequest, error) {
 	var body map[string]interface{}
 	if !utf8.Valid(raw) || !validJSONSurrogates(raw) || json.Unmarshal(raw, &body) != nil || hasTooManyJSONMembers(raw, len(body)) {
@@ -80,6 +88,8 @@ func parseGroupDraftRequest(raw []byte) (groupDraftRequest, error) {
 	return groupDraftRequest{Kind: kind, ExpectedSequence: int64(sequence), SkillID: skillID, searchTerm: searchTerm}, nil
 }
 
+// groupDraftRecord 是持久化到 n_ai_messages.content 中的群草稿信封，
+// 保存生成正文以及用于写回和历史回放一致性复核的时间窗、证据摘要与工具元数据。
 type groupDraftRecord struct {
 	Version               int      `json:"version"`
 	Kind                  string   `json:"kind"`
@@ -94,12 +104,14 @@ type groupDraftRecord struct {
 	SentimentSourceDigest string   `json:"sentiment_source_digest,omitempty"`
 }
 
+// groupDraftSource 为历史消息对外返回的群草稿证据引用定位信息。
 type groupDraftSource struct {
 	Kind     string `json:"kind"`
 	SourceID int64  `json:"source_id"`
 	PostID   int64  `json:"post_id"`
 }
 
+// groupEvidenceDigest 对时间窗、统计计数及样本内容做带长度前缀的 SHA-256 哈希，避免字段拼接歧义。
 func groupEvidenceDigest(data groupEvidence) string {
 	hash := sha256.New()
 	add := func(value interface{}) {
@@ -117,6 +129,8 @@ func groupEvidenceDigest(data groupEvidence) string {
 	return hex.EncodeToString(hash.Sum(nil))
 }
 
+// decodeGroupDraft 反序列化并全面校验已持久化的群草稿记录（含摘要格式、工具组合及情绪摘要配对约束）；
+// 任一不变量不满足则返回 nil，由上层按历史草稿不可用处理。
 func decodeGroupDraft(content string) *groupDraftRecord {
 	var draft groupDraftRecord
 	if json.Unmarshal([]byte(content), &draft) != nil || draft.Version != 1 ||
@@ -131,6 +145,7 @@ func decodeGroupDraft(content string) *groupDraftRecord {
 	if _, err := hex.DecodeString(draft.SourceDigest); err != nil || draft.SourceDigest != strings.ToLower(draft.SourceDigest) {
 		return nil
 	}
+	// 若工具清单包含情绪汇总工具，必须同时具备合法的情绪源摘要；反之则不允许出现情绪摘要。
 	if slices.Contains(draft.ToolsUsed, sentimentContract.Tool.Name) {
 		if !moderationDigestHex(draft.SentimentSourceDigest) {
 			return nil
@@ -141,12 +156,14 @@ func decodeGroupDraft(content string) *groupDraftRecord {
 	return &draft
 }
 
+// validGroupDraftSearchTerm 校验群草稿搜索词非空、长度不超过 256 字节、无首尾空白及控制字符。
 func validGroupDraftSearchTerm(term string) bool {
 	return term != "" && len(term) <= 256 && utf8.ValidString(term) &&
 		strings.TrimFunc(term, jsTrimSpace) == term &&
 		strings.IndexFunc(term, func(ch rune) bool { return ch < 32 || ch == 127 }) < 0
 }
 
+// validGroupDraftTools 校验工具调用名称列表无重复、必含契约要求的主取证工具，且全部属于允许集合。
 func validGroupDraftTools(names []string) bool {
 	if len(names) > len(groupDraftContract.Tools)+1 || !slices.Contains(names, groupDraftContract.RequiredTool) {
 		return false
@@ -160,6 +177,8 @@ func validGroupDraftTools(names []string) bool {
 	return true
 }
 
+// recheckGroupDraft 在草稿落库或历史回读时按原始 WindowEnd 与检索条件重查群证据，
+// 截断至生成时的 ExampleCount 后比对 SourceDigest，并在启用情绪分析时同步复核上一窗口的情绪源摘要。
 func recheckGroupDraft(ctx context.Context, tx *sql.Tx, actor, groupID int64, draft *groupDraftRecord) (groupEvidence, error) {
 	if draft.ExampleCount < 1 || draft.ExampleCount > 8 {
 		return groupEvidence{}, errConversationInvalid
@@ -188,11 +207,14 @@ func recheckGroupDraft(ctx context.Context, tx *sql.Tx, actor, groupID int64, dr
 	return base, nil
 }
 
+// groupDraftStore 定义群运营草稿生成所需的只读加载与助手消息持久化接口。
 type groupDraftStore interface {
 	loadGroupDraft(context.Context, int64, string, groupDraftRequest, moderationPolicy) (groupEvidence, int64, error)
 	appendAIAssistantMessage(context.Context, int64, string, assistantMessageInput, moderationPolicy) (conversationMessage, error)
 }
 
+// loadGroupDraft 在只读事务内校验群会话、拉取当前回溯窗口证据、比对消息序列号及技能工具授权，
+// 返回群证据与当前技能注册表代次（调用结束即回滚以尽快释放数据库连接）。
 func (s OracleSessions) loadGroupDraft(ctx context.Context, actor int64, id string, request groupDraftRequest, policy moderationPolicy) (groupEvidence, int64, error) {
 	conn, err := s.DB.Conn(ctx)
 	if err != nil {
@@ -243,8 +265,14 @@ func (s OracleSessions) loadGroupDraft(ctx context.Context, actor int64, id stri
 	return evidence, selected.Generation, nil
 }
 
+// errGroupDraftUnavailable 表示模型配置、工具提案、预算或下游推理异常导致无法生成群草稿。
 var errGroupDraftUnavailable = errors.New("group draft unavailable")
 
+// generateGroupDraft 执行群运营草稿的两阶段生成主流程：
+// 1) 预取证据并判断是否证据不足（返回 nil, nil）；
+// 2) 第一阶段由 agent 模型发起工具调用提案并校验工具名与可选 search_term 参数；
+// 3) 重新加载匹配证据与可选情绪趋势，按上下文预算自适应裁剪样本后发起第二阶段最终推理；
+// 4) 计算防篡改证据摘要并作为助手消息原子持久化。
 func generateGroupDraft(ctx context.Context, store groupDraftStore, actor int64, id string, policy moderationPolicy, config RefreshConfig, request groupDraftRequest) (saved *conversationMessage, runErr error) {
 	evidence, generation, err := store.loadGroupDraft(ctx, actor, id, request, policy)
 	if err != nil {
@@ -258,6 +286,7 @@ func generateGroupDraft(ctx context.Context, store groupDraftStore, actor int64,
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
+	// 无可见样本时直接返回空消息（非错误），交由 HTTP 层响应 insufficient_evidence。
 	if len(evidence.Examples) == 0 {
 		return nil, nil
 	}
@@ -292,6 +321,7 @@ func generateGroupDraft(ctx context.Context, store groupDraftStore, actor int64,
 	if err != nil || int64(len(packet)+64) > budget {
 		return nil, errGroupDraftUnavailable
 	}
+	// 若情绪服务已启用且附带工具定义后仍未超出上下文预算，则向模型开放情绪汇总工具。
 	sentimentOffered := false
 	if config.sentiment != nil {
 		tools := append(slices.Clone(groupDraftContract.Tools), sentimentContract.Tool)
@@ -308,6 +338,7 @@ func generateGroupDraft(ctx context.Context, store groupDraftStore, actor int64,
 		return nil, errGroupDraftUnavailable
 	}
 	defer transport.CloseIdleConnections()
+	// 两阶段推理（提案 + 终稿）一次性预扣 2 份模型配额。
 	audit.stage = "quota"
 	if err := requireAIModelQuota(ctx, config.AIModelQuotaLimiter, actor, 2); err != nil {
 		return nil, err
@@ -317,6 +348,7 @@ func generateGroupDraft(ctx context.Context, store groupDraftStore, actor int64,
 	if err != nil || proposal.FinishReason != "tool-calls" || ctx.Err() != nil {
 		return nil, errGroupDraftUnavailable
 	}
+	// 严格校验模型提案的工具调用：除主取证工具允许携带匹配的 search_term 外，其余均须空参。
 	names := make([]string, 0, len(proposal.ToolCalls))
 	for _, call := range proposal.ToolCalls {
 		if len(call.Arguments) != 0 {
@@ -333,6 +365,7 @@ func generateGroupDraft(ctx context.Context, store groupDraftStore, actor int64,
 	if !validGroupDraftTools(names) || (sentimentRequested && !sentimentOffered) {
 		return nil, errGroupDraftUnavailable
 	}
+	// 依据模型采纳的检索词重新取证，并核验技能代次未在提案期间发生变更。
 	audit.stage = "evidence"
 	evidence, currentGeneration, err := store.loadGroupDraft(ctx, actor, id, request, policy)
 	if err != nil {
@@ -351,12 +384,14 @@ func generateGroupDraft(ctx context.Context, store groupDraftStore, actor int64,
 	var sentimentDigest string
 	if sentimentRequested {
 		sentiment, sentimentDigest = groupSentiment(ctx, store, config.sentiment, actor, id, policy, request, evidence)
+		// 情绪服务降级不可用时将其从实际使用工具中剔除，避免持久化元数据失实。
 		if sentiment == nil {
 			names = slices.DeleteFunc(names, func(name string) bool { return name == sentimentContract.Tool.Name })
 		}
 	}
 	messages = append(messages, map[string]any{"role": "assistant", "content": "", "toolCalls": proposal.ToolCalls})
 	fullEvidence := evidence
+	// 自适应预算裁剪：先逐步减少末尾样本；若缩至 1 条仍超预算且含情绪工具，则剥离情绪工具并恢复全量样本重试。
 	for {
 		packet, err = groupDraftFollowup(messages, proposal.ToolCalls, evidence, sentiment)
 		if err != nil {
@@ -383,6 +418,7 @@ func generateGroupDraft(ctx context.Context, store groupDraftStore, actor int64,
 	audit.toolCount = len(names)
 	audit.stage = "inference"
 	inferenceCtx := ctx
+	// 包含情绪趋势结果时关闭流式增量输出，确保落库摘要与一致性校验通过后再完整交付。
 	if sentiment != nil {
 		inferenceCtx = ai.WithStreamDeltas(ctx, nil)
 	}
@@ -406,6 +442,7 @@ func generateGroupDraft(ctx context.Context, store groupDraftStore, actor int64,
 	return &message, nil
 }
 
+// groupDraftFollowup 将第一阶段工具提案的执行结果组装为 role=tool 消息并编码第二阶段推理请求体。
 func groupDraftFollowup(messages []map[string]any, calls []ai.ToolProposal, evidence groupEvidence, sentiment *groupSentimentReport) ([]byte, error) {
 	followup := append([]map[string]any(nil), messages...)
 	for _, call := range calls {
@@ -435,6 +472,7 @@ func groupDraftFollowup(messages []map[string]any, calls []ai.ToolProposal, evid
 	return encodeGroupDraftInput(map[string]any{"messages": followup})
 }
 
+// encodeGroupDraftInput 将值编码为不转义 HTML 特殊字符且无尾随换行的紧凑 JSON，保证提示词与预算计算准确。
 func encodeGroupDraftInput(value any) ([]byte, error) {
 	var buffer bytes.Buffer
 	encoder := json.NewEncoder(&buffer)

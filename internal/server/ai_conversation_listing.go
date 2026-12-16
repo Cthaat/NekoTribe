@@ -1,3 +1,6 @@
+// AI 会话列表的游标分页与实时权限过滤实现。
+// 按 conversation_id 升序分批拉取并在事务内二次鉴权，避免权限回收后泄露历史会话；
+// 上游由 ai_conversation_http.go 调用，下游查询 Oracle n_ai_conversations 表。
 package server
 
 import (
@@ -7,15 +10,19 @@ import (
 	"strings"
 )
 
+// conversationPage 表示一页 AI 会话列表响应；NextCursor 为空表示已到达末尾。
 type conversationPage struct {
 	Items      []conversationRecord `json:"items"`
 	NextCursor *string              `json:"next_cursor"`
 }
+
+// conversationListTx 抽象会话列表分页所需的事务查询与单条鉴权能力，便于解耦测试与 Oracle 实现。
 type conversationListTx interface {
 	fetch(context.Context, int64, string, int, bool, string, *int64, string, knowledgeScope) ([]conversationRecord, error)
 	authorize(context.Context, int64, conversationInput, moderationPolicy) error
 }
 
+// validListPurpose 校验列表查询允许的会话用途值；空字符串表示不按用途过滤。
 func validListPurpose(purpose string) bool {
 	switch purpose {
 	case "", "knowledge", "writing", "group", "moderation":
@@ -25,6 +32,9 @@ func validListPurpose(purpose string) bool {
 	}
 }
 
+// listConversationPage 在单一事务内执行带实时权限过滤的游标分页：
+// 1) 校验分页及组合过滤条件；2) 预探测审核权限供 SQL 预筛选；
+// 3) 最多向后扫描 10 批，逐条校验排序与权限，凑满 limit 或确认无后续记录时返回。
 func listConversationPage(ctx context.Context, tx conversationListTx, user int64, after string, limit int, purpose string, groupID *int64, targetTitle string, knowledgeFilter knowledgeScope, policy moderationPolicy) (conversationPage, error) {
 	empty := conversationPage{Items: []conversationRecord{}}
 	if user <= 0 || user > 9007199254740991 || (after != "" && !conversationUUID.MatchString(after)) || limit < 1 || limit > 50 || !validListPurpose(purpose) {
@@ -42,6 +52,7 @@ func listConversationPage(ctx context.Context, tx conversationListTx, user int64
 		}
 		purpose = "knowledge"
 	}
+	// 预先判定用户是否具备审核会话权限，使 SQL 层可直接过滤掉无权查看的 moderation 记录。
 	moderationAllowed := true
 	if err := tx.authorize(ctx, user, conversationInput{Purpose: "moderation"}, policy); err != nil {
 		if !errors.Is(err, errConversationForbidden) {
@@ -49,14 +60,18 @@ func listConversationPage(ctx context.Context, tx conversationListTx, user int64
 		}
 		moderationAllowed = false
 	}
+	// 数据库中 UUID 统一小写存储，比较前先归一化游标防止大小写排序错乱。
 	scanAfter := strings.ToLower(after)
 	page := conversationPage{Items: []conversationRecord{}}
+	// 最多向前推进 10 批，防止连续命中大量已失权会话时拖慢单次请求。
 	for batch := 0; batch < 10; batch++ {
+		// 多取 1 条（limit+1）以探测是否存在下一页。
 		rows, err := tx.fetch(ctx, user, scanAfter, limit+1, moderationAllowed, purpose, groupID, targetTitle, knowledgeFilter)
 		if err != nil {
 			return empty, errSessionStore
 		}
 		for _, record := range rows {
+			// 严格校验底层返回满足游标单调递增和所有查询条件，防御异常数据或 SQL 退化。
 			if !conversationUUID.MatchString(record.ID) || record.ID <= scanAfter || (purpose != "" && record.Purpose != purpose) ||
 				(knowledgeFilter != "" && record.KnowledgeScope != knowledgeFilter) ||
 				(groupID != nil && (record.GroupID == nil || *record.GroupID != *groupID)) ||
@@ -68,12 +83,14 @@ func listConversationPage(ctx context.Context, tx conversationListTx, user int64
 			if err != nil {
 				return empty, errSessionStore
 			}
+			// 对每条记录执行实时权限复核，无权访问的会话静默跳过。
 			if err = tx.authorize(ctx, user, scope, policy); err != nil {
 				if errors.Is(err, errConversationForbidden) {
 					continue
 				}
 				return empty, errSessionStore
 			}
+			// 收集满 limit 条后又发现一条有效记录，即确认存在下一页，游标指向当前页最后一项。
 			if len(page.Items) == limit {
 				cursor := page.Items[len(page.Items)-1].ID
 				page.NextCursor = &cursor
@@ -81,23 +98,30 @@ func listConversationPage(ctx context.Context, tx conversationListTx, user int64
 			}
 			page.Items = append(page.Items, record)
 		}
+		// 返回行数少于 limit+1 说明底层已扫描到末尾，无需返回下一页游标。
 		if len(rows) < limit+1 {
 			return page, nil
 		}
+		// 当前批虽然未凑满整页但已有有效项且后续仍有数据，提前返回避免多次翻批放大延迟。
 		if len(page.Items) > 0 {
 			cursor := page.Items[len(page.Items)-1].ID
 			page.NextCursor = &cursor
 			return page, nil
 		}
 	}
+	// 连续 10 批均无可用项且未触底，视为异常存储状态并中止。
 	return empty, errSessionStore
 }
 
+// oracleConversationList 是基于 Oracle 事务的 conversationListTx 实现。
 type oracleConversationList struct{ tx *sql.Tx }
 
+// authorize 委托通用会话鉴权逻辑复核单条记录的当前访问权限。
 func (o oracleConversationList) authorize(ctx context.Context, user int64, input conversationInput, policy moderationPolicy) error {
 	return authorizeConversation(ctx, o.tx, user, input, policy)
 }
+
+// fetch 按用户、游标、筛选条件与内联权限条件拉取一批候选会话，并校验每行归属与知识范围合法性。
 func (o oracleConversationList) fetch(ctx context.Context, user int64, after string, limit int, moderationAllowed bool, purpose string, groupID *int64, targetTitle string, knowledgeFilter knowledgeScope) ([]conversationRecord, error) {
 	var cursor any
 	if after != "" {
@@ -161,9 +185,13 @@ ORDER BY c.conversation_id ASC FETCH FIRST :row_limit ROWS ONLY`, sql.Named("own
 	return result, nil
 }
 
+// listAIConversations 使用默认 Schema 校验查询指定用户可见的 AI 会话分页列表。
 func (s OracleSessions) listAIConversations(ctx context.Context, user int64, after string, limit int, purpose string, groupID *int64, targetTitle string, knowledgeFilter knowledgeScope, policy moderationPolicy) (conversationPage, error) {
 	return s.listAIConversationsOperation(ctx, user, after, limit, purpose, groupID, targetTitle, knowledgeFilter, policy, verifyConversationSchema)
 }
+
+// listAIConversationsOperation 管理独立数据库连接、Schema 校验与事务生命周期，执行会话列表查询；
+// 任何连接关闭或事务提交/回滚异常都会清空返回值并统一报告 errSessionStore。
 func (s OracleSessions) listAIConversationsOperation(ctx context.Context, user int64, after string, limit int, purpose string, groupID *int64, targetTitle string, knowledgeFilter knowledgeScope, policy moderationPolicy, verify func(context.Context, *sql.Conn) error) (result conversationPage, err error) {
 	if user <= 0 || user > 9007199254740991 || (after != "" && !conversationUUID.MatchString(after)) || limit < 1 || limit > 50 {
 		return result, errConversationInvalid

@@ -1,3 +1,6 @@
+// AI 会话（/api/v2/ai/conversations）的 HTTP 路由分发与参数校验层。
+// 统一承接会话 CRUD、消息分页/追加、写作/知识/群运营/审核建议生成以及审核反馈写入，
+// 并处理身份鉴权、SSE 流式响应包装、群知识文档会话注入以及领域错误到 HTTP 状态码的映射。
 package server
 
 import (
@@ -16,6 +19,7 @@ import (
 	"unicode/utf8"
 )
 
+// aiConversationStore 定义 AI 会话核心持久化接口，由 OracleSessions 等仓储实现。
 type aiConversationStore interface {
 	createAIConversation(context.Context, int64, conversationInput, moderationPolicy) (conversationRecord, error)
 	readAIConversation(context.Context, int64, string, moderationPolicy) (conversationRecord, error)
@@ -25,11 +29,16 @@ type aiConversationStore interface {
 	listAIConversations(context.Context, int64, string, int, string, *int64, string, knowledgeScope, moderationPolicy) (conversationPage, error)
 }
 
+// aiDecimal 匹配无前导零的非负十进制整数，用于严格校验路径与查询中的数字参数。
 var aiDecimal = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
 
+// aiConversationPrefix 为所有 AI 会话相关 API 的统一路径前缀。
 const aiConversationPrefix = "/api/v2/ai/conversations"
 
+// aiConversationRoute 匹配并分发 /api/v2/ai/conversations 及其子路径请求；
+// 返回 true 表示请求已被本路由接管并写回响应，false 表示交由后续路由继续匹配。
 func aiConversationRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repository SessionRepository, config RefreshConfig) bool {
+	// 先检查是否命中 AI 可用性探测子路由。
 	if aiAvailabilityRoute(w, r, codec, repository, config) {
 		return true
 	}
@@ -38,11 +47,13 @@ func aiConversationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Tok
 	if path != prefix && !strings.HasPrefix(path, prefix+"/") {
 		return false
 	}
+	// AI 会话响应包含用户私有与实时生成内容，禁止任何客户端或中间层缓存。
 	w.Header().Set("Cache-Control", "private, no-store")
 	parts := strings.Split(strings.TrimPrefix(path, prefix), "/")
 	operation := ""
 	id := ""
 	messageID := ""
+	// 按路径分段结构与 HTTP 方法解析具体操作类型及资源 ID。
 	if path == prefix && (r.Method == http.MethodPost || r.Method == http.MethodGet) {
 		if r.Method == http.MethodPost {
 			operation = "create"
@@ -82,10 +93,12 @@ func aiConversationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Tok
 		respond(w, 404, 40404, "API route not found", nil)
 		return true
 	}
+	// 校验当前操作者登录态；鉴权失败时由 interactionActor 直接写回 401/403 响应。
 	actor, ok := interactionActor(w, r, codec, repository)
 	if !ok {
 		return true
 	}
+	// 对路径中的会话 ID 执行 URL 解码并强制匹配 UUIDv4 格式，避免非法标识符透传至数据库。
 	if id != "" {
 		decoded, err := url.PathUnescape(id)
 		if err != nil || !conversationUUID.MatchString(decoded) {
@@ -100,6 +113,7 @@ func aiConversationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Tok
 		return true
 	}
 	policy := conversationPolicy(config.ModerationAllowAll, config.ModerationAdminAccounts)
+	// 生成类端点若客户端声明接受事件流，则包装 ResponseWriter 并在上下文中注入增量推送回调。
 	if strings.HasSuffix(operation, "generate") && wantsAIEventStream(r) {
 		stream := &aiStreamResponse{ResponseWriter: w}
 		r = r.WithContext(ai.WithStreamDeltas(r.Context(), stream.delta))
@@ -107,6 +121,7 @@ func aiConversationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Tok
 	}
 	var result interface{}
 	var err error
+	// 启用群知识文档模式时，历史读取与知识生成均需二次校验 Access Token 归属并注入文档会话凭证。
 	if (operation == "list" || operation == "knowledge-generate") && knowledgeDocumentRequestEnabled(r) {
 		claims, claimErr := codec.Verify(accessToken(r), auth.Access)
 		sessionStore, ok := repository.(translationSessionStore)
@@ -122,6 +137,7 @@ func aiConversationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Tok
 	}
 	switch operation {
 	case "list-owned":
+		// 解析当前用户会话列表的游标分页与组合过滤参数（用途、知识范围、群组、审核目标）。
 		query := parseSessionQuery(r.URL.RawQuery)
 		after := ""
 		if values, found := query["after_id"]; found {
@@ -151,6 +167,7 @@ func aiConversationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Tok
 				return true
 			}
 			scope = knowledgeScope(values[0])
+			// 仅传 knowledge_scope 时自动收敛 purpose 为 knowledge，确保筛选语义一致。
 			purpose = "knowledge"
 		}
 		var groupID *int64
@@ -165,6 +182,7 @@ func aiConversationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Tok
 		targetTitle := ""
 		kinds, hasKind := query["target_type"]
 		_, hasTarget := query["target_id"]
+		// 审核会话支持按 target_type + target_id 联合定位，内部映射为约定的标题前缀格式。
 		if hasKind || hasTarget {
 			targetID, valid := aiPageParam(query, "target_id", 0, 999999999999999)
 			if purpose != "moderation" || len(kinds) != 1 || moderationAdviceContract.Queries[kinds[0]] == "" ||
@@ -204,6 +222,7 @@ func aiConversationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Tok
 		}
 		result, err = store.appendAIUserMessage(r.Context(), actor, id, content, policy)
 	case "list":
+		// 消息历史支持 after_sequence 向后翻页或 before_sequence 向前翻页，二者互斥且 before 须为正数。
 		query := parseSessionQuery(r.URL.RawQuery)
 		after, valid := aiPageParam(query, "after_sequence", 0, 9999999999)
 		if !valid {
@@ -222,6 +241,7 @@ func aiConversationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Tok
 		}
 		result, err = store.listAIConversationMessages(r.Context(), actor, id, after, before, limit, policy)
 	case "generate":
+		// 限长多读 1 字节（4097），以便精确识别超过 4096 字节的请求体。
 		body, readErr := io.ReadAll(io.LimitReader(r.Body, 4097))
 		input, parseErr := parseWritingRequest(body)
 		if readErr != nil || parseErr != nil {
@@ -249,6 +269,7 @@ func aiConversationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Tok
 		var message *conversationMessage
 		message, err = generateGroupDraft(r.Context(), group, actor, id, policy, config, request)
 		if err == nil {
+			// 无错误但未生成消息表示群内可见证据不足，显式返回 insufficient_evidence 状态。
 			status := "generated"
 			if message == nil {
 				status = "insufficient_evidence"
@@ -320,6 +341,7 @@ func aiConversationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Tok
 			result = map[string]interface{}{"status": status, "message": message}
 		}
 	}
+	// 将各类领域错误统一映射为 HTTP 状态码与业务错误码，避免暴露内部实现细节。
 	if err != nil {
 		var exhausted aiQuotaExceeded
 		switch {
@@ -364,6 +386,8 @@ func aiConversationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Tok
 	respond(w, 200, 200, "success", result)
 	return true
 }
+// readAIConversationBody 限长（1 MiB）读取并反序列化顶层 JSON 对象，
+// 同时校验 UTF-8、非法 UTF-16 代理对以及顶层成员数以拦截重复键注入。
 func readAIConversationBody(r *http.Request) (map[string]interface{}, bool) {
 	const maxBytes = 1 << 20
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBytes+1))
@@ -377,6 +401,7 @@ func readAIConversationBody(r *http.Request) (map[string]interface{}, bool) {
 	return body, true
 }
 
+// aiPageParam 解析单值非负十进制整数查询参数；参数未出现时返回 fallback，超出 max 或格式异常返回 false。
 func aiPageParam(values url.Values, key string, fallback, max int64) (int64, bool) {
 	items, found := values[key]
 	if !found {
@@ -388,7 +413,11 @@ func aiPageParam(values url.Values, key string, fallback, max int64) (int64, boo
 	n, err := strconv.ParseInt(items[0], 10, 64)
 	return n, err == nil && n <= max
 }
+
+// parseAIConversationInput 对创建会话请求体执行字段白名单与类型边界校验，
+// 随后委托 validateConversationInput 完成业务组合规则校验（如用途与群 ID / 知识范围联动）。
 func parseAIConversationInput(body map[string]interface{}) (conversationInput, bool) {
+	// 严格拒绝未知字段，防止客户端传入失效参数或伪造控制项。
 	for key := range body {
 		if key != "purpose" && key != "group_id" && key != "title" && key != "knowledge_scope" {
 			return conversationInput{}, false
@@ -406,6 +435,7 @@ func parseAIConversationInput(body map[string]interface{}) (conversationInput, b
 		}
 		input.KnowledgeScope = knowledgeScope(scope)
 	}
+	// JSON 数字统一解码为 float64，此处确保 group_id 为 JS 安全正整数范围（1..2^53-1）。
 	if value := body["group_id"]; value != nil {
 		group, ok := value.(float64)
 		if !ok || math.IsNaN(group) || math.IsInf(group, 0) || group != math.Trunc(group) || group <= 0 || group > 9007199254740991 {
