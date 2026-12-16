@@ -1,4 +1,8 @@
 //! Native password login and two-factor continuation.
+// 文件职责：实现原生密码登录、统一主登录收尾（同时服务 GitHub OAuth）、2FA TOTP/恢复码挑战续期、受信设备免验、双令牌签发及安全告警。
+// 核心流程：login 校验账号密码 -> finish_primary_login 检查 2FA 状态（命中受信设备 Cookie 则免验直签，否则签发 5 分钟挑战）-> complete_challenge 核验设备指纹与 TOTP/恢复码 -> issue_session 原子落库会话、下发 Cookie 并异步投递异地/新设备提醒。
+// 上下游交互：上游承接密码登录、2FA 完成路由及 github_oauth::complete_login；下游通过 NativeState 访问 session_repository（内部由 login_write 加锁写入）、TokenCodec、StorageUrlPolicy、OtpMailer 与通知发布器。
+// 关键不变量：bcrypt 验密与恢复码校验均在 spawn_blocking 执行防阻塞异步线程；TOTP 比较采用恒定时间 ct_eq；受信设备 Cookie 仅传明文 proof、数据库仅存 SHA-256 摘要。
 use crate::{
     auth::{
         sessions::{named_cookie, NativeState},
@@ -23,14 +27,19 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
+/// 登录安全告警通知与邮件的统一标题。
 pub(crate) const LOGIN_ALERT_TITLE: &str = "登录安全提醒";
+/// 2FA“记住此设备”持久化 Cookie 名称。
 const TRUSTED_DEVICE_COOKIE: &str = "nekotribe_trusted_device";
+/// 受信设备免验有效期（30 天，单位秒）。
 const TRUSTED_DEVICE_SECONDS: u64 = 30 * 24 * 60 * 60;
 
+/// 将明文受信设备 proof 规范哈希为带版本前缀 `td1_` 的存储键，避免数据库保存明文凭据。
 fn trusted_device_digest(proof: &str) -> String {
     format!("td1_{}", hex::encode(Sha256::digest(proof.as_bytes())))
 }
 
+/// 从请求头提取并校验受信设备 Cookie 格式（`td1_` + 64 位小写十六进制），合法则返回其哈希存储键。
 fn trusted_device_key(headers: &HeaderMap) -> Option<String> {
     let proof = named_cookie(headers, TRUSTED_DEVICE_COOKIE)?;
     let hex = proof.strip_prefix("td1_")?;
@@ -40,6 +49,7 @@ fn trusted_device_key(headers: &HeaderMap) -> Option<String> {
     Some(trusted_device_digest(&proof))
 }
 
+/// 仓储落库登录安全告警后返回的待投递信息（目标邮箱、提醒文案及站内通知 ID）。
 #[derive(Default)]
 pub struct LoginAlertDelivery {
     pub email: Option<String>,
@@ -47,13 +57,16 @@ pub struct LoginAlertDelivery {
     pub notification_id: Option<u64>,
 }
 
+/// 在用户锁内采样的历史登录快照，用于判定本次登录是否属于新设备或异地。
 #[derive(Default)]
 pub struct LoginHistory {
     pub known_device: bool,
     pub previous_ip: Option<String>,
 }
 
+/// 规范化 IP 到地区标识的只读映射表，用于异地登录判定。
 type RegionMap = std::collections::HashMap<std::net::IpAddr, String>;
+/// 惰性从环境变量 `NEKO_LOGIN_REGION_MAP` 加载 IP-地区映射并将 IP 转为规范形式（去除 IPv4-mapped 差异）。
 static REGIONS: std::sync::LazyLock<RegionMap> = std::sync::LazyLock::new(|| {
     std::env::var("NEKO_LOGIN_REGION_MAP")
         .ok()
@@ -64,13 +77,16 @@ static REGIONS: std::sync::LazyLock<RegionMap> = std::sync::LazyLock::new(|| {
         .collect()
 });
 
+// 基于历史登录快照与地区映射表推导登录安全提醒原因。
 impl LoginHistory {
+    /// 结合设备指纹是否曾出现与上次/本次 IP 所属地区是否变化，返回对应提醒原因；无异常返回 `None`。
     fn alert(&self, current: &str, regions: &RegionMap) -> Option<&'static str> {
         let region = |ip: &str| {
             regions
                 .get(&ip.parse::<std::net::IpAddr>().ok()?.to_canonical())
                 .filter(|id| !id.trim().is_empty())
         };
+        // 仅当历史 IP 与当前 IP 均能解析出非空地区且二者不同时，才判定为异地登录。
         let changed = self
             .previous_ip
             .as_deref()
@@ -86,6 +102,7 @@ impl LoginHistory {
     }
 }
 
+/// 从数据库读取的登录账号基础信息及当前密码哈希快照。
 pub struct LoginAccount {
     pub user_id: u64,
     pub username: String,
@@ -93,6 +110,7 @@ pub struct LoginAccount {
     pub status: String,
     pub active: bool,
 }
+/// 登录请求携带的客户端设备元数据（指纹、设备描述、规范化 IP 与 User-Agent）。
 #[derive(Clone)]
 pub struct LoginDevice {
     pub fingerprint: String,
@@ -100,6 +118,7 @@ pub struct LoginDevice {
     pub ip: String,
     pub user_agent: String,
 }
+/// 待落库的 2FA 临时挑战记录，绑定创建时的设备信息与已验证密码哈希。
 pub struct LoginChallenge {
     pub id: String,
     pub user_id: u64,
@@ -108,6 +127,7 @@ pub struct LoginChallenge {
     pub expires_at: String,
     pub verified_password_hash: String,
 }
+/// 待原子写入数据库的登录会话完整载荷，包含可选的受信设备免验键与 2FA 收尾动作。
 pub struct LoginSession {
     pub id: String,
     pub user_id: u64,
@@ -121,6 +141,7 @@ pub struct LoginSession {
     pub factor_completion: Option<FactorCompletion>,
 }
 
+/// 2FA 挑战完成时需与会话插入在同一事务中原子提交的附属操作（消耗挑战、复核 2FA 密钥、核销恢复码、登记受信设备）。
 pub struct FactorCompletion {
     pub challenge_id: String,
     pub verified_secret: EncryptedSecret,
@@ -128,11 +149,13 @@ pub struct FactorCompletion {
     pub remembered_device: Option<RememberedLoginDevice>,
 }
 
+/// 2FA 验证通过且用户勾选“记住设备”时待持久化的受信设备记录。
 pub struct RememberedLoginDevice {
     pub device: LoginDevice,
     pub expires_at: String,
 }
 
+/// 控制 `issue_session` 签发行为的可选扩展项。
 #[derive(Default)]
 struct LoginSessionOptions {
     trusted_device_key: Option<String>,
@@ -140,6 +163,7 @@ struct LoginSessionOptions {
     response: LoginResponse,
 }
 
+/// 区分直连登录与 GitHub OAuth 轮询完成的响应包装格式。
 #[derive(Default, Clone, Copy)]
 pub(crate) enum LoginResponse {
     #[default]
@@ -147,7 +171,9 @@ pub(crate) enum LoginResponse {
     GitHub,
 }
 
+// 构造不同登录入口所需的统一 V2 JSON 响应壳。
 impl LoginResponse {
+    /// 将登录载荷包装为标准成功响应；GitHub 模式额外包一层 `{"status":"completed","login":...}`。
     fn build(self, data: Value, message: &str) -> Response {
         let data = match self {
             Self::Direct => data,
@@ -157,11 +183,13 @@ impl LoginResponse {
     }
 }
 
+/// 后台异步投递登录安全提醒：先写库生成告警，再按需推送站内实时通知并发送提醒邮件；任意下游故障均静默降级不阻断登录。
 async fn deliver_login_alert(state: NativeState, session: LoginSession, reason: &'static str) {
     let Ok(delivery) = state.repository.record_login_alert(&session, reason).await else {
         eprintln!("login alert storage unavailable");
         return;
     };
+    // 若配置了实时通知发布器且成功生成通知 ID，则读取通知实体推送给在线端。
     if let (Some(id), Some(publisher)) = (delivery.notification_id, &state.notification_publisher) {
         match state
             .repository
@@ -185,6 +213,7 @@ async fn deliver_login_alert(state: NativeState, session: LoginSession, reason: 
             Err(_) => eprintln!("login alert push unavailable"),
         }
     }
+    // 若账号绑定了可用邮箱，则异步补发安全提醒邮件。
     if let Some(email) = delivery.email {
         if state
             .otp_mailer
@@ -201,6 +230,7 @@ async fn deliver_login_alert(state: NativeState, session: LoginSession, reason: 
         }
     }
 }
+/// 从数据库查回的未过期 2FA 挑战记录。
 pub struct ChallengeRow {
     pub user_id: u64,
     pub username: String,
@@ -208,6 +238,7 @@ pub struct ChallengeRow {
     pub device: LoginDevice,
     pub verified_password_hash: String,
 }
+/// AES-256-GCM 加密存储的 2FA TOTP 密钥三元组及启用标志。
 #[derive(Clone)]
 pub struct EncryptedSecret {
     pub encrypted: String,
@@ -215,11 +246,13 @@ pub struct EncryptedSecret {
     pub tag: String,
     pub enabled: bool,
 }
+/// 尚未使用的 2FA 恢复码记录（ID 与 bcrypt 哈希）。
 pub struct RecoveryCode {
     pub id: u64,
     pub hash: String,
 }
 
+/// 将 JSON 标量值按与 JavaScript 兼容的规则转换为字符串（使用 `ryu_js` 保证数字格式化一致，对象/数组/null 视为空串）。
 pub(crate) fn scalar(value: Option<&Value>) -> String {
     match value {
         Some(Value::String(s)) => s.clone(),
@@ -232,13 +265,16 @@ pub(crate) fn scalar(value: Option<&Value>) -> String {
         _ => String::new(),
     }
 }
+/// 与 ECMAScript `String.prototype.trim()` 语义对齐的去空白函数（不裁剪 U+0085，额外裁剪 BOM U+FEFF）。
 pub(crate) fn js_trim(value: &str) -> &str {
     value.trim_matches(|c: char| (c.is_whitespace() && c != '\u{0085}') || c == '\u{feff}')
 }
+/// 将 Unix 秒时间戳格式化为带毫秒的 UTC RFC 3339 字符串。
 fn timestamp(seconds: u64) -> Option<String> {
     chrono::DateTime::from_timestamp(i64::try_from(seconds).ok()?, 0)
         .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
 }
+/// 读取非空 UTF-8 请求头值，缺失或为空时回退 `"unknown"`。
 fn header(headers: &HeaderMap, name: &str) -> String {
     headers
         .get(name)
@@ -247,6 +283,7 @@ fn header(headers: &HeaderMap, name: &str) -> String {
         .unwrap_or("unknown")
         .to_owned()
 }
+/// 读取设备相关请求头值（保留显式空字符串，仅缺失或非 UTF-8 时回退 `"unknown"`）。
 fn device_header(headers: &HeaderMap, name: &str) -> String {
     headers
         .get(name)
@@ -254,6 +291,7 @@ fn device_header(headers: &HeaderMap, name: &str) -> String {
         .unwrap_or("unknown")
         .to_owned()
 }
+/// 根据 `TRUST_PROXY` 环境变量决定是否信任代理头，并提取规范化客户端 IP。
 pub(crate) fn client_ip(headers: &HeaderMap, extensions: &http::Extensions) -> String {
     let trusted = std::env::var("TRUST_PROXY").ok().is_some_and(|v| {
         matches!(
@@ -264,6 +302,7 @@ pub(crate) fn client_ip(headers: &HeaderMap, extensions: &http::Extensions) -> S
     resolve_ip(headers, extensions, trusted)
 }
 
+/// 解析规范化客户端 IP：仅在 `trusted` 为真时取 `x-forwarded-for` 首个合法 IP，否则取直连 `ConnectInfo` 地址。
 pub(crate) fn resolve_ip(
     headers: &HeaderMap,
     extensions: &http::Extensions,
@@ -285,9 +324,11 @@ pub(crate) fn resolve_ip(
         .map(|c| c.0.ip().to_canonical().to_string())
         .unwrap_or_else(|| "unknown".to_owned())
 }
+/// 返回统一 500 服务端内部错误。
 fn server_error() -> ApiError {
     ApiError::server_error("服务器内部错误")
 }
+/// 解析认证接口请求体为 JSON 对象：支持 JSON 与 `application/x-www-form-urlencoded`（重复键合并为数组），拒绝 `text/*` 与非对象 JSON。
 pub(crate) fn request_body(headers: &HeaderMap, bytes: &[u8]) -> Result<Value, ApiError> {
     let content_type = headers
         .get("content-type")
@@ -310,6 +351,7 @@ pub(crate) fn request_body(headers: &HeaderMap, bytes: &[u8]) -> Result<Value, A
         for (key, value) in url.query_pairs() {
             let key = key.into_owned();
             let value = Value::String(value.into_owned());
+            // 复刻表单解析行为：重复键自动提升为 JSON 数组而非覆盖前值。
             if let Some(old) = result.remove(&key) {
                 let mut values = match old {
                     Value::Array(v) => v,
@@ -331,6 +373,7 @@ pub(crate) fn request_body(headers: &HeaderMap, bytes: &[u8]) -> Result<Value, A
     }
 }
 
+/// 处理原生账号密码登录请求：校验入参、账号激活态及 bcrypt 密码，成功后转入 `finish_primary_login`。
 pub(crate) async fn login(
     State(state): State<NativeState>,
     request: Request<Body>,
@@ -360,6 +403,7 @@ pub(crate) async fn login(
         return Err(ApiError::forbidden("账号不可用"));
     }
     let hash = account_row.password_hash.clone();
+    // 将 CPU 密集型 bcrypt 校验卸载至阻塞线程池，避免饿死 Tokio 异步工作线程。
     let matched =
         tokio::task::spawn_blocking(move || bcrypt::verify(password, &hash).unwrap_or(false))
             .await
@@ -379,6 +423,7 @@ pub(crate) async fn login(
     .await
 }
 
+/// 统一的主身份验证收尾逻辑（供密码登录与 GitHub OAuth 登录共享）：检查 2FA 要求、受信设备免验或直接签发会话。
 pub(crate) async fn finish_primary_login(
     state: &NativeState,
     parts: http::request::Parts,
@@ -391,6 +436,7 @@ pub(crate) async fn finish_primary_login(
     if !account_row.active || account_row.status != "active" {
         return Err(ApiError::forbidden("账号不可用"));
     }
+    // 任何主登录都要求 2FA Schema 就绪，确保是否开启 2FA 的判定可靠，不可用时 fail-closed 返回 503。
     state.repository.two_factor_readiness().await.map_err(|_| {
         ApiError::new(
             http::StatusCode::SERVICE_UNAVAILABLE,
@@ -412,6 +458,7 @@ pub(crate) async fn finish_primary_login(
         .await
         .map_err(|_| server_error())?;
     if two_factor {
+        // 已开启 2FA 时，若请求携带合法受信设备 Cookie，先尝试在事务内验证该设备并直接签发会话。
         if let Some(key) = trusted_device_key(&headers) {
             if let Some(response) = issue_session(
                 state,
@@ -431,6 +478,7 @@ pub(crate) async fn finish_primary_login(
                 return Ok(response);
             }
         }
+        // 受信设备缺失或已过期/被撤销时，回退至签发 5 分钟有效的 2FA 挑战记录。
         state.repository.two_factor_readiness().await.map_err(|_| {
             ApiError::new(
                 http::StatusCode::SERVICE_UNAVAILABLE,
@@ -475,10 +523,12 @@ pub(crate) async fn finish_primary_login(
     .ok_or_else(server_error)
 }
 
+/// 使用 32 字节密钥对持久化存储的 2FA 密钥执行 AES-256-GCM 认证解密（与 Node 端加密格式互通）。
 pub(crate) fn decrypted_secret(key: &[u8; 32], secret: &EncryptedSecret) -> Option<String> {
     let mut ciphertext = STANDARD.decode(&secret.encrypted).ok()?;
     let tag = STANDARD.decode(&secret.tag).ok()?;
     let iv = STANDARD.decode(&secret.iv).ok()?;
+    // 仅接受标准 96-bit Nonce 与 128-bit GCM 认证标签。
     if iv.len() != 12 || tag.len() != 16 {
         return None;
     }
@@ -495,7 +545,9 @@ pub(crate) fn decrypted_secret(key: &[u8; 32], secret: &EncryptedSecret) -> Opti
         .ok()?;
     String::from_utf8(plain).ok()
 }
+/// 校验 6 位数字 TOTP 验证码：手动解码 Base32 密钥，在 `[-1, 0, +1]` 共 3 个 30 秒步长窗口内用恒定时间比对 HMAC-SHA1 动态码。
 pub(crate) fn totp_valid(secret: &str, code: &str, now: u64) -> Result<bool, ApiError> {
+    // 非 6 位纯数字直接返回 false（不触发 Base32 报错，便于上游继续尝试恢复码路径）。
     if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
         return Ok(false);
     }
@@ -505,6 +557,7 @@ pub(crate) fn totp_valid(secret: &str, code: &str, now: u64) -> Result<bool, Api
         .filter(|c| !((c.is_whitespace() && *c != '\u{0085}') || *c == '\u{feff}'))
         .flat_map(char::to_uppercase)
         .collect();
+    // 按 RFC 4648 将 Base32 字符流拼接为原始密钥字节。
     let mut key = Vec::new();
     let mut bits = 0u8;
     let mut value = 0u32;
@@ -521,6 +574,7 @@ pub(crate) fn totp_valid(secret: &str, code: &str, now: u64) -> Result<bool, Api
             key.push((value >> bits) as u8);
         }
     }
+    // 允许前后各 1 个 30 秒时间步长的时钟漂移。
     for delta in [-1i64, 0, 1] {
         let counter = (now as i64 / 30 + delta).max(0) as u64;
         let Ok(mut mac) = <Hmac<sha1::Sha1> as Mac>::new_from_slice(&key) else {
@@ -536,12 +590,14 @@ pub(crate) fn totp_valid(secret: &str, code: &str, now: u64) -> Result<bool, Api
             bytes[offset + 3],
         ]) & 0x7fff_ffff;
         let expected = format!("{:06}", n % 1_000_000);
+        // 恒定时间比对，避免通过响应耗时推测验证码前缀。
         if bool::from(expected.as_bytes().ct_eq(code.as_bytes())) {
             return Ok(true);
         }
     }
     Ok(false)
 }
+/// 处理 2FA 挑战完成请求：校验设备指纹绑定、验证 TOTP 或一次性恢复码、可选签发受信设备 Cookie 并原子签发登录会话。
 pub(crate) async fn complete_challenge(
     State(state): State<NativeState>,
     request: Request<Body>,
@@ -551,6 +607,7 @@ pub(crate) async fn complete_challenge(
         .await
         .map_err(|_| ApiError::bad_request("请求体必须是 JSON 对象"))?;
     let body = request_body(&parts.headers, &bytes)?;
+    // 兼容路径参数 `/challenges/{id}` 与请求体 `challenge_id` 两种传参方式。
     let path_id = parts
         .uri
         .path()
@@ -581,6 +638,7 @@ pub(crate) async fn complete_challenge(
         .await
         .map_err(|_| server_error())?
         .ok_or_else(expired_challenge)?;
+    // 校验发起挑战与完成挑战时的设备指纹一致（与库列宽 200 字符对齐），防止跨设备盗用挑战 ID。
     let stored_fingerprint = if row.device.fingerprint.is_empty() {
         "unknown"
     } else {
@@ -604,6 +662,7 @@ pub(crate) async fn complete_challenge(
         .map_err(|_| server_error())?
         .filter(|s| s.enabled)
         .ok_or_else(|| ApiError::unprocessable("双因素认证尚未启用"))?;
+    // 规范化用户输入（移除空白与连字符并转大写），同时兼容 TOTP 空格分段与恢复码连字符格式。
     let normalized: String = code
         .chars()
         .filter(|c| !((c.is_whitespace() && *c != '\u{0085}') || *c == '\u{feff}') && *c != '-')
@@ -613,6 +672,7 @@ pub(crate) async fn complete_challenge(
         decrypted_secret(state.codec.two_factor_key(), &secret).ok_or_else(server_error)?;
     let mut valid = totp_valid(&decoded, &normalized, (state.clock)())?;
     let mut recovery_code_id = None;
+    // 仅当 TOTP 未通过且输入并非 6 位纯数字时，才遍历未用恢复码逐条进行 bcrypt 校验。
     if !valid && !(normalized.len() == 6 && normalized.bytes().all(|b| b.is_ascii_digit())) {
         for candidate in state
             .repository
@@ -637,6 +697,7 @@ pub(crate) async fn complete_challenge(
     if !valid {
         return Err(ApiError::unauthorized("双因素验证码错误"));
     }
+    // 用户在第一步勾选 remember_me 且设备指纹有效时，签发 32 字节随机 proof 并仅将摘要存入受信设备表。
     let (proof, remembered_device) = if row.remember
         && !row.device.fingerprint.is_empty()
         && row.device.fingerprint != "unknown"
@@ -663,6 +724,7 @@ pub(crate) async fn complete_challenge(
         ip,
         user_agent: header(&headers, "user-agent"),
     };
+    // 通过 factor_completion 将挑战消耗、2FA 密钥一致性复核、恢复码核销与会话创建绑在同一事务中。
     let mut response = issue_session(
         &state,
         row.user_id,
@@ -683,6 +745,7 @@ pub(crate) async fn complete_challenge(
     )
     .await?
     .ok_or_else(server_error)?;
+    // 仅在会话与受信设备事务提交成功后，才通过 Set-Cookie 下发明文 proof。
     if let Some(proof) = proof {
         let secure = if state.refresh_policy.cookie_secure {
             "; Secure"
@@ -698,10 +761,13 @@ pub(crate) async fn complete_challenge(
     Ok(response)
 }
 
+/// 返回 2FA 挑战不存在、过期或设备不匹配时的统一 401 错误。
 fn expired_challenge() -> ApiError {
     ApiError::unauthorized("双因素验证已过期，请重新登录")
 }
 
+/// 签发 Access/Refresh JWT 并写入数据库会话、规范化用户头像、设置 HttpOnly Cookie，并在触发风控条件时异步发送登录安全提醒。
+/// 当指定了 `trusted_device_key` 但数据库未命中有效受信设备时，返回 `Ok(None)` 通知调用方回退到 2FA 挑战流程。
 async fn issue_session(
     state: &NativeState,
     user_id: u64,
@@ -742,6 +808,7 @@ async fn issue_session(
         refresh_exp,
         uuid::Uuid::new_v4().to_string(),
     )?;
+    // 数据库仅存 refresh_token 的 SHA-256 哈希，降低凭据泄漏风险。
     let session = LoginSession {
         id: session_id.clone(),
         user_id,
@@ -760,6 +827,7 @@ async fn issue_session(
         .await
         .map_err(|_| server_error())?
     else {
+        // 若携带了受信设备免验键却未通过事务前置校验，返回 Ok(None) 回退普通 2FA，而非直接判登录失败。
         if session.trusted_device_key.is_some() {
             return Ok(None);
         }
@@ -786,6 +854,7 @@ async fn issue_session(
     let mut response = options.response.build(json!({"two_factor_required":false,"user":profile,"tokens":{
         "session_id":session_id,"access_token":access,"refresh_token":refresh,"access_token_expires_at":access_date,"refresh_token_expires_at":refresh_date
     }}), "login success");
+    // 同步向浏览器下发 access_token 与 refresh_token 的 HttpOnly Cookie，兼容 SSR 与浏览器端续期。
     for (name, value, age) in [
         ("access_token", &access, state.refresh_policy.access_seconds),
         (
@@ -806,12 +875,14 @@ async fn issue_session(
             HeaderValue::from_str(&value).map_err(|_| server_error())?,
         );
     }
+    // 命中新设备或异地规则时在后台任务投递安全提醒，不增加登录响应尾延迟。
     if let Some(reason) = history.alert(&session.device.ip, &REGIONS) {
         tokio::spawn(deliver_login_alert(state.clone(), session, reason));
     }
     Ok(Some(response))
 }
 
+// 登录告警向量、Node 兼容 AES-GCM 解密及 TOTP 边界行为单元测试。
 #[cfg(test)]
 mod crypto_tests {
     use super::*;

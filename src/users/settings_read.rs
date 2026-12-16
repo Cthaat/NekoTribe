@@ -1,3 +1,8 @@
+// 用户设置读取与统一事务底座（Settings Read）模块。
+// 提供 `GET /api/v2/users/me/settings` 处理器以及读/写共享的 Oracle 事务编排：
+// 按顺序执行 Schema 就绪检查 -> `FOR UPDATE` 锁定用户行 -> `MERGE` 懒创建默认设置行 ->
+// 可选局部更新 -> 回读映射与严格提交/回滚控制，保障并发首次初始化与故障回滚的一致性。
+
 use crate::{
     auth::readiness,
     db::{
@@ -8,14 +13,21 @@ use crate::{
     },
 };
 
+/// 用户设置读取或局部更新的统一仓储结果枚举。
 #[derive(Debug)]
 pub enum SettingsRead {
+    /// 已读取并归一化为对外 JSON 的用户设置对象。
     Ready(serde_json::Value),
+    /// 数据库尚不满足 `user-settings` 特性 Schema，触发 50301 降级。
     SchemaUnavailable,
+    /// 目标用户记录不存在。
     UserMissing,
+    /// 预期应存在的设置记录仍未查到。
     SettingsMissing,
 }
 
+/// 获取当前登录用户偏好与隐私设置处理器（`GET /api/v2/users/me/settings`）。
+/// 响应附带 `Cache-Control: private, no-store` 防止用户隐私配置被中间层缓存。
 pub(crate) async fn get(
     axum::extract::State(state): axum::extract::State<crate::auth::sessions::NativeState>,
     headers: axum::http::HeaderMap,
@@ -48,6 +60,7 @@ pub(crate) async fn get(
     Ok(response)
 }
 
+/// 设置读写事务抽象，隔离 Oracle 驱动细节以便单元测试覆盖所有阶段故障与回滚边界。
 trait Transaction {
     fn check_schema(&self) -> Result<(), ()>;
     fn lock_user(&self, user: i64) -> Result<bool, ()>;
@@ -62,6 +75,10 @@ trait Transaction {
     fn rollback(&self) -> Result<(), ()>;
 }
 
+/// 设置读取与更新的共享事务状态机：
+/// 1. 校验用户 ID 与 Schema 就绪快照（未就绪直接返回 `SchemaUnavailable`，不开启写事务）；
+/// 2. 锁定用户行 -> `MERGE` 保证设置行存在 -> 可选应用补丁 -> 回读并二次核验 `USER_ID` 归属；
+/// 3. 仅当得到 `Ready` 快照才提交（提交失败亦必须回滚）；缺失或出错均回滚以防残留脏状态。
 fn run(
     tx: &impl Transaction,
     user: i64,
@@ -99,6 +116,9 @@ fn run(
     Ok(value)
 }
 
+/// 将 `n_user_settings` 数据库行映射为对外 JSON 响应结构。
+/// 显式处理 Oracle NUMBER 字符串精度、`ai_sentiment_top_k` 越界回退默认值 `3`，
+/// 以及 `ai_sentiment_return_probabilities` 为 `NULL` 时默认启用（`true`）的契约兼容规则。
 fn map_settings(row: &DbRow) -> serde_json::Value {
     use crate::auth::session_repository::{nullable_text, profile_date, row_number, row_text};
     // Oracle rows are represented as strings; preserve fractions until after
@@ -111,6 +131,7 @@ fn map_settings(row: &DbRow) -> serde_json::Value {
     };
     let flag = |key| number(key) == Some(1.0);
     let top = number("AI_SENTIMENT_TOP_K").filter(|value| value.is_finite() && (1.0..=10.0).contains(value)).map(|value| value as i64).unwrap_or(3);
+    // 历史存量行中该列可能为 NULL，按契约默认视为开启概率输出
     let return_probabilities = if row
         .get("AI_SENTIMENT_RETURN_PROBABILITIES")
         .is_none_or(|v| matches!(v, DbValue::Null))
@@ -130,6 +151,7 @@ fn map_settings(row: &DbRow) -> serde_json::Value {
     })
 }
 
+/// 基于 `oracle::Connection` 的用户设置事务实现。
 struct OracleSettings<'a>(&'a oracle::Connection);
 impl Transaction for OracleSettings<'_> {
     fn check_schema(&self) -> Result<(), ()> {
@@ -139,6 +161,7 @@ impl Transaction for OracleSettings<'_> {
     fn lock_user(&self, user: i64) -> Result<bool, ()> {
         let values = bind_values(BindMap::from([("user_id".into(), DbValue::I64(user))]));
         let refs = bind_refs(&values);
+        // 通过 `FOR UPDATE` 串行化同一用户的首次设置行 `MERGE` 与并发更新
         let id = match self
             .0
             .query_row_as_named::<i64>(
@@ -156,6 +179,7 @@ impl Transaction for OracleSettings<'_> {
         Ok(true)
     }
     fn ensure(&self, user: i64) -> Result<(), ()> {
+        // 幂等初始化默认设置行，避免老用户或刚注册用户读取设置时 404
         OracleTx::new(self.0).execute("MERGE INTO n_user_settings s USING (SELECT :user_id AS user_id FROM dual) src ON (s.user_id = src.user_id) WHEN NOT MATCHED THEN INSERT (user_id) VALUES (src.user_id)", BindMap::from([("user_id".into(), DbValue::I64(user))])).map(|_| ()).map_err(|_| ())
     }
     fn update(
@@ -177,6 +201,7 @@ impl Transaction for OracleSettings<'_> {
         let Some(row) = rows.next() else { return Ok(None); };
         let row = row.map_err(|_| ())?;
         let value = oracle_row_to_db_row(&row).map_err(|_| ())?;
+        // 唯一主键保障最多一行；若出现多行则判定 Schema 异常并中止事务
         if rows.next().is_some() {
             return Err(());
         }
@@ -190,11 +215,13 @@ impl Transaction for OracleSettings<'_> {
     }
 }
 
+/// 在 Oracle 连接上执行用户设置读取（含默认行懒初始化）的同步入口。
 pub(crate) fn execute(connection: &oracle::Connection, user: u64) -> Result<SettingsRead, DbError> {
     let user = i64::try_from(user).map_err(|_| DbError::SchemaNotReady)?;
     run(&OracleSettings(connection), user, None).map_err(|_| DbError::SchemaNotReady)
 }
 
+/// 在 Oracle 连接上执行用户设置局部更新与最新快照回读的同步入口。
 pub(crate) fn execute_patch(
     connection: &oracle::Connection,
     user: u64,
@@ -208,6 +235,7 @@ pub(crate) fn execute_patch(
 mod tests {
     use super::*;
     use std::cell::RefCell;
+    /// 事务测试桩：按 `+` 分隔的故障模式触发指定阶段报错并记录调用顺序。
     struct Fake {
         fail: &'static str,
         calls: RefCell<Vec<&'static str>>,
@@ -256,6 +284,7 @@ mod tests {
             }
         }
     }
+    /// 验证只读事务在各阶段失败时能准确映射 `SchemaUnavailable` 或错误并触发回滚。
     #[test]
     fn transaction_maps_and_rolls_back_errors() {
         for mode in ["", "schema", "lock", "ensure", "read", "commit"] {
@@ -290,6 +319,7 @@ mod tests {
         }
     }
 
+    /// 验证补丁更新、回读与提交共享同一事务回滚边界。
     #[test]
     fn patch_update_and_read_share_rollback_boundary() {
         for mode in ["", "update", "read", "commit"] {
@@ -311,6 +341,7 @@ mod tests {
         }
     }
 
+    /// 基于共享场景契约验证浮点值与 Oracle NUMBER 字符串形式的布尔/范围映射完全一致。
     #[test]
     fn shared_number_mapping() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!("../../contracts/scenarios/user-settings-native.json")).unwrap();
@@ -336,6 +367,7 @@ mod tests {
         }
     }
 
+    /// 验证用户缺失或设置行缺失时只回滚不提交，且用户缺失时提前终止不执行 `ensure`。
     #[test]
     fn missing_rows_roll_back_without_committing() {
         for mode in ["missing-user", "missing-settings"] {
@@ -351,6 +383,7 @@ mod tests {
         }
     }
 
+    /// 验证即使回滚自身报错也绝不会返回未提交的设置快照。
     #[test]
     fn rollback_failure_never_returns_a_settings_snapshot() {
         for mode in ["read+rollback", "commit+rollback"] {

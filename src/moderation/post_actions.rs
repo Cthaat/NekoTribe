@@ -1,3 +1,8 @@
+// 帖子审核处置（Moderation Post Actions）模块。
+// 统一承接单帖与批量帖子审核动作（如标记、通过、驳回、移除、认领、释放），
+// 在单一 Oracle 事务内完成系统开关校验、帖子存在性全检、审核案件懒创建、认领归属校验、
+// 帖子软删标志与关联举报联动更新及审计记录写入，并在成功后触发审核员未读事件广播。
+
 use crate::{
     ai::conversation_http::ModerationSettings,
     auth::{
@@ -33,6 +38,7 @@ use std::{
     sync::OnceLock,
 };
 
+/// 单类帖子审核动作的契约映射：目标案件状态、关联举报目标状态以及可选的帖子删除标记值。
 #[derive(Deserialize)]
 struct Action {
     status: String,
@@ -40,6 +46,7 @@ struct Action {
     deleted: Option<i64>,
 }
 
+/// 帖子审核动作契约配置：批量上限、备注/原因字节上限、动作状态映射表及命名 SQL 模板。
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Contract {
@@ -50,6 +57,7 @@ struct Contract {
     sql: HashMap<String, String>,
 }
 
+/// 懒加载并缓存帖子审核动作契约 JSON。
 fn contract() -> &'static Contract {
     static SPEC: OnceLock<Contract> = OnceLock::new();
     SPEC.get_or_init(|| {
@@ -60,6 +68,8 @@ fn contract() -> &'static Contract {
     })
 }
 
+/// 已校验的帖子审核处置输入参数。
+/// `posts` 使用 `BTreeSet` 自动去重并确保批处理按确定顺序执行，降低多行锁顺序死锁风险。
 pub struct Input {
     pub posts: BTreeSet<i64>,
     pub bulk: bool,
@@ -68,14 +78,22 @@ pub struct Input {
     pub reason: String,
 }
 
+/// 帖子审核处置执行结果枚举。
 pub enum Outcome {
+    /// 处置已生效（单帖返回更新后的案件详情，批量返回 `processed_count`）。
     Applied(Value),
+    /// 至少有一个目标帖子不存在。
     Missing,
+    /// 系统开启“驳回/移除必填备注”策略但请求未提供备注。
     NoteRequired,
+    /// 系统关闭了审核员案件认领/释放功能。
     ClaimDisabled,
+    /// 目标案件已被其他审核员认领，当前操作者无权覆盖或释放。
     Claimed,
 }
 
+/// 校验并解析 JSON 中的正整数实体 ID（供帖子与用户审核处置模块共用）。
+/// 兼容无前导零的纯数字字符串与无小数部分的数字，限定在 JS 安全整数范围 `1..=2^53-1`。
 pub(super) fn id(value: &Value) -> Option<i64> {
     let id = match value {
         Value::String(raw) if raw.bytes().all(|b| b.is_ascii_digit()) && !raw.starts_with('0') => {
@@ -93,6 +111,9 @@ pub(super) fn id(value: &Value) -> Option<i64> {
     (1..=9_007_199_254_740_991).contains(&id).then_some(id)
 }
 
+/// 解析单帖（`raw = Some(post_id)`）或批量（`raw = None`）审核请求体。
+/// 未提供 `action` 时默认为 `flag`；批量模式明确禁止 `claim`/`release` 动作；
+/// 校验 `note`、`reason` 字节上限与空字节，并对去重后的目标帖子 ID 集合做范围校验。
 fn parse(body: &Value, raw: Option<String>) -> Result<Input, ApiError> {
     let spec = contract();
     let bulk = raw.is_none();
@@ -138,6 +159,10 @@ fn parse(body: &Value, raw: Option<String>) -> Result<Input, ApiError> {
     })
 }
 
+/// 在单一 Oracle 事务中执行帖子审核处置。
+/// 流程：读取系统配置开关 -> 校验认领开关与必填备注 -> 全量检查目标帖子存在性 ->
+/// 逐帖懒创建案件并校验认领归属 -> 联动更新帖子删除态、案件、关联举报及审计日志 ->
+/// 单帖复用 `content_queue::read` 回读完整案件视图，批量返回处理数量；仅 `Applied` 提交事务。
 pub(crate) fn execute(
     conn: &oracle::Connection,
     viewer: u64,
@@ -147,6 +172,7 @@ pub(crate) fn execute(
     let spec = contract();
     let tx = OracleTx::new(conn);
     let apply = (|| {
+        // 读取动态审核配置表（未配置某开关时默认开启 `true`）
         let settings = query(conn, &spec.sql["settings"], BindMap::new())?;
         let enabled = |key| {
             settings
@@ -168,6 +194,7 @@ pub(crate) fn execute(
         {
             return Ok(Outcome::NoteRequired);
         }
+        // 批量处置采用全有或全无语义：先校验全部目标帖子存在，避免写到一半再回滚
         let post = |post_id| BindMap::from([("post_id".into(), DbValue::I64(post_id))]);
         for post_id in &input.posts {
             if query(conn, &spec.sql["post"], post(*post_id))?.is_empty() {
@@ -176,6 +203,7 @@ pub(crate) fn execute(
         }
         let actor = DbValue::I64(viewer as i64);
         let action = &spec.actions[&input.action];
+        // 严格要求单条 DML 精准影响 1 行，防止表结构缺失或并发漂移导致静默丢写
         let execute_one = |name: &str, binds: BindMap| {
             if tx.execute(&spec.sql[name], binds)?.rows_affected != 1 {
                 return Err(DbError::SchemaNotReady);
@@ -183,6 +211,7 @@ pub(crate) fn execute(
             Ok(())
         };
         for post_id in &input.posts {
+            // 若该帖尚未生成审核案件，先懒创建再回查案件主键与当前认领人
             let mut rows = query(conn, &spec.sql["case"], post(*post_id))?;
             if rows.is_empty() {
                 execute_one("create", post(*post_id))?;
@@ -193,10 +222,12 @@ pub(crate) fn execute(
             if case_id <= 0 {
                 return Err(DbError::SchemaNotReady);
             }
+            // 认领/释放仅允许操作无人认领或当前审核员本人已认领的案件
             let assigned = row_number(row, "ASSIGNED_TO");
             if claiming && assigned > 0 && assigned != viewer as i64 {
                 return Ok(Outcome::Claimed);
             }
+            // 仅当动作契约声明了帖子删除标记变更（如 remove/approve 恢复）时才更新帖子表
             if let Some(deleted) = action.deleted {
                 let mut binds = post(*post_id);
                 binds.insert("deleted".into(), DbValue::I64(deleted));
@@ -213,6 +244,7 @@ pub(crate) fn execute(
                     ("status".into(), DbValue::String(action.status.clone())),
                 ]),
             )?;
+            // 联动更新指向该帖的关联举报状态（允许 0 行：帖子可能由主动巡查而非举报进入队列）
             tx.execute(
                 &spec.sql["updateReports"],
                 BindMap::from([
@@ -248,6 +280,7 @@ pub(crate) fn execute(
                 json!({"processed_count":input.posts.len()}),
             ));
         }
+        // 单帖处置后在同事务内回读完整队列项视图，保证返回数据与队列列表结构一致
         let post_id = *input.posts.first().ok_or(DbError::SchemaNotReady)?;
         let (items, _) = content_queue::read(
             conn,
@@ -281,6 +314,7 @@ pub(crate) fn execute(
     apply
 }
 
+/// 单帖与批量审核处置的共享 HTTP 执行管线：鉴权、解析输入、执行事务并在成功后广播审核员未读变更事件。
 async fn handle(
     state: NativeState,
     policy: Option<Extension<ModerationSettings>>,
@@ -307,6 +341,7 @@ async fn handle(
                 .map_err(|_| server_error())?
             {
                 Outcome::Applied(data) => {
+                    // 案件与举报待办计数可能发生变化，通知审核员刷新未读汇总
                     crate::unread_events::moderators_changed(policy.as_ref().map(|p| &p.0));
                     Ok(Json(
                         json!({"code":200,"message":message,"data":data,"meta":null}),
@@ -322,6 +357,7 @@ async fn handle(
     )
 }
 
+/// 单帖审核处置入口（`POST /api/v2/moderation/content/{post_id}/action`）。
 pub(crate) async fn single(
     State(state): State<NativeState>,
     Path(raw): Path<String>,
@@ -331,6 +367,7 @@ pub(crate) async fn single(
     handle(state, policy, Some(raw), request).await
 }
 
+/// 批量帖子审核处置入口（`POST /api/v2/moderation/content/bulk-action`）。
 pub(crate) async fn bulk(
     State(state): State<NativeState>,
     policy: Option<Extension<ModerationSettings>>,

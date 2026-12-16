@@ -1,3 +1,7 @@
+// 个人主页置顶帖（Profile Pinned Post）模块。
+// 提供读取任意用户主页置顶帖、设置及清除本人置顶帖的 HTTP 路由与 Oracle 事务实现；
+// 通过 `readiness` 数据库特性快照守卫实现未迁移环境优雅降级（50301），并在读取时联动水合帖子详情。
+
 use crate::{
     auth::{readiness, sessions::NativeState},
     db::{
@@ -23,13 +27,16 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::OnceLock;
 
+/// JS 安全正整数上限（`2^53 - 1`），用于校验路径及请求体中的用户/帖子 ID。
 const MAX_ID: u64 = 9_007_199_254_740_991;
 
+/// 置顶帖契约根结构，封装数据库命名 SQL 集合。
 #[derive(Deserialize)]
 struct Contract {
     sql: Sql,
 }
 
+/// 置顶帖业务所需的全部契约 SQL：账号存在校验、帖子置顶资格校验、读取、写入与移除。
 #[derive(Deserialize)]
 struct Sql {
     owner: String,
@@ -39,6 +46,7 @@ struct Sql {
     remove: String,
 }
 
+/// 懒加载并缓存 `profile-pinned-post.json` 契约 SQL。
 fn sql() -> &'static Sql {
     static CONTRACT: OnceLock<Contract> = OnceLock::new();
     &CONTRACT
@@ -51,27 +59,41 @@ fn sql() -> &'static Sql {
         .sql
 }
 
+/// 主页置顶帖仓储操作枚举。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Operation {
+    /// 读取指定主页用户当前的置顶帖子 ID（结合当前查看者权限过滤）。
     Read(u64),
+    /// 将指定 `post_id` 设为当前登录用户的置顶帖。
     Set(u64),
+    /// 取消当前登录用户的置顶帖（幂等）。
     Clear,
 }
 
+/// 主页置顶帖操作结果枚举。
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
+    /// 查询到的置顶帖子 ID（无置顶或不可见时为 `None`）。
     Read(Option<u64>),
+    /// 置顶设置成功，返回置顶的 `post_id`。
     Set(u64),
+    /// 置顶已清除。
     Cleared,
+    /// 操作者账号记录不存在。
     MissingOwner,
+    /// 目标帖子不存在、非本人发帖或不符合置顶条件。
     Ineligible,
+    /// 数据库尚不具备 `profile-pinned-post` 特性所需表结构，触发 50301 降级。
     Unavailable,
 }
 
+/// 构造 `i64` 命名绑定参数键值对的简写辅助函数。
 fn number(key: &str, value: u64) -> (String, DbValue) {
     (key.to_owned(), DbValue::I64(value as i64))
 }
 
+/// 在 Oracle 连接上执行置顶帖操作。
+/// 先检查 `profile-pinned-post` 特性库表就绪快照，未就绪时直接返回 `Unavailable` 避免抛出 500。
 pub(crate) fn execute(
     connection: &oracle::Connection,
     actor: u64,
@@ -87,6 +109,8 @@ pub(crate) fn execute(
     run(&OracleTx::new(connection), actor, operation)
 }
 
+/// 基于抽象 `Transaction` 执行读或带事务边界的写操作。
+/// 读路径免提交直接返回校验后的 `POST_ID`；写路径仅在 `Set`/`Cleared` 时提交（提交失败兜底回滚）。
 fn run(tx: &impl Transaction, actor: u64, operation: Operation) -> Result<Outcome, DbError> {
     if let Operation::Read(profile) = operation {
         let binds = BindMap::from([number("profile_id", profile), number("viewer_id", actor)]);
@@ -119,6 +143,7 @@ fn run(tx: &impl Transaction, actor: u64, operation: Operation) -> Result<Outcom
     }
 }
 
+/// 置顶帖写入内核：先核验操作者账号存在，再按 `Set`（资格校验 + 单行 upsert）或 `Clear`（幂等删除 0/1 行）落库。
 fn write(tx: &impl Transaction, actor: u64, operation: Operation) -> Result<Outcome, DbError> {
     let sql = sql();
     let mut binds = BindMap::from([number("user_id", actor)]);
@@ -142,6 +167,7 @@ fn write(tx: &impl Transaction, actor: u64, operation: Operation) -> Result<Outc
     }
 }
 
+/// 挂载主页置顶帖相关子路由，供主路由树合并。
 pub(crate) fn router() -> Router<NativeState> {
     Router::new()
         .route("/api/v2/users/{id}/pinned-post", get(get_pin))
@@ -151,6 +177,7 @@ pub(crate) fn router() -> Router<NativeState> {
         )
 }
 
+/// 严格解析设置置顶的 JSON 请求体：禁止多余字段，要求 `post_id` 为 `1..=MAX_ID` 范围内的整数数值。
 fn parse_post(raw: &[u8]) -> Result<u64, ApiError> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -166,6 +193,7 @@ fn parse_post(raw: &[u8]) -> Result<u64, ApiError> {
     Ok(post_id as u64)
 }
 
+/// 读取指定用户置顶帖处理器（`GET /api/v2/users/{id}/pinned-post`）。
 async fn get_pin(
     State(state): State<NativeState>,
     Path(profile): Path<String>,
@@ -180,6 +208,7 @@ async fn get_pin(
     )
 }
 
+/// 设置本人主页置顶帖处理器（`PUT /api/v2/users/me/pinned-post`）。
 async fn set_pin(State(state): State<NativeState>, headers: HeaderMap, body: Body) -> Response {
     private(
         async {
@@ -193,6 +222,7 @@ async fn set_pin(State(state): State<NativeState>, headers: HeaderMap, body: Bod
     )
 }
 
+/// 取消本人主页置顶帖处理器（`DELETE /api/v2/users/me/pinned-post`）。
 async fn clear_pin(State(state): State<NativeState>, headers: HeaderMap) -> Response {
     private(
         async {
@@ -203,6 +233,7 @@ async fn clear_pin(State(state): State<NativeState>, headers: HeaderMap) -> Resp
     )
 }
 
+/// 为置顶帖接口统一附加 `Cache-Control: private, no-store` 响应头。
 fn private(result: Result<Json<V2Response<Value>>, ApiError>) -> Response {
     let mut response = result.into_response();
     response
@@ -211,6 +242,7 @@ fn private(result: Result<Json<V2Response<Value>>, ApiError>) -> Response {
     response
 }
 
+/// 调用仓储执行置顶操作并统一映射 `Outcome` 到 V2 响应或对应 HTTP 错误码（含 50301 服务暂不可用）。
 async fn respond(
     state: &NativeState,
     actor: u64,
@@ -244,6 +276,8 @@ async fn respond(
     Ok(Json(response))
 }
 
+/// 按查看者权限读取并水合置顶帖完整视图。
+/// 若置顶帖在并发窗口中被删除或对当前查看者不可见（404），平滑降级为 `Ok(None)` 而非阻断主页加载。
 async fn read_hydrated(
     state: &NativeState,
     actor: u64,

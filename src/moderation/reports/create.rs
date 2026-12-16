@@ -1,3 +1,8 @@
+// 举报提交（Report Creation）子模块。
+// 承接普通登录用户的举报请求：完成目标类型、目标 ID、举报原因、优先级与证据链接格式校验，
+// 在 Oracle 事务内验证目标可见/存在性、按“同参幂等 / 异参冲突”处理重复待办举报、
+// 写入举报并 `MERGE` 汇总至审核案件表，最后广播审核员未读事件变更。
+
 use super::{contract, map, Operation, Outcome};
 use crate::{
     auth::{
@@ -27,6 +32,7 @@ use regex::Regex;
 use serde_json::{json, Value};
 use std::sync::OnceLock;
 
+/// 已通过格式与白名单校验的举报提交输入。
 pub struct ReportInput {
     pub target_type: String,
     pub target_id: i64,
@@ -36,6 +42,10 @@ pub struct ReportInput {
     pub evidence_url: String,
 }
 
+/// 解析并校验举报请求体：
+/// - `target_type` / `reason` / `priority` 必须在契约白名单内（省略 `priority` 时默认为 `normal`）；
+/// - `target_id` 接受无前导零数字串或整数 JSON 值，限定在 JS 安全正整数范围；
+/// - `description` 与 `evidence_url` 校验字节长度与空字节，非空 `evidence_url` 需匹配契约正则。
 fn parse(body: &Value) -> Result<ReportInput, ApiError> {
     let spec = contract();
     let bad = |field: &str| ApiError::bad_request(format!("{field} 参数错误"));
@@ -77,6 +87,7 @@ fn parse(body: &Value) -> Result<ReportInput, ApiError> {
     };
     let description = text("description")?;
     let evidence_url = text("evidence_url")?;
+    // 缓存编译后的证据 URL 正则，仅在非空时校验格式合法性
     static EVIDENCE: OnceLock<Regex> = OnceLock::new();
     let link = EVIDENCE.get_or_init(|| {
         Regex::new(&spec.create.evidence_pattern).expect("valid report evidence regex")
@@ -94,6 +105,10 @@ fn parse(body: &Value) -> Result<ReportInput, ApiError> {
     })
 }
 
+/// 在 Oracle 事务中执行举报落库：
+/// 1. 按 `target_type` 对应查询核验被举报对象存在且对当前用户可见；
+/// 2. 查同一举报人针对同目标是否已有未结案举报：参数完全一致则幂等复用原 ID，否则返回 `Conflict`；
+/// 3. 新建举报时预取序列号插入并 `mergeCase` 刷新审核案件，最终回读完整映射结果并提交事务。
 pub(super) fn execute(
     conn: &oracle::Connection,
     viewer: i64,
@@ -108,6 +123,7 @@ pub(super) fn execute(
             ("target_id".into(), DbValue::I64(input.target_id)),
             ("viewer_id".into(), DbValue::I64(viewer)),
         ]);
+        // 按目标类型分发执行存在性/可见性校验（如帖子、评论、用户等各自对应独立 SQL）
         if query(
             conn,
             &contract.create.targets[&input.target_type],
@@ -121,6 +137,7 @@ pub(super) fn execute(
             "target_type".into(),
             DbValue::String(input.target_type.clone()),
         );
+        // 检查当前用户是否已对该目标提交过尚未关闭的举报，实现客户端重试幂等与异参防重
         let reports = query(conn, &sql["findOpen"], actor.clone())?;
         let id = if let Some(existing) = reports.first() {
             if row_text(existing, "REASON") != input.reason
@@ -132,6 +149,7 @@ pub(super) fn execute(
             }
             row_number(existing, "REPORT_ID")
         } else {
+            // 通过序列预取新举报主键，再写入举报主表并合并更新对应审核案件计数/状态
             let ids = query(conn, &sql["next"], BindMap::new())?;
             let id = row_number(ids.first().ok_or(DbError::SchemaNotReady)?, "REPORT_ID");
             if id <= 0 {
@@ -182,6 +200,9 @@ pub(super) fn execute(
     write
 }
 
+/// 普通用户举报提交处理器（`POST /api/v2/reports`）。
+/// 认证登录用户后拦截自举报（`target_type == "user"` 且 `target_id == viewer` 返回 403），
+/// 落库成功后通过 `unread_events::moderators_changed` 通知审核员待办更新。
 pub(crate) async fn submit(State(state): State<NativeState>, request: Request<Body>) -> Response {
     private(
         async {
@@ -191,6 +212,7 @@ pub(crate) async fn submit(State(state): State<NativeState>, request: Request<Bo
                 .await
                 .map_err(|_| ApiError::bad_request("请求体必须是 JSON 对象"))?;
             let input = parse(&request_body(&parts.headers, &bytes)?)?;
+            // 禁止用户举报自身账号
             if input.target_type == "user" && input.target_id == viewer as i64 {
                 return Err(ApiError::forbidden("不能举报自己"));
             }

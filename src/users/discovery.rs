@@ -1,3 +1,7 @@
+// 用户发现与推荐（User Discovery）模块。
+// 承接用户搜索（`/api/v2/users/search`）与推荐关注列表（`/api/v2/users/recommendations`）两类查询，
+// SQL 模板由 `contracts/requirements/user-discovery-sql.json` 契约驱动，并在返回前统一规范化头像存储地址。
+
 use crate::{
     auth::{
         login::js_trim,
@@ -16,20 +20,26 @@ use axum::{
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::OnceLock};
 
+/// 用户发现查询参数枚举，区分关键词分页搜索与限额推荐列表两种模式。
 #[derive(Clone, Debug, PartialEq)]
 pub enum DiscoveryQuery {
+    /// 关键词模糊搜索：包含分页窗口、小写 `LIKE` 模式、排序方式及是否仅限已认证用户标记（0/1）。
     Search {
         page: SessionPage,
         pattern: String,
         sort: &'static str,
         verified_only: i64,
     },
+    /// 推荐关注用户：按上限条数（最大 50）拉取推荐列表。
     Recommendations {
         limit: f64,
     },
 }
 
 impl DiscoveryQuery {
+    /// 解析原始查询字符串并构造对应的发现查询参数。
+    /// 手动处理 `+` 与百分号解码，对重复键名视作无效忽略（防止参数污染）；
+    /// 推荐模式默认 `limit=10` 且封顶 `50`，搜索模式将关键词转小写包裹 `%...%` 且未知 `sort` 回退为 `popular`。
     pub(crate) fn parse(raw: &str, recommendations: bool) -> Self {
         let decode = |value: &str| {
             let value = value.replace('+', " ");
@@ -43,6 +53,7 @@ impl DiscoveryQuery {
                 (decode(key), decode(value))
             })
             .collect();
+        // 仅提取唯一出现的查询键，若同一参数重复传入则返回 None 避免语义歧义
         let single = |key: &str| {
             let mut values = pairs.iter().filter(|(name, _)| name == key);
             let first = values.next()?.1.as_ref();
@@ -66,6 +77,7 @@ impl DiscoveryQuery {
         }
     }
 
+    /// 按查询模式加载契约 SQL 并组装 Oracle 命名绑定参数（始终绑定 `viewer_id` 用于关注/屏蔽态过滤）。
     pub(crate) fn oracle_query(self, viewer: u64) -> (&'static str, BindMap) {
         static QUERIES: OnceLock<HashMap<String, String>> = OnceLock::new();
         let queries = QUERIES.get_or_init(|| {
@@ -100,6 +112,8 @@ impl DiscoveryQuery {
     }
 }
 
+/// 用户搜索与推荐关注统一处理器：校验登录态后根据请求路径分流模式，
+/// 逐条规范化结果中的 `avatar_url`，并按模式输出分页 `meta` 或 `limit` 元数据。
 pub(crate) async fn list(
     State(state): State<NativeState>,
     OriginalUri(uri): OriginalUri,
@@ -116,6 +130,7 @@ pub(crate) async fn list(
         .discover_users(actor, query.clone())
         .await
         .map_err(|_| server_error())?;
+    // 按当前对象存储域名/签名策略归一化每位用户的头像 URL
     for user in &mut users {
         let avatar = user
             .get("avatar_url")

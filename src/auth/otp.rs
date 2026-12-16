@@ -1,3 +1,7 @@
+// 文件职责：实现 OTP 邮箱验证码的签发、校验 HTTP 端点以及基于 `lettre` 的 TLS SMTP 邮件发送抽象。
+// 核心流程：create_otp 校验参数与发送限流 -> 拒绝采样生成 6 位随机码与 UUIDv4 标识 -> 落库 bcrypt 哈希并发送邮件；verify_otp 查回未过期记录 -> 扣减尝试配额 -> 核对 bcrypt 哈希并标记已验证。
+// 上下游交互：上游服务于注册、密码重置、换绑邮箱的 OTP 接口，登录提醒复用 OtpMailer::send_login_alert；下游依赖 OtpSendLimit、OtpAttemptLimit 与 session_repository。
+// 关键不变量：验证码生成采用拒绝采样消除模 10 偏差；SmtpConfig 的 Debug 脱敏防止密码泄露，发送前阻断 CRLF 注入并对 HTML 转义；尝试限流在确认记录有效后、bcrypt 验证前扣减。
 use crate::{
     auth::{
         login::{js_trim, request_body, scalar},
@@ -21,6 +25,7 @@ use lettre::{
 use serde_json::{json, Value};
 use std::{future::Future, pin::Pin, time::Duration};
 
+/// 待写入 `n_auth_otp_events` 表的单次 OTP 发送事件载荷。
 #[derive(Clone)]
 pub struct OtpEvent {
     pub sequence: u64,
@@ -31,9 +36,13 @@ pub struct OtpEvent {
     pub id: String,
     pub expires: String,
 }
+/// 异步邮件发送 Future 类型别名。
 pub type MailFuture<'a> = Pin<Box<dyn Future<Output = Result<(), ()>> + Send + 'a>>;
+/// 邮件投递抽象接口，便于生产注入 `SmtpConfig`、测试注入内存替身。
 pub trait OtpMailer: Send + Sync {
+    /// 向指定收件人发送 6 位一次性验证码邮件。
     fn send<'a>(&'a self, to: &'a str, code: &'a str) -> MailFuture<'a>;
+    /// 发送异地/新设备登录安全提醒邮件，默认返回失败表示未实现。
     fn send_login_alert<'a>(
         &'a self,
         _to: &'a str,
@@ -44,6 +53,7 @@ pub trait OtpMailer: Send + Sync {
         Box::pin(async { Err(()) })
     }
 }
+/// SMTP 中继连接配置；测试构建支持注入自定义根证书校验本地 TLS 模拟服务器。
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct SmtpConfig {
     host: String,
@@ -53,12 +63,15 @@ pub struct SmtpConfig {
     #[cfg(test)]
     test_ca: Option<Vec<u8>>,
 }
+// 手动实现脱敏 Debug，避免配置对象被日志打印时暴露 SMTP 密码。
 impl std::fmt::Debug for SmtpConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("SmtpConfig [redacted]")
     }
 }
+// SMTP 配置加载逻辑。
 impl SmtpConfig {
+    /// 从环境变量查找函数加载 SMTP 配置，优先读取 `NUXT_*` 前缀以兼容 Nuxt 侧部署变量，缺失时回退无前缀键名。
     pub fn from_lookup(get: &impl Fn(&str) -> Option<String>) -> Self {
         let get_value = |key: &str| {
             get(&format!("NUXT_{key}"))
@@ -75,6 +88,7 @@ impl SmtpConfig {
         }
     }
 }
+// 基于 SMTP 中继的 OtpMailer 生产实现。
 impl OtpMailer for SmtpConfig {
     fn send<'a>(&'a self, to: &'a str, code: &'a str) -> MailFuture<'a> {
         Box::pin(async move {
@@ -113,6 +127,7 @@ impl OtpMailer for SmtpConfig {
     }
 }
 
+/// 对 HTML 邮件中嵌入的不可信字段（如 User-Agent、IP）做实体转义，防止邮件客户端脚本/标签注入。
 fn escape_html(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -121,7 +136,9 @@ fn escape_html(text: &str) -> String {
         .replace('\'', "&#39;")
 }
 
+// 底层 SMTP TLS 邮件投递实现。
 impl SmtpConfig {
+    /// 组装纯文本 + HTML 多部分邮件并通过带 15 秒超时与 TLS 校验的异步 SMTP 连接投递。
     async fn send_mail(
         &self,
         to: &str,
@@ -129,6 +146,7 @@ impl SmtpConfig {
         text: String,
         html: String,
     ) -> Result<(), ()> {
+        // 拦截空凭据及主机名/收发件人中的换行或斜杠字符，防御 SMTP 命令与邮件头注入。
         if self.host.is_empty()
             || self.user.is_empty()
             || self.password.is_empty()
@@ -165,6 +183,7 @@ impl SmtpConfig {
             builder = builder.tls(Tls::Wrapper(tls));
         }
         let transport = builder.build();
+        // 外层施加 15 秒硬超时，避免底层网络挂起拖垮请求协程。
         tokio::time::timeout(Duration::from_secs(15), transport.send(message))
             .await
             .map_err(|_| ())?
@@ -172,6 +191,7 @@ impl SmtpConfig {
         Ok(())
     }
 }
+/// 使用 CSPRNG 与拒绝采样（仅保留 `< 250` 的字节再模 10）生成无分布偏差的 6 位数字验证码。
 fn random_code() -> Result<String, ApiError> {
     let mut code = String::with_capacity(6);
     while code.len() < 6 {
@@ -188,6 +208,7 @@ fn random_code() -> Result<String, ApiError> {
     }
     Ok(code)
 }
+/// 生成 RFC 4122 v4 格式的 `otp_<uuid>` 校验标识。
 fn random_id() -> Result<String, ApiError> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|_| server_error())?;
@@ -196,6 +217,7 @@ fn random_id() -> Result<String, ApiError> {
     Ok(format!("otp_{}", uuid::Uuid::from_bytes(bytes)))
 }
 
+/// 从请求体提取并校验必填标量字段，按 JS 规则去空白后为空则返回 400 错误。
 pub(crate) fn required(body: &Value, key: &str) -> Result<String, ApiError> {
     let value = scalar(body.get(key));
     let value = js_trim(&value);
@@ -204,9 +226,11 @@ pub(crate) fn required(body: &Value, key: &str) -> Result<String, ApiError> {
     };
     Ok(value.to_owned())
 }
+/// 返回统一 500 服务端内部错误。
 fn server_error() -> ApiError {
     ApiError::server_error("服务器内部错误")
 }
+/// 处理 OTP 发送请求：校验用途与渠道、执行发送限流（超限附带 `Retry-After`）、生成并存储 bcrypt 哈希后发信。
 pub(crate) async fn create_otp(
     State(state): State<NativeState>,
     limiter: Option<Extension<OtpSendLimit>>,
@@ -236,6 +260,7 @@ pub(crate) async fn create_otp(
             "短信验证码暂不可用",
         ));
     }
+    // 注册与换绑邮箱要求新邮箱严格符合邮箱格式；密码重置允许历史兼容账号入参。
     if kind != "password_reset" {
         crate::auth::input::require_new_email(&account)?;
     }
@@ -246,6 +271,7 @@ pub(crate) async fn create_otp(
             "服务暂不可用，请稍后重试。",
         )
     };
+    // 发送限流器采用 fail-closed 策略：未注入、后端异常或返回异常等待秒数（>3600s）均返回 503。
     let Extension(limiter) = limiter.ok_or_else(unavailable)?;
     let retry = limiter
         .0
@@ -278,6 +304,7 @@ pub(crate) async fn create_otp(
         .await
         .map_err(|_| server_error())?;
     let password = code.clone();
+    // 使用 cost=10 在阻塞线程池计算验证码哈希，避免在数据库存储明文 OTP。
     let hash = tokio::task::spawn_blocking(move || bcrypt::hash(password, 10))
         .await
         .map_err(|_| server_error())?
@@ -291,6 +318,7 @@ pub(crate) async fn create_otp(
         id: id.clone(),
         expires: expires.clone(),
     };
+    // 先落库再发信，确保用户收到邮件立即提交校验时数据库记录已可见。
     state
         .repository
         .otp_insert(&event)
@@ -306,6 +334,7 @@ pub(crate) async fn create_otp(
     ))
     .into_response())
 }
+/// 处理 OTP 校验请求：先确认未过期记录存在，再扣除尝试次数配额并校验 bcrypt 哈希，通过后标记已验证。
 pub(crate) async fn verify_otp(
     State(state): State<NativeState>,
     limiter: Option<Extension<OtpAttemptLimit>>,
@@ -329,6 +358,7 @@ pub(crate) async fn verify_otp(
         .await
         .map_err(|_| server_error())?
         .ok_or_else(|| ApiError::bad_request("验证码不存在或已过期"))?;
+    // 在昂贵的 bcrypt 校验前扣减单 verification_id 尝试次数，防御 6 位数字暴力枚举。
     require_otp_attempt(limiter, &id).await?;
     let valid = tokio::task::spawn_blocking(move || bcrypt::verify(code, &hash).unwrap_or(false))
         .await
@@ -353,6 +383,7 @@ pub(crate) async fn verify_otp(
     .into_response())
 }
 
+// 本地 TLS 模拟 SMTP 服务器集成测试，验证自定义 CA 信任链与不可信证书拒绝行为。
 #[cfg(test)]
 mod smtp_tests {
     use super::*;

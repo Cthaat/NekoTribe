@@ -1,3 +1,8 @@
+// 内容审核队列（Moderation Content Queue）模块。
+// 提供审核员按状态、优先级、举报原因、关键词、时间范围与排序规则分页检索帖子案件的能力，
+// 同时封装案件视图拼装（作者、认领人、媒体附件、关联举报及去重原因集），供 `post_actions` 单帖回读复用，
+// 并支持在 `sentiment_signal=1` 时以“二次快照比对”方式无侵入增强情感分析信号。
+
 use crate::{
     ai::{
         conversation_http::ModerationSettings,
@@ -37,6 +42,7 @@ use std::{
     sync::OnceLock,
 };
 
+/// 内容审核队列契约配置：定义允许的状态/优先级/时间范围/排序枚举及查询 SQL 模板。
 #[derive(Deserialize)]
 struct Contract {
     statuses: Vec<String>,
@@ -46,6 +52,7 @@ struct Contract {
     sql: HashMap<String, String>,
 }
 
+/// 懒加载并缓存内容审核队列契约 JSON。
 fn contract() -> &'static Contract {
     static SPEC: OnceLock<Contract> = OnceLock::new();
     SPEC.get_or_init(|| {
@@ -56,6 +63,7 @@ fn contract() -> &'static Contract {
     })
 }
 
+/// 内容审核队列查询过滤与分页条件。
 pub struct Filters {
     pub status: Option<String>,
     pub priority: Option<String>,
@@ -67,11 +75,14 @@ pub struct Filters {
     pub storage: StorageUrlPolicy,
 }
 
+/// 供情感分析服务推理使用的单帖文本样本。
 pub struct SentimentSample {
     pub post_id: i64,
     pub excerpt: String,
 }
 
+/// 按给定 `post_id` 列表提取符合推理条件的帖子文本样本。
+/// 会自动去重、校验安全整数范围、跳过空白或超过 400 字符的文本，并在达到 `sentiment::max_samples()` 上限时提前停止。
 pub(crate) fn sentiment_samples(
     conn: &oracle::Connection,
     viewer: u64,
@@ -97,6 +108,7 @@ pub(crate) fn sentiment_samples(
         let Some(text) = row.get("EXCERPT").and_then(DbValue::as_str) else {
             continue;
         };
+        // 过滤空内容及超长摘要，避免向外部情感模型发送无效或超限负载
         if js_trim(text).is_empty() || text.chars().count() > 400 {
             continue;
         }
@@ -111,6 +123,9 @@ pub(crate) fn sentiment_samples(
     Ok(samples)
 }
 
+/// 异步调用情感分析客户端，为队列条目就地回填 `sentiment_signal` 字段。
+/// 采用“采样 -> 推理 -> 复核快照”两阶段校验：仅当帖子摘要在推理耗时期间未被编辑变更时才写入信号，
+/// 任意网络或数据库失败均返回 `None` 静默降级，不影响主审核列表返回。
 async fn enrich_sentiment(
     repository: &dyn SessionRepository,
     viewer: u64,
@@ -130,6 +145,7 @@ async fn enrich_sentiment(
         .map(|sample| sample.excerpt.as_str())
         .collect();
     let predictions = client.predict(&texts).await?;
+    // 推理完成后复查库中最新摘要，丢弃期间内容已发生修改的帖子预测结果，防止陈旧标签误导审核员
     let ids = samples.iter().map(|sample| sample.post_id).collect();
     let current = repository
         .moderation_sentiment_samples(viewer, ids)
@@ -155,6 +171,7 @@ async fn enrich_sentiment(
     Some(())
 }
 
+/// 执行内容审核队列全量分页查询（不限定单个 `post_id`）。
 pub(crate) fn execute(
     conn: &oracle::Connection,
     viewer: u64,
@@ -163,6 +180,8 @@ pub(crate) fn execute(
     read(conn, viewer, None, f)
 }
 
+/// 核心内容案件读取实现：支持列表分页查询与指定 `post_id` 的单案件回读（被 `post_actions` 复用）。
+/// 逐条组装作者资料、认领审核员、规范化后的媒体附件、关联举报明细及按字典序去重的举报原因列表。
 pub(super) fn read(
     conn: &oracle::Connection,
     viewer: u64,
@@ -195,6 +214,7 @@ pub(super) fn read(
         .map(|row| row_number(row, "TOTAL"))
         .unwrap_or(0);
     let mut items = Vec::new();
+    // 跳过仅承载 `TOTAL` 的空行，仅对真实案件逐一补全关联子资源
     for row in rows.iter().filter(|row| row_number(row, "CASE_ID") > 0) {
         let post_id = row_number(row, "POST_ID");
         let mut author = public_profile_json(row);
@@ -203,12 +223,14 @@ pub(super) fn read(
             .normalize_avatar(&row_text(row, "AVATAR_URL"))
             .map_err(|_| DbError::SchemaNotReady)?
             .into();
+        // 仅在案件已被某位审核员认领（ASSIGNED_TO > 0）时查询认领人摘要
         let assigned_id = row_number(row, "ASSIGNED_TO");
         let assigned = if assigned_id > 0 {
             user(conn, viewer, assigned_id, &f.storage)?
         } else {
             None
         };
+        // 查询帖子关联媒体并按当前存储策略归一化附件 URL
         let media_rows = query(
             conn,
             post_media_sql(),
@@ -223,6 +245,7 @@ pub(super) fn read(
                 Ok(item)
             })
             .collect::<Result<Vec<_>, DbError>>()?;
+        // 查询针对该帖子的全部举报，并利用 BTreeSet 聚合稳定有序的去重举报原因集合
         let report_rows = query(
             conn,
             &spec.sql["reports"],
@@ -251,6 +274,9 @@ pub(super) fn read(
     Ok((items, total))
 }
 
+/// 内容审核队列列表处理器（`GET /api/v2/moderation/content`）。
+/// 解析并规范化多维筛选参数（未知状态回退 `pending`、未知原因回退 `other`），
+/// 并在 `sentiment_signal=1` 且情感服务可用时尽力补充情感信号，响应附带 `private, no-store`。
 pub(crate) async fn list(
     State(state): State<NativeState>,
     OriginalUri(uri): OriginalUri,
@@ -262,6 +288,7 @@ pub(crate) async fn list(
         let viewer=authorized(&state,&headers,settings).await?;
         let raw=uri.query().unwrap_or_default();
         let url=reqwest::Url::parse(&format!("http://localhost/?{raw}")).expect("fixed URL");
+        // 提取单值非空查询参数：重复出现同一键名时视为无效输入返回 None
         let value=|name:&str|{
             let mut vals=url.query_pairs().filter(|(k,_)| k==name).map(|(_,v)| v);
             vals.next().filter(|v| vals.next().is_none()&&!v.is_empty()).map(|v| v.into_owned())
@@ -278,6 +305,7 @@ pub(crate) async fn list(
             page,storage:state.storage_urls.clone(),
         };
         let (mut data,total)=state.repository.moderation_content(viewer, filters).await.map_err(|_|server_error())?;
+        // 仅当客户端显式请求 `sentiment_signal=1` 时才尝试调用情感分析增强，失败静默忽略
         if value("sentiment_signal").as_deref() == Some("1") {
             let client = sentiment.as_ref().map(|Extension(client)| client).or_else(|| sentiment::configured());
             if let Some(client) = client.filter(|client| client.available()) {

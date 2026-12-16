@@ -1,3 +1,10 @@
+// 原生 Rust 后端认证会话核心与总路由装配模块。
+// 职责：定义跨领域持久化抽象 `SessionRepository`、应用共享状态 `NativeState` 与全部 `/api/v2/*`、
+// `/_ws` 路由及中间件栈，并实现当前令牌注销 (`logout`)、Refresh Token 原子轮换 (`refresh`)、
+// 会话撤销 (`revoke`) 与 CORS 跨域校验。
+// 关键不变量：Refresh 轮换依赖旧哈希的单行原子比对防重放；凭据提取遵循 Cookie 优先且防御
+// `text/*` 简单跨站请求与重复表单参数；注销及撤销自身会话时强制清理双认证 Cookie。
+
 use crate::{
     auth::{IssuedToken, TokenClaims, TokenCodec, TokenKind},
     httpx::{errors::ApiError, response::V2Response},
@@ -19,12 +26,20 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+/// 仓储层不可用错误；底层存储异常或测试桩未实现对应方法时返回，由路由层统一映射为服务端错误响应。
 #[derive(Debug, Clone, Copy, thiserror::Error)]
 #[error("session store unavailable")]
 pub struct SessionStoreError;
+
+/// 仓储异步接口的对象安全 `Future` 别名，支持以 `Arc<dyn SessionRepository>` 注入路由状态。
 pub type StoreFuture<'a, T> =
     Pin<Box<dyn Future<Output = Result<T, SessionStoreError>> + Send + 'a>>;
+
+/// 原生 HTTP 服务统一持久化仓储契约。
+/// 除核心会话控制方法（`touch`、`revoke`、`revoke_others`）必须实现外，其余各领域方法均提供默认实现
+/// （通常返回 `Err(SessionStoreError)`，少数附件读取方法提供空值降级），方便测试替身按需覆盖。
 pub trait SessionRepository: Send + Sync {
+    // --- 未读汇总与实时推送受众 ---
     fn summary_recipients(
         &self,
         _audience: crate::unread_events::Audience,
@@ -36,6 +51,7 @@ pub trait SessionRepository: Send + Sync {
         Box::pin(async { Err(SessionStoreError) })
     }
 
+    // --- 第三方 OAuth、Passkey 与按 ID 查账号 ---
     fn github_oauth(
         &self,
         _operation: crate::auth::github_oauth::Operation,
@@ -56,6 +72,7 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'_, Option<crate::auth::login::LoginAccount>> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    // --- 个人 AI 提供商配置 ---
     fn personal_ai_provider(
         &self,
         _user: u64,
@@ -66,6 +83,7 @@ pub trait SessionRepository: Send + Sync {
     > {
         Box::pin(async { Err(SessionStoreError) })
     }
+    // --- 审核队列、处置动作、举报与申诉管理 ---
     fn moderate_user(
         &self,
         _viewer: u64,
@@ -123,6 +141,7 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'_, crate::moderation::appeals::Outcome> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    // --- 账户陈述、配额导出、主页置顶、AI 运维及用户发现 ---
     fn account_statements(
         &self,
         _actor: u64,
@@ -171,6 +190,7 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'_, crate::recommendation_feedback::FeedbackOutcome> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    // --- 内容分析、点赞列表、关注关系与拉黑/静音可见性 ---
     fn read_content_analytics(
         &self,
         _viewer: u64,
@@ -229,6 +249,7 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'_, bool> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    // --- 群组邀请、治理、群帖/群评、动态流、设置与成员关系 ---
     fn respond_group_invite(
         &self,
         _viewer: u64,
@@ -385,6 +406,7 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'a, crate::group_detail::GroupDetail> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    // --- 群聊成员、频道管理与频道消息读写 ---
     fn list_chat_members<'a>(
         &'a self,
         _user: u64,
@@ -451,6 +473,7 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'_, Option<Vec<serde_json::Value>>> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    // --- 私信会话、消息收发、已读游标与实时投递鉴权 ---
     fn list_direct_conversations<'a>(
         &'a self,
         _viewer: u64,
@@ -477,6 +500,7 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'a, crate::direct_send::DirectSend> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    /// 发送带扩展属性（如回复/附件）的私信；默认降级实现仅接受纯文本并委托给 `send_direct_message`。
     fn send_direct_message_with_extras<'a>(
         &'a self,
         sender: u64,
@@ -485,6 +509,7 @@ pub trait SessionRepository: Send + Sync {
         storage: &'a crate::auth::storage_urls::StorageUrlPolicy,
     ) -> StoreFuture<'a, crate::direct_send::DirectSend> {
         Box::pin(async move {
+            // 若调用包含默认实现无法处理的非纯文本负载，则回退为仓储不可用错误。
             let content = input.plain_content().ok_or(SessionStoreError)?;
             self.send_direct_message(sender, conversation, content, storage)
                 .await
@@ -527,6 +552,7 @@ pub trait SessionRepository: Send + Sync {
     fn direct_typing_peer(&self, _user: u64, _conversation: u64) -> StoreFuture<'_, Option<u64>> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    /// WebSocket 推送私信已读回执前的接收权限校验，防止跨会话泄露已读游标。
     fn can_deliver_direct_read(
         &self,
         _user: u64,
@@ -536,9 +562,11 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'_, bool> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    /// 校验用户是否具备订阅或读取指定群聊频道消息的权限。
     fn can_read_chat_channel(&self, _user_id: u64, _channel_id: u64) -> StoreFuture<'_, bool> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    /// WebSocket 推送私信创建/撤回事件前的可见性校验，确保仅向合法会话参与者投递。
     fn can_deliver_direct_message(
         &self,
         _user: u64,
@@ -556,6 +584,7 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'_, crate::direct_delete::DirectDelete> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    // --- 2FA 因子管理、账号注销、AI 对话与用户设置 ---
     fn apply_factor_mutation<'a>(
         &'a self,
         _user: u64,
@@ -601,6 +630,7 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'_, crate::users::settings_read::SettingsRead> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    // --- 媒体上传预检、原子落库、头像替换、私有媒体读取与 AI 视觉描述 ---
     fn preflight_private_media_upload(&self) -> StoreFuture<'_, ()> {
         Box::pin(async { Err(SessionStoreError) })
     }
@@ -608,6 +638,7 @@ pub trait SessionRepository: Send + Sync {
         Box::pin(async { Err(SessionStoreError) })
     }
     // An error means the commit outcome may be unknown; callers must retain the object.
+    /// 原子写入媒体元数据记录；若返回错误代表事务提交状态未知，调用方必须保留对象存储文件避免误删。
     fn create_media_atomic<'a>(
         &'a self,
         _input: &'a crate::media::upload_transaction::MediaUpload,
@@ -651,6 +682,7 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'_, crate::media::vision::AltTextUpdate> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    // --- 帖子原子写入与提及/回复通知构建 ---
     fn update_post_atomic<'a>(
         &'a self,
         _actor: u64,
@@ -691,6 +723,7 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'a, Option<crate::auth::session_repository::StoredNotification>> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    // --- 邮箱换绑、密码重置、新用户注册与 OTP 验证码状态机 ---
     fn email_in_use<'a>(&'a self, _user: u64, _email: &'a str) -> StoreFuture<'a, bool> {
         Box::pin(async { Err(SessionStoreError) })
     }
@@ -752,9 +785,14 @@ pub trait SessionRepository: Send + Sync {
     fn otp_verified_at<'a>(&'a self, _id: &'a str) -> StoreFuture<'a, Option<String>> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    // --- 核心会话生命周期管理（`touch`/`revoke`/`revoke_others` 为必选实现）与登录/就绪检查 ---
+    /// 校验 Access Token 对应的会话在存储中仍有效（未撤销且 `jti` 匹配）并刷新活跃时间；返回 1 表示有效。
     fn touch<'a>(&'a self, claims: &'a TokenClaims) -> StoreFuture<'a, u64>;
+    /// 撤销指定用户的单个会话，返回受影响行数（0 表示会话不存在或无权操作）。
     fn revoke<'a>(&'a self, user_id: u64, id: &'a str) -> StoreFuture<'a, u64>;
+    /// 撤销指定用户除 `current` 以外的所有其他活跃会话，返回被撤销会话数量。
     fn revoke_others<'a>(&'a self, user_id: u64, current: &'a str) -> StoreFuture<'a, u64>;
+    /// 分页查询当前用户的活跃会话列表及其总数。
     fn list_sessions<'a>(
         &'a self,
         _user_id: u64,
@@ -769,6 +807,7 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'a, (Vec<serde_json::Value>, u64)> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    /// 根据已验证的 Refresh 哈希或 Access `jti` 撤销当前会话，用于 `logout` 流程。
     fn revoke_current<'a>(
         &'a self,
         _user_id: u64,
@@ -777,6 +816,7 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'a, u64> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    /// 原子轮换会话令牌：仅当 `old_refresh_hash` 匹配当前有效记录时写入新哈希与新 `access_jti`，返回 1 表示成功。
     fn rotate<'a>(&'a self, _rotation: &'a SessionRotation) -> StoreFuture<'a, u64> {
         Box::pin(async { Err(SessionStoreError) })
     }
@@ -817,6 +857,7 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'a, crate::auth::login::LoginAlertDelivery> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    // --- 资料编辑、单帖详情、投票/Markdown 附件与草稿 ---
     fn update_self_profile<'a>(
         &'a self,
         _user: u64,
@@ -831,6 +872,7 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'a, Option<serde_json::Value>> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    /// 批量加载帖子关联投票；默认实现返回与 `ids` 等长的 `None` 列表，保证未启用投票存储时帖子查询可平稳降级。
     fn read_attached_post_polls(
         &self,
         _viewer: Option<u64>,
@@ -842,6 +884,7 @@ pub trait SessionRepository: Send + Sync {
             ))
         })
     }
+    /// 批量加载帖子关联 Markdown 扩展正文；默认返回与 `ids` 等长的 `None` 列表以平滑降级。
     fn read_attached_post_markdown(
         &self,
         ids: Vec<u64>,
@@ -868,6 +911,7 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'a, crate::posts::draft_store::Outcome> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    // --- 帖子互动（收藏/点赞/评论）、通知状态、信息流/标签读取与资料查询 ---
     fn set_post_bookmark<'a>(
         &'a self,
         _viewer: u64,
@@ -1037,6 +1081,7 @@ pub trait SessionRepository: Send + Sync {
     fn login_profile<'a>(&'a self, _user: u64) -> StoreFuture<'a, Option<serde_json::Value>> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    // --- 2FA 挑战核验、TOTP 密钥与恢复码读取 ---
     fn challenge_lookup<'a>(
         &'a self,
         _id: &'a str,
@@ -1057,25 +1102,39 @@ pub trait SessionRepository: Send + Sync {
     }
 }
 
+/// 撤销当前会话时向仓储层传递的归属核验凭据。
+/// `logout` 优先使用 Refresh Token 的 SHA-256 哈希，未携带 Refresh Token 时退回使用 Access Token 的 `jti`。
 pub enum SessionCredential {
+    /// Access Token 载荷中的唯一令牌标识（`jti`）。
     AccessJti(String),
+    /// Refresh Token 原文的十六进制 SHA-256 摘要，避免明文落库比对。
     RefreshHash(String),
 }
 
+/// Refresh Token 原子轮换入参：通过 `old_refresh_hash` 实现单次消费校验，并同步替换新双令牌状态。
 pub struct SessionRotation {
     pub user_id: u64,
     pub session_id: String,
+    /// 客户端提交的旧 Refresh Token 的 SHA-256 摘要，用于仓储层 CAS 比对防重放。
     pub old_refresh_hash: String,
+    /// 新签发 Refresh Token 的 SHA-256 摘要。
     pub refresh_hash: String,
+    /// 新签发 Access Token 的唯一标识（`jti`），替换旧 Access 绑定。
     pub access_jti: String,
+    /// 新 Access Token 的 RFC3339 毫秒级 UTC 过期时间。
     pub access_expires_at: String,
+    /// 新 Refresh Token 的 RFC3339 毫秒级 UTC 过期时间。
     pub refresh_expires_at: String,
 }
 
+/// 令牌有效期与认证 Cookie 安全属性策略。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RefreshPolicy {
+    /// Access Token 存活秒数（默认 900 秒，即 15 分钟）。
     pub access_seconds: u64,
+    /// Refresh Token 存活秒数（默认 2,592,000 秒，即 30 天）。
     pub refresh_seconds: u64,
+    /// 是否在 `Set-Cookie` 中追加 `Secure` 属性（生产 HTTPS 环境应开启）。
     pub cookie_secure: bool,
 }
 impl Default for RefreshPolicy {
@@ -1087,25 +1146,43 @@ impl Default for RefreshPolicy {
         }
     }
 }
+
+/// CORS 跨域允许策略，保存规范化后的白名单源与本地回环放行开关。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CorsPolicy {
+    /// 经 `normalize_origin` 规范化并去重后的允许来源列表（`scheme://host[:port]`）。
     pub origins: Vec<String>,
+    /// 为 `true` 时额外放行 `localhost`、`::1` 以及 `127.0.0.0/8` 环回地址。
     pub localhost: bool,
 }
+
+/// 原生 Axum 路由共享状态，在所有处理器间通过内部 `Arc` 廉价克隆复用。
 #[derive(Clone)]
 pub(crate) struct NativeState {
+    /// JWT 签发与验签编解码器。
     pub(crate) codec: Arc<TokenCodec>,
+    /// 统一持久化仓储实例。
     pub(crate) repository: Arc<dyn SessionRepository>,
+    /// 可注入 Unix 秒级时钟闭包，便于单元测试确定性控制令牌过期与轮换时间。
     pub(crate) clock: Arc<dyn Fn() -> u64 + Send + Sync>,
+    /// 令牌有效期与 Cookie 安全标志配置。
     pub(crate) refresh_policy: RefreshPolicy,
+    /// 私有/公开媒体存储 URL 生成与校验策略。
     pub(crate) storage_urls: crate::auth::storage_urls::StorageUrlPolicy,
+    /// OTP 邮件发送器抽象（生产走 SMTP，测试可注入桩实现）。
     pub(crate) otp_mailer: Arc<dyn crate::auth::otp::OtpMailer>,
+    /// CORS 校验策略，供处理器与 WebSocket 升级阶段复核来源。
     pub(crate) cors: CorsPolicy,
+    /// 可选的实时通知事件订阅源（驱动 WebSocket 下行推送）。
     pub(crate) notification_source: Option<Arc<dyn crate::notification_source::NotificationSource>>,
+    /// 可选的实时通知事件发布器（供写操作广播通知、未读变更与通话信令）。
     pub(crate) notification_publisher:
         Option<Arc<dyn crate::notification_events::NotificationPublisher>>,
+    /// WebRTC 通话信令与会话生命周期运行时。
     pub(crate) calls: crate::webrtc::Runtime,
 }
+
+/// 构建原生 HTTP 路由（最简入口，使用默认刷新策略、存储策略、SMTP 配置且无实时通道）。
 pub fn build_native_router(
     codec: TokenCodec,
     repository: Arc<dyn SessionRepository>,
@@ -1114,6 +1191,8 @@ pub fn build_native_router(
 ) -> Router {
     build_native_router_with_refresh(codec, repository, cors, clock, RefreshPolicy::default())
 }
+
+/// 构建原生 HTTP 路由并指定 `RefreshPolicy`，其余扩展依赖使用默认值。
 pub fn build_native_router_with_refresh(
     codec: TokenCodec,
     repository: Arc<dyn SessionRepository>,
@@ -1130,6 +1209,8 @@ pub fn build_native_router_with_refresh(
         crate::auth::storage_urls::StorageUrlPolicy::default(),
     )
 }
+
+/// 构建原生 HTTP 路由并指定存储 URL 策略，邮件发送器默认使用 `SmtpConfig::default()`。
 pub fn build_native_router_with_storage(
     codec: TokenCodec,
     repository: Arc<dyn SessionRepository>,
@@ -1148,6 +1229,8 @@ pub fn build_native_router_with_storage(
         Arc::new(crate::auth::otp::SmtpConfig::default()),
     )
 }
+
+/// 构建原生 HTTP 路由并注入自定义 `OtpMailer`，不启用实时通知订阅/发布通道。
 pub fn build_native_router_with_mail(
     codec: TokenCodec,
     repository: Arc<dyn SessionRepository>,
@@ -1168,6 +1251,8 @@ pub fn build_native_router_with_mail(
         None,
     )
 }
+
+/// 构建原生 HTTP 路由并注入可选实时通知订阅源（`notification_source`），不启用事件发布器。
 pub fn build_native_router_with_realtime(
     codec: TokenCodec,
     repository: Arc<dyn SessionRepository>,
@@ -1190,6 +1275,8 @@ pub fn build_native_router_with_realtime(
         None,
     )
 }
+
+/// 完整装配原生 Axum 路由器：合并所有子路由、注册业务与认证端点、附加流式/限流/缓存/CORS 中间件并绑定 `NativeState`。
 pub fn build_native_router_with_realtime_and_publisher(
     codec: TokenCodec,
     repository: Arc<dyn SessionRepository>,
@@ -1201,8 +1288,10 @@ pub fn build_native_router_with_realtime_and_publisher(
     notification_source: Option<Arc<dyn crate::notification_source::NotificationSource>>,
     notification_publisher: Option<Arc<dyn crate::notification_events::NotificationPublisher>>,
 ) -> Router {
+    // 基于可选通知发布器初始化 WebRTC 通话信令运行时。
     let calls = crate::webrtc::Runtime::new(notification_publisher.as_deref());
     Router::new()
+        // 1. 合并各独立功能模块子路由（AI 辅助、OAuth/Passkey、投票/草稿、未读汇总、书签、修订历史、聊天线程/全局搜索、通话历史）
         .merge(crate::ai::translation::router())
         .merge(crate::ai::post_summary::router())
         .merge(crate::ai::channel_digest::router())
@@ -1220,6 +1309,7 @@ pub fn build_native_router_with_realtime_and_publisher(
         .merge(crate::chat_thread::router())
         .merge(crate::chat_global_search::router())
         .merge(crate::webrtc::history::router())
+        // 2. 链接预览、群组动态、WebRTC ICE 配置与 AI 对话管理
         .route("/api/v2/links/preview", get(crate::link_preview::route))
         .route("/api/v2/feed/groups", get(crate::group_content::activity))
         .route("/api/v2/calls/ice-servers", get(crate::webrtc::ice::get))
@@ -1240,6 +1330,7 @@ pub fn build_native_router_with_realtime_and_publisher(
             "/api/v2/ai/conversations/{id}/messages",
             get(crate::ai::conversation_http::list).post(crate::ai::conversation_http::append),
         )
+        // AI 流式生成端点：单独挂接 `stream_response` 中间件，避免 SSE 流式头被常规缓存/响应逻辑破坏
         .route(
             "/api/v2/ai/conversations/{id}/generate",
             post(crate::ai::conversation_http::generate).layer(middleware::from_fn(
@@ -1268,6 +1359,7 @@ pub fn build_native_router_with_realtime_and_publisher(
             "/api/v2/ai/conversations/{id}/messages/{message_id}/moderation-feedback",
             axum::routing::put(crate::ai::conversation_http::save_moderation_feedback),
         )
+        // 3. 健康检查、媒体上传/私有内容读取与头像更新
         .route(
             "/api/health",
             get(|| async { Json(json!({"status":"ok","service":"nekotribe"})) }),
@@ -1285,6 +1377,7 @@ pub fn build_native_router_with_realtime_and_publisher(
             crate::media::private_read::CONTENT_ROUTE,
             get(crate::media::private_read::read).head(crate::media::private_read::read),
         )
+        // 仅在启用媒体预览/直传特性开关时暴露分片直传初始化与完成接口
         .merge(if crate::media::preview::enabled() {
             Router::new().route("/api/v2/media/uploads/init",post(crate::media::direct_upload::init))
                 .route("/api/v2/media/uploads/{upload_id}/complete",post(crate::media::complete::complete))
@@ -1298,6 +1391,7 @@ pub fn build_native_router_with_realtime_and_publisher(
             "/api/v2/users/me/avatar",
             axum::routing::put(crate::users::avatar::upload),
         )
+        // 4. 当前用户陈述、配额导出与内容/用户审核及举报申诉后台
         .route(
             "/api/v2/users/me/account-statements",
             get(crate::users::statements::list),
@@ -1367,6 +1461,7 @@ pub fn build_native_router_with_realtime_and_publisher(
             "/api/v2/moderation/reports/{report_id}",
             patch(crate::moderation::reports::update),
         )
+        // 5. 认证与会话生命周期端点（会话查询/撤销、登录、OTP、密码重置、注册、2FA 挑战、令牌轮换/注销）
         .route(
             "/api/v2/auth/sessions",
             get(crate::auth::session_list::list_sessions),
@@ -1395,6 +1490,7 @@ pub fn build_native_router_with_realtime_and_publisher(
             post(crate::auth::login::complete_challenge),
         )
         .route("/api/v2/auth/tokens/current", patch(refresh).delete(logout))
+        // 6. 帖子 CRUD、评论、点赞/收藏、内容分析、推荐反馈与已退役情感流兜底接口
         .route(
             "/api/v2/posts/trending",
             get(crate::posts::list::list_posts),
@@ -1456,6 +1552,7 @@ pub fn build_native_router_with_realtime_and_publisher(
             "/api/v2/posts",
             get(crate::posts::list::list_posts).post(crate::posts::create::create),
         )
+        // 7. 通知列表、私信会话/消息/已读回执与群聊频道/消息交互
         .route("/api/v2/notifications", get(crate::notifications::list))
         .route(
             "/api/v2/chat/direct-conversations/{conversation_id}/messages",
@@ -1514,6 +1611,7 @@ pub fn build_native_router_with_realtime_and_publisher(
             "/api/v2/chat/groups/{id}/members",
             get(crate::chat_members::list),
         )
+        // 8. 群组发现、配置/解散、群帖评论、通知偏好、审计日志及成员/邀请/权限管理
         .route(
             "/api/v2/groups/{id}",
             get(crate::group_detail::by_id)
@@ -1617,6 +1715,7 @@ pub fn build_native_router_with_realtime_and_publisher(
             "/api/v2/groups/by-slug/{slug}",
             get(crate::group_detail::by_slug),
         )
+        // 9. 通知状态写操作、WebSocket 实时推送升级 (`/_ws`) 与标签接口
         .route(
             "/api/v2/notifications/{id}",
             axum::routing::delete(crate::notifications::delete_notification),
@@ -1640,6 +1739,7 @@ pub fn build_native_router_with_realtime_and_publisher(
             "/api/v2/tags/{name}/analytics",
             get(crate::tags::tag_analytics),
         )
+        // 10. 用户个人与公开视图、关系管理（关注/拉黑/静音）、设置、邮箱变更与 2FA 因子管理
         .route(
             "/api/v2/users/me/posts",
             get(crate::posts::list::list_posts),
@@ -1743,6 +1843,8 @@ pub fn build_native_router_with_realtime_and_publisher(
             "/api/v2/users/me/two-factor",
             delete(crate::auth::factor_management::disable),
         )
+        // --- 全局与路由级中间件链（Axum 按洋葱模型由外向内执行请求、由内向外处理响应）---
+        // 最内层：仅当启用未读汇总且存在发布器时注入事件作用域，自动聚合单请求内的未读变更广播
         .layer(middleware::from_fn_with_state(
             (
                 notification_publisher
@@ -1752,9 +1854,13 @@ pub fn build_native_router_with_realtime_and_publisher(
             ),
             crate::unread_events::scope,
         ))
+        // 仅作用于已命中路由的限流中间件（不消耗 404 fallback 流量）
         .route_layer(middleware::from_fn(crate::middleware::rate_limit::admit))
+        // 未匹配任何路由时返回统一 V2 格式 404 错误，仍受外层缓存与 CORS 中间件保护
         .fallback(|| async { ApiError::route_not_found() })
+        // 为 API 响应附加 `Cache-Control: no-store` 防敏感响应被代理缓存
         .layer(middleware::from_fn(crate::middleware::cache::api_no_store))
+        // 最外层 CORS 中间件：率先拦截 OPTIONS 预检，并为所有响应（含 404/429）补齐 CORS 与 Vary 头
         .layer(middleware::from_fn_with_state(
             cors.clone(),
             cors_middleware,
@@ -1773,6 +1879,9 @@ pub fn build_native_router_with_realtime_and_publisher(
         })
 }
 
+/// 登出接口处理器：吊销当前请求关联的登录会话并清空浏览器认证 Cookie。
+/// 优先使用 `refresh_token` 定位并按哈希吊销会话，若未携带则回退使用 `access_token` 的 JTI；
+/// 即使令牌缺失或已失效仍返回 200 并下发过期的 Set-Cookie（幂等登出），仅数据库异常时返回 500。
 async fn logout(
     State(state): State<NativeState>,
     request: Request<Body>,
@@ -1780,6 +1889,7 @@ async fn logout(
     let (parts, body) = request.into_parts();
     let headers = parts.headers;
     let refresh = refresh_credential(&headers, body).await.unwrap_or_default();
+    // 延迟提取访问令牌（Cookie 优先，其次 Authorization Bearer），仅在无刷新令牌时调用
     let access = || {
         if let Some(cookie) =
             named_cookie(&headers, "access_token").filter(|value| !value.is_empty())
@@ -1801,6 +1911,7 @@ async fn logout(
             .unwrap_or_default()
     };
     let now = (state.clock)();
+    // 校验有效令牌并构造对应的持久化吊销凭据（刷新令牌 SHA-256 哈希或访问令牌 JTI）
     let verified = if !refresh.is_empty() {
         state
             .codec
@@ -1823,6 +1934,7 @@ async fn logout(
                 (claims, credential)
             })
     };
+    // 仅在令牌通过签名与时效校验时执行仓储层吊销
     if let Some((claims, credential)) = verified {
         state
             .repository
@@ -1831,6 +1943,7 @@ async fn logout(
             .map_err(|_| ApiError::server_error("服务器内部错误"))?;
     }
     let mut response = Json(V2Response::null("logout success")).into_response();
+    // 无论后端是否命中活跃会话，均主动下发 Max-Age=0 清空客户端认证 Cookie
     for value in [
         "access_token=; Max-Age=0; Path=/",
         "refresh_token=; Max-Age=0; Path=/",
@@ -1842,6 +1955,8 @@ async fn logout(
     Ok(response)
 }
 
+/// 令牌刷新（轮换）接口处理器：校验旧 `refresh_token` 后签发全新一对访问/刷新令牌，
+/// 并通过数据库原子比对旧哈希（CAS）完成会话轮换，防止旧刷新令牌被重放或并发复用。
 async fn refresh(
     State(state): State<NativeState>,
     request: Request<Body>,
@@ -1854,11 +1969,13 @@ async fn refresh(
         return Err(unauthorized());
     }
     let now = (state.clock)();
+    // 使用轮换专用校验确保令牌类型为 Refresh 且未过期
     let claims = state
         .codec
         .verify_for_rotation(&token, now)
         .map_err(|_| unauthorized())?;
     let policy = state.refresh_policy;
+    // 防溢出计算新一对令牌的过期 Unix 时间戳及毫秒级 RFC3339 字符串
     let access_expiry = now
         .checked_add(policy.access_seconds)
         .ok_or_else(|| ApiError::server_error("服务器内部错误"))?;
@@ -1872,6 +1989,7 @@ async fn refresh(
     let access_date = iso(access_expiry).ok_or_else(|| ApiError::server_error("服务器内部错误"))?;
     let refresh_date =
         iso(refresh_expiry).ok_or_else(|| ApiError::server_error("服务器内部错误"))?;
+    // 沿用原 `session_id` 签发带全新随机 `jti` 的访问令牌与刷新令牌
     let access_jti = uuid::Uuid::new_v4().to_string();
     let issue = |kind, expires_at, jti| IssuedToken {
         user_id: claims.user_id,
@@ -1894,6 +2012,7 @@ async fn refresh(
             uuid::Uuid::new_v4().to_string(),
         ))
         .map_err(|_| ApiError::server_error("服务器内部错误"))?;
+    // 数据库仅存储刷新令牌的 SHA-256 哈希，结合 `old_refresh_hash` 实现单次使用语义
     let hash = |s: &str| hex::encode(Sha256::digest(s.as_bytes()));
     let rotation = SessionRotation {
         user_id: claims.user_id,
@@ -1909,6 +2028,7 @@ async fn refresh(
         .rotate(&rotation)
         .await
         .map_err(|_| ApiError::server_error("服务器内部错误"))?;
+    // 影响行数不为 1 说明会话已被吊销、过期或已被并发轮换，统一按未认证拒绝
     if count != 1 {
         return Err(unauthorized());
     }
@@ -1917,6 +2037,7 @@ async fn refresh(
         "access_token_expires_at": access_date, "refresh_token_expires_at": refresh_date,
     })))
     .into_response();
+    // 同步写入 HttpOnly + SameSite=Lax Cookie（生产环境按策略附加 Secure 属性）
     for (name, value, max_age) in [
         ("access_token", &access, policy.access_seconds),
         ("refresh_token", &refresh, policy.refresh_seconds),
@@ -1932,6 +2053,9 @@ async fn refresh(
     Ok(response)
 }
 
+/// 从请求中提取 `refresh_token` 凭据。
+/// 解析优先级：非空 `refresh_token` Cookie > 表单体（`application/x-www-form-urlencoded`）> JSON 请求体；
+/// 对纯文本媒体类型（`text/*`）直接忽略，对含分号或重复键的表单体按畸形输入拒绝。
 async fn refresh_credential(headers: &HeaderMap, body: Body) -> Option<String> {
     use crate::auth::login::js_trim;
 
@@ -1948,9 +2072,11 @@ async fn refresh_credential(headers: &HeaderMap, body: Body) -> Option<String> {
     if media_type.starts_with("text/") {
         return None;
     }
+    // 限制请求体最大 1 MiB，防止恶意超大载荷占用内存
     let bytes = axum::body::to_bytes(body, 1024 * 1024).await.ok()?;
     if media_type == "application/x-www-form-urlencoded" {
         let text = std::str::from_utf8(&bytes).ok()?;
+        // 拒绝分号分隔符与重复 `refresh_token` 参数，防止参数污染歧义
         if text.contains(';') {
             return None;
         }
@@ -1975,6 +2101,8 @@ async fn refresh_credential(headers: &HeaderMap, body: Body) -> Option<String> {
         })
 }
 
+/// 从所有 `Cookie` 请求头中按出现顺序查找指定名称的首个 Cookie 值。
+/// 会剥离外层可选双引号，并尽量做 UTF-8 百分号解码（解码失败则回退保留原值）。
 pub(crate) fn named_cookie(headers: &HeaderMap, target: &str) -> Option<String> {
     headers
         .get_all("cookie")
@@ -1994,6 +2122,9 @@ pub(crate) fn named_cookie(headers: &HeaderMap, target: &str) -> Option<String> 
             Some(percent_decode(value).unwrap_or_else(|| value.to_owned()))
         })
 }
+/// 会话吊销接口处理器（`DELETE /api/v2/auth/sessions/{id}` 与 `/others`）。
+/// 校验当前访问令牌并刷新会话活跃时间后，按路径段吊销其它所有会话或指定单个会话；
+/// 若吊销的是当前会话自身，则在响应中同步清空认证 Cookie。
 async fn revoke(
     State(state): State<NativeState>,
     OriginalUri(uri): OriginalUri,
@@ -2007,6 +2138,7 @@ async fn revoke(
         .codec
         .verify(&token, TokenKind::Access, (state.clock)())
         .map_err(|_| ApiError::unauthorized("Token无效或已过期"))?;
+    // 通过 `touch` 确认该会话在数据库中仍处于有效活跃态并刷新最后访问时间
     if state.repository.touch(&claims).await.unwrap_or(0) != 1 {
         return Err(ApiError::unauthorized("Token无效或已过期"));
     }
@@ -2015,6 +2147,7 @@ async fn revoke(
         .path()
         .strip_prefix("/api/v2/auth/sessions/")
         .unwrap_or_default();
+    // 特殊保留路径 `others`：一次性踢出除当前会话外的全部其它设备会话
     if id == "others" {
         let n = state
             .repository
@@ -2036,6 +2169,7 @@ async fn revoke(
         return Err(ApiError::not_found("会话不存在"));
     }
     let mut response = Json(V2Response::null("session revoked")).into_response();
+    // 若用户主动吊销的是当前正在使用的会话，同时使客户端 Cookie 立即失效
     if id == claims.session_id {
         for value in [
             "access_token=; Max-Age=0; Path=/",
@@ -2048,6 +2182,8 @@ async fn revoke(
     }
     Ok(response)
 }
+/// 从请求头中提取 `access_token`（Cookie 优先，空值或缺失时回退至 `Authorization: Bearer`）。
+/// 被全站鉴权提取器与会话相关接口共享。
 pub(crate) fn access_token(headers: &HeaderMap) -> String {
     // Repeated Cookie fields are ordered like one semicolon-joined value.
     // Select the first matching name across every field, including empty values,
@@ -2084,6 +2220,8 @@ pub(crate) fn access_token(headers: &HeaderMap) -> String {
         .trim()
         .to_owned()
 }
+/// 严格执行 URL 百分号解码并校验结果是否为合法 UTF-8。
+/// 遇到不完整转义、非十六进制字符或非法 UTF-8 字节序列时返回 `None`。
 pub(crate) fn percent_decode(value: &str) -> Option<String> {
     let mut out = Vec::new();
     let b = value.as_bytes();
@@ -2101,8 +2239,13 @@ pub(crate) fn percent_decode(value: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+/// 全局 CORS 允许的标准及业务自定义请求头白名单（小写逗号分隔）。
 pub const ALLOWED_HEADERS:&str="authorization,content-type,accept,origin,x-requested-with,x-request-id,x-client-platform,x-client-route,x-client-component,x-client-source,x-client-referer,x-device-fingerprint,x-device-info";
+/// 默认 API 路由允许的跨域 HTTP 方法集合。
 pub const ALLOWED_METHODS: &str = "GET,POST,PUT,PATCH,DELETE,OPTIONS";
+/// 校验并规范化 Origin 字符串。
+/// 仅接受 `http` / `https` 协议，且要求输入与 `Url::origin().ascii_serialization()` 完全一致，
+/// 从而拒绝包含路径、尾斜杠、多余默认端口或非标准格式的伪造 Origin。
 fn normalize_origin(origin: &str) -> Option<String> {
     let url = reqwest::Url::parse(origin).ok()?;
     let serialized = url.origin().ascii_serialization();
@@ -2113,6 +2256,9 @@ fn normalize_origin(origin: &str) -> Option<String> {
     }
 }
 impl CorsPolicy {
+    /// 通过配置查找回调构造 CORS 策略。
+    /// 合并 `CORS_ALLOWED_ORIGINS` 与 `NUXT_CORS_ALLOWED_ORIGINS` 白名单并去重；
+    /// 本机回环源放行开关显式配置优先，未配置时仅在 `NODE_ENV=development` 下默认开启。
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Self {
         let mut policy = Self::default();
         for key in ["CORS_ALLOWED_ORIGINS", "NUXT_CORS_ALLOWED_ORIGINS"] {
@@ -2130,6 +2276,8 @@ impl CorsPolicy {
             || (local.is_none() && get("NODE_ENV").as_deref() == Some("development"));
         policy
     }
+    /// 判断指定 `origin` 是否在当前 CORS 策略允许范围内。
+    /// 先验证格式规范，再依次匹配显式白名单与本机回环主机（`localhost`、`::1`、`127.0.0.0/8`）。
     pub(crate) fn allows(&self, origin: &str) -> bool {
         if normalize_origin(origin).is_none() {
             return false;
@@ -2150,11 +2298,15 @@ impl CorsPolicy {
                 .is_ok_and(|ip| ip.octets()[0] == 127)
     }
 }
+/// 最外层 CORS 中间件：统一处理跨域预检（OPTIONS）与实际响应的 CORS/Vary 响应头。
+/// 针对私有媒体流接口与 `/storage/` 公共静态资源，收窄允许方法为 `GET,HEAD,OPTIONS`
+/// 并按需放行 `range` 请求头及暴露分片传输相关响应头（`content-range`、`accept-ranges` 等）。
 pub(crate) async fn cors_middleware(
     State(policy): State<CorsPolicy>,
     request: Request<Body>,
     next: Next,
 ) -> Response {
+    // 识别当前请求是否命中私有媒体读取或公共对象存储路由，以差异化控制方法与暴露头
     let private_media = request
         .extensions()
         .get::<MatchedPath>()
@@ -2178,6 +2330,7 @@ pub(crate) async fn cors_middleware(
         .unwrap_or_default();
     let mut allowed = policy.allows(origin);
     let preflight = request.method() == axum::http::Method::OPTIONS;
+    // 预检阶段进一步校验浏览器声明的目标方法与自定义请求头是否全部在白名单内
     if let Some(method) = h.get("access-control-request-method").filter(|_| preflight) {
         allowed &= method
             .to_str()
@@ -2198,6 +2351,7 @@ pub(crate) async fn cors_middleware(
             }
         }
     }
+    // 仅在源及预检约束均通过时构造回显式 CORS 响应头（携带凭证模式下禁止使用 `*`）
     let cors = if allowed {
         let mut headers = HeaderMap::new();
         for (name, value) in [
@@ -2233,6 +2387,7 @@ pub(crate) async fn cors_middleware(
     } else {
         HeaderMap::new()
     };
+    // OPTIONS 预检短路响应：无 Origin 或已放行返回 204，非法跨域预检直接拒绝 403
     let mut response = if preflight {
         if origin.is_empty() || allowed {
             StatusCode::NO_CONTENT.into_response()
@@ -2243,6 +2398,7 @@ pub(crate) async fn cors_middleware(
         next.run(request).await
     };
     response.headers_mut().extend(cors);
+    // 私有媒体预检不经由内层业务处理器，需在此显式补齐禁止代理缓存头
     if private_media && preflight {
         response.headers_mut().insert(
             axum::http::header::CACHE_CONTROL,
@@ -2252,6 +2408,8 @@ pub(crate) async fn cors_middleware(
     merge_vary(response.headers_mut());
     response
 }
+/// 幂等合并响应的 `Vary` 头，确保 CDN/代理按跨域协商维度隔离缓存。
+/// 若响应已包含 `Vary: *` 则保留通配语义，否则去重追加 `Origin`、`Access-Control-Request-Method` 与 `Access-Control-Request-Headers`。
 fn merge_vary(headers: &mut HeaderMap) {
     let existing = headers
         .get_all("vary")

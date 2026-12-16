@@ -1,3 +1,7 @@
+// 文件职责：实现原生用户注册 HTTP 端点及“原子消费注册 OTP + 插入新用户”的 Oracle 事务逻辑。
+// 核心流程：register() 校验入参与服务条款 -> 预检注册 OTP 已核验且邮箱/用户名未占用 -> 分配用户 ID 与计算 bcrypt 哈希 -> execute()/insert() 在单事务内原子消耗 OTP 并写入 n_users -> 查回资料并规范化头像 URL 返回。
+// 上下游交互：上游挂载至注册路由；下游通过 session_repository 调用 execute()，复用 auth::input 校验、otp::required、login::request_body 与 StorageUrlPolicy。
+// 关键不变量：OTP 消费与用户创建共享同一事务，任何冲突或异常均回滚，避免 OTP 被重放注册多账号或在唯一键冲突时被误消耗。
 use crate::{
     auth::{
         login::{request_body, scalar},
@@ -20,6 +24,7 @@ use axum::{
 };
 use serde_json::{json, Value};
 
+/// 待写入 `n_users` 表的新用户注册完整载荷。
 #[derive(Clone)]
 pub struct RegistrationRecord {
     pub user_id: u64,
@@ -33,6 +38,7 @@ pub struct RegistrationRecord {
     pub birth_date: String,
 }
 
+/// 注册事务执行结果枚举，用于区分成功、OTP 失效与并发唯一键冲突。
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
     Registered,
@@ -40,23 +46,28 @@ pub enum Outcome {
     PossibleDuplicate,
 }
 
+/// 预检注册 OTP 是否已验证、未过期且尚未被消费（`expires_at > created_at`）。
 pub(crate) const CHECK_OTP: &str = "SELECT verified_at FROM n_auth_otp_events
 WHERE account = :account AND otp_type = 'register' AND verification_id = :verification_id
   AND expires_at > CURRENT_TIMESTAMP AND expires_at > created_at AND verified_at IS NOT NULL";
+/// 通过将 `expires_at` 置为 `created_at` 原子作废已验证的注册 OTP，防止同一验证码并发重放。
 const CLAIM_OTP: &str = "UPDATE n_auth_otp_events SET expires_at = created_at
 WHERE account = :account AND otp_type = 'register' AND verification_id = :verification_id
   AND expires_at > CURRENT_TIMESTAMP AND expires_at > created_at AND verified_at IS NOT NULL";
+/// 插入已激活且邮箱已验证的新用户记录，空生日按 `NULL` 写入。
 const INSERT: &str = "INSERT INTO n_users
 (user_id,email,username,password_hash,display_name,bio,location,phone,birth_date,email_verified_at,status)
 VALUES (:user_id,:email,:username,:password_hash,:display_name,:bio,:location,:phone,
 CASE WHEN :birth_date IS NULL THEN NULL ELSE TO_DATE(:birth_date, 'YYYY-MM-DD') END,CURRENT_TIMESTAMP,'active')";
 
+/// 抽象注册事务接口，便于单元测试替换内存替身验证提交与回滚轨迹。
 trait RegistrationTransaction {
     fn execute(&self, sql: &str, binds: BindMap) -> Result<u64, DbError>;
     fn commit(&self) -> Result<(), DbError>;
     fn rollback(&self) -> Result<(), DbError>;
 }
 
+// 将 OracleTx 适配为 RegistrationTransaction。
 impl RegistrationTransaction for OracleTx<'_> {
     fn execute(&self, sql: &str, binds: BindMap) -> Result<u64, DbError> {
         Ok(OracleTx::execute(self, sql, binds)?.rows_affected)
@@ -69,6 +80,7 @@ impl RegistrationTransaction for OracleTx<'_> {
     }
 }
 
+/// 在单条事务内依次原子认领注册 OTP 并插入用户记录；任一步未达成预期则统一回滚。
 fn insert(
     tx: &impl RegistrationTransaction,
     record: &RegistrationRecord,
@@ -78,6 +90,7 @@ fn insert(
     let nullable = |s: &str| if s.is_empty() { DbValue::Null } else { text(s) };
     let user = i64::try_from(record.user_id).map_err(|_| DbError::SchemaNotReady)?;
     let result = (|| {
+        // 第一步：原子认领并作废已验 OTP，0 行表示已过期、未验证或已被并发消费。
         let claimed = tx.execute(
             CLAIM_OTP,
             BindMap::from([
@@ -91,6 +104,7 @@ fn insert(
         if claimed != 1 {
             return Err(DbError::SchemaNotReady);
         }
+        // 第二步：插入新用户记录，捕获 Oracle ORA-00001 唯一键冲突供上层复查是否邮箱/用户名重复。
         let inserted = tx.execute(
             INSERT,
             BindMap::from([
@@ -118,12 +132,14 @@ fn insert(
         tx.commit()?;
         Ok(Outcome::Registered)
     })();
+    // 除明确注册成功并提交外，其余所有分支均回滚以保留未消费的 OTP 或清理半成品写入。
     if !matches!(result, Ok(Outcome::Registered)) {
         tx.rollback()?;
     }
     result
 }
 
+/// 在真实 Oracle 连接上执行原子注册事务。
 pub(crate) fn execute(
     connection: &oracle::Connection,
     record: &RegistrationRecord,
@@ -132,6 +148,7 @@ pub(crate) fn execute(
     insert(&OracleTx::new(connection), record, verification_id)
 }
 
+// 验证 OTP 认领与用户插入共享事务以及失败路径自动回滚的单元测试。
 #[cfg(test)]
 mod transaction_tests {
     use super::*;
@@ -206,9 +223,11 @@ mod transaction_tests {
     }
 }
 
+/// 返回统一 500 服务端内部错误。
 fn server_error() -> ApiError {
     ApiError::server_error("服务器内部错误")
 }
+/// 处理用户注册请求：执行完整表单与业务规则校验、预检 OTP 与重复账号、原子建号并返回规范化用户资料。
 pub(crate) async fn register(
     State(state): State<NativeState>,
     request: Request<Body>,
@@ -234,6 +253,7 @@ pub(crate) async fn register(
     crate::auth::input::require_new_email(&email)?;
     crate::auth::input::require_registration_name(&username, "用户名至少需要2个字符")?;
     crate::auth::input::require_registration_name(&display_name, "昵称至少需要2个字符")?;
+    // 在执行耗时的序列分配与 bcrypt 哈希前，先预检 OTP 有效性与邮箱/用户名冲突以快速失败。
     if !state
         .repository
         .registration_otp(&email, &verification_id)
@@ -279,6 +299,7 @@ pub(crate) async fn register(
         Outcome::Registered => {}
         Outcome::MissingOtp => return Err(ApiError::unprocessable("请先完成验证码校验")),
         Outcome::PossibleDuplicate => {
+            // 事务遇到 ORA-00001 时二次查重，区分并发邮箱/用户名撞车（409）与其他唯一键异常（500）。
             if state
                 .repository
                 .registration_exists(&record.email, &record.username)

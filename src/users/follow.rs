@@ -1,3 +1,8 @@
+// 用户关注关系（User Follow）模块。
+// 提供粉丝/关注/互关分页列表查询以及关注/取消关注的事务性写接口；
+// 写事务复用 `visibility::lock_user_pair` 按序加锁防并发死锁，校验目标活跃度与双向屏蔽关系，
+// 并在真正新增关注时异步尽力派发关注通知（通知失败降级不影响关注落库）。
+
 use crate::{
     auth::{session_list::session_pagination, sessions::NativeState},
     db::{
@@ -16,12 +21,21 @@ use axum::{
 };
 use serde_json::{json, Map, Value};
 
+/// 关注/取关事务的执行结果枚举。
 pub enum FollowOutcome {
+    /// 目标用户不存在或处于非活跃状态（仅关注分支返回）。
     Missing,
+    /// 双方存在屏蔽关系，禁止建立关注。
     Blocked,
+    /// 操作已应用：`count` 为目标用户最新粉丝总数，`inserted` 表示本次是否真实新增了关注行（用于通知去重）。
     Applied { count: i64, inserted: bool },
 }
 
+/// 在单一 Oracle 事务中执行关注或取消关注操作。
+/// 先按用户 ID 升序锁定双方行（避免并发互关/屏蔽死锁）：
+/// - 若任一方行不存在：取消关注按幂等成功返回 `count=0`，关注返回 `Missing`；
+/// - 关注分支额外校验目标账号活跃且双方无拉黑；
+/// - 执行 DML 后查询目标最新粉丝数并仅在 `Applied` 时提交（提交失败兜底回滚）。
 pub(crate) fn write_transaction(
     connection: &oracle::Connection,
     actor: u64,
@@ -31,6 +45,7 @@ pub(crate) fn write_transaction(
     let (actor, target) = (actor as i64, target as i64);
     let tx = OracleTx::new(connection);
     let result = (|| {
+        // 按固定顺序加锁双方用户行，防止并发关注与拉黑交叉操作引发死锁
         if !lock_user_pair(connection, actor, target)? {
             return Ok(if remove {
                 FollowOutcome::Applied {
@@ -42,6 +57,7 @@ pub(crate) fn write_transaction(
             });
         }
         let target_bind: [(&str, &dyn oracle::sql_type::ToSql); 1] = [("target_id", &target)];
+        // 仅新建关注需要校验目标处于活跃状态且双方不存在屏蔽关系；取关允许清理历史关系
         if !remove {
             if connection
                 .query_named(statement("activeTarget"), &target_bind)?
@@ -68,6 +84,7 @@ pub(crate) fn write_transaction(
                 ]),
             )?
             .rows_affected;
+        // 关系表存在唯一约束，受影响行数只可能为 0（幂等重放）或 1
         if count > 1 {
             return Err(DbError::SchemaNotReady);
         }
@@ -95,10 +112,14 @@ pub(crate) fn write_transaction(
     result
 }
 
+/// 构造统一的 500 内部服务错误。
 fn server_error() -> ApiError {
     ApiError::server_error("服务器内部错误")
 }
 
+/// 关注模块统一 HTTP 处理器，按方法与路径后缀分发：
+/// - `GET`：根据末尾路径段分流 `following` / `mutual-following` / `followers` 分页列表并归一化头像；
+/// - `POST` / `DELETE`：禁止关注自身（422），执行写事务，首次新增关注时尽力投递实时通知。
 pub(crate) async fn handle(
     State(state): State<NativeState>,
     Path(raw): Path<String>,
@@ -154,6 +175,7 @@ pub(crate) async fn handle(
         FollowOutcome::Missing => return Err(ApiError::not_found("用户不存在")),
         FollowOutcome::Applied { count, inserted } => (count, inserted),
     };
+    // 仅在本次真正写入新关注关系时推送通知；通知通道异常只降级打印告警，不失败返回
     if inserted
         && deliver_follow_notification(&state, actor, target)
             .await
@@ -166,6 +188,7 @@ pub(crate) async fn handle(
     },"meta":null})))
 }
 
+/// 持久化并推送关注通知：落库通知记录 -> 回读并水合（头像/关联对象）-> 通过实时发布器推送 `notification_created` 事件。
 async fn deliver_follow_notification(
     state: &NativeState,
     actor: u64,

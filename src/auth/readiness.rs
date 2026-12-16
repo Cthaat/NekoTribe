@@ -1,5 +1,9 @@
 //! SELECT-only Nuxt-compatible metadata checks for native 2FA entry points.
 //! All dictionary reads for one check use a single Oracle connection.
+// 文件职责：实现纯只读（SELECT-only）的 Oracle 数据字典与迁移账本（N_SCHEMA_MIGRATIONS）Schema 就绪校验引擎，覆盖 2FA、媒体上传、AI 会话/技能、Passkey、GitHub OAuth、收藏夹、修订历史及 B2.2/B2.3 特性。
+// 核心流程：catalog()/load_b22_catalog() 加载内嵌或经 SHA-256 白名单固定的外部特性契约并按需合成 B2.3 账本 -> collect_catalog_with() 在单连接上采集表/列/约束/序列/索引与账本记录 -> validate_catalog_snapshot() 按契约逐项核对结构与迁移校验和。
+// 上下游交互：上游由各认证与业务模块的就绪检查入口（如 passkey_ready、github_oauth_ready、check_multipart、check_b22_catalog 等）调用；下游查询 Oracle user_* 与 all_synonyms 视图并与 readiness_b23 协作。
+// 关键不变量：严禁执行任何 DDL/DML（query 含 SELECT 前缀断言）；外部契约覆写必须经过绝对路径、大小上限与固定 SHA-256 校验；严格记录模式额外验证无 PUBLIC 同义词遮蔽。
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Map, Value};
@@ -13,8 +17,10 @@ use crate::{
     },
 };
 
+/// 从 Oracle 数据字典采集并序列化后的 Schema 元数据快照 JSON 类型别名。
 pub type SchemaSnapshot = Value;
 
+/// 按特性名称加载并校验对应 Schema 契约 JSON：支持内嵌契约及特定环境变量指向的受 SHA-256 白名单固定的外部契约，并在返回前叠加 B2.3 迁移账本合成。
 fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
     let supplied;
     let (content, expected_id, count) = match feature {
@@ -25,6 +31,7 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
         ),
         "media-multipart" => {
             use sha2::{Digest, Sha256};
+            // 允许通过环境变量覆盖契约文件，但规范化换行后的 SHA-256 必须命中硬编码白名单。
             if let Some(path) = std::env::var_os("NEKOTRIBE_B13_SCHEMA_CATALOG") {
                 supplied = std::fs::read_to_string(path)
                     .map_err(|_| SessionStoreError)?
@@ -159,6 +166,7 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
     };
     let mut value: Value = serde_json::from_str(content).map_err(|_| SessionStoreError)?;
     let revision = match feature { "ai-conversations" => 4, "media-multipart" => 2, _ => 1 };
+    // 校验契约基础不变量（标识符、版本号、特性名、步骤数量及非空迁移校验和映射）。
     if value["id"] != expected_id
         || value["revision"] != revision
         || value["feature"]["id"] != feature
@@ -173,9 +181,11 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
     Ok(value)
 }
 
+/// 读取 JSON 对象中指定键的字符串值。
 fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key)?.as_str()
 }
+/// 将 JSON 整数、无小数浮点数或数字字符串解析为 `i64`（限制在 JS 安全整数范围内以兼容 Oracle 字典大数行）。
 fn number(value: &Value) -> Option<i64> {
     value.as_i64().or_else(|| {
         let parsed = if let Some(text) = value.as_str() {
@@ -190,19 +200,23 @@ fn number(value: &Value) -> Option<i64> {
         }
     })
 }
+/// 读取 JSON 对象中指定键的数组引用。
 fn array<'a>(value: &'a Value, key: &str) -> Option<&'a Vec<Value>> {
     value.get(key)?.as_array()
 }
 
+// 与 Nuxt 侧一致的 SQL 规范化逻辑：保留单引号字符串字面量原样，去除外部空白/双引号并统一大写。
 // Matches Nuxt's normalization of SQL syntax while preserving quoted literals.
 fn js_whitespace(c: char) -> bool {
     matches!(c, '\u{0009}'..='\u{000d}' | '\u{0020}' | '\u{00a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
 }
 
+/// 规范化 SQL 默认值、检查约束与索引表达式，消除 Oracle 数据字典格式化、冗余外层括号及 `IN(...)` 字面量顺序差异。
 fn normalized(value: Option<&str>) -> String {
     let mut result = String::new();
     let mut chars = value.unwrap_or("").chars().peekable();
     let mut quoted = false;
+    // 第一阶段：扫描字符流，单引号内原样保留（含 '' 转义），引号外移除空白与双引号并转为大写。
     while let Some(c) = chars.next() {
         if c == '\'' {
             result.push(c);
@@ -217,6 +231,7 @@ fn normalized(value: Option<&str>) -> String {
             result.extend(c.to_uppercase());
         }
     }
+    // 第二阶段：循环剥离包裹整个表达式的最外层成对冗余括号（注意避开 `(a)AND(b)` 这类提前闭合的情况）。
     loop {
         if !result.starts_with('(') || !result.ends_with(')') {
             break;
@@ -252,6 +267,7 @@ fn normalized(value: Option<&str>) -> String {
         }
         result = chars[1..chars.len() - 1].iter().collect();
     }
+    // 第三阶段：对由纯字面量组成的 `COL IN (...)` 表达式去重并按字典序重排成员，屏蔽 Oracle 改写顺序差异。
     // The catalog uses only literal IN sets; normalize order and duplicates.
     if let Some((head, tail)) = result.split_once("IN(") {
         if !head.is_empty()
@@ -276,6 +292,7 @@ fn normalized(value: Option<&str>) -> String {
     result
 }
 
+/// 将 JSON 标量值（默认值字段）统一转换为规范化 SQL 表达式文本。
 fn normalized_json(value: Option<&Value>) -> Option<String> {
     match value {
         None | Some(Value::Null) => Some(normalized(None)),
@@ -286,6 +303,7 @@ fn normalized_json(value: Option<&Value>) -> Option<String> {
     }
 }
 
+/// 比对单个表列的实际 Oracle 字典定义与契约期望：校验可空性、默认值以及 `NUMBER`/`VARCHAR2`/`TIMESTAMP` 等类型参数。
 fn matches_column(expected: &Value, actual: &Value) -> bool {
     let Some(kind) = text(expected, "type") else {
         return false;
@@ -332,12 +350,14 @@ fn matches_column(expected: &Value, actual: &Value) -> bool {
         .strip_prefix("VARCHAR2(")
         .and_then(|s| s.strip_suffix(')'))
     {
+        // 根据契约指定的语义单位（B 字节 / C 字符）选择对应的 Oracle 长度字段比对。
         let unit = text(expected, "charUsed");
         let length_key = if unit == Some("B") { "DATA_LENGTH" } else { "CHAR_LENGTH" };
         return text(actual, "DATA_TYPE") == Some("VARCHAR2")
             && inner.parse::<i64>().ok() == actual.get(length_key).and_then(number)
             && unit.is_none_or(|unit| text(actual, "CHAR_USED") == Some(unit));
     }
+    // Oracle 字典中未指明精度的 TIMESTAMP 默认表现为 TIMESTAMP(6)。
     text(actual, "DATA_TYPE")
         == Some(if kind == "TIMESTAMP" {
             "TIMESTAMP(6)"
@@ -346,6 +366,7 @@ fn matches_column(expected: &Value, actual: &Value) -> bool {
         })
 }
 
+/// 比对单条约束：必须处于 `ENABLED` + `VALIDATED` 状态；检查约束比对规范化表达式，外键额外校验引用表/列与删除策略。
 fn matches_constraint(expected: &Value, actual: &Value) -> bool {
     let Some(kind) = text(expected, "type") else {
         return false;
@@ -369,6 +390,7 @@ fn matches_constraint(expected: &Value, actual: &Value) -> bool {
             && expected.get("referencedColumns") == actual.get("referencedColumns"))
 }
 
+/// 宽松表结构校验：确认契约声明的所有列与约束在实际表中均存在且定义匹配（允许表含额外列或约束）。
 fn matches_table(expected: &Value, actual: &Value) -> bool {
     let Some(columns) = array(expected, "columns") else {
         return false;
@@ -392,6 +414,7 @@ fn matches_table(expected: &Value, actual: &Value) -> bool {
         .all(|c| actual_constraints.iter().any(|a| matches_constraint(c, a)))
 }
 
+/// 严格表结构校验（用于 `requiresRecorded` 对象及账本表）：要求列数完全一致，所有非隐式 `NOT NULL` 约束均不可延迟且与契约一一精确对应。
 fn matches_recorded_table(expected: &Value, actual: &Value, ledger: bool) -> bool {
     let (Some(columns), Some(actual_columns), Some(expected_keys), Some(keys)) = (
         array(expected, "columns"), array(actual, "columns"),
@@ -404,6 +427,7 @@ fn matches_recorded_table(expected: &Value, actual: &Value, ledger: bool) -> boo
     }
     let mut seen = BTreeSet::new();
     for key in keys {
+        // 跳过 Oracle 为 NOT NULL 列自动生成的隐式检查约束（`<COLUMN> IS NOT NULL`）。
         if text(key, "CONSTRAINT_TYPE") == Some("C") {
             let condition = normalized(text(key, "SEARCH_CONDITION_VC"));
             if columns.iter().any(|column| {
@@ -413,6 +437,7 @@ fn matches_recorded_table(expected: &Value, actual: &Value, ledger: bool) -> boo
                 continue;
             }
         }
+        // 业务表额外要求约束名精确匹配，迁移账本表仅按约束定义匹配以兼容历史命名。
         let Some((i, _)) = expected_keys.iter().enumerate().find(|(_, wanted)| {
             (ledger || text(wanted, "name") == text(key, "CONSTRAINT_NAME"))
                 && matches_constraint(wanted, key)
@@ -426,9 +451,11 @@ fn matches_recorded_table(expected: &Value, actual: &Value, ledger: bool) -> boo
     seen.len() == expected_keys.len()
 }
 
+/// 校验默认 `two-factor` 特性的数据库快照。
 pub fn validate_snapshot(snapshot: &SchemaSnapshot) -> Result<(), SessionStoreError> {
     validate_feature_snapshot(snapshot, "two-factor")
 }
+/// 按特性名加载对应契约并校验给定数据库元数据快照。
 pub fn validate_feature_snapshot(
     snapshot: &SchemaSnapshot,
     feature_name: &str,
@@ -436,10 +463,12 @@ pub fn validate_feature_snapshot(
     validate_catalog_snapshot(snapshot, &catalog(feature_name)?)
 }
 
+/// 核心快照校验器：核验连接归属 Schema、迁移账本结构与校验和，并逐一验证契约步骤中的表、列、序列与索引元数据。
 fn validate_catalog_snapshot(
     snapshot: &SchemaSnapshot,
     spec: &Value,
 ) -> Result<(), SessionStoreError> {
+    // 要求当前登录用户与 CURRENT_SCHEMA 一致，避免误把其他 Schema 对象当成本地就绪。
     let owner = snapshot.get("owner").ok_or(SessionStoreError)?;
     let user = text(owner, "user")
         .filter(|s| !s.is_empty())
@@ -455,6 +484,7 @@ fn validate_catalog_snapshot(
         .get("ledgerPresent")
         .and_then(Value::as_bool)
         .ok_or(SessionStoreError)?;
+    // 若数据库存在迁移账本表，则校验其表结构并确保所有已记录迁移步骤的 CHECKSUM 与契约一致。
     if ledger {
         let expected = spec.get("ledger").ok_or(SessionStoreError)?;
         let actual = tables.get("N_SCHEMA_MIGRATIONS").ok_or(SessionStoreError)?;
@@ -489,6 +519,7 @@ fn validate_catalog_snapshot(
     for step in array(feature, "steps").ok_or(SessionStoreError)? {
         let name = text(step, "name").ok_or(SessionStoreError)?;
         let recorded = step["requiresRecorded"] == true;
+        // 标记为 requiresRecorded 的步骤不仅需要物理对象就绪，还必须在账本中有对应 STEP_ID 记录。
         if recorded
             && (!ledger || !array(snapshot, "records").is_some_and(|rows| {
                 rows.iter().any(|row| row["STEP_ID"] == step["id"])
@@ -552,6 +583,7 @@ fn validate_catalog_snapshot(
                         };
                         match direction {
                             Some("ASC") => column == name,
+                            // Oracle 降序索引会生成 SYS_NCxxxxx$ 隐藏虚拟列，其真实列名记录在 COLUMN_EXPRESSION 中。
                             Some("DESC") => {
                                 let expression = normalized(text(a, "COLUMN_EXPRESSION"));
                                 let generated = column.strip_prefix("SYS_NC")
@@ -577,6 +609,7 @@ fn validate_catalog_snapshot(
     Ok(())
 }
 
+/// 在单一 Oracle 连接上执行只读 `SELECT` 查询并将结果行序列化为 JSON 数组。
 fn query(
     connection: &::oracle::Connection,
     sql: &'static str,
@@ -593,14 +626,17 @@ fn query(
         })
         .collect()
 }
+/// 构造单字符串参数的命名绑定映射。
 fn bind(key: &str, value: &str) -> BindMap {
     BTreeMap::from([(key.to_owned(), DbValue::String(value.to_owned()))])
 }
 
 /// Collects only public Oracle dictionary metadata and ledger checksums; no DDL.
+/// 采集默认 `two-factor` 特性的数据字典快照。
 pub(crate) fn collect_snapshot(connection: &::oracle::Connection) -> Result<Value, DbError> {
     collect_feature_with("two-factor", |sql, binds| query(connection, sql, binds))
 }
+/// 轻量检查 `N_MEDIA_ASSETS` 表的 `BLURHASH` 与 `MEDIUM_STORAGE_KEY` 预览列是否就绪。
 pub(crate) fn check_preview_columns(conn: &::oracle::Connection) -> Result<(), DbError> {
     let rows = query(conn, "SELECT column_name, data_type, char_length, nullable, data_default, char_used FROM user_tab_columns WHERE USER=SYS_CONTEXT('USERENV','CURRENT_SCHEMA') AND table_name='N_MEDIA_ASSETS' AND column_name IN ('BLURHASH','MEDIUM_STORAGE_KEY')", BindMap::new())?;
     let spec = catalog("media-multipart").map_err(|_| DbError::SchemaNotReady)?;
@@ -612,6 +648,7 @@ pub(crate) fn check_preview_columns(conn: &::oracle::Connection) -> Result<(), D
     Ok(())
 }
 
+/// 校验 `N_MEDIA_ASSETS.ACCESS_SCOPE` 列及其取值检查约束（`public`/`chat`/`post`）是否就绪。
 pub(crate) fn check_private_scope(conn: &::oracle::Connection) -> Result<(), DbError> {
     let columns = query(conn, "SELECT column_name, data_type, char_length, nullable, data_default, char_used FROM user_tab_columns WHERE USER=SYS_CONTEXT('USERENV','CURRENT_SCHEMA') AND table_name='N_MEDIA_ASSETS' AND column_name='ACCESS_SCOPE'", BindMap::new())?;
     let constraints = query(conn, "SELECT constraint_type, search_condition_vc, status, validated FROM user_constraints WHERE table_name='N_MEDIA_ASSETS' AND constraint_type='C'", BindMap::new())?;
@@ -623,18 +660,22 @@ pub(crate) fn check_private_scope(conn: &::oracle::Connection) -> Result<(), DbE
         .then_some(()).ok_or(DbError::SchemaNotReady)
 }
 
+/// 采集并校验分片上传（`media-multipart`）特性 Schema 就绪态。
 pub(crate) fn check_multipart(conn: &::oracle::Connection) -> Result<(), DbError> {
     let snapshot=collect_feature_with("media-multipart", |sql, binds| query(conn,sql,binds))?;
     validate_feature_snapshot(&snapshot,"media-multipart").map_err(|_|DbError::SchemaNotReady)
 }
+/// 采集基础媒体（`media`）特性的数据字典快照。
 pub(crate) fn collect_media_snapshot(connection: &::oracle::Connection) -> Result<Value, DbError> {
     collect_feature_with("media", |sql, binds| query(connection, sql, binds))
 }
+/// 采集用户设置（`user-settings`）特性的数据字典快照。
 pub(crate) fn collect_user_settings_snapshot(
     connection: &::oracle::Connection,
 ) -> Result<Value, DbError> {
     collect_feature_with("user-settings", |sql, binds| query(connection, sql, binds))
 }
+/// 采集 AI 会话（`ai-conversations`）特性的数据字典快照。
 pub(crate) fn collect_ai_conversation_snapshot(
     connection: &::oracle::Connection,
 ) -> Result<Value, DbError> {
@@ -643,40 +684,48 @@ pub(crate) fn collect_ai_conversation_snapshot(
     })
 }
 
+/// 采集 AI 技能（`ai-skills`）特性的数据字典快照。
 pub(crate) fn collect_ai_skill_snapshot(
     connection: &::oracle::Connection,
 ) -> Result<Value, DbError> {
     collect_feature_with("ai-skills", |sql, binds| query(connection, sql, binds))
 }
 
+/// 采集用户自定义 AI 提供商（`ai-user-provider`）特性的数据字典快照。
 pub(crate) fn collect_ai_user_provider_snapshot(connection: &::oracle::Connection) -> Result<Value, DbError> {
     collect_feature_with("ai-user-provider", |sql, binds| query(connection, sql, binds))
 }
 
+/// 采集私信扩展（`direct-message-extras`）特性的数据字典快照。
 pub(crate) fn collect_direct_extras_snapshot(connection: &::oracle::Connection) -> Result<Value, DbError> {
     collect_feature_with("direct-message-extras", |sql, binds| query(connection, sql, binds))
 }
 
+/// 采集个人主页置顶帖（`profile-pinned-post`）特性的数据字典快照。
 pub(crate) fn collect_profile_pin_snapshot(connection: &::oracle::Connection) -> Result<Value, DbError> {
     collect_feature_with("profile-pinned-post", |sql, binds| query(connection, sql, binds))
 }
 
+/// 检查 Passkey 认证表与迁移记录是否完全就绪。
 pub(crate) fn passkey_ready(connection: &::oracle::Connection) -> bool {
     collect_feature_with("passkey-auth", |sql, binds| query(connection, sql, binds))
         .is_ok_and(|snapshot| validate_feature_snapshot(&snapshot, "passkey-auth").is_ok())
 }
 
+/// 检查 GitHub OAuth 流程与绑定表是否完全就绪。
 pub(crate) fn github_oauth_ready(connection: &::oracle::Connection) -> bool {
     collect_feature_with("github-oauth", |sql, binds| query(connection, sql, binds))
         .is_ok_and(|snapshot| validate_feature_snapshot(&snapshot, "github-oauth").is_ok())
 }
 
+/// 校验收藏夹（`bookmark-collections`）特性 Schema 就绪态。
 pub(crate) fn check_bookmark_collections(connection: &::oracle::Connection) -> Result<(), DbError> {
     let snapshot = collect_feature_with("bookmark-collections", |sql, binds| query(connection, sql, binds))
         .map_err(|_| DbError::SchemaNotReady)?;
     validate_feature_snapshot(&snapshot, "bookmark-collections").map_err(|_| DbError::SchemaNotReady)
 }
 
+/// 校验帖子修订历史（`post-revisions`）特性 Schema 就绪态。
 pub(crate) fn check_post_revisions(connection: &::oracle::Connection) -> Result<(), DbError> {
     let snapshot = collect_feature_with("post-revisions", |sql, binds| query(connection, sql, binds))
         .map_err(|_| DbError::SchemaNotReady)?;
@@ -684,12 +733,14 @@ pub(crate) fn check_post_revisions(connection: &::oracle::Connection) -> Result<
 }
 
 /// Collects an Oracle dictionary snapshot through an injected SELECT executor.
+/// 使用外部注入的只读 `SELECT` 执行器采集 `two-factor` 数据字典快照（便于单元测试）。
 pub fn collect_with<F>(read: F) -> Result<Value, DbError>
 where
     F: FnMut(&'static str, BindMap) -> Result<Vec<Value>, DbError>,
 {
     collect_feature_with("two-factor", read)
 }
+/// 使用外部注入的只读 `SELECT` 执行器按特性名采集数据字典快照。
 pub fn collect_feature_with<F>(feature: &str, read: F) -> Result<Value, DbError>
 where
     F: FnMut(&'static str, BindMap) -> Result<Vec<Value>, DbError>,
@@ -698,10 +749,12 @@ where
     collect_catalog_with(&spec, read)
 }
 
+/// 加载 B2.2 特性 Schema 契约（支持受白名单摘要固定的外部覆写文件与合并账本 `NEKOTRIBE_B22_COMBINED_LEDGER`），并叠加 B2.3 账本合成。
 pub(crate) fn load_b22_catalog(env: &str, digests: &[&str], embedded: &str) -> Option<Value> {
     use sha2::{Digest, Sha256};
     use std::{fs::File, io::Read, path::PathBuf};
 
+    // 仅允许读取绝对路径且不超过 512 KiB 的本地契约文件，防止路径歧义与内存膨胀。
     fn load(path: PathBuf) -> Option<Vec<u8>> {
         const LIMIT: usize = 512 * 1024;
         if !path.is_absolute() {
@@ -728,6 +781,7 @@ pub(crate) fn load_b22_catalog(env: &str, digests: &[&str], embedded: &str) -> O
         return None;
     }
     let mut spec: Value = serde_json::from_str(&normalized).ok()?;
+    // 可选叠加 B2.2 联合迁移账本：校验精确条目数（80）与规范排序摘要匹配 PIN，且须完全覆盖原契约的校验和。
     if let Some(path) = std::env::var_os("NEKOTRIBE_B22_COMBINED_LEDGER") {
         const PIN: &str = "a42ea01611d3ff00c3bc666242b2785999c1b273ff574a4211d5d5541c6705d3";
         let combined: Value = serde_json::from_slice(&load(PathBuf::from(path))?).ok()?;
@@ -751,6 +805,7 @@ pub(crate) fn load_b22_catalog(env: &str, digests: &[&str], embedded: &str) -> O
     Some(spec)
 }
 
+/// 校验聊天子串（`chat-threads`）特性 Schema 就绪态。
 pub(crate) fn check_chat_threads(
     connection: &::oracle::Connection,
     spec: &Value,
@@ -758,6 +813,7 @@ pub(crate) fn check_chat_threads(
     check_b22_catalog(connection, spec)
 }
 
+/// 通用 B2.2/B2.3 契约就绪校验：强制要求迁移账本存在且契约所有步骤均已在账本登记，再执行完整元数据校验。
 pub(crate) fn check_b22_catalog(
     connection: &::oracle::Connection,
     spec: &Value,
@@ -779,6 +835,7 @@ pub(crate) fn check_b22_catalog(
     validate_catalog_snapshot(&snapshot, spec).map_err(|_| DbError::SchemaNotReady)
 }
 
+/// 根据契约清单从 Oracle 数据字典采集完整只读快照：依次核验 Schema 身份、严格对象无遮蔽、表/列/约束、账本记录、序列及索引（含降序表达式）。
 fn collect_catalog_with<F>(spec: &Value, mut read: F) -> Result<Value, DbError>
 where
     F: FnMut(&'static str, BindMap) -> Result<Vec<Value>, DbError>,
@@ -816,6 +873,7 @@ where
     if text(&owner, "SCHEMA_NAME") != Some(user) {
         return Err(DbError::SchemaNotReady);
     }
+    // 任一步骤要求严格登记时，先确认账本表与受控对象均真实归属当前用户且未被 PUBLIC 同义词遮蔽。
     let strict = steps.iter().any(|step| step["requiresRecorded"] == true);
     if strict {
         prove_object(&mut read, "N_SCHEMA_MIGRATIONS", "TABLE")?;
@@ -846,6 +904,7 @@ where
         let cols = read("SELECT column_name, data_type, data_precision, data_scale, char_length, nullable, data_default, char_used, data_length FROM user_tab_columns WHERE table_name = :table_name", bind("table_name", &table))?;
         let constraints = read("SELECT c.constraint_name, c.constraint_type, c.search_condition_vc, c.delete_rule, c.status, c.validated, c.deferrable, r.table_name AS referenced_table, c.r_owner AS referenced_owner FROM user_constraints c LEFT JOIN user_constraints r ON r.constraint_name = c.r_constraint_name AND c.r_owner = USER WHERE c.table_name = :table_name", bind("table_name", &table))?;
         let constraint_cols = read("SELECT c.constraint_name, c.column_name, c.position, r.column_name AS referenced_column FROM user_cons_columns c LEFT JOIN user_constraints f ON f.constraint_name = c.constraint_name LEFT JOIN user_cons_columns r ON r.constraint_name = f.r_constraint_name AND r.position = c.position AND f.r_owner = USER WHERE c.table_name = :table_name ORDER BY c.constraint_name, c.position", bind("table_name", &table))?;
+        // 按约束名将约束元数据与有序关联列/外键引用列组装成嵌套结构。
         let mut enriched = Vec::new();
         for mut item in constraints {
             let name = text(&item, "CONSTRAINT_NAME");
@@ -886,6 +945,7 @@ where
     for name in index_names {
         if let Some(mut row) = read("SELECT index_name, table_name, uniqueness, status, table_owner, index_type, visibility, funcidx_status FROM user_indexes WHERE index_name = :name", bind("name", &name))?.into_iter().next() {
             let mut cols = read("SELECT column_name, descend, column_position FROM user_ind_columns WHERE index_name = :name ORDER BY column_position", bind("name", &name))?;
+            // 严格模式下补充采集降序索引列对应的函数表达式（user_ind_expressions），供校验器还原隐藏列名。
             if strict {
                 for (i, column) in cols.iter_mut().enumerate() {
                     if text(column, "DESCEND") != Some("DESC") {
@@ -914,6 +974,7 @@ where
     )
 }
 
+/// 证明指定对象在 `user_objects` 中唯一存在且类型精确匹配，同时不存在同名 `PUBLIC` 同义词以防对象名解析劫持。
 fn prove_object<F>(read: &mut F, name: &str, kind: &str) -> Result<(), DbError>
 where
     F: FnMut(&'static str, BindMap) -> Result<Vec<Value>, DbError>,
@@ -934,6 +995,7 @@ where
     Err(DbError::SchemaNotReady)
 }
 
+// 验证所有内嵌统一契约均可正常加载并通过结构自检的单元测试。
 #[cfg(test)]
 mod unified_catalog_tests {
     use super::catalog;
