@@ -1,3 +1,8 @@
+// Nuxt/Nitro 服务端 v2 API 全局 TypeScript 类型契约：
+// 覆盖统一响应信封、认证与双因素验证（2FA）、用户资料与设置、媒体与帖子、内容审核与举报、
+// 评论互动、数据分析、通知、群组及邀请审计、群聊频道与私信（DM）等全部业务请求与响应模型。
+
+// 通用可空包装、JSON 原始值及递归 JSON 值类型。
 type V2Nullable<T> = T | null;
 type V2Primitive = string | number | boolean | null;
 type V2Json =
@@ -5,6 +10,7 @@ type V2Json =
   | V2Json[]
   | { [key: string]: V2Json };
 
+// 列表与游标分页统一元信息（兼容游标分页、页码分页及历史版本修订回溯）。
 interface V2Meta {
   next_cursor?: string | null;
   page?: number;
@@ -15,6 +21,7 @@ interface V2Meta {
   next_before_revision_no?: number | null;
 }
 
+// v2 API 标准响应信封：业务码、消息、泛型数据体与可选分页元信息。
 interface V2Response<T> {
   code: number;
   message: string;
@@ -22,6 +29,7 @@ interface V2Response<T> {
   meta: V2Meta | null;
 }
 
+// v2 JWT 认证令牌载荷（区分 access 与 refresh 令牌，携带会话与令牌唯一标识 jti）。
 interface V2AuthPayload {
   userId: number;
   userName?: string;
@@ -32,6 +40,9 @@ interface V2AuthPayload {
   exp?: number;
 }
 
+// ==================== 用户资料与社交关系 ====================
+
+// 当前访问者与目标用户之间的双向关系视图（关注、拉黑及汇总关系标签）。
 interface V2Relationship {
   is_self: boolean;
   is_following: boolean;
@@ -40,6 +51,7 @@ interface V2Relationship {
   relation: string;
 }
 
+// 对外公开的用户资料视图（含统计计数、访问者关系与在线状态）。
 interface V2PublicUser {
   user_id: number;
   username: string;
@@ -58,6 +70,7 @@ interface V2PublicUser {
   last_seen_at: string | null;
 }
 
+// 登录用户本人可见的完整账号视图（在公开资料基础上补充邮箱、手机号及账号状态）。
 interface V2SelfUser extends V2PublicUser {
   email: string;
   phone: string;
@@ -69,6 +82,7 @@ interface V2SelfUser extends V2PublicUser {
   updated_at: string;
 }
 
+// 群组隐私级别、分类、发帖权限及成员角色枚举。
 type V2GroupPrivacy = 'public' | 'private' | 'secret';
 
 type V2GroupCategory =
@@ -88,6 +102,9 @@ type V2GroupPostPermission =
 
 type V2GroupRole = 'owner' | 'admin' | 'moderator' | 'member';
 
+// ==================== 认证、OTP 校验、2FA 与会话管理 ====================
+
+// 发送一次性验证码（注册、重置密码、换绑邮箱）请求体。
 interface V2AuthOtpPayload {
   account: string;
   type: 'register' | 'password_reset' | 'change_email';
@@ -154,10 +171,12 @@ interface V2TwoFactorLoginChallengeData {
   expires_at: string;
 }
 
+// 登录接口联合响应：未开启 2FA 时直接签发双令牌，已开启 2FA 时返回待核验的挑战 ID。
 type V2LoginData =
   | V2LoginSuccessData
   | V2TwoFactorLoginChallengeData;
 
+// 二步验证（TOTP/恢复码）登录核验、绑定初始化、确认启用与关闭载荷。
 interface V2TwoFactorLoginPayload {
   challenge_id?: string;
   code: string;
@@ -190,6 +209,7 @@ interface V2TwoFactorStatusData {
   enabled: boolean;
 }
 
+// 账号注销确认请求与结果（需二次输入密码与确认口令）。
 interface V2AccountDeletionPayload {
   password: string;
   confirmation: string;
@@ -207,6 +227,7 @@ interface V2PasswordResetPayload {
   new_password: string;
 }
 
+// 活跃登录会话列表项（供多设备管理与踢出下线）。
 interface V2SessionItem {
   session_id: string;
   device_info: string;
@@ -216,6 +237,9 @@ interface V2SessionItem {
   is_current: boolean;
 }
 
+// ==================== 用户设置、资料更新与账号合规声明 ====================
+
+// 用户个人资料可编辑字段载荷。
 interface V2UpdateUserPayload {
   display_name?: string;
   bio?: string;
@@ -241,6 +265,7 @@ interface V2AvatarData {
   avatar_media_id: number;
 }
 
+// 用户安全、隐私、通知及 AI 情感分析偏好设置。
 interface V2UserSettings {
   user_id: number;
   two_factor_enabled?: boolean;
@@ -273,6 +298,7 @@ interface V2UpdateSettingsPayload {
   ai_sentiment_top_k?: number;
 }
 
+// 账号合规声明实体及其状态更新、申诉提交契约。
 interface V2AccountStatement {
   statement_id: number;
   type: string;
@@ -309,6 +335,9 @@ interface V2StatementAppealData {
   appeal_status: string;
 }
 
+// ==================== 媒体资产与帖子实体 ====================
+
+// 托管媒体资产视图（含可选 BlurHash 占位串与 thumb/medium/original 变体 URL）。
 interface V2MediaAsset {
   blurhash?: string;
   variants?: { thumb:string; medium:string; original:string };
@@ -328,6 +357,7 @@ interface V2MediaAsset {
   created_at: string;
 }
 
+// 帖子互动统计指标与当前访问者操作状态。
 interface V2PostStats {
   likes_count: number;
   comments_count: number;
@@ -343,6 +373,7 @@ interface V2ViewerPostState {
   can_delete: boolean;
 }
 
+// 帖子完整聚合视图（关联作者、转发/引用/回复外键、媒体列表、标签、提及与统计状态）。
 interface V2Post {
   markdown?: string;
   post_id: number;
@@ -364,6 +395,9 @@ interface V2Post {
   updated_at: string;
 }
 
+// ==================== 内容审核、举报与风控处置 ====================
+
+// 举报原因、审核状态、工单状态、优先级及可举报资源类型枚举。
 type V2ModerationReportReason =
   | 'spam'
   | 'harassment'
@@ -401,6 +435,7 @@ type V2ModerationTargetType =
   | 'group_post'
   | 'group_comment';
 
+// 单条用户举报记录实体。
 interface V2ModerationReport {
   report_id: number;
   target_type: V2ModerationTargetType;
@@ -417,6 +452,7 @@ interface V2ModerationReport {
   resolved_at: string | null;
 }
 
+// 审核队列中的待审/已审帖子聚合工单项（汇总举报次数、原因与原始举报明细）。
 interface V2ModerationContentItem {
   case_id: number;
   post_id: number;
@@ -437,6 +473,7 @@ interface V2ModerationContentItem {
   replies_count: number;
 }
 
+// 审核后台仪表盘汇总指标与审核处置载荷。
 interface V2ModerationStats {
   pending: number;
   approved: number;
@@ -462,6 +499,7 @@ interface V2ModerationActionPayload {
   duration_hours?: number;
 }
 
+// 审核视角的用户管理列表项与封禁/禁言处置载荷。
 interface V2ModerationUserItem {
   user_id: number;
   username: string;
@@ -488,6 +526,7 @@ interface V2ModerationUserActionPayload {
   duration_hours?: number;
 }
 
+// 审核系统动态配置项、批量保存载荷与用户端提交举报载荷。
 interface V2ModerationSetting {
   key: string;
   value: string;
@@ -513,6 +552,9 @@ interface V2CreateReportPayload {
   priority?: V2ModerationPriority;
 }
 
+// ==================== 发帖、转发、点赞收藏与评论 ====================
+
+// 发布帖子请求载荷（支持纯文本/Markdown、投票、可见性范围、媒体 ID 及回复/转发/引用关联）。
 interface V2CreatePostPayload {
   markdown?: string;
   poll?: import('../../app/types/v2').V2CreatePostPoll;
@@ -551,6 +593,7 @@ interface V2BookmarkPostData {
   is_bookmarked: boolean;
 }
 
+// 帖子评论实体（支持嵌套父评论与根评论索引）及创建/点赞契约。
 interface V2CommentStats {
   likes_count: number;
   replies_count: number;
@@ -585,6 +628,9 @@ interface V2LikeCommentData {
   likes_count: number;
 }
 
+// ==================== 数据分析与推荐反馈 ====================
+
+// 用户维度互动分析、按日趋势及单帖/标签效果统计模型。
 interface V2UserAnalytics {
   user_id: number;
   total_posts: number;
@@ -637,6 +683,7 @@ interface V2TagAnalytics {
   engagement_score: number;
 }
 
+// 推荐流负反馈/互动反馈上报载荷与确认响应。
 interface V2RecommendationFeedbackPayload {
   resource_type: 'post' | 'user' | 'group' | 'tag';
   resource_id: number;
@@ -648,6 +695,9 @@ interface V2RecommendationFeedbackData {
   accepted: boolean;
 }
 
+// ==================== 站内通知 ====================
+
+// 站内通知实体及单条/批量已读状态变更契约。
 interface V2Notification {
   notification_id: number;
   type: string;
@@ -683,6 +733,9 @@ interface V2NotificationBatchReadData {
   updated_count: number;
 }
 
+// ==================== 群组、成员、群帖、邀请与审计 ====================
+
+// 当前访问者在指定群组中的成员身份与角色快照。
 interface V2GroupMembership {
   is_member: boolean;
   role: V2GroupRole | null;
@@ -690,6 +743,7 @@ interface V2GroupMembership {
   joined_at: string | null;
 }
 
+// 群组完整实体及其创建、编辑、入群申请载荷。
 interface V2Group {
   group_id: number;
   name: string;
@@ -740,6 +794,7 @@ interface V2JoinGroupPayload {
   invite_code?: string;
 }
 
+// 群组成员详情（含禁言截止时间与群内昵称）及状态更新结果。
 interface V2GroupMember {
   member_id: number;
   user: V2PublicUser;
@@ -759,6 +814,7 @@ interface V2GroupMemberStatusData {
   mute_until?: string | null;
 }
 
+// 群组帖子、群帖评论及评论点赞模型。
 interface V2GroupPost {
   markdown?: string;
   post_id: number;
@@ -808,6 +864,7 @@ interface V2GroupCommentLikeData {
   likes_count: number;
 }
 
+// 群组邀请（定向邀请/邀请码）、核验、应答、通知开关与管理员审计日志模型。
 interface V2CreateGroupInvitePayload {
   invitee_id?: number | null;
   max_uses?: number;
@@ -884,6 +941,9 @@ interface V2GroupAuditLog {
   created_at: string;
 }
 
+// ==================== 群聊频道与实时消息 ====================
+
+// 群聊频道类型（文字、公告、语音、视频）及左侧群聊导航聚合项。
 type V2ChatChannelType =
   | 'text'
   | 'announcement'
@@ -902,6 +962,7 @@ interface V2ChatGroup {
   };
 }
 
+// 群聊频道详情（含静音状态、未读数、末条消息摘要与管理权限）及成员在线视图。
 interface V2ChatChannelLastMessage {
   message_id: number;
   content: string;
@@ -936,6 +997,7 @@ interface V2ChatMember {
   last_seen_at: string | null;
 }
 
+// 群聊消息实体（含表情回应汇总、回复引用、附件媒体、置顶与软删状态）及读写操作载荷。
 interface V2ChatReactionSummary {
   emoji: string;
   count: number;
@@ -999,6 +1061,7 @@ interface V2ChatMessagePinPayload {
   is_pinned: boolean;
 }
 
+// 频道已读游标同步与免打扰切换响应。
 interface V2ChatReadStatusData {
   channel_id: number;
   last_read_message_id: number | null;
@@ -1010,6 +1073,9 @@ interface V2ChatChannelMuteData {
   is_muted: boolean;
 }
 
+// ==================== 私信会话（DM） ====================
+
+// 一对一私信会话列表项、私信消息实体及发起会话/发送私信请求载荷。
 interface V2DirectLastMessage {
   message_id: number;
   content: string;

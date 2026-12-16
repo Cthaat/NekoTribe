@@ -1,16 +1,21 @@
+// S3 分片上传协议辅助模块（B13 v1）：定义分片固定大小与作用域、校验 S3 存储实例绑定、
+// 生成暂存/最终对象键、提供防 XXE/限流的 XML 解析器，以及预签名计划、发起与中止分片上传操作。
 import type { IncomingMessage } from 'node:http';
 import { requestS3, configuration, presignPart, s3Unavailable } from './providers/s3-request';
 
+// 分片固定大小（8MB，满足 S3 最小 5MB 分片要求）及 UUIDv4 格式校验正则。
 export const PART_BYTES = 8 * 1024 * 1024;
 export const uuid4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export type Scope = 'public' | 'chat' | 'post';
 
+// 校验当前部署处于 S3 模式且 STORAGE_S3_STORE_ID 格式合法并与会话记录（stored）匹配，防止跨实例误操作。
 export function storeBinding(stored?:string) {
   const value = process.env.STORAGE_S3_STORE_ID;
   if (!value || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(value) || (stored !== undefined && stored !== value) ||
       process.env.STORAGE_TYPE !== 's3') throw s3Unavailable();
   return value;
 }
+// 根据归属用户、媒体 ID、UUIDv4 会话标识与作用域派生 B13 v1 暂存键、最终原图键及变体目录前缀。
 export function uploadKeys(owner:number, media:number, id:string, scope:Scope) {
   if (![owner,media].every(v=>Number.isSafeInteger(v) && v>0) || !uuid4.test(id) ||
       !['public','chat','post'].includes(scope)) throw s3Unavailable();
@@ -19,6 +24,7 @@ export function uploadKeys(owner:number, media:number, id:string, scope:Scope) {
   return {staging:'temp/'+suffix+'/source',original:prefix+'original',prefix};
 }
 
+// 受限读取 S3 XML 响应（上限 256KB 防内存放大），去除可选 XML 声明并拒绝 DTD/处理指令（防 XXE）。
 export async function boundedXml(res:IncomingMessage) {
   const chunks:Buffer[] = [];
   let size=0;
@@ -31,6 +37,8 @@ export async function boundedXml(res:IncomingMessage) {
   if (/<!|<\?/.test(xml)) throw s3Unavailable();
   return xml;
 }
+// 提取 XML 中唯一出现的指定叶子元素文本，并对标准命名实体及合法 XML 1.0 Unicode 字符引用解码；
+// 缺失、重复标签或含非法实体/代理区码点时统一抛出 s3Unavailable。
 export function element(xml:string,name:string) {
   const matches = [...xml.matchAll(new RegExp('<'+name+'>([^<]*)</'+name+'>','g'))];
   if (matches.length !== 1) throw s3Unavailable();
@@ -45,6 +53,9 @@ export function element(xml:string,name:string) {
     return String.fromCodePoint(code);
   });
 }
+// 为客户端生成全部分片的 SigV4 预签名上传计划：
+// 有效期取 900 秒与 STS 凭据剩余寿命（STORAGE_S3_CREDENTIAL_EXPIRES_AT）的较小值；
+// 使用临时 sessionToken 时必须显式配置过期时间，避免签发超过凭据寿命的无效 URL。
 export function signedPlan(key:string,size:number,upload:string,millis=Date.now()) {
   const config=configuration();
   const now=Math.floor(millis/1000);
@@ -57,6 +68,7 @@ export function signedPlan(key:string,size:number,upload:string,millis=Date.now(
     parts:Array.from({length:Math.ceil(size/PART_BYTES)},(_,i)=>({part_number:i+1,
       url:presignPart(config,key,upload,i+1,Math.min(PART_BYTES,size-i*PART_BYTES),date,ttl)}))};
 }
+// 向 S3 发起 InitiateMultipartUpload（POST ?uploads），校验响应根标签、Key 与 UploadId 合法性后返回 UploadId。
 export async function startUpload(key:string) {
   const res=await requestS3('POST',key,{params:{uploads:''},headers:{'content-type':'application/octet-stream'}});
   const xml=await boundedXml(res);
@@ -66,6 +78,7 @@ export async function startUpload(key:string) {
   if (!id || Buffer.byteLength(id)>2048 || /[\x00-\x1f]/.test(id)) throw s3Unavailable();
   return id;
 }
+// 中止 S3 分片上传会话（AbortMultipartUpload）；204 成功与 404 已不存在均按幂等成功处理。
 export async function abortUpload(key:string,uploadId:string) {
   const res=await requestS3('DELETE',key,{params:{uploadId}});
   res.resume();
