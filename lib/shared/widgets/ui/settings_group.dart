@@ -1,6 +1,10 @@
+// 设置页分组容器 `SettingsGroup` 与标准行组件 `SettingsTile`：统一偏好设置与账号管理页的视觉分组结构。
+// 组内各行共享超椭圆圆角卡片外观并自动插入左侧缩进分割线，与 `SettingsTile` 的图标槽对齐。
+
 import 'package:flutter/material.dart';
 import '../../theme/tokens.dart';
 
+/// 设置分组区块：上方渲染小号分组标题，下方以圆角卡片包裹多个设置项并自动插入组内分割线。
 class SettingsGroup extends StatelessWidget {
   const SettingsGroup({
     super.key,
@@ -31,6 +35,7 @@ class SettingsGroup extends StatelessWidget {
             ),
           ),
         ),
+        // 暗色主题以极细微白边区隔层级且去阴影，亮色主题改用柔和环境阴影呈现浮起感
         Container(
           decoration: ShapeDecoration(
             color: social.surfaceCard,
@@ -56,6 +61,7 @@ class SettingsGroup extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: Column(
             children: [
+              // 仅在相邻子项之间插入分割线，左侧 52px 缩进跳过前导图标列
               for (var i = 0; i < children.length; i++) ...[
                 if (i > 0)
                   Divider(
@@ -75,6 +81,7 @@ class SettingsGroup extends StatelessWidget {
   }
 }
 
+/// 配合 `SettingsGroup` 使用的标准设置项行，固定最小高度 52px 并统一 20px 前置图标样式。
 class SettingsTile extends StatelessWidget {
   const SettingsTile({
     super.key,

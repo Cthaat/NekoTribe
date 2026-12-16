@@ -1,3 +1,7 @@
+// 应用后端端点配置模型、Web 混合传输安全检测及配置加载/持久化入口。
+// 启动阶段由 `main.dart` 通过 `AppConfigLoader` 加载并注入 Riverpod，
+// 运行时供 `ApiClient`、实时连接服务与 `AssetUrlResolver` 统一消费，支持动态切换端点。
+
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -7,12 +11,17 @@ import '../constants/storage_keys.dart';
 import 'app_config_asset.dart'
     if (dart.library.js_interop) 'app_config_asset_web.dart';
 
+/// 在 HTTPS 浏览器页面中尝试配置明文远程端点（混合内容传输）时抛出的异常。
 class BrowserEndpointTransportException implements Exception {
   const BrowserEndpointTransportException();
 }
 
+/// 当前浏览器页面地址；仅在 Web 平台返回 `Uri.base`，原生平台返回 `null`。
 Uri? get currentBrowserPage => kIsWeb ? Uri.base : null;
 
+/// 检查给定端点配置在 HTTPS 浏览器页面中是否会触发混合内容（明文 `http` / `ws` 访问非回环主机）。
+///
+/// 本地回环地址（`localhost`、`*.localhost`、`::1` 及 `127.0.0.0/8`）被视为浏览器安全上下文特例而放行。
 bool hasMixedEndpointTransport(AppConfig config, Uri? browserPage) {
   if (browserPage?.scheme != 'https') return false;
   return [config.apiBaseUrl, config.wsBaseUrl, config.storageBaseUrl].any((
@@ -23,9 +32,11 @@ bool hasMixedEndpointTransport(AppConfig config, Uri? browserPage) {
         (endpoint.scheme != 'http' && endpoint.scheme != 'ws')) {
       return false;
     }
+    // 归一化主机名并去掉 FQDN 尾部点号，防止 `localhost.` 等形式误判。
     final host = endpoint.host.toLowerCase().replaceFirst(RegExp(r'\.$'), '');
     if (host == 'localhost' || host.endsWith('.localhost')) return false;
     if (host == '::1' || host == '0:0:0:0:0:0:0:1') return false;
+    // 严格校验合法 IPv4 127.x.x.x 回环网段，其余主机均判定为不安全的混合传输。
     final ipv4 = host.split('.');
     return ipv4.length != 4 ||
         ipv4.first != '127' ||
@@ -56,6 +67,7 @@ class EndpointPreset {
   final String wsBaseUrl;
   final String storageBaseUrl;
 
+  /// 解析单个预设配置，复用 `AppConfig.fromJson` 自动补全缺省的 WS 与 Storage 基址。
   static EndpointPreset fromJson(Map<String, dynamic> json) {
     final endpoints = AppConfig.fromJson(json);
     return EndpointPreset(
@@ -80,8 +92,11 @@ class AppConfigBundle {
 
   final AppConfig defaults;
   final List<EndpointPreset> presets;
+
+  /// 用于生成群组帖子外部分享链接的 Web 基址，空字符串表示降级使用当前浏览器入口。
   final String groupPostShareBaseUrl;
 
+  /// 解析配置文件根对象，确保未声明 `presetId` 的默认配置使用空字符串而非 `null`（区分自定义配置）。
   static AppConfigBundle fromJson(Map<String, dynamic> json) {
     final defaultsJson = (json['defaults'] as Map<String, dynamic>?) ?? {};
     final defaults = AppConfig.fromJson(defaultsJson);
@@ -111,6 +126,7 @@ class AppConfig {
     this.presetId,
   });
 
+  /// 从纯源地址（不含子路径的 HTTP/HTTPS Origin）构造同源三端配置。
   factory AppConfig.fromOrigin(String address) {
     final origin = _parseBase(address, const {'http', 'https'});
     if (origin.path.isNotEmpty && origin.path != '/') {
@@ -119,6 +135,7 @@ class AppConfig {
     return _sharedBase(origin);
   }
 
+  /// 从用户自定义基址构造配置；未单独指定的 WS 或 Storage 基址自动从 `apiBaseUrl` 派生。
   factory AppConfig.fromCustom({
     required String apiBaseUrl,
     String wsBaseUrl = '',
@@ -140,6 +157,7 @@ class AppConfig {
     );
   }
 
+  /// 校验端点基址：仅允许指定协议与合法端口，拒绝包含凭证（`@`）、查询参数、锚点或空白字符的输入。
   static Uri _parseBase(String address, Set<String> schemes) {
     final value = address.trim();
     final uri = Uri.tryParse(value);
@@ -156,9 +174,11 @@ class AppConfig {
     return uri;
   }
 
+  /// 去除基址末尾连续斜杠，保证下游拼接相对路径时不会出现双斜杠。
   static String _baseWithoutTrailingSlashes(Uri uri) =>
       uri.toString().replaceFirst(RegExp(r'/+$'), '');
 
+  /// 根据 API 基址推导同源的 WS（`https` -> `wss` / `http` -> `ws`）与 Storage 基址。
   static AppConfig _sharedBase(Uri api) {
     final base = _baseWithoutTrailingSlashes(api);
     final websocketScheme = api.scheme == 'https' ? 'wss' : 'ws';
@@ -178,8 +198,10 @@ class AppConfig {
   final String wsBaseUrl;
   final String storageBaseUrl;
 
+  /// 是否处于用户自定义端点模式。
   bool get isCustom => presetId == null || presetId == 'custom';
 
+  /// 返回修改部分字段后的新配置副本；`clearPresetId` 为 `true` 时显式清空 `presetId`。
   AppConfig copyWith({
     String? apiBaseUrl,
     String? wsBaseUrl,
@@ -195,6 +217,7 @@ class AppConfig {
     );
   }
 
+  /// 序列化为持久化到 `SharedPreferences` 的 JSON 结构。
   Map<String, dynamic> toJson() => {
     'presetId': presetId,
     'apiBaseUrl': apiBaseUrl,
@@ -202,6 +225,7 @@ class AppConfig {
     'storageBaseUrl': storageBaseUrl,
   };
 
+  /// 从 JSON 还原配置；若仅提供了 `apiBaseUrl`，则自动补全缺失的 WS / Storage 基址。
   static AppConfig fromJson(Map<String, dynamic> json) {
     final config = AppConfig(
       apiBaseUrl: (json['apiBaseUrl'] as String?) ?? '',
@@ -224,6 +248,7 @@ class AppConfig {
       );
     } on FormatException {
       // Keep the configured values available for manual correction.
+      // 配置文件中存在非法 URL 时不直接崩溃，原样保留以便用户在设置页手动修正。
       return config;
     }
   }
@@ -252,6 +277,7 @@ class AppConfigLoader {
     defaultValue: '',
   );
 
+  /// 加载内置配置文件包；资产缺失、超时或 JSON 格式损坏时安全降级为空配置。
   static Future<AppConfigBundle> loadBundle() async {
     try {
       final raw = await loadAppConfigAsset(assetPath);
@@ -274,11 +300,13 @@ class AppConfigLoader {
     return await readOverride() ?? buildDefaults(bundle);
   }
 
+  /// 合并编译期环境变量覆盖与 `bundle.defaults`，生成未设置用户覆盖时的默认端点配置。
   static AppConfig buildDefaults(AppConfigBundle bundle) {
     if (_envApi.isNotEmpty || _envWs.isNotEmpty || _envStorage.isNotEmpty) {
       AppConfig? derived;
       if (_envApi.isNotEmpty) {
         try {
+          // 若仅指定了 API_BASE_URL，则尝试自动派生配套的 WS 与 Storage 基址。
           derived = AppConfig.fromCustom(apiBaseUrl: _envApi);
         } on FormatException {
           // Preserve independently configured bases for an invalid API override.
@@ -300,9 +328,11 @@ class AppConfigLoader {
     return bundle.defaults;
   }
 
+  /// 从 `SharedPreferences` 读取用户持久化的端点覆盖，并校验合法性；无效或不存在时返回 `null`。
   static Future<AppConfig?> readOverride() async {
     final prefs = await SharedPreferences.getInstance();
     // A failed setString or remove can still change the legacy in-memory cache.
+    // 先从磁盘重新同步，避免前一次失败的持久化操作残留在内存缓存中导致读取失真。
     await prefs.reload();
     final raw = prefs.getString(StorageKeys.endpointOverride);
     if (raw == null || raw.isEmpty) return null;
@@ -320,6 +350,7 @@ class AppConfigLoader {
     return null;
   }
 
+  /// 将用户选择的端点覆盖写入 `SharedPreferences`，持久化失败时抛出 `StateError`。
   static Future<void> writeOverride(AppConfig config) async {
     final prefs = await SharedPreferences.getInstance();
     final saved = await prefs.setString(
@@ -329,6 +360,7 @@ class AppConfigLoader {
     if (!saved) throw StateError('Endpoint settings were not saved');
   }
 
+  /// 清除用户持久化的端点覆盖以恢复默认配置，清除失败时抛出 `StateError`。
   static Future<void> clearOverride() async {
     final prefs = await SharedPreferences.getInstance();
     if (!await prefs.remove(StorageKeys.endpointOverride)) {

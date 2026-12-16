@@ -1,3 +1,6 @@
+// 克制型社交互动点赞按钮：采用无粒子临界阻尼心形微弹动画，并联动 `AnimatedCount` 展示实时计数。
+// 组件本身为受控模式，点赞状态由上游驱动，点击仅触发 `onTap` 并在原生移动端附带轻触觉反馈。
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -5,6 +8,9 @@ import 'package:flutter/services.dart';
 import '../theme/tokens.dart';
 import 'animated_count.dart';
 
+/// 克制临界阻尼风格的点赞按钮，支持悬停态圆形底色、心形分段缩放与滚动数字联动。
+///
+/// 仅在受控字段 `liked` 发生变化时触发点赞或取消点赞动效；`showZero` 控制计数为 0 时是否占位显示。
 /// Calm critical-damping like button without radial burst particles.
 class SocialLikeButton extends StatefulWidget {
   const SocialLikeButton({
@@ -44,6 +50,7 @@ class _SocialLikeButtonState extends State<SocialLikeButton>
   @override
   void didUpdateWidget(covariant SocialLikeButton oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // 仅在受控 `liked` 状态实际翻转时触发动效，避免父组件无关刷新导致重复播放。
     if (oldWidget.liked != widget.liked) {
       if (widget.liked) {
         _playBurst();
@@ -59,6 +66,7 @@ class _SocialLikeButtonState extends State<SocialLikeButton>
     super.dispose();
   }
 
+  // 播放点赞正向三段式微弹动画；无障碍减少动态开启时跳过。
   void _playBurst() {
     if (!mounted || AppMotion.reduced(context)) return;
     _bursting = true;
@@ -66,6 +74,7 @@ class _SocialLikeButtonState extends State<SocialLikeButton>
     _controller.forward(from: 0);
   }
 
+  // 播放取消点赞的轻量回缩动画。
   void _playUnlike() {
     if (!mounted || AppMotion.reduced(context)) return;
     _bursting = false;
@@ -73,6 +82,7 @@ class _SocialLikeButtonState extends State<SocialLikeButton>
     _controller.forward(from: 0);
   }
 
+  // 仅在原生 iOS / Android 上触发轻震动反馈，Web 与桌面端直接执行业务回调。
   void _handleTap() {
     if (!kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.iOS ||
@@ -82,6 +92,7 @@ class _SocialLikeButtonState extends State<SocialLikeButton>
     widget.onTap();
   }
 
+  // 按归一化进度 `t` 计算心形缩放比例：取消点赞为对称微缩，点赞为“蓄力压低 -> 轻弹越界 -> 稳定归位”。
   double _heartScale(double t) {
     if (!_controller.isAnimating && t == 0) return 1.0;
     if (!_bursting) {
@@ -106,6 +117,7 @@ class _SocialLikeButtonState extends State<SocialLikeButton>
     final theme = Theme.of(context);
     final social = SocialColors.of(context);
     final likeColor = social.like;
+    // 已点赞或鼠标悬停时统一高亮为主点赞色，其余状态使用次级前景色。
     final fgColor = widget.liked
         ? likeColor
         : (_hovered ? likeColor : theme.colorScheme.onSurfaceVariant);

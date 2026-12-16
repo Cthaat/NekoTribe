@@ -1,3 +1,8 @@
+// 应用主壳层组件（`AppShell`），为 `ShellRoute` 内所有页面提供自适应全局导航框架与实时推送会话协调。
+// 宽屏模式（`>= AppBreakpoints.medium`）呈现可展开/收起的左侧导航栏与圆角内容画布；
+// 窄屏模式呈现随纵向滚动自动微收起的底部液态玻璃导航栏（`LiquidGlassNavDock`），并在非主标签页自动隐藏底栏。
+// 关键不变量：实时连接与未读刷新严格绑定登录态与 `tokenStoreProvider.revision`，会话变更期间自动取消陈旧刷新并清零未读以防跨账号污染。
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -20,11 +25,17 @@ import '../widgets/app_avatar.dart';
 import '../widgets/responsive.dart';
 import 'tab_transition.dart';
 
+/// 包裹 `ShellRoute` 子视图的持久化应用外壳，管理桌面侧栏/移动底栏布局及已登录实时通知连接。
 class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key, required this.child, this.tabTracker});
+
+  /// 当前路由渲染的子页面内容。
   final Widget child;
+
+  /// 可选标签切换方向追踪器；移动端点击底栏时提前调用 `prepare` 写入方向。
   final TabTransitionTracker? tabTracker;
 
+  // 宽屏侧栏主导航列表（相较移动端多出 `/discover`，个人中心固定于侧栏底部胶囊）。
   static const _desktopPrimaryTabs = [
     ('/feed', Icons.home_outlined, Icons.home_rounded, 'tab.home'),
     (
@@ -48,6 +59,7 @@ class AppShell extends ConsumerStatefulWidget {
     ('/groups', Icons.groups_outlined, Icons.groups_rounded, 'group.title'),
   ];
 
+  // 宽屏侧栏“更多”弹出菜单中的次级功能入口，三元组为 `(路由路径, 图标, 国际化文案键)`。
   static const _moreRoutes = [
     ('/moderation', Icons.shield_outlined, 'moderation.title'),
     ('/ai/knowledge', Icons.psychology_outlined, 'ai.knowledge.title'),
@@ -60,7 +72,9 @@ class AppShell extends ConsumerStatefulWidget {
 }
 
 class _AppShellState extends ConsumerState<AppShell> {
+  // 标记当前已登录会话是否已调度过实时连接启动，登出后复位以便重新登录时再次接入。
   var _didStartRealtime = false;
+  // 控制移动端底部液态玻璃导航栏的展开/微收起状态。
   bool _dockExpanded = true;
   String _lastMobileLocation = '';
   RealtimeService? _realtime;
@@ -72,6 +86,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   @override
   void initState() {
     super.initState();
+    // 监听令牌存储的会话版本号与切换态：账号切换瞬间清零旧未读并中止挂起刷新，待切换稳定后再拉取新会话未读数。
     final store = ref.read(tokenStoreProvider);
     var revision = store.revision;
     var changing = store.isSessionChanging;
@@ -97,6 +112,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     super.dispose();
   }
 
+  // 清理当前绑定的实时服务监听、重连恢复订阅与未读防抖定时器，不负责主动断开底层连接。
   void _unbindRealtime() {
     _unreadRefresh?.cancel();
     _unreadRefresh = null;
@@ -108,6 +124,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     _recovery = null;
   }
 
+  // 为单通道未读数安排 120ms 防抖刷新（启用 `unreadSummaryEnabled` 时由汇总控制器接管，此处直接跳过）。
   void _queueUnreadRefresh(RealtimeService service) {
     if (unreadSummaryEnabled) return;
     if (!mounted || !identical(_realtime, service) || _unreadRefresh != null) {
@@ -118,6 +135,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     final revision = store.revision;
     _unreadRefresh = Timer(const Duration(milliseconds: 120), () {
       _unreadRefresh = null;
+      // 定时器触发时二次校验挂载状态、服务实例一致性、会话版本号及登录态，阻断过期回调写脏数据。
       if (!mounted ||
           !identical(_realtime, service) ||
           store.revision != revision ||
@@ -129,6 +147,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     });
   }
 
+  // 幂等绑定实时服务实例：订阅通知类实时事件与断线重连恢复信号；若为切换端点导致的实例替换，先重置未读再同步。
   void _bindRealtime(RealtimeService service) {
     if (identical(_realtime, service)) return;
     final replacing = _realtime != null;
@@ -150,6 +169,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     unawaited(service.connect());
   }
 
+  // 采用最长路径前缀匹配定位当前 `location` 对应的导航项索引，防止短前缀误吞更具体的子路由。
   int _indexFor(
     String location,
     List<(String, IconData, IconData, String)> tabs, {
@@ -168,6 +188,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     return best < 0 ? fallback : best;
   }
 
+  // 检查当前路由是否归属侧栏“更多”弹出菜单中的任一入口及其子路径。
   bool _isMoreLocation(String location) {
     for (final item in AppShell._moreRoutes) {
       if (location == item.$1 || location.startsWith('${item.$1}/')) {
@@ -177,6 +198,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     return false;
   }
 
+  // 在已登录且尚未启动时，延后至当前帧绘制完成后绑定实时推送与触发首次未读刷新，避免 `build` 期间修改 Provider。
   void _maybeStartRealtime(bool isAuthenticated) {
     if (!isAuthenticated || _didStartRealtime) return;
     _didStartRealtime = true;
@@ -197,6 +219,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     final isWide = width >= AppBreakpoints.medium;
     final isExpanded = width >= AppBreakpoints.expanded;
     final social = SocialColors.of(context);
+    // 按特性开关选择多维度未读汇总或旧版通知未读计数作为角标来源。
     final unread = unreadSummaryEnabled
         ? ref.watch(summaryNotificationCount) ?? 0
         : ref.watch(notificationsUnreadProvider);
@@ -204,12 +227,14 @@ class _AppShellState extends ConsumerState<AppShell> {
       authSessionProvider.select((s) => s.isAuthenticated),
     );
 
+    // 后端端点变更等场景会重建 `realtimeServiceProvider`，已登录时自动热切换到新实例。
     ref.listen(realtimeServiceProvider, (_, next) {
       if (ref.read(authSessionProvider).isAuthenticated) {
         _bindRealtime(next);
       }
     });
 
+    // 响应登录态翻转：退出时立即解绑、断连并清零未读；由未登录变为已登录时启动实时推送。
     ref.listen(authSessionProvider, (prev, next) {
       if (!next.isAuthenticated) {
         _didStartRealtime = false;
@@ -223,7 +248,9 @@ class _AppShellState extends ConsumerState<AppShell> {
 
     _maybeStartRealtime(isAuthenticated);
 
+    // 宽屏布局（平板/桌面）：左侧常驻导航栏 + 右侧圆角超椭圆主内容容器。
     if (isWide) {
+      // 个人中心、账户管理与设置页高亮侧栏底部胶囊；当底部胶囊或“更多”菜单高亮时主导航区取消选中（`-1`）。
       final isProfileSelected =
           location == '/me' ||
           location.startsWith('/me/') ||
@@ -267,6 +294,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       );
     }
 
+    // 窄屏布局（移动端）：非主标签页自动隐藏底栏，切换路由时恢复底栏展开态。
     final currentIndex = mobilePrimaryTabIndexOf(location);
     final hideBottomNav = currentIndex == null;
     final reduced = AppMotion.reduced(context);
@@ -275,6 +303,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       _dockExpanded = true;
     }
 
+    // 监听顶层（`depth == 0`）纵向滚动以微调底栏缩放与下沉：近顶/近底或上滑展开，滚离顶部超 48px 且下滑时轻微收起。
     final bodyContent = NotificationListener<ScrollUpdateNotification>(
       onNotification: (notification) {
         final metrics = notification.metrics;
@@ -326,6 +355,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                       selectedIndex: currentIndex,
                       onSelected: (i) {
                         final path = mobilePrimaryTabs[i].$1;
+                        // 先同步预置滑动方向，再触发路由切换以匹配 `buildDirectionalTabPage` 转场。
                         widget.tabTracker?.prepare(path);
                         context.go(path);
                       },
@@ -347,6 +377,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 }
 
+// 宽屏左侧导航栏：在 `72px` 图标栏与 `220px` 展开栏之间动画过渡，内置主导航、更多菜单、发帖按钮与底部个人入口。
 class _SideNav extends StatelessWidget {
   const _SideNav({
     required this.extended,
@@ -368,6 +399,7 @@ class _SideNav extends StatelessWidget {
   final String Function(String) labelFor;
   final int notificationsUnread;
 
+  // 仅当目标路径为通知且存在未读消息时返回角标数字。
   int? _badgeFor(String path) {
     if (path == '/notifications' && notificationsUnread > 0) {
       return notificationsUnread;
@@ -388,6 +420,7 @@ class _SideNav extends StatelessWidget {
         vertical: 14,
         horizontal: extended ? 12 : 8,
       ),
+      // 结合实际动画后宽度阈值（`>= 148`）决定是否渲染展开态文字，避免过渡帧中发生横向溢出。
       child: LayoutBuilder(builder: (context, bounds) =>
         _buildContents(context, extended && bounds.maxWidth >= 148)),
     );
@@ -407,6 +440,7 @@ class _SideNav extends StatelessWidget {
                   _Brand(extended: extended),
                   const SizedBox(height: 14),
                   Stack(children: [
+                    // 选中态弹性背景滑块：当“更多”菜单高亮时落在主列表末尾的 `tabs.length` 槽位。
                     Positioned.fill(child: _RailSelection(
                       index: moreSelected ? tabs.length : currentIndex,
                     )),
@@ -487,6 +521,7 @@ class _SideNav extends StatelessWidget {
   }
 }
 
+// 侧栏导航选中态胶囊滑块，使用无界动画控制器驱动弹簧物理模型在固定行高（`46px`）之间平滑滑动。
 class _RailSelection extends StatefulWidget {
   const _RailSelection({required this.index});
   final int index;
@@ -501,6 +536,7 @@ class _RailSelectionState extends State<_RailSelection> with SingleTickerProvide
   void didUpdateWidget(covariant _RailSelection oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.index < 0 || oldWidget.index == widget.index) return;
+    // 从无选中态（`< 0`）初次进入或开启减少动态模式时直接落位，其余切换沿用当前速度执行弹簧插值。
     if (oldWidget.index < 0 || AppMotion.reduced(context)) {
       _position.value = widget.index.toDouble();
     } else {
@@ -519,6 +555,7 @@ class _RailSelectionState extends State<_RailSelection> with SingleTickerProvide
   Widget build(BuildContext context) {
     if (widget.index < 0) return const SizedBox.shrink();
     final reduced = AppMotion.reduced(context);
+    // 单项高度 `42px` + 上下各 `2px` 间距 = `46px` 步长，首项顶部偏移 `2px` 与 `_NavItem` 精确对齐。
     return Align(alignment: Alignment.topCenter, child: AnimatedBuilder(
       animation: _position,
       builder: (context, child) => Transform.translate(
@@ -529,6 +566,7 @@ class _RailSelectionState extends State<_RailSelection> with SingleTickerProvide
   }
 }
 
+/// 宽屏侧栏核心可达路径的展示顺序列表，供导航一致性测试与排序逻辑引用。
 const desktopAppShellPathOrder = <String>[
   '/feed',
   '/discover',
@@ -541,6 +579,7 @@ const desktopAppShellPathOrder = <String>[
   '/me',
 ];
 
+/// 宽屏侧栏核心可达路径集合，与 `desktopAppShellPathOrder` 保持同步。
 const desktopAppShellPaths = <String>{
   '/feed',
   '/discover',
@@ -553,6 +592,7 @@ const desktopAppShellPaths = <String>{
   '/me',
 };
 
+// 侧栏顶部品牌标识入口，点击直达首页 `/feed`；展开态展示图标与应用名。
 class _Brand extends StatelessWidget {
   const _Brand({required this.extended});
 
@@ -613,6 +653,7 @@ class _Brand extends StatelessWidget {
   }
 }
 
+// 侧栏单个主导航按钮，负责渲染选中/未选中图标过渡、超过 `99` 截断的未读数角标及紧凑模式悬停提示。
 class _NavItem extends StatelessWidget {
   const _NavItem({
     required this.icon,
@@ -719,6 +760,8 @@ class _NavItem extends StatelessWidget {
   }
 }
 
+// 侧栏“更多”导航项与液态玻璃弹出菜单，收纳审核、AI 工具与设置入口；
+// `MenuStyle` 置透明以移除默认菜单容器背景与阴影，视觉样式完全交由 `LiquidGlassSurface` 绘制。
 class _MoreNavMenu extends StatelessWidget {
   const _MoreNavMenu({
     required this.extended,
@@ -826,6 +869,7 @@ class _MoreNavMenu extends StatelessWidget {
   }
 }
 
+// 侧栏底部固定个人资料胶囊：点击主体进入 `/me`，展开态在右侧额外提供直达 `/settings` 的快捷图标按钮。
 class _ProfileFooterPill extends StatelessWidget {
   const _ProfileFooterPill({
     required this.extended,

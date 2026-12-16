@@ -1,3 +1,7 @@
+// Windows x64 便携版归档与 Inno Setup 安装程序构建脚本。
+// 负责校验 `build/windows/x64/runner/Release` 必备运行时文件、组装 `portable/` 便携目录，
+// 并在探测到 Inno Setup `ISCC.exe` 时自动补全简体中文语言包并编译安装包。
+
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { statSync } from 'node:fs';
@@ -16,6 +20,7 @@ const requiredFiles = [
   'data/app.so', 'data/icudtl.dat', 'data/flutter_assets/AssetManifest.bin',
 ];
 
+// 校验指定路径为非空普通文件，用于在复制和编译前后把关关键依赖与产出。
 async function requireFile(path) {
   const info = await lstat(path).catch(error => {
     if (error.code === 'ENOENT') return null;
@@ -24,6 +29,7 @@ async function requireFile(path) {
   if (!info?.isFile() || !info.size) throw Error(`Missing or empty Windows package file: ${path}`);
 }
 
+// 按环境变量 `INNO_SETUP_ISCC` -> 默认 Program Files 目录（v7/v6）-> `PATH` 顺序定位 Inno Setup 编译器。
 function findCompiler() {
   if (process.env.INNO_SETUP_ISCC) return resolve(process.env.INNO_SETUP_ISCC);
   const roots = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles].filter(Boolean);
@@ -40,12 +46,14 @@ function findCompiler() {
   return null;
 }
 
+// 调用 Inno Setup 编译安装程序；若本机未自带简体中文语言文件，则从固定上游提交下载并校验 SHA-256。
 async function compileInstaller(compiler, args) {
   const bundledLanguage = join(dirname(compiler), 'Languages', 'ChineseSimplified.isl');
   if (statSync(bundledLanguage, { throwIfNoEntry: false })?.isFile()) {
     return spawnSync(compiler, args, { stdio: 'inherit' });
   }
 
+  // 下载锁定 commit 的官方简体中文语言文件并比对 SHA-256，防止供应链篡改。
   const response = await fetch(chineseMessagesUrl, { signal: AbortSignal.timeout(30000) });
   if (!response.ok) throw Error(`Could not download Inno Setup's Simplified Chinese translation: HTTP ${response.status}.`);
   const messages = Buffer.from(await response.arrayBuffer());
@@ -55,6 +63,7 @@ async function compileInstaller(compiler, args) {
   const temporary = await mkdtemp(join(tmpdir(), 'nekotribe-inno-'));
   const languageFile = join(temporary, 'ChineseSimplified.isl');
   try {
+    // 写入 UTF-8 BOM 以强制 Inno Setup 按 UTF-8 解析中文文案，避免误按系统传统代码页乱码。
     // Explicitly mark UTF-8 so Inno Setup does not read the text as a legacy code page.
     await writeFile(languageFile, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), messages]));
     return spawnSync(compiler, [`/DChineseMessagesFile=${languageFile}`, ...args], { stdio: 'inherit' });
@@ -67,12 +76,14 @@ async function compileInstaller(compiler, args) {
 }
 
 try {
+  // 解析版本、输出目录及是否强制要求编译安装包的 CLI 选项。
   const { values } = parseArgs({ options: {
     version: { type: 'string' }, out: { type: 'string' }, 'require-installer': { type: 'boolean' },
   } });
   const { version, out } = values;
   if (!version || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(version) || !out) throw Error(usage);
 
+  // 确保发布输出目录不在源构建目录内，并核验 exe、VC++ 运行库与 Flutter 数据文件齐全。
   const source = await realpath(join(project, 'build/windows/x64/runner/Release'));
   const destination = join(await realpath(dirname(resolve(out))), basename(out));
   const inside = relative(source, destination);
@@ -81,6 +92,7 @@ try {
   }
   for (const name of requiredFiles) await requireFile(join(source, name));
 
+  // 创建全新目标目录并复制便携版目录（拒绝符号链接等非普通条目）。
   await mkdir(destination);
   const portable = join(destination, 'portable');
   await cp(source, portable, {
@@ -94,6 +106,7 @@ try {
     },
   });
 
+  // 从语义化版本提取三段数字版本供 Windows 版本资源使用；未找到编译器时按 `--require-installer` 决定降级或报错。
   const installer = `NekoTribe-${version}-windows-x64-setup`;
   const binaryVersion = /^v?(\d+\.\d+\.\d+)(?:-|$)/.exec(version)?.[1];
   const compiler = findCompiler();

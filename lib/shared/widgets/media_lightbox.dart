@@ -1,3 +1,7 @@
+// 全屏媒体灯箱预览模块：提供 `MediaLightboxItem` 数据模型与 `showMediaLightbox` 路由入口。
+// 支持多图横向滑动切换、双指捏合与双击聚焦弹簧缩放、未放大态下拉关闭与回弹、键盘 Esc/方向键控制，
+// 并严格维护手势互斥不变量：缩放倍率 > 1.05 时禁用翻页与下拉关闭，切页时重置当前缩放状态。
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -8,6 +12,7 @@ import '../i18n/app_localizations.dart';
 import '../theme/tokens.dart';
 import 'app_avatar.dart';
 
+/// 灯箱单张媒体条目描述，携带资源地址、说明文案（优先 `description` 其次 `altText`）及可选 `heroTag`。
 class MediaLightboxItem {
   const MediaLightboxItem({required this.url, this.altText, this.description, this.heroTag});
 
@@ -17,6 +22,8 @@ class MediaLightboxItem {
   final String? description;
 }
 
+/// 以非不透明淡入路由弹出全屏媒体灯箱，支持多图浏览与 `initialIndex` 越界钳位。
+/// 若 `items` 为空则直接返回已完成 Future；减弱动效模式下转场时长归零。
 Future<void> showMediaLightbox({
   required BuildContext context,
   required List<MediaLightboxItem> items,
@@ -39,6 +46,7 @@ Future<void> showMediaLightbox({
   ));
 }
 
+/// 灯箱全屏浮层主体，负责协调分页控制器、单页缩放矩阵、拖拽关闭动画与键盘快捷键。
 class _MediaLightboxOverlay extends StatefulWidget {
   const _MediaLightboxOverlay({
     required this.items,
@@ -85,10 +93,12 @@ class _MediaLightboxOverlayState extends State<_MediaLightboxOverlay>
     super.dispose();
   }
 
+  /// 为每个页面索引懒创建并缓存独立的 `TransformationController`，保留各页缩放矩阵句柄以便统一释放。
   TransformationController _controllerFor(int index) {
     return _zoomControllers.putIfAbsent(index, TransformationController.new);
   }
 
+  /// 停止弹簧动画并将当前页缩放矩阵复位为单位矩阵，避免切页后残留放大状态锁死手势。
   void _resetCurrentZoom() {
     _zoomSpring.stop();
     _zoomControllers[_index]?.value = Matrix4.identity();
@@ -97,6 +107,7 @@ class _MediaLightboxOverlayState extends State<_MediaLightboxOverlay>
     }
   }
 
+  /// 按步进 `delta`（如 -1/+1）切换上下张媒体，先重置缩放再根据动效设置选择跳页或平滑滚动。
   void _move(int delta) {
     final next = (_index + delta).clamp(0, widget.items.length - 1);
     if (next == _index) return;
@@ -114,6 +125,8 @@ class _MediaLightboxOverlayState extends State<_MediaLightboxOverlay>
     }
   }
 
+  /// 双击切换 1.0x 与 2.2x 缩放：放大时围绕最近一次双击坐标 `_zoomFocus` 进行平移对齐，
+  /// 并使用 `AppMotion.liquidLensSpring` 驱动平滑弹簧插值。
   void _toggleDoubleTapZoom(int index) {
     final controller = _controllerFor(index);
     final target = controller.value.getMaxScaleOnAxis() > 1.05
@@ -128,6 +141,7 @@ class _MediaLightboxOverlayState extends State<_MediaLightboxOverlay>
     }
   }
 
+  /// 弹簧每帧回调：按当前插值进度更新缩放矩阵并同步 `_currentScale` 以切换手势开关。
   void _applyZoom() {
     final matrix = _zoomTween?.lerp(_zoomSpring.value);
     if (matrix == null) return;
@@ -135,6 +149,7 @@ class _MediaLightboxOverlayState extends State<_MediaLightboxOverlay>
     setState(() => _currentScale = matrix.getMaxScaleOnAxis());
   }
 
+  /// 下拉距离与速度未达关闭阈值时，通过弹簧动画将媒体回弹至原位。
   void _animateDragBack() {
     if (AppMotion.reduced(context)) {
       setState(() => _dragY = 0);
@@ -151,6 +166,7 @@ class _MediaLightboxOverlayState extends State<_MediaLightboxOverlay>
     final hasMultiple = widget.items.length > 1;
     final hasPrevious = _index > 0;
     final hasNext = _index < widget.items.length - 1;
+    // 根据纵向拖拽偏移量线性联动背景蒙层不透明度与内容缩小比例，提供拖拽关闭的视觉反馈
     final dragProgress = (_dragY.abs() / 360).clamp(0.0, 1.0);
     final backdropAlpha = (0.92 * (1 - dragProgress * 0.72)).clamp(0.24, 0.92);
     final dragScale = _dragY == 0
@@ -158,6 +174,7 @@ class _MediaLightboxOverlayState extends State<_MediaLightboxOverlay>
         : math.max(0.84, 1.0 - _dragY.abs() / 900.0);
     final caption = item.description ?? item.altText ?? '';
 
+    // 绑定桌面端键盘快捷键：Esc 关闭灯箱，左右方向键切换媒体
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.escape): () =>
@@ -184,6 +201,7 @@ class _MediaLightboxOverlayState extends State<_MediaLightboxOverlay>
                   scale: dragScale,
                   child: GestureDetector(
                     behavior: HitTestBehavior.translucent,
+                    // 仅在未放大（<= 1.05x）时允许纵向拖拽关闭，避免与放大后的自由平移手势冲突
                     onVerticalDragStart: _currentScale > 1.05 ? null : (_) => _dragResetController.stop(),
                     onVerticalDragUpdate: _currentScale > 1.05
                         ? null
@@ -195,6 +213,7 @@ class _MediaLightboxOverlayState extends State<_MediaLightboxOverlay>
                         : (details) {
                             final velocity =
                                 details.velocity.pixelsPerSecond.dy.abs();
+                            // 位移超过 110px 或甩动速度超过 700px/s 即触发关闭，否则回弹归位
                             if (_dragY.abs() > 110 || velocity > 700) {
                               Navigator.of(context).pop();
                             } else {
@@ -203,6 +222,7 @@ class _MediaLightboxOverlayState extends State<_MediaLightboxOverlay>
                           },
                     child: PageView.builder(
                       controller: _pageController,
+                      // 放大态禁止左右翻页，让手势完全交由 InteractiveViewer 拖动图片局部区域
                       physics: _currentScale > 1.05
                           ? const NeverScrollableScrollPhysics()
                           : const BouncingScrollPhysics(),
@@ -229,6 +249,7 @@ class _MediaLightboxOverlayState extends State<_MediaLightboxOverlay>
                                 maxScale: 3.5,
                                 panEnabled: _currentScale > 1.05,
                                 onInteractionStart: (_) => _zoomSpring.stop(),
+                                // 交互结束时同步最新缩放比，微小浮点抖动（<= 0.01）忽略以减少无谓重建
                                 onInteractionEnd: (_) {
                                   final scale = controller.value
                                       .getMaxScaleOnAxis();
@@ -359,6 +380,7 @@ class _MediaLightboxOverlayState extends State<_MediaLightboxOverlay>
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  // 底部页码圆点最多渲染 8 个，防止超多图集时指示条溢出屏幕宽度
                                   for (
                                     var i = 0;
                                     i < math.min(widget.items.length, 8);
@@ -404,6 +426,7 @@ class _MediaLightboxOverlayState extends State<_MediaLightboxOverlay>
   }
 }
 
+/// 灯箱顶部计数器、底部图注与分页指示条共用的半透明暗色胶囊容器。
 class _LightboxGlassPill extends StatelessWidget {
   const _LightboxGlassPill({
     required this.child,
@@ -427,6 +450,7 @@ class _LightboxGlassPill extends StatelessWidget {
   }
 }
 
+/// 灯箱关闭与左右翻页按钮共用的圆形半透明暗色图标按钮，支持可选 `Tooltip` 提示。
 class _LightboxGlassIconButton extends StatelessWidget {
   const _LightboxGlassIconButton({
     required this.icon,

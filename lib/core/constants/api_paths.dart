@@ -1,3 +1,8 @@
+// 后端 API v2 路径常量与鉴权路径分类工具。
+// 既供各业务模块构造 REST 请求路径，也供 `ApiClient` 拦截器区分登录入口、
+// 交互式认证流程、令牌刷新接口与凭证敏感变更接口的 401 处理策略。
+
+/// 集中维护全部后端接口路径及其鉴权/安全分类规则的静态命名空间。
 class ApiPaths {
   ApiPaths._();
 
@@ -111,6 +116,7 @@ class ApiPaths {
   static const String sentimentFlowProxy =
       '/api/v2/integrations/sentiment-flow';
 
+  /// 无需携带既有 Bearer 令牌、且 401 仅代表认证失败（不触发自动刷新）的登录/注册入口路径集合。
   static const Set<String> authEntryPaths = {
     authOtp,
     authOtpVerification,
@@ -123,6 +129,9 @@ class ApiPaths {
     authGitHubLoginFlows,
   };
 
+  /// 判断路径是否属于交互式认证/凭据绑定流程（Passkey 或 GitHub OAuth）。
+  ///
+  /// 此类请求在 `ApiClient` 中会强制关闭重定向并绑定会话版本号，防止跨会话串扰或重定向泄露凭据。
   static bool isInteractiveAuthPath(String path) {
     final normalized = _normalize(path);
     return normalized.startsWith('/api/v2/auth/passkeys/') ||
@@ -135,12 +144,15 @@ class ApiPaths {
         _isOAuthCompletion(normalized, usersMeGitHubFlows);
   }
 
+  /// 判断路径是否为 GitHub 登录 OAuth 流程完成回调端点（响应结构将 tokens 嵌套在 `login` 字段内）。
   static bool isGitHubLoginCompletion(String path) =>
       _isOAuthCompletion(_normalize(path), authGitHubLoginFlows);
 
+  /// 匹配 `<flows>/<flowId>/complete` 形式的 OAuth 完成端点路径。
   static bool _isOAuthCompletion(String path, String flows) =>
       RegExp('^$flows/[^/]+/complete\$').hasMatch(path);
 
+  /// 判断路径是否为认证入口端点（含动态挑战 ID 的二次验证端点与 GitHub 登录完成端点）。
   static bool isAuthEntryPath(String path) {
     final normalized = _normalize(path);
     if (authEntryPaths.contains(normalized) ||
@@ -153,6 +165,7 @@ class ApiPaths {
     ).hasMatch(normalized);
   }
 
+  /// 判断路径是否为当前会话令牌刷新端点（`PATCH /api/v2/auth/tokens/current`）。
   static bool isRefreshPath(String path) {
     final normalized = _normalize(path);
     return normalized == authTokensCurrent;
@@ -160,6 +173,10 @@ class ApiPaths {
 
   // Incorrect credential/OTP is also 401; keep auth headers and identity guards,
   // but do not refresh/replay this mutation or clear a valid session on failure.
+  /// 判断请求是否为敏感凭证变更接口（改邮箱、绑 Passkey/GitHub、配置 2FA 或注销账号）。
+  ///
+  /// 这些接口要求已登录态，但返回 401 通常代表用户输入的密码/验证码错误而非令牌过期，
+  /// 因此禁止自动刷新重放，也不应清空当前仍有效的会话。
   static bool isCredentialMutationPath(String path, {String? method}) {
     final normalized = _normalize(path);
     return normalized == usersMeEmail ||
@@ -173,6 +190,7 @@ class ApiPaths {
         (normalized == usersMe && method?.toUpperCase() == 'DELETE');
   }
 
+  /// 归一化请求路径：去除 scheme/host 及查询参数和锚点，仅保留纯路径段用于精确匹配。
   static String _normalize(String path) {
     try {
       final uri = Uri.parse(path);

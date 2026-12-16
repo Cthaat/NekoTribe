@@ -1,14 +1,22 @@
+// 应用国际化（i18n）核心模块，提供语言偏好持久化控制器（`LocaleController`）、中英静态文案词典（`AppLocalizations`）与 Flutter 本地化委托（`AppLocalizationsDelegate`）。
+// 上下游交互：应用根部监听 `localeProvider` 切换 `MaterialApp.locale` 并注册委托；各业务界面通过 `AppLocalizations.of(context).t(key)` 读取文案，
+// 含 `{name}` 样式占位符的条目由调用方按业务上下文执行字符串插值替换。
+// 关键不变量：未设置本地偏好时 `state == null`（跟随系统）；不受支持的语言回退至简体中文（`zh`），缺失文案键直接返回原键名以便排查漏翻。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/constants/storage_keys.dart';
 
+/// 管理用户显式选择的界面语言并持久化到 `SharedPreferences`。
+/// 状态为 `null` 表示跟随系统语言，非空时保存为 `languageCode` 或 `languageCode_countryCode`。
 class LocaleController extends StateNotifier<Locale?> {
   LocaleController() : super(null) {
     _load();
   }
 
+  // 启动时异步恢复上次保存的语言配置；存储格式为 `zh` 或 `zh_CN`。
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(StorageKeys.locale);
@@ -17,6 +25,7 @@ class LocaleController extends StateNotifier<Locale?> {
     state = parts.length == 1 ? Locale(parts[0]) : Locale(parts[0], parts[1]);
   }
 
+  /// 更新当前语言并同步写入本地存储；传入 `null` 时移除持久化键以恢复跟随系统。
   Future<void> set(Locale? locale) async {
     state = locale;
     final prefs = await SharedPreferences.getInstance();
@@ -31,25 +40,36 @@ class LocaleController extends StateNotifier<Locale?> {
   }
 }
 
+/// 全局语言设置 Riverpod Provider，供设置页修改语言与根组件订阅重建。
 final localeProvider = StateNotifierProvider<LocaleController, Locale?>(
   (ref) => LocaleController(),
 );
 
+/// 应用静态多语言文案查找器，持有当前生效 `locale` 并封装中英文词典及回退策略。
 class AppLocalizations {
   AppLocalizations(this.locale);
 
+  /// 当前绑定的区域设置，查找词典时按 `locale.languageCode` 匹配。
   final Locale locale;
 
+  /// 应用支持的语言列表（简体中文与英文），需与 `AppLocalizationsDelegate.isSupported` 保持一致。
   static const supported = [Locale('zh'), Locale('en')];
 
+  /// 从组件树获取当前 `AppLocalizations` 实例；当上下文缺少 `Localizations` 祖先（如独立单测）时安全回退到中文实例。
   static AppLocalizations of(BuildContext context) {
     final fallback = AppLocalizations(const Locale('zh'));
     return Localizations.of<AppLocalizations>(context, AppLocalizations) ??
         fallback;
   }
 
+  // 编译期静态多语言文案表，顶层键为 ISO 639-1 语言码（`'zh'`、`'en'`），内层键按业务域点分命名。
+  // 带 `{param}` 占位符的模板由调用方自行替换（本类 `t` 方法仅执行纯键值查表与回退）。
   static const Map<String, Map<String, String>> _strings = {
+    // =========================================================================
+    // 简体中文语言包（`zh`，同时作为未知语言码的默认回退包）
+    // =========================================================================
     'zh': {
+      // --- 草稿、Markdown 长文、个人主页置顶与投票 ---
       'draft.discard_local': '丢弃本地草稿',
       'draft.confirm_discard_local': '清空编辑器中的文字和此设备上的本地草稿？',
       'draft.discard_local_error': '无法删除设备上的本地草稿。',
@@ -106,6 +126,7 @@ class AppLocalizations {
       'poll.your_choice': '你的选择',
       'poll.vote': '提交投票',
       'poll.vote_conflict': '投票已截止或你已提交选票。',
+      // --- 审核申诉、账户处置记录、全站搜索、外观预览与账户关系管理 ---
       'moderation.appeals.status.all': '全部申诉',
       'moderation.appeals.status.pending': '待处理',
       'moderation.appeals.status.approved': '已通过',
@@ -199,6 +220,7 @@ class AppLocalizations {
       'visibility.confirmBlock': '拉黑 {name} 会取消双方的关注。',
       'visibility.saved': '关系已更新',
       'visibility.sessionChanged': '会话已切换。请返回并重新打开此页。',
+      // --- AI 能力状态、知识问答、AI 写作与个人 AI 服务配置 ---
       'ai.availability.loading': '正在读取功能状态…',
       'ai.availability.enabled': '生成功能已启用。',
       'ai.availability.select_explicitly': '明确使用此技能',
@@ -314,6 +336,7 @@ class AppLocalizations {
       'ai.writing.append_unknown': '消息提交结果未知，请先刷新会话确认后再继续。',
       'ai.writing.sequence_conflict': '会话已有更新。请核对最新消息，再决定是否继续生成。',
       'ai.writing.too_long': '消息超过 65536 字节，请缩短后重试。',
+      // --- 应用标题、桌面窗口控制、底部主标签与身份认证（含 GitHub OAuth / Passkey） ---
       'app.title': 'NekoTribe',
       'window.minimize': '最小化',
       'window.maximize': '最大化',
@@ -382,6 +405,7 @@ class AppLocalizations {
       'auth.registered': '注册成功，请登录',
       'auth.no_account': '还没有账号？',
       'auth.have_account': '已有账号？',
+      // --- 聊天检索、音视频通话与私信/频道消息交互 ---
       'chat.conversation': '会话',
       'chat.empty_messages': '还没有消息',
       'chat.search_messages': '搜索频道消息',
@@ -448,6 +472,7 @@ class AppLocalizations {
       'chat.attachment_count': '每条消息最多发送 32 个附件。',
       'chat.attachment_empty': '请选择非空附件。',
       'chat.attachment_reselect': '附件上传失败，请重新选择。',
+      // --- 动态信息流、发帖编辑器与视频媒体播放 ---
       'feed.empty': '暂时没有动态',
       'feed.loading': '加载中...',
       'feed.refresh': '下拉刷新',
@@ -480,6 +505,7 @@ class AppLocalizations {
       'compose.location_hint': '添加地点',
       'compose.tags': '标签',
       'compose.tags_hint': '用逗号分隔，正文里的 #标签 也会自动加入',
+      // --- 通用操作、错误提示、主题外观、设置分组与资源用量 ---
       'common.cancel': '取消',
       'common.close': '关闭',
       'common.confirm': '确认',
@@ -624,6 +650,7 @@ class AppLocalizations {
       'settings.security.security': '安全',
       'settings.security.sessions': '登录设备',
       'settings.security.statements': '账户状态',
+      // --- 信息流页签、帖子编辑/引用/举报、个人主页统计与通知中心 ---
       'feed.tab.recommended': '推荐',
       'feed.tab.following': '关注',
       'feed.tab.trending': '热门',
@@ -745,6 +772,7 @@ class AppLocalizations {
       'notification.mark_all_read': '全部标为已读',
       'notification.mark_listed_read': '将列表中的通知标为已读',
       'notification.deleted': '已删除',
+      // --- 聊天列表、频道管理、群组发现/创建/邀请与帖子互动名单 ---
       'chat.empty': '暂无对话',
       'chat.direct': '私信',
       'chat.groups': '群聊',
@@ -875,6 +903,7 @@ class AppLocalizations {
       'group.membership_unavailable': '当前无法加入群组',
       'group.member_posts_only': '仅正式成员可查看此群组的动态',
       'group.leave': '退出',
+      // --- AI 审核建议、群运营 AI 草稿与群组动态/成员/审计管理 ---
       'moderation.advice.title': 'AI 审核助手',
       'moderation.advice.description': '根据目标的公开正文和已发布规则生成建议。请复核建议后，再决定是否处置。',
       'moderation.advice.generate': '生成建议',
@@ -1060,6 +1089,7 @@ class AppLocalizations {
       'group.members_title': '成员',
       'discover.trending_tags': '趋势标签',
       'search.empty': '没有找到相关内容',
+      // --- 个人/数据分析、登录设备、账号安全（2FA/换绑/注销）、服务条款、关于与 Pro/账单 ---
       'account.analytics.title': '个人分析',
       'account.analytics.description': '查看近 14 天的内容表现和互动趋势：',
       'account.analytics.empty': '暂无个人分析数据',
@@ -1206,6 +1236,7 @@ class AppLocalizations {
       'pro.safety_subtitle': '审核队列、申诉和举报共用一个移动端友好的界面。',
       'pro.view_billing': '查看账单',
       'pro.demo_notice': '功能介绍页，支付尚未开通',
+      // --- 审核中心工作台、AI 运维评测与情感分析（SentimentFlow） ---
       'moderation.title': '审核中心',
       'moderation.pending': '待处理',
       'moderation.approved': '已通过',
@@ -1377,6 +1408,7 @@ class AppLocalizations {
       'sentiment.confidence': '置信度',
       'sentiment.probabilities': '概率分布',
       'sentiment.metadata': '元数据',
+      // --- 服务器端点配置与就绪检查 ---
       'endpoint.title': '服务器端点',
       'endpoint.current': '当前端点',
       'endpoint.presets': '预设端点',
@@ -1403,6 +1435,7 @@ class AppLocalizations {
       'endpoint.reset': '恢复默认',
       'endpoint.hint':
           '切换端点会立即重建网络层；如果切换前后属于不同后端环境，可能需要重新登录。所有 URL 均由 assets/config/app_config.json 与 SharedPreferences 共同管理，源码中不含任何硬编码。',
+      // --- 增量扩展特性文案（B1.3 分片上传 / B3.1 推送列表串联导出 / B2.1 收藏夹与修订历史 / B2.2 全局聊天检索与通话记录 / B2.3 AI 翻译摘要与群知识文档） ---
       'b13.media.mode_s3': 'S3 直传',
       'b13.media.mode_local': '本地上传',
       'b13.media.stage_hashing': '正在计算 SHA-256…',
@@ -1551,7 +1584,11 @@ class AppLocalizations {
       'b23.knowledge.title_label': '文档标题',
       'b23.knowledge.content_label': '文档正文',
     },
+    // =========================================================================
+    // 英文语言包（`en`，键集合与 `zh` 一一对应）
+    // =========================================================================
     'en': {
+      // --- 草稿、Markdown 长文、个人主页置顶与投票（EN） ---
       'draft.discard_local': 'Discard local draft',
       'draft.confirm_discard_local':
           'Clear the editor text and this device’s local draft?',
@@ -1615,6 +1652,7 @@ class AppLocalizations {
       'poll.your_choice': 'Your choice',
       'poll.vote': 'Submit vote',
       'poll.vote_conflict': 'This poll is closed or you have already voted.',
+      // --- 审核申诉、账户处置记录、全站搜索、外观预览与账户关系管理（EN） ---
       'moderation.appeals.status.all': 'All appeals',
       'moderation.appeals.status.pending': 'Pending',
       'moderation.appeals.status.approved': 'Approved',
@@ -1713,6 +1751,7 @@ class AppLocalizations {
       'visibility.saved': 'Relationship updated',
       'visibility.sessionChanged':
           'Your account changed. Go back and reopen this page.',
+      // --- AI 能力状态、知识问答、AI 写作与个人 AI 服务配置（EN） ---
       'ai.availability.loading': 'Reading feature status…',
       'ai.availability.enabled': 'Generation is enabled.',
       'ai.availability.select_explicitly': 'Explicitly use this skill',
@@ -1861,6 +1900,7 @@ class AppLocalizations {
           'This conversation has changed. Review the latest messages before generating again.',
       'ai.writing.too_long':
           'The message exceeds 65536 bytes. Please shorten it.',
+      // --- 应用标题、桌面窗口控制、底部主标签与身份认证（EN） ---
       'app.title': 'NekoTribe',
       'window.minimize': 'Minimize',
       'window.maximize': 'Maximize',
@@ -1935,6 +1975,7 @@ class AppLocalizations {
       'auth.registered': 'Registration complete. Please sign in',
       'auth.no_account': 'Don\'t have an account?',
       'auth.have_account': 'Already have an account?',
+      // --- 聊天检索、音视频通话与私信/频道消息交互（EN） ---
       'chat.conversation': 'Conversation',
       'chat.empty_messages': 'No messages yet',
       'chat.search_messages': 'Search channel messages',
@@ -2005,6 +2046,7 @@ class AppLocalizations {
       'chat.attachment_empty': 'Choose a non-empty attachment.',
       'chat.attachment_reselect':
           'Upload failed. Select this attachment again.',
+      // --- 动态信息流、发帖编辑器与视频媒体播放（EN） ---
       'feed.empty': 'No posts yet',
       'feed.loading': 'Loading...',
       'feed.refresh': 'Pull to refresh',
@@ -2043,6 +2085,7 @@ class AppLocalizations {
       'compose.tags': 'Tags',
       'compose.tags_hint':
           'Separate with commas; #tags in the text are included',
+      // --- 通用操作、错误提示、主题外观、设置分组与资源用量（EN） ---
       'common.cancel': 'Cancel',
       'common.close': 'Close',
       'common.confirm': 'Confirm',
@@ -2193,6 +2236,7 @@ class AppLocalizations {
       'settings.security.security': 'Security',
       'settings.security.sessions': 'Sessions',
       'settings.security.statements': 'Account statements',
+      // --- 信息流页签、帖子编辑/引用/举报、个人主页统计与通知中心（EN） ---
       'feed.tab.recommended': 'Recommended',
       'feed.tab.following': 'Following',
       'feed.tab.trending': 'Trending',
@@ -2322,6 +2366,7 @@ class AppLocalizations {
       'notification.mark_all_read': 'Mark all read',
       'notification.mark_listed_read': 'Mark listed notifications as read',
       'notification.deleted': 'Deleted',
+      // --- 聊天列表、频道管理、群组发现/创建/邀请与帖子互动名单（EN） ---
       'chat.empty': 'No conversations',
       'chat.direct': 'Direct',
       'chat.groups': 'Groups',
@@ -2460,6 +2505,7 @@ class AppLocalizations {
       'group.member_posts_only':
           'Only active members can view posts in this group',
       'group.leave': 'Leave',
+      // --- AI 审核建议、群运营 AI 草稿与群组动态/成员/审计管理（EN） ---
       'moderation.advice.title': 'AI review assistant',
       'moderation.advice.description':
           'Uses the target’s public text and published rules. Review the recommendation before deciding what action to take.',
@@ -2688,6 +2734,7 @@ class AppLocalizations {
       'group.members_title': 'Members',
       'discover.trending_tags': 'Trending tags',
       'search.empty': 'No results found',
+      // --- 个人/数据分析、登录设备、账号安全、服务条款、关于与 Pro/账单（EN） ---
       'account.analytics.title': 'Personal analysis',
       'account.analytics.description':
           'Review 14-day content performance and engagement for:',
@@ -2865,6 +2912,7 @@ class AppLocalizations {
           'Moderation queues, appeals, and reports share one mobile-friendly surface.',
       'pro.view_billing': 'View billing',
       'pro.demo_notice': 'Feature overview; payments not enabled',
+      // --- 审核中心工作台、AI 运维评测与情感分析（EN） ---
       'moderation.title': 'Moderation',
       'moderation.pending': 'Pending',
       'moderation.approved': 'Approved',
@@ -3046,6 +3094,7 @@ class AppLocalizations {
       'sentiment.confidence': 'Confidence',
       'sentiment.probabilities': 'Probabilities',
       'sentiment.metadata': 'Metadata',
+      // --- 服务器端点配置与就绪检查（EN） ---
       'endpoint.title': 'Server endpoint',
       'endpoint.current': 'Current endpoint',
       'endpoint.presets': 'Presets',
@@ -3078,6 +3127,7 @@ class AppLocalizations {
       'endpoint.reset': 'Reset to default',
       'endpoint.hint':
           'Switching rebuilds the network layer immediately. If the new endpoint points at a different backend, you may need to sign in again. All URLs are sourced from assets/config/app_config.json + SharedPreferences — none are hardcoded in source.',
+      // --- 增量扩展特性文案（B1.3 / B3.1 / B2.1 / B2.2 / B2.3，EN） ---
       'b13.media.mode_s3': 'S3 Direct',
       'b13.media.mode_local': 'Local Upload',
       'b13.media.stage_hashing': 'Computing SHA-256…',
@@ -3236,6 +3286,8 @@ class AppLocalizations {
     },
   };
 
+  /// 根据 `key` 查找当前语言的本地化文本。
+  /// 查找链：当前语言码对应语言包 -> 默认中文语言包（`zh`）-> 原样返回 `key` 避免崩溃并暴露缺失键。
   String t(String key) {
     final lang = locale.languageCode;
     final bundle = _strings[lang] ?? _strings['zh']!;
@@ -3243,6 +3295,7 @@ class AppLocalizations {
   }
 }
 
+/// Flutter `LocalizationsDelegate` 实现，负责向框架声明支持的语言并加载 `AppLocalizations`。
 class AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {
   const AppLocalizationsDelegate();
 
@@ -3255,6 +3308,7 @@ class AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {
   Future<AppLocalizations> load(Locale locale) async =>
       AppLocalizations(locale);
 
+  // 文案字典为编译期静态常量，无需在组件重建时重复触发 `load`。
   @override
   bool shouldReload(AppLocalizationsDelegate old) => false;
 }

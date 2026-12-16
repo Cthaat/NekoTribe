@@ -1,6 +1,10 @@
+// 卡片与统计区块单行标题头组件 `InfoHeader`，统一前缀主题图标、单行省略标题与可选尾部操作位样式。
+// 被 `StatTile` 及各详情/仪表盘卡片复用，确保信息层级排版一致。
+
 import 'package:flutter/material.dart';
 import '../../theme/tokens.dart';
 
+/// 通用单行信息标题栏：左侧展示 `primary` 色图标，中间自动伸缩并单行省略 `title`，右侧按需挂载 `trailing`。
 class InfoHeader extends StatelessWidget {
   const InfoHeader({
     super.key,
