@@ -1,3 +1,9 @@
+// 一对一私聊会话页面：负责私聊消息流展示、页码历史加载、实时 WebSocket 事件同步
+// （新消息、更新补拉、删除与已读回执）、基于视口几何曝光检测的精确已读上报、输入状态广播、
+// 站内消息搜索筛选、私有受鉴权附件上传发送、回复引用定位、表情回应与删除，以及音视频通话发起。
+// 列表采用 `reverse: true` 倒序排列（索引 0 为最新消息），并通过 `ChatRealtimeBinding.capture()`、
+// `_readRevision` 与按消息粒度管理的 `CancelToken` 映射隔离并发竞态与过期回写。
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -32,6 +38,7 @@ import 'chat_message_search.dart';
 import 'chat_realtime_binding.dart';
 import 'chat_typing.dart';
 
+/// 一对一私聊会话页面组件，支持独立路由展示与分栏嵌入式（`embedded`）展示。
 class ConversationScreen extends ConsumerStatefulWidget {
   const ConversationScreen({
     super.key,
@@ -39,41 +46,65 @@ class ConversationScreen extends ConsumerStatefulWidget {
     this.title,
     this.embedded = false,
   });
+
+  /// 当前私聊会话 ID。
   final int conversationId;
+
+  /// 可选的会话标题（通常为对端昵称）；为空时回退使用本地化默认标题。
   final String? title;
+
+  /// 是否嵌入在宽屏分栏容器中；为 true 时隐藏默认返回按钮。
   final bool embedded;
 
   @override
   ConsumerState<ConversationScreen> createState() => _ConversationScreenState();
 }
 
+/// `ConversationScreen` 的状态管理类，协调私聊实时推送、视口曝光已读上报、分页合并与消息交互。
 class _ConversationScreenState extends ConsumerState<ConversationScreen> {
+  /// 消息列表滚动控制器、底部输入框控制器与悬浮输入栏实测高度（用于列表底部留白）。
   final _scrollController = ScrollController();
   final _composer = TextEditingController();
   double _composerHeight = 84;
+
+  /// 实时 WebSocket 绑定器、私聊输入状态管理器与应用前后台生命周期监听器。
   late final ChatRealtimeBinding _binding;
   late final ChatTyping _typing;
   late final AppLifecycleListener _lifecycle;
+
+  /// 列表视口容器键与按消息 ID 映射的气泡键，用于曝光可见性检测与引用消息滚动定位。
   final _viewport = GlobalKey();
   final _bubbleKeys = <int, GlobalKey>{};
+
+  /// 已读游标防抖定时器、已读状态拉取/提交取消令牌、服务端已读基线就绪标志与同帧测量合并标志。
   Timer? _readSyncTimer;
   CancelToken? _readStatusRequest, _readCommit;
   bool _readReady = false, _measureQueued = false;
+
+  /// 视口内已曝光的最大消息 ID、己方已确认已读游标、对端已读游标（驱动“已读”回执）及加载修订号。
   int _seenThrough = 0, _lastRead = 0, _peerRead = 0;
   int _readRevision = 0;
+
+  /// 搜索面板开关、生效中的筛选条件、倒序消息列表、在途拉取实时变更缓冲与永久删除墓碑集合。
   bool _searchOpen = false;
   var _filters = const ChatMessageFilters();
   List<V2DirectMessage> _messages = [];
   Map<int, V2DirectMessage?>? _liveDirectChanges;
   final _deletedMessages = <int>{};
+
+  /// 按消息 ID 管理的单条补拉令牌、表情回应令牌，以及因回应在途被延后的消息补拉集合。
   final _messageFetches = <int, CancelToken>{};
   final _reactionRequests = <int, CancelToken>{};
   final _deferredUpdates = <int>{};
+
+  /// 待发本地附件列表、按对象引用（`Map.identity`）缓存的已上传媒体 ID、入场动效集、回复目标与发送取消令牌。
   final _attachments = <PlatformFile>[];
   final _uploadedAttachments = Map<PlatformFile, int>.identity();
   final _animateIds = <int>{};
   V2DirectMessage? _replyTo;
   CancelToken? _sendRequest;
+
+  /// 当前登录用户 ID、删除互斥锁与列表加载/翻页/发送/选文件/错误状态。
   int? _viewerId;
   int? _deletingMessageId;
   bool _loading = true;
@@ -85,6 +116,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
   int _page = 1;
   Object? _error;
 
+  /// 初始化实时事件订阅、输入状态管理器、应用生命周期可见性监听与滚动监听，并触发首屏加载。
   @override
   void initState() {
     super.initState();
@@ -107,17 +139,20 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     _lifecycle = AppLifecycleListener(
       onStateChange: (_) => _updateVisibility(),
     );
+    // 实时连接实例变更（重连或切换账号）时重新挂载当前会话的事件监听。
     ref.listenManual(realtimeServiceProvider, (_, next) => _binding.bind(next));
     _scrollController.addListener(_onScroll);
     _reload();
   }
 
+  /// 路由栈或环境依赖变更时刷新页面可见性并按需触发视口已读曝光检测。
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _updateVisibility();
   }
 
+  /// 分栏复用同一 State 切换至另一会话时，通过 `changeRoute` 触发重置并重新拉取目标会话。
   @override
   void didUpdateWidget(covariant ConversationScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -126,6 +161,8 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     }
   }
 
+  /// 重置会话全部运行时状态：递增 `_readRevision` 作废过期请求，取消所有在途网络调用，
+  /// 清空已读游标、消息、墓碑、筛选与输入草稿并回到加载态。
   void _reset() {
     _readRevision++;
     _readSyncTimer?.cancel();
@@ -159,6 +196,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     });
   }
 
+  /// 释放页面前取消所有定时器与在途请求，停止输入态广播并销毁监听器与控制器。
   @override
   void dispose() {
     _readSyncTimer?.cancel();
@@ -175,6 +213,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     super.dispose();
   }
 
+  /// 集中取消在途发送、单条消息补拉与表情回应请求，并清空延后更新队列。
   void _cancelDraftRequests() {
     _sendRequest?.cancel();
     _sendRequest = null;
@@ -189,6 +228,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     _deferredUpdates.clear();
   }
 
+  /// 滚动时持续检测新曝光进视口的消息以推进已读游标，并在接近倒序列表顶部时触发更早历史分页。
   void _onScroll() {
     _observeDisplayedMessages();
     if (!_scrollController.hasClients || _loadingOlder || !_hasNext) return;
@@ -199,12 +239,14 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     }
   }
 
+  /// 校验事件中的整型 ID 为正且不超过 JS 安全整数上限（`2^53 - 1`）。
   int? _eventInt(Object? value) {
     return value is int && value > 0 && value <= 9007199254740991
         ? value
         : null;
   }
 
+  /// 处理私聊 WebSocket 实时事件，涵盖输入态、消息删除、已读回执更新、单条消息更新补拉与新消息插入。
   void _onRealtime(Map<String, dynamic> event) {
     if (!mounted || _typing.receive(event)) return;
     final type = event['type'];
@@ -214,6 +256,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
         _eventInt(data['conversation_id']) != widget.conversationId) {
       return;
     }
+    // 删除事件无视搜索筛选状态，确保消息在任意模式下立即移除并清理关联引用。
     if (type == 'direct_message_deleted') {
       final messageId = _eventInt(data['message_id']);
       if (messageId == null) return;
@@ -224,6 +267,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       final readerId = _eventInt(data['reader_id']);
       final cursor = _eventInt(data['last_read_message_id']);
       if (readerId == null || cursor == null) return;
+      // 尚未解析当前用户 ID 时无法区分己方/对端回执，改由全量接口刷新已读状态；否则仅单调前进游标。
       if (_viewerId == null) {
         unawaited(_loadReadStatus());
       } else if (readerId == _viewerId) {
@@ -233,10 +277,12 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       }
       return;
     }
+    // 搜索筛选开启期间忽略其余实时推送，避免破坏当前搜索结果集。
     if (_filters.active) return;
     if (type == 'direct_message_updated') {
       final messageId = _eventInt(data['message_id']);
       if (messageId == null) return;
+      // 若该消息正处于表情回应请求中，将刷新延后到回应完成后执行，避免旧快照覆盖回应结果。
       if (_reactionRequests.containsKey(messageId)) {
         _deferredUpdates.add(messageId);
       } else {
@@ -246,6 +292,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     }
 
     if (type != 'direct_message') return;
+    // 严格校验实时消息载荷关键字段，防止不完整或已删除的消息进入渲染列表。
     final rawMessage = data['direct_message'];
     if (rawMessage is! Map<String, dynamic> ||
         _eventInt(rawMessage['conversation_id']) != widget.conversationId ||
@@ -267,6 +314,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
         _animateIds.add(message.messageId);
         _upsertMessage(message);
       });
+      // 仅当用户当前停留在列表底部附近且页面可见时自动吸底，避免打断向上翻阅历史。
       if (atLatest && _visibleView) {
         WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
       }
@@ -275,11 +323,14 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     }
   }
 
+  /// 若消息引用的目标已处于删除墓碑集中，剥离其 `replyTo` 防止展示失效引用预览。
   V2DirectMessage _withoutDeletedQuote(V2DirectMessage message) =>
       _deletedMessages.contains(message.replyTo?.messageId)
       ? message.withoutReply()
       : message;
 
+  /// 将单条私聊消息合并写入倒序列表并同步记录到 `_liveDirectChanges`；
+  /// `insert` 为 false 时仅就地更新已存在消息，不插入新条目。
   void _upsertMessage(V2DirectMessage message, {bool insert = true}) {
     if (_filters.active ||
         message.conversationId != widget.conversationId ||
@@ -298,6 +349,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     }
   }
 
+  /// 删除指定消息，记录删除墓碑并从当前列表其余消息中剥离对该消息的回复引用。
   void _removeMessage(int messageId) {
     _trackDeletion(messageId);
     _messages = _messages
@@ -306,6 +358,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
         .toList();
   }
 
+  /// 登记消息删除墓碑并清理与之关联的全部在途请求、气泡键、曝光游标和待回复引用。
   void _trackDeletion(int messageId) {
     _deletedMessages.add(messageId);
     _liveDirectChanges?[messageId] = null;
@@ -317,13 +370,16 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     if (_replyTo?.messageId == messageId) _replyTo = null;
   }
 
+  /// 在当前列表中查找指定 ID 且未被软删的可见消息。
   V2DirectMessage? _visibleMessage(int messageId) => _messages
       .where((item) => item.messageId == messageId && !item.isDeleted)
       .firstOrNull;
 
+  /// 按消息 ID 补拉最新私聊消息详情（响应更新推送或延后刷新）；服务端返回 404 时同步按删除处理。
   Future<void> _refreshMessage(int messageId) async {
     final ownsPage = _binding.capture();
     if (!ownsPage() || _visibleMessage(messageId) == null) return;
+    // 取消同一消息更早的补拉请求，仅保留最新一次令牌。
     _messageFetches.remove(messageId)?.cancel();
     final cancel = CancelToken();
     _messageFetches[messageId] = cancel;
@@ -351,6 +407,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     }
   }
 
+  /// 切换指定私聊消息的表情回应；请求期间暂停并延后该消息的更新补拉以消除写回竞态。
   Future<void> _react(int messageId, String emoji) async {
     final ownsPage = _binding.capture();
     final message = _visibleMessage(messageId);
@@ -359,6 +416,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
         _reactionRequests.containsKey(messageId)) {
       return;
     }
+    // 取消在途单条补拉并记入 `_deferredUpdates`，待本次回应落定后再重新拉取最新态。
     final inFlight = _messageFetches.remove(messageId);
     if (inFlight != null) {
       inFlight.cancel();
@@ -396,6 +454,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     }
   }
 
+  /// 当前私聊视图是否处于用户真实可视前台（已挂载、未开启搜索、顶层当前路由且 App 在前台）。
   bool get _visibleView {
     final state = WidgetsBinding.instance.lifecycleState;
     return mounted &&
@@ -404,6 +463,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
         (state == null || state == AppLifecycleState.resumed);
   }
 
+  /// 根据前台可见性同步输入状态，并在恢复可见时触发曝光检测、离开前台时取消已读防抖定时器。
   void _updateVisibility() {
     final visible = _visibleView;
     _typing.setVisible(visible);
@@ -415,6 +475,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     }
   }
 
+  /// 在下一帧渲染完成后测量实际落入可视区域内的消息气泡，推进 `_seenThrough` 并触发已读同步。
   void _observeDisplayedMessages() {
     if (_measureQueued || !_visibleView || _loading || _error != null) return;
     _measureQueued = true;
@@ -422,6 +483,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       _measureQueued = false;
       if (!_visibleView || _loading || _error != null) return;
       // Measure the visible list once the loading dissolve has finished.
+      // 骨架屏淡入过渡尚未完成时延后一帧重测，避免过渡期布局未稳定导致误判曝光。
       final viewportContext = _viewport.currentContext;
       final fade = viewportContext?.findAncestorWidgetOfExactType<FadeTransition>();
       if (fade?.opacity.status == AnimationStatus.forward) {
@@ -430,6 +492,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       }
       final bounds = _globalBounds(_viewport);
       if (bounds == null) return;
+      // 扣除顶部透明 AppBar 与底部悬浮输入栏所占区域，计算列表净可见矩形。
       final viewport = Rect.fromLTRB(
         bounds.left,
         bounds.top +
@@ -452,6 +515,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
+  /// 计算指定 `GlobalKey` 对应渲染盒在全局坐标系中的矩形边界，未挂载或无尺寸时返回 null。
   Rect? _globalBounds(GlobalKey? key) {
     final object = key?.currentContext?.findRenderObject();
     if (object is! RenderBox || !object.attached || !object.hasSize) {
@@ -460,6 +524,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     return object.localToGlobal(Offset.zero) & object.size;
   }
 
+  /// 当服务端已读基线就绪且视口曝光游标领先于 `_lastRead` 时，防抖 250ms 串行提交已读游标。
   void _scheduleReadSync() {
     if (!_readReady ||
         _seenThrough <= _lastRead ||
@@ -502,12 +567,14 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       } finally {
         if (current()) {
           _readCommit = null;
+          // 提交期间若用户继续滚动曝光了更新的消息，则在本次提交成功后自动续调。
           if (committed) _scheduleReadSync();
         }
       }
     });
   }
 
+  /// 并行刷新已读状态与最新一页消息；常态已有数据时以静默后台模式刷新避免闪烁骨架屏。
   void _reload() {
     unawaited(_loadReadStatus());
     unawaited(
@@ -515,6 +582,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     );
   }
 
+  /// 打开私聊消息搜索面板，取消在途已读提交并重置本地曝光游标以暂停已读上报。
   void _openMessageSearch() {
     _readCommit?.cancel();
     _readCommit = null;
@@ -523,6 +591,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     _updateVisibility();
   }
 
+  /// 加载私聊会话参与者列表（自己与对端），供搜索过滤面板按发送者筛选。
   Future<List<ChatSearchSender>> _loadSearchSenders() async {
     final current = _binding.capture();
     if (!current()) return [];
@@ -544,6 +613,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     ];
   }
 
+  /// 应用消息搜索条件：取消单条刷新/回应在途请求，重置消息列表并重新从第 1 页查询。
   void _searchMessages(ChatMessageFilters filters) {
     for (final request in [
       ..._messageFetches.values,
@@ -562,12 +632,14 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     unawaited(_load());
   }
 
+  /// 关闭搜索面板并恢复无筛选的常态私聊消息流与前台可见性检测。
   void _closeMessageSearch() {
     setState(() => _searchOpen = false);
     _searchMessages(const ChatMessageFilters());
     _updateVisibility();
   }
 
+  /// 拉取服务端双方已读游标基线，完成后解锁本地曝光已读上报。
   Future<void> _loadReadStatus() async {
     final ownsPage = _binding.capture();
     if (!ownsPage()) return;
@@ -593,6 +665,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     }
   }
 
+  /// 单调合并服务端返回的己方与对端已读游标，并置 `_readReady = true`。
   void _applyReadStatus(V2DirectReadStatus status) {
     if (status.conversationId != widget.conversationId) return;
     setState(() {
@@ -604,10 +677,12 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     });
   }
 
+  /// 拉取私聊第 1 页消息；`background` 为 true 时保留已翻出的更早历史并静默合并最新窗口。
   Future<void> _load({bool background = false}) async {
     final ownsPage = _binding.capture();
     if (!ownsPage()) return;
     if (!background) unawaited(_loadViewer(ownsPage));
+    // 递增修订号，作废此前尚未返回的加载或翻页请求。
     final revision = ++_readRevision;
     final filters = _filters;
     final changes = <int, V2DirectMessage?>{};
@@ -624,6 +699,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       });
     }
     try {
+      // 显式传 `markRead: false`，由视口几何曝光检测精确控制已读上报时机。
       final page = await ref
           .read(chatApiProvider)
           .listDirectMessages(
@@ -639,6 +715,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       if (!current()) return;
       setState(() {
         final oldestRefreshed = page.items.firstOrNull;
+        // 后台刷新时仅保留比本页最旧消息更早的既有历史，最新窗口由服务端最新页全量覆盖。
         final byId = {
           if (background && page.hasNext && oldestRefreshed != null)
             for (final message in _messages)
@@ -646,6 +723,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                 message.messageId: message,
           for (final message in page.items) message.messageId: message,
         };
+        // 重放拉取在途期间抵达的实时新增、更新与删除墓碑。
         for (final entry in changes.entries) {
           final message = entry.value;
           if (message == null) {
@@ -654,6 +732,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
             byId[entry.key] = message;
           }
         }
+        // 后台刷新窗口中原本存在但已从服务端消失的消息，按删除墓碑处理以同步清理引用。
         if (background) {
           for (final message in _messages) {
             if (!byId.containsKey(message.messageId)) {
@@ -690,6 +769,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     }
   }
 
+  /// 倒序列表比较器：按创建时间降序排列，时间戳相同时按 `messageId` 降序兜底。
   int _newestFirst(V2DirectMessage left, V2DirectMessage right) {
     final leftTime =
         DateTime.tryParse(left.createdAt)?.millisecondsSinceEpoch ?? 0;
@@ -699,6 +779,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     return byTime == 0 ? right.messageId.compareTo(left.messageId) : byTime;
   }
 
+  /// 从本地访问令牌解析当前登录用户 ID，用于判定消息归属、删除权限与已读回执归属。
   Future<void> _loadViewer(bool Function() current) async {
     try {
       final pair = await ref.read(tokenStoreProvider).read();
@@ -712,12 +793,14 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     }
   }
 
+  /// 判断当前用户是否具备删除指定私聊消息的前端展示权限。
   bool _canDelete(V2DirectMessage message) =>
       message.conversationId == widget.conversationId &&
       message.author.userId == _viewerId &&
       message.canDelete &&
       !message.isDeleted;
 
+  /// 弹出二次确认对话框后删除己方私聊消息，期间以 `_deletingMessageId` 防止并发重复删除。
   Future<void> _deleteDirectMessage(V2DirectMessage message) async {
     final current = _binding.capture();
     if (!current() || !_canDelete(message) || _deletingMessageId != null) {
@@ -764,6 +847,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     }
   }
 
+  /// 按递增页码拉取更早的私聊历史，校验页码一致性后过滤重复与墓碑并追加到倒序列表末尾。
   Future<void> _loadOlder() async {
     if (_loading || _loadingLatest || _loadingOlder || !_hasNext) return;
     final ownsPage = _binding.capture();
@@ -790,6 +874,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
             endAt: filters.endAt,
           );
       if (!current()) return;
+      // 校验服务端返回的页码与请求一致，避免后端越界回退导致重复拼接历史页。
       if (page.page != nextPage) {
         throw const FormatException('Unexpected direct history page');
       }
@@ -822,7 +907,10 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     }
   }
 
+  /// 引用消息跳转定位请求序号，用于取消被新点击取代的翻页回溯。
   int _quoteRequest = 0;
+
+  /// 点击回复引用条时自动向上翻页查找目标私聊消息并滚动高亮展示。
   void _revealQuote(int id) {
     final request = ++_quoteRequest;
     final scope = _binding.capture();
@@ -833,6 +921,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       current: () => scope() && request == _quoteRequest && revision == _readRevision));
   }
 
+  /// 将倒序私聊列表平滑滚动至最新消息处（偏移量 0）。
   void _scrollToBottom() {
     if (!_scrollController.hasClients) return;
     _scrollController.animateTo(
@@ -842,9 +931,11 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     );
   }
 
+  /// 在当前页面底部展示文本 SnackBar 提示。
   void _showMessage(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
+  /// 打开系统文件选择器选取私聊附件，校验数量上限（`directMessageMaxMedia`）、单文件大小与非空性。
   Future<void> _pickAttachments() async {
     final current = _binding.capture();
     if (!current() || _sending || _pickingAttachment) return;
@@ -875,6 +966,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     }
   }
 
+  /// 顺序上传私聊附件并复用 `_uploadedAttachments` 缓存，同时强制校验回执包含私有访问路径。
   Future<List<int>?> _uploadAttachments(
     bool Function() current,
     CancelToken cancel,
@@ -891,6 +983,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       try {
         final asset = await uploadChatAttachment(api, file, cancel);
         if (!current()) return null;
+        // 私聊附件必须返回受鉴权的私有内容路由，防止误走公开媒体通道泄露隐私。
         if (asset.privateContentPath == null) {
           throw const FormatException('Invalid private attachment receipt');
         }
@@ -899,6 +992,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       } catch (_) {
         if (!current()) return null;
         if (file.bytes != null || file.readStream == null) rethrow;
+        // Web 端只读流失败后无法二次消费，移除该附件并提示用户重新选择。
         setState(() => _attachments.remove(file));
         _showMessage(
           '${file.name}: ${AppLocalizations.of(context).t('chat.attachment_reselect')}',
@@ -909,6 +1003,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     return ids;
   }
 
+  /// 发送私聊消息：校验正文长度，上传私有附件并二次核对被回复消息未删除，成功后合并消息并清理草稿。
   Future<void> _send() async {
     final draft = _composer.text;
     final text = draft.trim();
@@ -931,6 +1026,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     try {
       final ids = await _uploadAttachments(current, cancel);
       if (!current() || ids == null) return;
+      // 附件上传耗时期间若目标回复消息已被撤回/删除，中止发送以免产生失效引用。
       if (_deletedMessages.contains(replyId)) {
         _showMessage(AppLocalizations.of(context).t('chat.deleted_message'));
         return;
@@ -948,6 +1044,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       setState(() {
         _animateIds.add(message.messageId);
         _upsertMessage(message);
+        // 仅当发送期间用户未继续编辑输入框文本时才清空，避免误删新输入内容。
         if (_composer.text == draft) _composer.clear();
         _attachments.clear();
         _uploadedAttachments.clear();
@@ -964,18 +1061,21 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     }
   }
 
+  /// 将 ISO-8601 时间字符串格式化为本地 24 小时制 `HH:mm`。
   String _formatTime(String iso) {
     final dt = DateTime.tryParse(iso);
     if (dt == null) return iso;
     return DateFormat.Hm().format(dt.toLocal());
   }
 
+  /// 提取消息时间对应的本地自然日（零点 `DateTime`），用于日期分隔分组比较。
   DateTime? _calendarDay(String iso) {
     final dt = DateTime.tryParse(iso)?.toLocal();
     if (dt == null) return null;
     return DateTime(dt.year, dt.month, dt.day);
   }
 
+  /// 判断两条私聊消息的时间间隔是否在 5 分钟（300,000 毫秒）以内，用于连续气泡折叠。
   bool _withinFiveMinutes(V2DirectMessage a, V2DirectMessage b) {
     final da = DateTime.tryParse(a.createdAt);
     final db = DateTime.tryParse(b.createdAt);
@@ -983,6 +1083,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     return da.difference(db).inMilliseconds.abs() <= 300000;
   }
 
+  /// 格式化日期分隔胶囊文案：今天、昨天，其余日期按当前区域格式化为月日。
   String _formatDayLabel(
     BuildContext context,
     AppLocalizations l10n,
@@ -999,12 +1100,15 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     ).format(day);
   }
 
+  /// 生成顶栏标题：优先使用外部传入的对端会话名，否则回退为本地化默认“对话”文案。
   String get _appBarTitle {
     final title = widget.title?.trim();
     if (title != null && title.isNotEmpty) return title;
     return AppLocalizations.of(context).t('chat.conversation');
   }
 
+  /// 构建底部悬浮输入区：依次包含远端输入指示器、待回复预览条、待发附件芯片条、
+  /// 附件选择按钮、自适应多行文本框与带缩放反馈的发送按钮。
   Widget _buildComposer(AppLocalizations l10n, ThemeData theme) {
     final scheme = theme.colorScheme;
     final busy = _sending || _pickingAttachment;
@@ -1012,6 +1116,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // 对端正在输入时展示三点跳动提示。
         if (_typing.hasRemoteTyping)
           Padding(
             padding: const EdgeInsets.only(left: 10, bottom: 6),
@@ -1029,6 +1134,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
               ],
             ),
           ),
+        // 已选定回复目标时展示引用摘要（无正文时回退展示首个附件文件名）与取消按钮。
         if (_replyTo case final reply?)
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
@@ -1057,6 +1163,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
               ],
             ),
           ),
+        // 待发附件非空时渲染横向滚动的移除芯片列表，移除时同步清理已上传缓存映射。
         if (_attachments.isNotEmpty)
           SizedBox(
             height: 48,
@@ -1164,6 +1271,8 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     );
   }
 
+  /// 构建私聊页面主视图：调度帧后视口曝光检测，计算最新已读回执气泡，渲染顶栏（含通话与搜索）、
+  /// 可选搜索面板、倒序消息流与底部测量高度的悬浮玻璃输入栏。
   @override
   Widget build(BuildContext context) {
     _observeDisplayedMessages();
@@ -1171,6 +1280,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final topInset = kToolbarHeight + MediaQuery.paddingOf(context).top;
+    // 在己方未删消息中寻找不超过 `_peerRead` 的最大 ID，仅在该条气泡展示“已读”标记以减少视觉噪音。
     final receipt = _messages.fold(
       0,
       (highest, message) =>
@@ -1190,6 +1300,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
             : const SafeBackButton(fallbackRoute: '/chat'),
         title: Text(_appBarTitle),
         actions: [
+          // 音视频通话入口，附带页面挂载、会话绑定及顶层路由校验以防止切换会话后误拨号。
           CallMenu(
             key: const Key('dm-call-menu'),
             onSelected: (mode) {
@@ -1282,6 +1393,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                                     _messages.length + (_hasNext ? 1 : 0),
                                 itemBuilder: (_, i) {
                                   if (i == _messages.length) {
+                                    // 倒序列表最末一项作为视觉顶部手动翻页兜底入口。
                                     return TextButton(
                                       onPressed: _loadingOlder
                                           ? null
@@ -1290,6 +1402,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                                     );
                                   }
                                   final message = _messages[i];
+                                  // 列表采用 reverse: true（索引 0 最新），i+1 为更早的前一条，i-1 为更新的后一条。
                                   final prev = i + 1 < _messages.length
                                       ? _messages[i + 1]
                                       : null;
@@ -1300,8 +1413,10 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                                   final prevDay = prev == null
                                       ? null
                                       : _calendarDay(prev.createdAt);
+                                  // 与上一条消息跨自然日时在气泡上方插入日期分隔胶囊。
                                   final showDatePill =
                                       day != null && day != prevDay;
+                                  // 同自然日 5 分钟内同作者连续未删消息折叠头像/昵称并收紧相邻圆角。
                                   final samePrev =
                                       prev != null &&
                                       !message.isDeleted &&
@@ -1411,6 +1526,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                   ),
                 ],
               ),
+              // 非搜索态在底部叠加悬浮玻璃输入栏，实时测量高度以同步列表底部留白与视口曝光检测区域。
               if (!_searchOpen)
                 Align(
                   alignment: Alignment.bottomCenter,
@@ -1440,19 +1556,23 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
   }
 }
 
+/// 私聊输入栏上方的三点正弦波弹跳输入中指示器，遵循系统减动效与 `TickerMode` 设置。
 class _TypingDots extends StatefulWidget {
   const _TypingDots({required this.color});
 
+  /// 圆点填充色。
   final Color color;
 
   @override
   State<_TypingDots> createState() => _TypingDotsState();
 }
 
+/// `_TypingDots` 的动画状态类，按需启停循环控制器并在减动效模式下退化为静态圆点。
 class _TypingDotsState extends State<_TypingDots>
     with TickerProviderStateMixin {
   AnimationController? _controller;
 
+  /// 根据 `TickerMode` 与系统减动效开关动态创建或销毁 `AnimationController`。
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -1499,6 +1619,7 @@ class _TypingDotsState extends State<_TypingDots>
               if (i > 0) const SizedBox(width: 3),
               Builder(
                 builder: (_) {
+                  // 三个圆点按 0.16 相位差错开，以正半周正弦波驱动垂直弹跳与透明度渐变。
                   final phase = (controller.value - i * 0.16) % 1.0;
                   final wave = math.sin(phase * math.pi * 2);
                   final dy = wave > 0 ? -wave * 3.0 : 0.0;
@@ -1523,6 +1644,8 @@ class _TypingDotsState extends State<_TypingDots>
   }
 }
 
+/// 单条私聊消息气泡组件：承载分组圆角、对端头像占位、回复引用跳转、正文/删除占位、
+/// 链接预览、受鉴权私有附件列表、表情回应胶囊、发送时间、已读回执、快捷操作与入场动效。
 class _MessageBubble extends StatelessWidget {
   const _MessageBubble({
     super.key,
@@ -1541,16 +1664,33 @@ class _MessageBubble extends StatelessWidget {
     this.onReact,
   });
 
+  /// 待渲染的私聊消息实体。
   final V2DirectMessage message;
+
+  /// 点击引用预览条后滚动定位原消息的回调。
   final ValueChanged<int> revealQuote;
+
+  /// 将消息创建时间格式化为展示文案的函数。
   final String Function(String) formatTime;
+
+  /// 是否己方消息以及与前后相邻消息同组折叠标志。
   final bool isSelf;
   final bool samePrev;
   final bool sameNext;
+
+  /// 气泡最大宽度上限。
   final double maxWidth;
+
+  /// 绑定到 `ChatMessageMotion` 的全局键，供视口曝光检测与引用定位共用。
   final GlobalKey motionKey;
+
+  /// 是否播放新到达/刚发送消息的入场动效。
   final bool animateEntrance;
+
+  /// 是否在该消息底部显示“已读”回执（仅己方被对方读到的最新一条消息为 true）。
   final bool showReadReceipt;
+
+  /// 删除、回复与表情回应回调；不可用（如搜索态、已删除或请求进行中）时为 null。
   final VoidCallback? onDelete;
   final VoidCallback? onReply;
   final ValueChanged<String>? onReact;
@@ -1562,6 +1702,7 @@ class _MessageBubble extends StatelessWidget {
     final social = SocialColors.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final l10n = AppLocalizations.of(context);
+    // 深色模式下己方气泡以低透明主色叠合卡片底色保证对比舒适度，浅色模式下采用主题主色。
     final bubbleColor = isSelf
         ? (isDark
               ? Color.alphaBlend(
@@ -1581,6 +1722,7 @@ class _MessageBubble extends StatelessWidget {
     final displayName = message.author.displayName.isEmpty
         ? message.author.username
         : message.author.displayName;
+    // 相邻连续消息收紧同侧顶部圆角（4px），使连续发言在视觉上成簇呈现。
     final radius = BorderRadius.only(
       topLeft: Radius.circular(isSelf ? 18 : (samePrev ? 4 : 18)),
       topRight: Radius.circular(isSelf ? (samePrev ? 4 : 18) : 18),
@@ -1665,6 +1807,7 @@ class _MessageBubble extends StatelessWidget {
                         ),
                       if (!message.isDeleted)
                         ContentLinkPreview(content: message.content),
+                      // 私聊附件统一走 `PrivateAttachmentButton` 受鉴权访问，防止私有媒体直接暴露公网 URL。
                       if (!message.isDeleted && message.media.isNotEmpty)
                         Wrap(
                           spacing: 6,
@@ -1782,6 +1925,7 @@ class _MessageBubble extends StatelessWidget {
         ),
       ),
     );
+    // 外层包裹 `ChatMessageMotion`，提供入场动效、高亮定位目标及长按/快捷操作菜单。
     return ChatMessageMotion(key: motionKey, enter: animateEntrance, actions: [
       (icon: Icons.reply_rounded, label: l10n.t('chat.reply'), run: onReply),
       (icon: Icons.thumb_up_outlined, label: '👍', run: onReact == null ? null : () => onReact!('👍')),
