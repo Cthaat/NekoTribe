@@ -16,11 +16,28 @@
 //
 // COPY THIS FILE VERBATIM. Do not rewrite or "simplify" the shader: the look comes
 // from the exact constants below. MIT — https://github.com/bilalgursen/liquid-glass
+//
+// 中文逻辑与架构说明：
+// 本文件实现 NekoTribe 液态玻璃的共享单上下文 WebGL2 渲染引擎，与上游 Vue 玻璃组件层
+// （`GlassLayer` / `GlassPopup` 等）以及 `dom-snapshot.ts`、`constants.ts` 协同工作：
+// 1. 共享单 WebGL2 上下文：全局仅维护一个离屏 WebGL2 画布，按需放大并在渲染后通过 `drawImage`
+//    复制到各个视图自己的 2D `<canvas>`，避免页面多处玻璃突破浏览器 WebGL 上下文数量上限；
+// 2. 需求驱动动画与物理管线：仅在弹簧运动、视图脏标、光标光照变化、外部驱动 `drivers` 活跃或
+//    按压光/拖拽/凝聚状态未收敛时运行 rAF，静止时完全停帧；
+// 3. 四大性能与画质优化：Uniform 全量去重与增量提交、完全磨砂背景降采样（`BACK_SKIP`）、
+//    滑动透镜局部纹理上传（`refraction.part`）、大面积磨砂离屏低分预通道（`FROST_PASS`）与
+//    GPU `SCISSOR_TEST` 最小非空区域裁剪（`shownOf`）；
+// 4. 故障与无障碍降级：`prefers-reduced-motion` 下所有弹簧瞬时归位；WebGL2 缺失或触发
+//    `webglcontextlost` 时通知视图回退 CSS 样式、还原宿主内联位移/缩放，并通过 `coast` 接管外部动画。
 
+/** 归一化 RGB 颜色元组（各分量 0~1）。 */
 export type Rgb = [number, number, number]
+/** 归一化 RGBA 颜色元组（各分量 0~1）。 */
 export type Rgba = [number, number, number, number]
 
 /** One frame of one glass shape. Lengths in CSS px; origin = the canvas's top-left. */
+// 单帧单个玻璃透镜的完整渲染描述：几何/位置采用以自身 canvas 左上角为原点的 CSS px，
+// 光学参数则以 `DESIGN_HEIGHT = 120` 的设计单位（由 `unit` 换算）传入片元着色器。
 export type GlassLens = {
   /** Canvas position inside its positioned parent, and its size. */
   left: number
@@ -204,6 +221,11 @@ export type GlassLens = {
   scale?: number
 }
 
+/**
+ * 注册到共享引擎中的单个玻璃视图契约：
+ * - 上游组件提供目标 2D canvas/ctx、每帧弹簧步进 `step`、光学参数快照 `lens` 与上下文丢失降级回调 `lost`；
+ * - 引擎反向写回拖拽态（`held`/`pulled`）及按钮凝聚融合的邻居宿主列表（`near`，供清晰玻璃拍背景时排除融合体自身）。
+ */
 export type GlassView = {
   canvas: HTMLCanvasElement
   ctx: CanvasRenderingContext2D
@@ -263,6 +285,10 @@ export type GlassView = {
   near?: Element[]
 }
 
+/**
+ * 全局共享液态玻璃引擎对外接口：
+ * 提供视图增删、帧唤醒、外部动画同步驱动（`drive`）、无按压编程发光（`light`/`lit`）与任意 CSS 颜色解析。
+ */
 export type GlassEngine = {
   add: (view: GlassView) => void
   remove: (view: GlassView) => void
@@ -299,15 +325,24 @@ export type GlassEngine = {
 }
 
 /** Damped spring. `omega` = speed (rad/s), `zeta` = damping ratio (< 1 bounces). Returns true while moving. */
+// 一维阻尼谐振子状态（当前位置 `x`、瞬时速度 `v`）。
 export type Spring = { x: number; v: number }
+/**
+ * 闭式解析步进阻尼弹簧（无欧拉积分发散风险）：
+ * - 当阻尼比 `zeta > 0.9995` 按临界阻尼公式推进，否则按欠阻尼三角衰减公式推进；
+ * - 收敛阈值随目标幅值 `max(1, |target|)` 等比缩放，防止像素级大坐标弹簧在不可见微幅尾巴上空转；
+ * - 返回 `true` 表示仍在运动，需继续调度下一帧。
+ */
 export function stepSpring(s: Spring, target: number, { omega, zeta }: { omega: number; zeta: number }, dt: number) {
   const d = s.x - target
   if (zeta > 0.9995) {
+    // 临界阻尼分支：无超调单调回归目标值。
     const b = s.v + omega * d
     const e = Math.exp(-omega * dt)
     s.x = target + (d + b * dt) * e
     s.v = (s.v - omega * b * dt) * e
   } else {
+    // 欠阻尼分支：以衰减角频率 `wd` 振荡收敛，产生液态回弹质感。
     const wd = omega * Math.sqrt(1 - zeta * zeta)
     const b = (s.v + zeta * omega * d) / wd
     const e = Math.exp(-zeta * omega * dt)
@@ -360,6 +395,8 @@ export function stepSpring(s: Spring, target: number, { omega, zeta }: { omega: 
  * so black stays black and white stays white). These are
  * the values for wider controls; GLOW_SMALL, below, holds the same set for small ones.
  */
+// 按钮/选项按压保色提亮发光（GLOW）的基准参数（宽控件默认配置）：
+// 着色器采用 `L^(1/(1+amount))` 曲线提亮玻璃内已有像素，保持纯黑/纯白锚点与原色相。
 export const GLOW = {
   /** One press, at the centre of the light. Presses that land before the last has faded add up, to `stack` presses at most. */
   amount: 3.55,
@@ -400,6 +437,7 @@ export const GLOW = {
  * mirrors: glass in its own colour (tinted, or a lens frosted over at rest) shows nothing.
  * These values are the look.
  */
+// 透明玻璃边缘镜面反射（MIRROR）的视觉参数：控制边缘线与内带反射强度、采样深度、柔和度及背光着色反弹。
 export const MIRROR = {
   /**
    * How much of a neighbour shows on the rim's line (1 at most: the line is the rim light's own,
@@ -473,6 +511,7 @@ export const MORPH_GLOW_SMALL: typeof GLOW = { ...GLOW_SMALL, stack: MORPH_GLOW.
  * and `on: false` turns it off everywhere. The light and its numbers are those of Glass HQ's liquid-glass 0.0.2 (MIT,
  * https://github.com/Glass-HQ/liquid-glass). Read on every frame: do not tune them casually.
  */
+// 指针按压内透白光（LIGHT）参数：所有玻璃表面在按压处均叠加径向衰减白光，不随悬停移动。
 export const LIGHT = {
   on: true,
   /** How white the glass is under the pointer at full light (0–1): on a light page, and on a dark one. */
@@ -491,6 +530,7 @@ export const LIGHT = {
 }
 
 /** Every spring the kit uses. Hover width/height bounce out of phase: the glass wobbles like a drop. */
+// 组件通用阻尼弹簧参数表：悬停 X/Y 故意采用不同角频率与阻尼比，使形变呈现水滴微颤感。
 export const SPRINGS = {
   press: { omega: 16, zeta: 0.6 },
   hoverX: { omega: 17, zeta: 0.42 },
@@ -520,6 +560,7 @@ export const SPRINGS = {
  * is let go on it. No other glass is pulled, and `on: false` here turns it off everywhere. The motion and its numbers are those of Glass HQ's liquid-glass 0.0.2 (MIT,
  * https://github.com/Glass-HQ/liquid-glass). Read on every frame: do not tune them casually.
  */
+// 按钮按住拖拽（PULL）橡皮筋拉伸参数：小控件从按压点起拉、大控件超出边缘才拉动，并按体积守恒产生纵向拉伸/横向收窄。
 export const PULL = {
   on: true,
   /**
@@ -573,6 +614,7 @@ export const PULL = {
  * https://github.com/iyinchao/liquid-glass-studio). `on: false` turns it off everywhere. Read on
  * every frame: do not tune them casually.
  */
+// 按钮邻近凝聚融合（COHESION）参数：两枚按钮间距小于软化阈值时以 SDF 平滑并集形成液桥并跨画布共享光学与按压光。
 export const COHESION = {
   on: true,
   /**
@@ -594,6 +636,7 @@ export const COHESION = {
 }
 
 /** The bridge's softness between glass of this height (px) and glass as tall or taller (COHESION); 0 while it is off. */
+// 按较矮按钮高度计算两枚按钮间液桥的平滑并集半径（px），并钳制在 `[reachMin, reachMax]` 之间；关闭时返回 0。
 export function cohesionSoftness(height: number) {
   if (!COHESION.on) return 0
   return Math.min(Math.max(COHESION.reach * height, COHESION.reachMin), Math.max(COHESION.reachMin, COHESION.reachMax))
@@ -608,6 +651,7 @@ export function cohesionSoftness(height: number) {
  * droplet's own element rides with it (GlassLayer writes where it is and how far out). These
  * values are the look: do not tune them casually.
  */
+// 多水滴链式出芽（BUD）编排参数：控制主体回缩等待、首滴脱离与后续水滴错峰延迟及生长比例。
 export const BUD = {
   /**
    * The body has pulled back for this long (seconds) before the first droplet shows. The others
@@ -634,6 +678,7 @@ export const BUD = {
  * on when it is let go. Such a press is no pointer holding the glass: nothing is pulled or lit by
  * it, and no release follows it. Whoever dispatches one adds it here first.
  */
+// 内部转发事件标记集：`GlassPopup` 拦截并延后派发的事件先加入此集合，避免引擎二次触发拖拽或按压光。
 export const HANDED_ON = new WeakSet<Event>()
 
 /**
@@ -643,6 +688,7 @@ export const HANDED_ON = new WeakSet<Event>()
  * disclosure by 300, a label that changes by 250. Only the time changes, never the shape. The page's tempo is `setGlassTempo`'s
  * (it also marks <html data-glass-tempo>); a component's `tempo` prop overrides it for that one.
  */
+// 动效节奏全局状态管理：支持 `'default'` 与 `'quick'` 两档，并通过 `<html data-glass-tempo>` 联动 CSS 自定义属性。
 export type GlassTempo = 'default' | 'quick'
 /** What `quick` plays the motions at. Popups: × their pace. Menu: its spring times (seconds). */
 export const QUICK = {
@@ -658,6 +704,7 @@ const tempoListeners = new Set<() => void>()
 /** The page's tempo. */
 export const glassTempo = () => tempoNow
 /** Sets the page's tempo, for every component that has no `tempo` of its own. */
+// 更新全局动效节奏，同步写入根元素 `data-glass-tempo` 属性并广播给所有订阅监听器。
 export function setGlassTempo(tempo: GlassTempo) {
   tempoNow = tempo
   if (typeof document !== 'undefined') {
@@ -667,6 +714,7 @@ export function setGlassTempo(tempo: GlassTempo) {
   tempoListeners.forEach((l) => l())
 }
 /** Told whenever the page's tempo changes (for React: useGlassTempo in glass-layer.tsx). */
+// 订阅全局节奏变更，返回取消订阅函数。
 export function onGlassTempo(listener: () => void) {
   tempoListeners.add(listener)
   return () => void tempoListeners.delete(listener)
@@ -678,10 +726,12 @@ export const tempoOf = (own?: GlassTempo) => own ?? tempoNow
  * Action Button's letters, a popup control's label). The nearest `data-glass-tempo` decides, so a
  * component's own `tempo` wins over the page's.
  */
+// 导出给 `constants.ts` 拼入 `GLASS_CSS` 的节奏 CSS 变量定义。
 export const TEMPO_CSS = `[data-glass-tempo=quick]{--glass-swap-time:.25s;--glass-swap-ease:cubic-bezier(0.23,1,0.32,1);--glass-letter-time:.25s;--glass-letter-ease:cubic-bezier(0.23,1,0.32,1)}
 [data-glass-tempo=default]{--glass-swap-time:.38s;--glass-swap-ease:cubic-bezier(.2,.8,.2,1);--glass-letter-time:.4s;--glass-letter-ease:ease-out}`
 
 /** A rubber band: a short pull follows almost one to one, a long one nears `limit` and never reaches it. */
+// 渐近阻尼橡皮筋映射：短距离近似 1:1 跟随，长距离渐近趋近 `limit` 上限而永不越界。
 export function rubberBand(offset: number, limit: number, resistance = 0.55) {
   if (!(limit > 0)) return 0
   return Math.sign(offset) * limit * (1 - 1 / ((Math.abs(offset) * resistance) / limit + 1))
@@ -692,6 +742,7 @@ export function rubberBand(offset: number, limit: number, resistance = 0.55) {
  * body of glass, holds on by a neck that thins and snaps, and plays the same motion backwards to
  * close. Used by GlassPopup (`glass-popup.tsx`). These values are the look: do not tune them casually.
  */
+// 粘连拉丝式浮层（GOOEY）编排参数：控制面板自触发器拉出、液桥变细断裂、回弹冲击与列表项错峰显现。
 export const GOOEY = {
   /** How heavy the two halves are. Heavier glass is thrown less by a jolt and swings back slower. */
   weight: 6,
@@ -741,6 +792,7 @@ export const GOOEY = {
  * own: the content goes first and the surface slides back into the control, slowing as it lands. Used by GlassPopup with `opening: 'morph'` (`glass-popup.tsx`). These values are the
  * look: do not tune them casually.
  */
+// 变形浮层（MORPH）编排参数：控制双轴独立弹簧展开、触发器下抛回摆、面板降落与柔和收回过程。
 export const MORPH = {
   /** The side that grows the most: its speed, and damping (below 1 it lands past the surface and comes back). */
   openSpeed: 30,
@@ -831,6 +883,7 @@ export const MORPH = {
  * Glass HQ's liquid-glass 0.0.2 (MIT, https://github.com/Glass-HQ/liquid-glass). These values
  * are the look: do not tune them casually.
  */
+// 倾倒生长菜单（MENU）编排参数：单弹簧驱动靠菜单侧先导伸展、对侧跟随与圆角过渡。
 export const MENU = {
   /**
    * The opening spring's period in seconds (`open`); it lands a little past the menu (`openBounce`:
@@ -869,6 +922,7 @@ export const MENU = {
   frostTo: 0.3,
 }
 
+/** 基础数学与色彩插值工具：线性插值 `lerp`、范围钳制 `clamp`、三次 Hermite 平滑步进 `smooth`、RGB 混合与 CSS 格式化。 */
 export const lerp =(a: number, b: number, t: number) => a + (b - a) * t
 export const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v))
 export const smooth = (a: number, b: number, v: number) => {
@@ -878,9 +932,11 @@ export const smooth = (a: number, b: number, v: number) => {
 export const mixRgb = (a: Rgb, b: Rgb, t: number): Rgb => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]
 export const rgbCss = (c: Rgb) => `rgb(${Math.round(c[0] * 255)} ${Math.round(c[1] * 255)} ${Math.round(c[2] * 255)})`
 
+/** 判断计算背景色是否非全透明，用于向上回溯有效承托底色。 */
 const isVisibleColor = (c: string) => !!c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c) && !/\/\s*0\)$/.test(c)
 
 /** The colour an element sits on: the first ancestor with a painted background. */
+// 自目标元素沿祖先链向上查找首个可见 `backgroundColor` 作为承托表面色；全部透明时按根元素 `colorScheme` 回退黑/白。
 export function surfaceColorOf(el: Element | null): string {
   for (let a = el; a; a = a.parentElement) {
     const c = getComputedStyle(a).backgroundColor
@@ -895,11 +951,34 @@ export const DESIGN_HEIGHT = 120
 /** The shader's uniforms for a row of droplets (GlassLens.droplets): four at most. */
 const DROP_NAMES = ['uDrops[0]', 'uDrops[1]', 'uDrops[2]', 'uDrops[3]']
 
+/**
+ * WebGL2 顶点着色器：
+ * 使用单一大三角形 `(-1,-1), (3,-1), (-1,3)` 覆盖整个 NDC 视口，免去索引缓冲区与四边形对角接缝。
+ */
 const VERTEX = `#version 300 es
 in vec2 a;
 void main() { gl_Position = vec4(a, 0.0, 1.0); }
 `
 
+/**
+ * WebGL2 片元着色器（液态玻璃核心光学渲染管线，支持磨砂预通道 `uFrostPass.x == 1` 与正式合成通道）：
+ * 1. SDF 几何场：`bodyRect`（四角独立圆角）→ `bodyShape`（平滑并集 `melt` 融合单滴 `uDrop` 及最多 4 颗链式水滴 `uDrops`）
+ *    → `selfShape`（融合带颈部收束 `uBlobNeck` 与远边衰减 `uBlobFade` 的次级形体 `uBlob`）
+ *    → `shape`（融合最多 4 个邻近按钮 `uNear`）；`field` 则使用圆角下限防方角折射在对角线断裂；
+ * 2. 跨画布凝聚混合（`COHESION`）：以自身与最近邻居的距离差 `side = mine - nearest` 为界，使用 `r / (1 + Σ r)`
+ *    连续融合比例、倒角、折射、投影、描边、镜面与按压光，并在中分线 4px 内通过 `cover` 跨画布平滑过渡消除接缝；
+ * 3. 投影与外溢光晕（`outsideCol`）：近/远双层向下偏移投影 + 可选 `uGlowHalo` 外溢提亮，玻璃外片元提前 `return` 剪枝约半数计算；
+ * 4. 倒角高度场与法线：基于 `-shape(p) / bevel` 差分求取曲面法线 `normal` 与轮廓外法向 `dir`；
+ * 5. 四路玻璃折射/材质分支：
+ *    - `uBezel`：Glisse 倒角弯折模型（边缘内拉 + 7 点色散加权或 32 采样/预通道磨砂）；
+ *    - `uRadial`：卡片径向弯折 + `frostedRadial` 内边界掩码模糊；
+ *    - `uTextured`：常规放大折射 + RGB 三通道色散 + 黄金角螺旋 32 采样磨砂（大玻璃深部直接读 `uFrostPic`）；
+ *    - 非纹理态：着色玻璃（按边缘清晰度在 `uSurface` 与 `uColor` 间过渡）；
+ * 6. 光照、镜面与终态合成：顶部反光衰减 → 静止磨砂盖色与邻居材质融合 → 浅/深/环三层内阴影
+ *    → 随光标偏转的边缘高光与菲涅耳 → `uAround` 周边环境采样与边缘镜面反射/着色反弹
+ *    → 亮度保色按压光 `uGlow` → 指针白光 `uLight` → 底部暖色焦散 `uCaustic`
+ *    → 内描边/外轮廓/Bezel 亮边/Blob 描边 → 前景层 `uFront` 预乘合成输出。
+ */
 const FRAGMENT = `#version 300 es
 precision highp float;
 uniform vec2 uSize, uCenter, uHalf, uLightDir;
@@ -1602,10 +1681,17 @@ void main() {
 }
 `
 
+/**
+ * 初始化全局共享的 WebGL2 液态玻璃渲染引擎：
+ * - 创建离屏 WebGL2 上下文与全屏三角形程序，若浏览器不支持 WebGL2 或着色器链接失败则返回 `null` 触发 CSS 降级；
+ * - 管理纹理槽位（`TEXTURE0` 背景、`TEXTURE1` 前景、`TEXTURE2` 周边反射、`TEXTURE3` 磨砂预通道）、LRU 2D 中转画布池、
+ *   Uniform 脏检测与缓存、按压发光/拖拽/凝聚物理子系统、按需 rAF 调度循环以及全局指针/键盘/主题/上下文丢失监听。
+ */
 function createEngine(): GlassEngine | null {
   const glCanvas = document.createElement('canvas')
   const gl = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false })
   if (!gl) return null
+  // 编译单个顶点/片元着色器，不在此处同步查询 `COMPILE_STATUS` 以免阻塞 GPU 管线。
   const compile = (type: number, src: string) => {
     const s = gl.createShader(type)
     if (!s) return null
@@ -1627,6 +1713,7 @@ function createEngine(): GlassEngine | null {
     return null
   }
   gl.useProgram(program)
+  // 上传全屏单三角形顶点数据，后续每次绘制仅调用一次 `gl.drawArrays(gl.TRIANGLES, 0, 3)`。
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
   const attr = gl.getAttribLocation(program, 'a')
@@ -1639,12 +1726,14 @@ function createEngine(): GlassEngine | null {
     const canvas = document.createElement('canvas')
     return { canvas, ctx: canvas.getContext('2d') }
   }
+  /** 统一配置 2D 纹理的边缘钳制与线性/三线性 Mipmap 采样模式。 */
   const filters = (mipmapped: boolean) => {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mipmapped ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR)
   }
+  /** 创建 1×1 透明占位纹理，保证未启用图层或反射的纹理单元始终绑定有效对象。 */
   const texture = (mipmapped: boolean) => {
     const tex = gl.createTexture()
     gl.bindTexture(gl.TEXTURE_2D, tex)
@@ -1669,6 +1758,9 @@ function createEngine(): GlassEngine | null {
    * that one is uploaded: browsers do not agree on which part of a canvas a sub-rectangle upload
    * takes once it is flipped, as these are.)
    */
+  // 将 2D 中转画布上传至当前激活纹理单元的 GPU 纹理：
+  // - 尺寸变化时用不可变存储 `texStorage2D`（含完整 mipmap 链）重建纹理，避免每帧重新分配显存；
+  // - 同尺寸且给出 `part` 时先像素级拷入单调扩容的 `strip` 画布，再按 Y 轴翻转后的行偏移调用 `texSubImage2D` 局部更新。
   const upload = (to: Picture, from: HTMLCanvasElement, mipmapped: boolean, part?: Part | null): Part | null => {
     const w = from.width
     const h = from.height
@@ -1722,6 +1814,8 @@ function createEngine(): GlassEngine | null {
     l.canvas.height = h
     return l
   }
+  // 按尺寸键缓存最多 `LAYER_SIZES` 组 2D 背景/前景中转画布并采用 LRU 淘汰，
+  // 避免同帧多视图尺寸各异时频繁修改单个 canvas 宽高导致底层位图反复销毁重建。
   const layersFor = (w: number, h: number, fw: number, fh: number) => {
     const key = `${w}x${h}|${fw}x${fh}`
     let l = layersOf.get(key)
@@ -1750,6 +1844,8 @@ function createEngine(): GlassEngine | null {
    * on every frame of live glass. Glass that shows the page sharp anywhere (no frost, a frost
    * mixed with the sharp bend, a blob with a glass of its own) keeps the full picture.
    */
+  // 计算全磨砂玻璃背景画布可安全跳过的高分辨率 mip 级数（每跳过 1 级宽高各减半，最多跳过 2 级即 1/16 像素量）；
+  // 只要存在清晰区域（非全磨砂、`blurMix < 1` 或带独立材质的 blob）就强制保持原分辨率返回 0。
   const BACK_SKIP = { most: 2 }
   const backSkipOf = (m: GlassLens, dpr: number) => {
     const r = m.refraction
@@ -1813,6 +1909,8 @@ function createEngine(): GlassEngine | null {
   let frostPassHeld = 0
   const frostPic = { tex: null as WebGLTexture | null, fbo: null as WebGLFramebuffer | null, w: 0, h: 0, broken: false }
   /** Makes room in the frost's picture for w × h texels (it only grows). False where this GPU cannot draw into it. */
+  // 为大玻璃磨砂离屏预通道分配或扩容 FBO 颜色附件纹理（仅增大不缩小）；
+  // 每次扩容后检查一次 `FRAMEBUFFER_COMPLETE`，若当前 GPU 不支持渲染到该格式则永久置 `broken = true` 回退单通道。
   const frostRoom = (w: number, h: number) => {
     if (frostPic.broken) return false
     if (frostPic.tex && frostPic.w >= w && frostPic.h >= h) return true
@@ -1834,6 +1932,9 @@ function createEngine(): GlassEngine | null {
     frostPic.h = th
     return !frostPic.broken
   }
+  // Uniform 位置缓存与两级去重管线：
+  // 1. `set` 先将本帧所有 Uniform 顺序压入扁平数组 `sent`，供 `draw` 与视图上一帧快照 `shown` 比对，完全一致则直接跳过整个 GPU 绘制；
+  // 2. 确需重绘时再由 `send` 对比共享 Program 当前持有的 `held` 状态，仅向 WebGL 提交发生变化的 Uniform。
   const locations = new Map<string, WebGLUniformLocation | null>()
   const u = (name: string) => {
     if (!locations.has(name)) locations.set(name, gl.getUniformLocation(program, name))
@@ -1885,6 +1986,9 @@ function createEngine(): GlassEngine | null {
   // or a hover asks for the same few again and again, and asking touches the DOM.
   const ABSOLUTE = /^(?:#[0-9a-f]{3,8}|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)|black|white|transparent)$/i
   const resolved = new Map<string, Rgba>()
+  // 将任意 CSS 颜色表达式（如 `oklch(...)`、`var(--...)`、`color-mix(...)`）转换为归一化 RGBA：
+  // 通过在 `document.body` 下挂载临时 `<span>` 读取计算色再经 1×1 探针画布读回像素；
+  // 上下文无关的绝对色字面量写入 `resolved` 缓存（上限 400），避免高频悬停/滚动触碰 DOM。
   const resolveColor = (css: string): Rgba => {
     if (!probe) return [1, 1, 1, 1]
     const fixed = ABSOLUTE.test(css) && !/currentcolor/i.test(css)
@@ -1938,7 +2042,9 @@ function createEngine(): GlassEngine | null {
   let relit = false
   const hostOf = (v: GlassView) => v.canvas.parentElement
   /** The pointer is on this glass: inside its body, and on its host (not on something lying over it). */
+  /** 判断当前按压点是否落在视图的次级融合块 `blob` 矩形范围内。 */
   const onBlob = (s: Lit) => !!s.blob && Math.abs(beam.x - (s.sx - s.bodyX + s.blob.x)) <= s.blob.hx && Math.abs(beam.y - (s.sy + s.blob.y)) <= s.blob.hy
+  /** 判断指针是否命中该视图的玻璃实体且未被上层其他元素遮挡（禁用宿主直接排除；`pointer-events: none` 宿主仅做几何命中）。 */
   const under = (v: GlassView, s: Lit) => {
     if ((Math.abs(beam.x - s.sx) > s.hx || Math.abs(beam.y - s.sy) > s.hy) && !onBlob(s)) return false
     if (s.free) return true
@@ -1946,6 +2052,7 @@ function createEngine(): GlassEngine | null {
     return !!host && beam.over instanceof Node && host.contains(beam.over) && !host.matches(':disabled, [data-disabled], [aria-disabled="true"]')
   }
   /** A press belongs to the innermost glass under it: a button on a card lights up, the card does not. */
+  // 嵌套玻璃归属判定：若存在更内层（被当前宿主包含的）且同时命中的可见玻璃视图，则本次按压归内层所有。
   const innermost = (v: GlassView) => {
     const host = hostOf(v)
     for (const [other, s] of lights) {
@@ -1955,6 +2062,7 @@ function createEngine(): GlassEngine | null {
     return true
   }
   /** Advances a view's light; true while it still changes. */
+  // 步进单个视图的指针按压白光弹簧：按住时带轻微回弹快速升起，松开后临界阻尼平滑回落；`still` 模式下直接跃迁至目标值。
   const stepLight = (v: GlassView, dt: number, still: boolean) => {
     const s = lights.get(v)
     if (!s) return false
@@ -1981,6 +2089,7 @@ function createEngine(): GlassEngine | null {
   /** What counts as a choice inside a surface. */
   const CHOICES = ':is([role=option],[role=menuitem],[data-glass-item],[data-glass-pick])'
   const flashes = new Map<GlassView, Flash>()
+  /** 按控件宽高比系数 `small`（0=宽按钮，1=小按钮）在线性混合 `GLOW` 与 `GLOW_SMALL`，`brief` 时覆写为快闪时序。 */
   const flashTune = (small: number, brief = false): typeof GLOW => {
     if (brief) return { ...flashTune(small), ...GLOW_BRIEF }
     if (small <= 0) return GLOW
@@ -1993,6 +2102,8 @@ function createEngine(): GlassEngine | null {
    * Light on this glass at this point (viewport px), or at its centre. Presses that land before
    * the last has faded add up. `choice`: the element chosen inside a surface, whose light it is.
    */
+  // 在指定视口坐标（或宿主中心）触发一次按钮/选项按压发光（GLOW）：
+  // 连续按压会在未褪尽的亮度上叠加直至 `stack` 上限，刷新最短保持计时 `hold` 并唤醒引擎。
   const flash = (v: GlassView, x?: number, y?: number, choice?: HTMLElement, on?: HTMLElement, halo = false, brief = false) => {
     const host = hostOf(v)
     if (!host) return null
@@ -2017,6 +2128,7 @@ function createEngine(): GlassEngine | null {
     return f
   }
   /** Advances a button's flash; true while it still changes. */
+  // 步进按钮按压发光的亮度与扩散半径双弹簧；按住静止且 `hold` 倒计时归零后返回 false，让引擎进入休眠。
   const stepFlash = (v: GlassView, dt: number, still: boolean) => {
     const f = flashes.get(v)
     if (!f) return false
@@ -2035,6 +2147,7 @@ function createEngine(): GlassEngine | null {
     return holding || a || (b && f.glow.x > 0.004)
   }
   /** The flash as a lens's `glow`, for a lens that brings none of its own. (The canvas is scaled with the host: the light is measured on the page, so it is divided by that scale.) */
+  // 将内部按压闪光状态换算为着色器可用的 `GlassLens['glow']`；除以宿主当前缩放 `grow` 以抵消画布跟随缩放产生的坐标偏移。
   const flashOf = (v: GlassView): GlassLens['glow'] => {
     const f = flashes.get(v)
     if (!f || f.glow.x <= 0.004) return undefined
@@ -2080,6 +2193,10 @@ function createEngine(): GlassEngine | null {
     v.held = false
   }
   /** Advances a view's pull and writes its host's `translate` and `scale`; true while it still moves. */
+  // 步进按钮按住拖拽（PULL）物理并直接维护宿主的内联 CSS `translate`（保留宿主原有偏移）与 `scale`（累乘 `v.grow`）：
+  // 1. 按住期间计算指针位移经橡皮筋压缩后的目标偏移 `tx`/`ty` 与容器自身漂移速度 `driftX`/`driftY`；
+  // 2. 按拉伸量 + 弹簧速度 + 漂移速度算出轴向形变 `kx`/`ky`，并用 `(1 + kx) / sqrt(1 + ky)` 实现面积/体积守恒的液态拉伸；
+  // 3. 将本帧位移与拉伸写回 `v.pulled`，供视图层在绘制折射画布时做反向补偿。
   const stepPull = (v: GlassView, dt: number, still: boolean) => {
     const p = pulls.get(v)
     if (!p && v.grow === undefined) return false
@@ -2150,6 +2267,7 @@ function createEngine(): GlassEngine | null {
   }
 
   /** The way the cursor light comes from for a lens (uLightDir, as an angle), and how much the rim leans to it (uLightMix). */
+  // 计算光标相对透镜中心的照射方位角（按 0.5° 量化以过滤 8-bit 屏幕上不可感知的抖动，减少无谓重绘）及混合权重。
   const aimOf = (m: GlassLens) => {
     const dx = pointer.x - m.screenX
     const dy = pointer.y - m.screenY
@@ -2162,6 +2280,7 @@ function createEngine(): GlassEngine | null {
     return { aim, mix }
   }
   /** A glass's light of a press (LIGHT) as its shader takes it (uLight): centre and radius (canvas px, from the lens centre) and how white; null while it is out. */
+  // 将指针按压光转换为着色器 `uLight` 四元组；强度按底色相对亮度在深/浅色配置间平滑插值，半径跟随命中的主体或 `blob`。
   const shineOf = (lit: Lit, m: GlassLens): [number, number, number, number] | null => {
     const shine = LIGHT.on && m.pointerLight !== false ? clamp(lit.glow.x) : 0
     if (shine <= 0) return null
@@ -2214,6 +2333,7 @@ function createEngine(): GlassEngine | null {
   /** The buttons that were on screen when they were last measured: one that comes or goes changes its neighbours. */
   let shownButtons = new Set<GlassView>()
   let meltsChanged = false
+  /** 将单个按钮视图的几何尺寸与设计单位按宿主缩放系数 `m.scale` 统一换算到屏幕坐标系，用于跨按钮距离判定。 */
   const measure = (v: GlassView, m: GlassLens | null | undefined): Melt | null => {
     const host = hostOf(v)
     if (!host || !m || m.width < 2 || m.height < 2) return null
@@ -2241,6 +2361,8 @@ function createEngine(): GlassEngine | null {
    * What glass `a` takes for its neighbour `b` (see uNear… in FRAGMENT), in a's design units, at
    * bridge softness `k` (screen px), the two `join`ed this much (0 = apart, 1 = one body for the light).
    */
+  // 将邻居按钮 `b` 的几何、圆角、液桥软化、染色、描边、折射、阴影、镜面、按压光及 DOM 叠放先后顺序
+  // 全部换算到主体 `a` 的设计单位下并顺序追加到 `out`，供 `uNear*[i]` 与 `uNearPair[i]` 上传。
   const nearValues = (a: Melt, b: Melt, k: number, join: number, out: number[]) => {
     const to = 1 / a.du
     const m = b.m
@@ -2272,6 +2394,10 @@ function createEngine(): GlassEngine | null {
    * already read this frame; any other is read now. Returns the views whose neighbours (as their
    * shaders take them) changed, and those whose `near` changed, which must paint what lies behind again.
    */
+  // 按钮凝聚配对计算：
+  // 1. 收集当前屏幕可见的所有按钮并测量其屏幕包围盒，排除父子包含关系，按盒间距 `gap` 筛选出进入融合阈值内的最近 4 个邻居；
+  // 2. 对比新旧邻居 Uniform 列表产出 `changed`（需重绘自身），对比新旧融合宿主集合更新 `v.near` 并产出 `regrouped`（需重拍背景）；
+  // 3. 清理已离屏或卸载按钮残留的融合记录并标脏其旧邻居。
   const cohere = (lensOf: Map<GlassView, GlassLens | null>) => {
     const pool: Melt[] = []
     const showing = new Set<GlassView>()
@@ -2338,6 +2464,8 @@ function createEngine(): GlassEngine | null {
    * on canvases of odd sizes too. The part is rounded out to PART.grain px, so that the canvas it
    * is copied into (which only grows) reaches its size in a few steps.
    */
+  // 计算 `refraction.part` 模式下着色器实际会采样的设备像素包围盒（含放大、折射偏移、色散与 mipmap 核半径），
+  // 并按 `PART.grain = 32px` 对齐以稳定中转画布尺寸；若存在无法界定采样边界的特性或占比超 85% 则退回全图上传返回 `null`。
   const PART = { grain: 32, most: 0.85 }
   const partOf = (v: GlassView, m: GlassLens, dpr: number, devW: number, devH: number, skip: number): Part | null => {
     const r = m.refraction
@@ -2379,6 +2507,8 @@ function createEngine(): GlassEngine | null {
    * Not bounded this way: a halo (light past the edge), a blob or droplets (more than the body),
    * glass melted into another.
    */
+  // 计算本帧玻璃本体及其近/远双层阴影在设备像素下的最小非空矩形（含抗锯齿余量 `SHOWN.pad`）；
+  // 若占比低于 85% 且无光晕/blob/水滴/邻居凝聚，则启用 `gl.SCISSOR_TEST` 与局部 `drawImage` 跳过大块透明空白区域。
   const SHOWN = { pad: 3, most: 0.85 }
   type Shown = { x: number; y: number; w: number; h: number }
   const shownOf = (m: GlassLens, dpr: number, devW: number, devH: number, melted: number, halo: boolean): Shown | null => {
@@ -2409,6 +2539,15 @@ function createEngine(): GlassEngine | null {
     return (x1 - x0) * (y1 - y0) < SHOWN.most * devW * devH ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null
   }
 
+  /**
+   * 单个玻璃视图的完整渲染管线：
+   * 1. 同步目标 2D canvas 样式盒与设备像素分辨率（`dpr` 封顶 2），空尺寸时直接清屏返回；
+   * 2. 折射图层采样：按 `REPAINT_EVERY`/`BACK_SKIP`/`refraction.part` 决定是否调用 `r.paint`，若回调返回 `false` 则复用旧纹理；
+   * 3. 周边镜面反射快照：仅透明且受光玻璃拍摄，动效繁忙期间依 `AROUND_WAIT` 推迟至静止后再补拍，且受 `AROUND_EVERY` 节流；
+   * 4. 汇总所有光学/几何/光照/按压/凝聚 Uniform 并与上次展示快照 `on.sent` 精确比对，完全相同则提前退出零 GPU 开销；
+   * 5. 扩容共享 `glCanvas` → 上传脏纹理并 `send()` 增量 Uniform → 大面积磨砂可选先跑 `FROST_PASS` FBO 预通道
+   *    → 按 `shownOf` 可选开启 `SCISSOR_TEST` 绘制主通道 → 回贴到视图 2D canvas 并通知 `v.drawn?.()`。
+   */
   const draw = (v: GlassView, refresh: boolean, repaint: boolean, read?: GlassLens | null) => {
     const m = read !== undefined ? read : v.lens(refresh)
     let on = shown.get(v)
@@ -2458,6 +2597,7 @@ function createEngine(): GlassEngine | null {
       const sized = p.w === devW && p.h === devH && p.skip === skip
       // (A texture that holds only a part of the picture is painted again once the glass reads past it.)
       const held = holds(p.held, part)
+      // 仅当未显式要求重绘、尺寸与降采样一致、已上传局部区域覆盖本帧所需区域且未超 `REPAINT_EVERY` 时才跳过重绘背景。
       fresh = !repaint && sized && held && now - p.at < REPAINT_EVERY
       if (!fresh) {
         // The page's picture, smaller where the frost never reads it at full size (BACK_SKIP),
@@ -2517,8 +2657,10 @@ function createEngine(): GlassEngine | null {
       if (refresh || (f.live && repaint) || a.w !== aw || a.h !== ah || a.reach !== reach) a.due = true
       if (a.due && a.w && busy && !f.live && now - a.at < AROUND_WAIT) {
         // It waits for all to be still (see AROUND_WAIT): the picture it has is kept meanwhile.
+        // 页面动效/按压光活跃期暂缓重拍周边，防止邻近按钮的瞬态发光被凝固进反射纹理。
         a.busy = true
       } else if (a.due && a.w && now - a.at < AROUND_EVERY) {
+        // 处于节流冷却窗口内：挂接单次延迟定时器，到期后仅置 `repaint` 唤醒重拍。
         if (!a.timer)
           a.timer = window.setTimeout(
             () => {
@@ -2705,6 +2847,7 @@ function createEngine(): GlassEngine | null {
       set(NEAR_PAIR[i], near![i * NEAR_VALUES + NEAR_VALUES - 2], near![i * NEAR_VALUES + NEAR_VALUES - 1])
     }
     // The same layers and the same uniforms as the frame on the canvas: nothing to draw.
+    // 帧级短路优化：图层未变且全部 Uniform 与当前画布展示的完全一致时直接返回，零 GPU 指令开销。
     if (fresh && on.sent.length === sent.length && sent.every((value, i) => value === on.sent[i])) return
     on.sent = sent.slice()
     // The shared GL canvas only grows; each view is drawn into its bottom-left corner.
@@ -2715,6 +2858,7 @@ function createEngine(): GlassEngine | null {
     gl.viewport(0, 0, devW, devH)
     // What lies beneath, what rides on top and what surrounds the glass: the pictures taken on
     // this frame are uploaded, the others are the ones this view already has.
+    // 依次绑定或上传背景（TEXTURE0）、前景（TEXTURE1）和周边反射（TEXTURE2）纹理，并增量提交变更的 Uniform。
     gl.activeTexture(gl.TEXTURE0)
     if (p && layers) p.held = upload(p.back, layers.back.canvas, true, part)
     else gl.bindTexture(gl.TEXTURE_2D, p?.back.tex ?? blank.back)
@@ -2727,6 +2871,8 @@ function createEngine(): GlassEngine | null {
     send()
     // The frost's own pass (FROST_PASS): on large, softly frosted glass the frost is drawn first,
     // into a smaller picture that the glass then reads.
+    // 大面积高模糊玻璃启用两通道磨砂：先以 1/texel 分辨率渲染模糊底图到 `frostPic.fbo`（`uFrostPass.x = 1`），
+    // 再切回默认帧缓冲绑定该纹理（`uFrostPass.x = 2`），使玻璃内部片元免去 32 次螺旋采样。
     const sigma = r && !blob?.material ? Math.max(0, r.blur ?? 0) * Math.min(1, Math.max(0.05, k.frostEdge ?? 1)) * dpr : 0
     const texel = sigma >= FROST_PASS.sigma && 4 * m.hx * m.hy * dpr * dpr >= FROST_PASS.area ? Math.min(FROST_PASS.most, Math.floor(sigma / FROST_PASS.texel)) : 0
     const fw = texel >= 2 ? Math.ceil(devW / texel) + 1 : 0
@@ -2735,6 +2881,7 @@ function createEngine(): GlassEngine | null {
       const sx = 1 / (texel * frostPic.w)
       const sy = 1 / (texel * frostPic.h)
       // The picture is not bound while it is drawn into.
+      // 渲染到 `frostPic.tex` 前先解绑 TEXTURE3 改绑空纹理，避免 WebGL 纹理读写反馈回路错误。
       gl.activeTexture(gl.TEXTURE3)
       gl.bindTexture(gl.TEXTURE_2D, blank.front)
       gl.bindFramebuffer(gl.FRAMEBUFFER, frostPic.fbo)
@@ -2753,6 +2900,7 @@ function createEngine(): GlassEngine | null {
       frostPassHeld = 0
     }
     // Only where this frame is anything but empty (see `shownOf`): the rest of the canvas is cleared.
+    // 最小非空区裁剪：通过 WebGL Scissor 与 2D Canvas 局部 `drawImage` 仅绘制和回写玻璃及阴影所占像素。
     const only = shownOf(m, dpr, devW, devH, count, !!glow?.halo)
     if (only) {
       gl.enable(gl.SCISSOR_TEST)
@@ -2768,6 +2916,8 @@ function createEngine(): GlassEngine | null {
   }
 
   /** Motion handed over from outside (see `drive` on GlassEngine): stepped first on every frame, until it rests. */
+  // 外部布局/尺寸动画驱动队列（先于视图测量执行，保证玻璃与宿主同步同帧）；
+  // WebGL 上下文丢失后由 `coast` 接管 rAF 滑行至自然收敛，避免宿主停留在中间态。
   const drivers = new Set<(dt: number) => boolean>()
   const stepDrivers = (dt: number) => {
     let moving = false
@@ -2796,6 +2946,13 @@ function createEngine(): GlassEngine | null {
 
   let raf = 0
   let last = 0
+  /**
+   * 需求驱动的主渲染帧循环：
+   * 1. 步进光标高光权重与外部 `drivers`（`dt` 封顶 1/30s 防切后台后弹簧跳变）；
+   * 2. 遍历所有视图推进自身弹簧、拖拽拉伸、指针白光与按压闪光；非按钮视图直接 `draw`，按钮视图收集至 `due`；
+   * 3. 若启用 `COHESION` 且有按钮变动/显隐变化，先统一测量所有可见按钮并经 `cohere` 算出融合关系，再绘制 `due` 与受影响的邻居；
+   * 4. 若本帧仍有运动或新命中按压光（`relit`）则继续 `wake()`；全部静止后补拍动效期间延后的周边反射快照，否则完全停转。
+   */
   const frame = (now: number) => {
     raf = 0
     if (dead) return
@@ -2884,14 +3041,18 @@ function createEngine(): GlassEngine | null {
       if (again) wake()
     }
   }
+  /** 调度下一帧 rAF（幂等防重入，且在 WebGL 上下文失效后静默忽略）。 */
   const wake = () => {
     if (!raf && !dead) raf = requestAnimationFrame(frame)
   }
+  /** 标记全部已注册视图为脏（触发尺寸与主题色重读）并唤醒重绘。 */
   const invalidateAll = () => {
     for (const v of views) v.dirty = true
     wake()
   }
 
+  // 全局事件监听区：分别负责鼠标光标方向光、按钮拖拽（PULL）、指针按压白光（LIGHT）、
+  // 按钮/选项按压发光（GLOW，含 Space/Enter 键盘触发）、主题/视口变化失效以及 WebGL 上下文丢失恢复。
   window.addEventListener(
     'pointermove',
     (e) => {
@@ -3113,6 +3274,8 @@ function createEngine(): GlassEngine | null {
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', invalidateAll)
   // A radial bend scales with the viewport.
   window.addEventListener('resize', invalidateAll, { passive: true })
+  // WebGL 上下文丢失降级：永久标记当前引擎实例死亡、通知全部视图切回 CSS 外观、
+  // 清除残留画布与宿主内联拖拽样式、启动 `coast` 接管外部动画，并清空单例句柄以便后续重建。
   glCanvas.addEventListener('webglcontextlost', () => {
     dead = true
     for (const v of views) {
@@ -3132,11 +3295,13 @@ function createEngine(): GlassEngine | null {
   })
 
   return {
+    // 注册新视图并标记按钮凝聚集合变化，立即唤醒首帧绘制。
     add: (v) => {
       views.add(v)
       meltsChanged = true
       wake()
     },
+    // 卸载视图并彻底释放其全部状态、宿主内联位移/缩放、节流定时器以及 GPU 纹理（uAround / uBack / uFront）。
     remove: (v) => {
       views.delete(v)
       lights.delete(v)
@@ -3189,6 +3354,7 @@ function createEngine(): GlassEngine | null {
 let engine: GlassEngine | null | undefined
 
 /** The shared engine (created on first use, client only). `null` = no WebGL2: use the CSS look. */
+// 懒加载获取浏览器端全局唯一的液态玻璃渲染引擎单例；SSR 环境或 WebGL2 初始化失败时返回 `null` 触发纯 CSS 降级。
 export function getGlassEngine(): GlassEngine | null {
   if (typeof window === 'undefined') return null
   if (engine === undefined) engine = createEngine()
