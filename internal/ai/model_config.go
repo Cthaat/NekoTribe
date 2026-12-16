@@ -1,3 +1,6 @@
+// 本文件实现 AI 模型路由配置的严格解析、白名单校验、并发安全热更新与按角色查询。
+// 上游配置通常来自数据库或环境变量中的审批 JSON，下游供 AI 传输层获取脱敏后的路由快照（Selection）。
+// 核心不变量：所有对外返回的 Selection 均为深拷贝；配置错误统一收敛为稳定哨兵错误码，绝不回显原始配置细节或解析诊断信息。
 package ai
 
 import (
@@ -17,6 +20,7 @@ import (
 	"unicode/utf8"
 )
 
+// Selection 表示某业务角色解析后的模型路由快照（内部脱敏副本，不作为公开 API 响应）。
 // Selection is an internal, detached routing snapshot, not a public API response.
 type Selection struct {
 	ConfigurationRevision int64    `json:"configurationRevision"`
@@ -33,6 +37,7 @@ type Selection struct {
 	MaxOutputTokens       int64    `json:"maxOutputTokens"`
 }
 
+// 以下哨兵错误码保持稳定且刻意省略配置正文与解析器内部信息，避免泄露敏感配置。
 // Stable errors deliberately contain no configuration data or parser diagnostics.
 var (
 	ErrInvalidConfiguration  = errors.New("INVALID_CONFIGURATION")
@@ -42,17 +47,20 @@ var (
 	ErrRevisionReused        = errors.New("REVISION_REUSED")
 )
 
+// ModelRouter 持有当前生效的模型路由配置，通过读写锁支持高并发只读查询与原子 compare-and-replace 热切换。
 type ModelRouter struct {
 	mu     sync.RWMutex
 	config configuration
 }
 
+// configuration 为不可变内部快照，保存版本号、可选绑定代数以及角色到 Selection 的映射。
 type configuration struct {
 	revision          int64
 	bindingGeneration string
 	selections        map[string]Selection
 }
 
+// provider 对应配置 JSON 中单个上游推理提供方定义。
 type provider struct {
 	ID        string  `json:"id"`
 	Adapter   string  `json:"adapter"`
@@ -60,6 +68,7 @@ type provider struct {
 	APIKeyEnv *string `json:"apiKeyEnv"`
 }
 
+// model 对应配置 JSON 中单个模型档案定义，关联某个 provider 并声明能力集与 token 上限。
 type model struct {
 	ID                  string   `json:"id"`
 	ProviderID          string   `json:"providerId"`
@@ -70,11 +79,14 @@ type model struct {
 	MaxOutputTokens     integer  `json:"maxOutputTokens"`
 }
 
+// integer 仅接受与 JavaScript 安全正整数一致的 JSON 数值格式（1 ~ 2^53-1，允许整数形式的科学计数法但拒绝小数/非数值）。
 // integer accepts the integral JSON number forms shared with JavaScript.
 type integer int64
 
+// maxStoredModelRevision 约束配置版本号不超过数据库 NUMBER(15) 存储上限。
 const maxStoredModelRevision = 999999999999999
 
+// UnmarshalJSON 校验 JSON 原始字节是否为合法正整数且位于 JS 安全整数范围内。
 func (n *integer) UnmarshalJSON(data []byte) error {
 	if len(data) == 0 || (data[0] != '-' && (data[0] < '0' || data[0] > '9')) {
 		return ErrInvalidConfiguration
@@ -87,9 +99,11 @@ func (n *integer) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// 各类配置字段格式约束正则及默认四角色列表。
 var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 var modelVersionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$`)
 
+// ValidModelVersion 校验可选模型版本标识是否符合安全字符集和长度限制（1~128）。
 func ValidModelVersion(value string) bool { return modelVersionPattern.MatchString(value) }
 
 var envReference = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
@@ -97,6 +111,7 @@ var hostLabel = regexp.MustCompile(`^[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-
 var numericHostLabel = regexp.MustCompile(`^(?:[0-9]+|0[xX][0-9A-Fa-f]+)$`)
 var roleNames = []string{"knowledge", "writing", "agent", "moderation"}
 
+// NewModelRouter 解析并校验完整的四角色模型配置 JSON，构造初始路由实例。
 func NewModelRouter(configJSON []byte) (*ModelRouter, error) {
 	c, err := parseConfiguration(configJSON)
 	if err != nil {
@@ -105,6 +120,7 @@ func NewModelRouter(configJSON []byte) (*ModelRouter, error) {
 	return &ModelRouter{config: c}, nil
 }
 
+// Select 按角色和必需能力集查询模型路由，返回独立副本且不执行任何 I/O 或推理。
 // Select returns an independent snapshot; it performs no inference or I/O.
 func (r *ModelRouter) Select(role string, requiredCapabilities []string) (Selection, error) {
 	if !isRole(role) {
@@ -127,6 +143,7 @@ func (r *ModelRouter) Select(role string, requiredCapabilities []string) (Select
 	return cloneSelection(s), nil
 }
 
+// Replace 在写锁保护下执行乐观锁版本号比对（expectedRevision）并要求新版本号严格递增，避免并发热更新覆盖或回退。
 // Replace validates and publishes the complete configuration while holding the
 // write lock, so concurrent compare-and-replace calls cannot partially apply.
 func (r *ModelRouter) Replace(nextJSON []byte, expectedRevision int64) error {
@@ -146,6 +163,7 @@ func (r *ModelRouter) Replace(nextJSON []byte, expectedRevision int64) error {
 	return nil
 }
 
+// cloneSelection 深拷贝 Capabilities 切片与 APIKeyEnv 指针，防止调用方修改污染路由器内部状态。
 func cloneSelection(s Selection) Selection {
 	s.Capabilities = append([]string{}, s.Capabilities...)
 	if s.APIKeyEnv != nil {
@@ -155,6 +173,7 @@ func cloneSelection(s Selection) Selection {
 	return s
 }
 
+// object 严格解析单个 JSON 对象：按大小写敏感校验白名单键、禁止重复键与尾随字节，并要求所有 required 键存在且非 null。
 // object enforces exact, case-sensitive fields and required non-null values.
 func object(data json.RawMessage, required []string, optional ...string) (map[string]json.RawMessage, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -192,10 +211,12 @@ func object(data json.RawMessage, required []string, optional ...string) (map[st
 	return fields, nil
 }
 
+// parseConfiguration 使用标准四角色集合解析常规 AI 模型路由配置。
 func parseConfiguration(data []byte) (configuration, error) {
 	return parseModelConfiguration(data, roleNames, false)
 }
 
+// ParseTranslationBinding 解析仅绑定 translation 角色的部署审批配置，同时提取可选的 bindingGeneration 代数标识。
 // ParseTranslationBinding reads a deployment-approved, translation-only model configuration.
 func ParseTranslationBinding(data []byte) (Selection, string, error) {
 	config, err := parseModelConfiguration(data, []string{"translation"}, true)
@@ -205,6 +226,7 @@ func ParseTranslationBinding(data []byte) (Selection, string, error) {
 	return config.selections["translation"], config.bindingGeneration, nil
 }
 
+// ParseReadingSummaryModel 从审批服务配置中读取阅读摘要专用模型绑定（仅限 post_summary 或 channel_digest）。
 // ParseReadingSummaryModel reads the purpose-specific binding from an approved service entry.
 func ParseReadingSummaryModel(data []byte, purpose string) (Selection, error) {
 	if purpose != "post_summary" && purpose != "channel_digest" {
@@ -214,8 +236,10 @@ func ParseReadingSummaryModel(data []byte, purpose string) (Selection, error) {
 	return config.selections[purpose], err
 }
 
+// parseModelConfiguration 执行完整配置校验流水线：大小/编码检查 -> 顶层版本检查 -> 提供方校验 -> 模型校验 -> 角色绑定与能力强约束。
 func parseModelConfiguration(data []byte, roles []string, translation bool) (configuration, error) {
 	invalid := func() (configuration, error) { return configuration{}, ErrInvalidConfiguration }
+	// 限制配置体不超过 64KB，且必须是合法 UTF-8 与无孤立代理对转义的 JSON。
 	if len(data) > 65536 || !utf8.Valid(data) || !scalarJSONEscapes(data) {
 		return invalid()
 	}
@@ -236,6 +260,7 @@ func parseModelConfiguration(data []byte, roles []string, translation bool) (con
 	if json.Unmarshal(fields["providers"], &rawProviders) != nil || len(rawProviders) == 0 || json.Unmarshal(fields["models"], &rawModels) != nil || len(rawModels) == 0 {
 		return invalid()
 	}
+	// 校验每个上游提供方：限定适配器枚举、URL 合法性、ID 唯一性，并将空字符串 apiKeyEnv 归一化为 nil。
 	providers := make(map[string]provider, len(rawProviders))
 	for _, raw := range rawProviders {
 		if _, err := object(raw, []string{"id", "adapter", "baseUrl"}, "apiKeyEnv"); err != nil {
@@ -258,6 +283,7 @@ func parseModelConfiguration(data []byte, roles []string, translation bool) (con
 		p.BaseURL = strings.TrimRight(p.BaseURL, "/")
 		providers[p.ID] = p
 	}
+	// 校验每个模型档案：关联提供方必须存在、最大输出 token 必须严格小于上下文窗口，并对能力列表排序归一化。
 	models := make(map[string]model, len(rawModels))
 	for _, raw := range rawModels {
 		if _, err := object(raw, []string{"id", "providerId", "model", "capabilities", "contextWindowTokens", "maxOutputTokens"}, "modelVersion"); err != nil {
@@ -290,6 +316,7 @@ func parseModelConfiguration(data []byte, roles []string, translation bool) (con
 			c.bindingGeneration = value
 		}
 	}
+	// 校验角色绑定并强制业务能力不变量：agent 必须具备 tools 能力，moderation 必须具备 structured-output 能力。
 	for _, role := range roles {
 		var profileID string
 		if json.Unmarshal(bindings[role], &profileID) != nil {
@@ -309,6 +336,7 @@ func parseModelConfiguration(data []byte, roles []string, translation bool) (con
 	return c, nil
 }
 
+// ValidHTTPBaseURL 在发起网络传输前严格校验 AI 服务基地址，拒绝凭据内嵌、查询串/片段、控制字符与歧义主机名。
 // ValidHTTPBaseURL validates a configured AI service address before transport.
 func ValidHTTPBaseURL(value string) bool {
 	if (!strings.HasPrefix(value, "http://") && !strings.HasPrefix(value, "https://")) || strings.ContainsAny(value, "?#\\") || strings.ContainsFunc(value, func(r rune) bool { return configurationWhitespace(r) || r < 32 || r == 127 }) {
@@ -320,10 +348,12 @@ func ValidHTTPBaseURL(value string) bool {
 	}
 	host := u.Hostname()
 	if strings.HasPrefix(u.Host, "[") {
+		// 方括号主机必须为合法 IPv6 字面量。
 		if !strings.Contains(host, ":") || net.ParseIP(host) == nil {
 			return false
 		}
 	} else {
+		// 非 IPv6 主机按 DNS 标签逐段检查；若末段为纯数字/十六进制，则必须为规范点分十进制 IPv4，防止八进制/整数 IP 绕过。
 		if strings.ContainsAny(host, ":[]") || len(host) > 253 {
 			return false
 		}
@@ -352,8 +382,10 @@ func ValidHTTPBaseURL(value string) bool {
 	return true
 }
 
+// configurationWhitespace 判断字符是否为空白字符或 UTF-8 BOM（U+FEFF）。
 func configurationWhitespace(r rune) bool { return unicode.IsSpace(r) || r == '\uFEFF' }
 
+// validCapabilities 校验模型能力列表仅包含受支持的无重复枚举值（tools、structured-output、vision）。
 func validCapabilities(values []string) bool {
 	seen := make(map[string]bool, len(values))
 	for _, value := range values {
@@ -365,6 +397,7 @@ func validCapabilities(values []string) bool {
 	return true
 }
 
+// contains 判断字符串切片中是否存在完全相等的目标值。
 func contains(values []string, value string) bool {
 	for _, candidate := range values {
 		if candidate == value {
@@ -374,4 +407,5 @@ func contains(values []string, value string) bool {
 	return false
 }
 
+// isRole 判断给定角色名是否属于标准四角色枚举。
 func isRole(role string) bool { return contains(roleNames, role) }

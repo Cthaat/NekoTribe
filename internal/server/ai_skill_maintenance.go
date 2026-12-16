@@ -1,3 +1,6 @@
+// ai_skill_maintenance.go 实现 AI 技能配置表（n_ai_skill_config）的运维命令行操作，
+// 支持离线预演（plan）、在线只读状态查询（status）以及基于期望代次（expected_generation）的
+// 乐观并发发布（publish），并通过内嵌契约严格约束最大代次与 SQL 语句。
 package server
 
 import (
@@ -12,6 +15,7 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/contracts"
 )
 
+// skillWriteContract 映射内嵌的技能配置发布契约，包含最大允许代次以及插入/更新 SQL 模板。
 type skillWriteContract struct {
 	MaxGeneration int64 `json:"maxGeneration"`
 	Queries       struct {
@@ -20,6 +24,7 @@ type skillWriteContract struct {
 	} `json:"queries"`
 }
 
+// skillWrite 在包初始化阶段解析并校验技能发布契约，非法契约将直接触发 panic 防止错误运维写入。
 var skillWrite = func() skillWriteContract {
 	var spec skillWriteContract
 	if json.Unmarshal(contracts.AISkillConfigWrite, &spec) != nil || spec.MaxGeneration < 1 ||
@@ -29,6 +34,7 @@ var skillWrite = func() skillWriteContract {
 	return spec
 }()
 
+// 技能运维命令参数解析、并发版本冲突、写入失败与提交结果不确定时的错误码哨兵。
 var (
 	errSkillArguments = errors.New("INVALID_ARGUMENTS")
 	errSkillConflict  = errors.New("SKILL_CONFIG_CONFLICT")
@@ -36,12 +42,15 @@ var (
 	errSkillCommit    = errors.New("SKILL_CONFIG_COMMIT_UNCERTAIN")
 )
 
+// skillCommand 保存解析后的技能运维命令模式、CAS 期望代次及已排序的启用技能列表。
 type skillCommand struct {
 	mode     string
 	expected *int64
 	enabled  []string
 }
 
+// parseSkillCommand 解析并严格校验命令行参数：
+// 拒绝重复标志、非规范十进制代次、超长 JSON 或未知/重复技能 ID，并按模式检查参数组合合法性。
 func parseSkillCommand(args []string) (skillCommand, error) {
 	cmd := skillCommand{}
 	for i := 0; i < len(args); i++ {
@@ -58,6 +67,7 @@ func parseSkillCommand(args []string) (skillCommand, error) {
 				return cmd, errSkillArguments
 			}
 			n, err := strconv.ParseInt(args[i], 10, 64)
+			// 要求 --expected 为严格规范的非负十进制整数（无前导零/正号）且严格小于最大代次以便自增。
 			if err != nil || n < 0 || n >= skillWrite.MaxGeneration || strconv.FormatInt(n, 10) != args[i] {
 				return cmd, errSkillArguments
 			}
@@ -68,6 +78,7 @@ func parseSkillCommand(args []string) (skillCommand, error) {
 				json.Unmarshal([]byte(args[i]), &cmd.enabled) != nil {
 				return cmd, errSkillArguments
 			}
+			// 借用技能注册表构造逻辑校验每个技能 ID 均合法且无重复项。
 			if _, err := newSkillRegistry(cmd.enabled); err != nil {
 				return cmd, errors.New("SKILL_CONFIG_INVALID_INPUT")
 			}
@@ -75,6 +86,7 @@ func parseSkillCommand(args []string) (skillCommand, error) {
 			return cmd, errSkillArguments
 		}
 	}
+	// 未显式指定模式时默认进入离线 plan 模式。
 	if cmd.mode == "" {
 		cmd.mode = "plan"
 	}
@@ -99,6 +111,8 @@ func parseSkillCommand(args []string) (skillCommand, error) {
 	return cmd, nil
 }
 
+// skillOracleConfig 从环境变量构造供运维命令使用的单连接 Oracle 配置（PoolMax=1），
+// 并过滤主机名和服务名中的 TNS 连接串注入字符。
 func skillOracleConfig(lookup func(string) (string, bool)) (Config, error) {
 	get := func(key string) string { return sharedNativeEnv(lookup, key) }
 	c := Config{
@@ -119,6 +133,8 @@ func skillOracleConfig(lookup func(string) (string, bool)) (Config, error) {
 	return c, nil
 }
 
+// RunSkillMaintenance 执行技能配置运维命令：plan 模式离线返回预期列表；
+// status/publish 模式建立独占数据库连接，分别完成配置状态读取或基于期望代次的事务发布。
 // RunSkillMaintenance uses a dedicated connection only in explicit connected modes.
 func RunSkillMaintenance(ctx context.Context, args []string, lookup func(string) (string, bool)) (result map[string]any, err error) {
 	cmd, err := parseSkillCommand(args)
@@ -132,6 +148,7 @@ func RunSkillMaintenance(ctx context.Context, args []string, lookup func(string)
 	if err != nil {
 		return nil, errors.New("SKILL_CONFIG_CONFIGURATION_INVALID")
 	}
+	// 加载 B23 schema 组合配置并注入上下文，供后续 feature schema 校验使用。
 	scope, _ := lookup("NEKO_B23_SCHEMA_COMBINATION")
 	catalogFile, _ := lookup("NEKO_B23_SCHEMA_CATALOG_FILE")
 	config.Refresh.b23Schema, err = loadB23SchemaChoice(scope, catalogFile)
@@ -180,6 +197,9 @@ func RunSkillMaintenance(ctx context.Context, args []string, lookup func(string)
 	return map[string]any{"generation": *cmd.expected + 1, "enabled": cmd.enabled}, nil
 }
 
+// publishSkillConfig 在事务内提交技能配置变更：
+// expected==0 执行首次插入（唯一键冲突 ORA-00001 映射为冲突）；expected>0 执行条件更新（影响 0 行映射为冲突）；
+// 若 Commit 阶段报错则返回 errSkillCommit 提示调用方重新查询状态确认。
 func publishSkillConfig(ctx context.Context, tx *sql.Tx, expected int64, enabled []string) error {
 	encoded, err := json.Marshal(enabled)
 	if err != nil {
@@ -202,6 +222,7 @@ func publishSkillConfig(ctx context.Context, tx *sql.Tx, expected int64, enabled
 	}
 	count, countErr := written.RowsAffected()
 	if countErr != nil || count != 1 {
+		// 更新影响行数为 0 说明数据库中实际代次已变化，回滚后向调用方报告乐观锁冲突。
 		if tx.Rollback() == nil && countErr == nil && count == 0 {
 			return errSkillConflict
 		}
