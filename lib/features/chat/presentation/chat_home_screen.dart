@@ -1,3 +1,7 @@
+// 聊天模块主入口页面，承载“私信会话列表”与“群组聊天列表”双标签页。
+// 支持宽屏（>= 900px）左右分栏内嵌预览与窄屏路由入栈两种交互模式，并通过 `ChatRealtimeBinding` 实时同步私信未读与删除事件。
+// 同时集成 B2.2 全局搜索、通话历史弹窗，以及带频道新建/编辑/删除/静音管理能力的群频道选择器。
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -26,6 +30,7 @@ import 'channel_screen.dart';
 import 'chat_realtime_binding.dart';
 import 'conversation_screen.dart';
 
+/// 聊天主页根组件，聚合私信、群组频道与 B2.2 聊天发现入口。
 class ChatHomeScreen extends ConsumerStatefulWidget {
   const ChatHomeScreen({super.key});
 
@@ -37,10 +42,14 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     with TickerProviderStateMixin {
   late final TabController _tabController;
   late final ChatRealtimeBinding _realtime;
+  /// 150ms 防抖定时器，合并高频私信实时事件引发的会话列表刷新。
   Timer? _conversationRefresh;
+  /// 首页整体与私信分页的递增请求序号，防止慢请求回包覆盖新数据。
   int _homeRequest = 0;
   int _conversationRequest = 0;
+  /// 防重入锁，避免双击群组条目同时打开多个频道选择弹窗。
   bool _groupPickerOpen = false;
+  /// 记录进行中的频道静音写请求，重新打开群频道选择器前需先等待同群写操作落地。
   final _channelMutes = <int, ({int groupId, Future<bool> receipt})>{};
   List<V2DirectConversation> _conversations = [];
   int _conversationPage = 1, _requestedConversationPage = 1;
@@ -51,6 +60,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
   bool _hasMoreGroups = false, _loadingMoreGroups = false;
   bool _loading = true;
   Object? _error;
+  /// 宽屏分栏模式下当前激活的私信或频道（两者互斥）。
   ({int conversationId, String title})? _selectedDm;
   ({int groupId, int channelId, String name})? _selectedChannel;
 
@@ -66,6 +76,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
       onReload: () => unawaited(_load()),
     );
     _realtime.bind(ref.read(realtimeServiceProvider));
+    // 监听实时服务实例变更（如重连重建或切换环境），自动重新绑定。
     ref.listenManual(
       realtimeServiceProvider,
       (_, next) => _realtime.bind(next),
@@ -81,6 +92,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     super.dispose();
   }
 
+  /// 加载首页首屏数据：顺序刷新私信会话列表与首集群组列表。
   Future<void> _load() async {
     final ownsPage = _realtime.capture();
     if (!ownsPage()) return;
@@ -112,6 +124,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     }
   }
 
+  /// 加载下一页聊天群组并按 `groupId` 去重合并，防止服务端分页偏移导致重复条目。
   Future<void> _loadMoreGroups() async {
     if (_loading || _loadingMoreGroups || !_hasMoreGroups) return;
     final ownsPage = _realtime.capture();
@@ -145,6 +158,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     }
   }
 
+  /// 会话或实时连接重置时清空全部列表数据、选中态与进行中异步标记。
   void _reset() {
     _conversationRefresh?.cancel();
     _conversationRefresh = null;
@@ -166,6 +180,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     });
   }
 
+  /// 处理私信相关实时推送（新消息、消息删除、已读回执），按需就地脱敏并触发会话列表防抖刷新。
   void _onRealtime(Map<String, dynamic> event) {
     final type = event['type'];
     if (type != 'direct_message' &&
@@ -177,6 +192,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     if (data is! Map || data['conversation_id'] is! int) return;
     final conversation = data['conversation_id'] as int;
     if (conversation <= 0 || conversation > 9007199254740991) return;
+    // 仅当本人其他端推进已读时才需要刷新首页未读角标，对端已读不影响自己的未读数。
     if (type == 'direct_read_updated') {
       final reader = data['reader_id'], cursor = data['last_read_message_id'];
       if (reader is int &&
@@ -189,6 +205,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
       }
       return;
     }
+    // 若被删除的恰好是会话列表预览的最后一条消息，先立刻清空本地预览，随后再拉取服务端最新摘要。
     if (type == 'direct_message_deleted') {
       final message = data['message_id'];
       if (message is! int || message <= 0 || message > 9007199254740991) return;
@@ -214,6 +231,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     _queueConversationRefresh();
   }
 
+  /// 校验实时已读回执的 `readerId` 是否为当前登录用户，匹配时才排队刷新会话列表。
   Future<void> _refreshOwnRead(int readerId) async {
     final current = _realtime.capture();
     if (!current()) return;
@@ -230,6 +248,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     }
   }
 
+  /// 将私信列表刷新合并至 150ms 防抖窗口内执行，同时递增序号使更早的在途请求作废。
   void _queueConversationRefresh() {
     _conversationRequest++;
     _conversationRefresh ??= Timer(const Duration(milliseconds: 150), () {
@@ -238,6 +257,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     });
   }
 
+  /// 拉取指定页码的私信会话列表；若非首页返回空列表则自动回退到第 1 页。
   Future<void> _refreshConversations({
     int? page,
     bool userInitiated = false,
@@ -253,6 +273,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
       final api = ref.read(chatApiProvider);
       var result = await api.listConversations(page: target);
       if (!current()) return;
+      // 当前页条目被删空或总数缩减导致越界时，回退至第一页避免展示空白页。
       if (target > 1 && result.items.isEmpty) {
         target = 1;
         result = await api.listConversations();
@@ -283,6 +304,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     }
   }
 
+  /// 将时间戳格式化为本地短时间：当天展示 `HH:mm`，跨天展示月/日。
   String _formatDate(String iso) {
     final dt = DateTime.tryParse(iso);
     if (dt == null) return iso;
@@ -296,6 +318,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     return DateFormat.Md().format(localDt);
   }
 
+  /// 带防重入保护地打开群组频道选择器。
   Future<void> _openGroup(V2ChatGroup group) async {
     if (_groupPickerOpen) return;
     _groupPickerOpen = true;
@@ -306,6 +329,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     }
   }
 
+  /// 拉取群组频道列表并弹出底部频道选择器，选定频道后进入对应频道视图。
   Future<void> _showGroupPicker(V2ChatGroup group) async {
     final owner = _realtime.capture();
     final api = ref.read(chatApiProvider);
@@ -315,6 +339,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     List<V2ChatChannel> channels;
     try {
       // A dismissed picker can still have an authorized write in flight.
+      // 等待先前弹窗关闭时尚未完成的同群静音写请求，防止列表拉取到旧的静音状态。
       await Future.wait([
         for (final write in _channelMutes.values)
           if (write.groupId == group.groupId)
@@ -359,6 +384,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     _openChannel(selected);
   }
 
+  /// 提交频道静音状态变更并在 `_channelMutes` 中登记在途 Future，结束后仅清理自身条目。
   Future<bool> _writeChannelMute(V2ChatChannel channel, bool muted) async {
     final receipt = ref
         .read(chatApiProvider)
@@ -376,6 +402,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     }
   }
 
+  /// 打开 B2.2 全局搜索弹窗；私信命中若在当前已加载列表中则直接打开，否则弹出引导提示。
   void _openB22Search() {
     final l10n = AppLocalizations.of(context);
     unawaited(
@@ -400,6 +427,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     );
   }
 
+  /// 打开 B2.2 通话历史弹窗，选中已加载会话时直接跳转进入对话。
   void _openB22CallHistory() {
     final l10n = AppLocalizations.of(context);
     unawaited(
@@ -421,6 +449,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     );
   }
 
+  /// 进入群组频道：宽屏模式更新右侧内嵌面板，窄屏模式推入独立频道路由。
   void _openChannel(V2ChatChannel channel) {
     final wide = MediaQuery.sizeOf(context).width >= 900;
     if (wide) {
@@ -444,6 +473,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     );
   }
 
+  /// 进入私信会话：宽屏模式切换右侧内嵌面板，窄屏入栈并在返回后刷新列表同步未读状态。
   Future<void> _openConversation(V2DirectConversation c) async {
     final title = c.participant.displayName.isEmpty
         ? c.participant.username
@@ -463,6 +493,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     if (mounted) await _refreshConversations();
   }
 
+  /// 弹出新建频道对话框并提交创建请求，期间持续校验 `current()` 防止跨会话误写。
   Future<V2ChatChannel?> _createChannel(
     V2ChatGroup group,
     bool Function() current,
@@ -488,6 +519,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     }
   }
 
+  /// 展示频道创建表单对话框并返回用户填写的草稿。
   Future<_ChannelDraft?> _showCreateChannelDialog() async {
     return showDialog<_ChannelDraft>(
       context: context,
@@ -552,6 +584,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
       ],
     );
 
+    // 宽屏模式（>= 900px）：左侧固定 344px 会话/群组栏 + 右侧内嵌详情面板。
     if (isWide) {
       Widget detailPane;
       if (_selectedDm case final dm?) {
@@ -702,6 +735,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     );
   }
 
+  /// 构建私信会话列表视图，包含下拉刷新、上一页/下一页分页导航与未读角标。
   Widget _buildDirectList(
     AppLocalizations l10n,
     ThemeData theme,
@@ -918,6 +952,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
     );
   }
 
+  /// 构建群组列表视图，支持点击弹出群内频道选择器与底部追加分页。
   Widget _buildGroupsList(
     AppLocalizations l10n,
     ThemeData theme,
@@ -1043,6 +1078,7 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
   }
 }
 
+/// 频道新建/编辑对话框的表单数据草稿。
 class _ChannelDraft {
   const _ChannelDraft({
     required this.name,
@@ -1055,6 +1091,7 @@ class _ChannelDraft {
   final String? category;
 }
 
+/// 频道新建与编辑复用的弹窗表单：`initial` 为空表示新建，非空表示编辑现有频道。
 class _CreateChannelDialog extends StatefulWidget {
   const _CreateChannelDialog({this.initial});
 
@@ -1068,6 +1105,7 @@ class _CreateChannelDialogState extends State<_CreateChannelDialog> {
   final _name = TextEditingController();
   final _category = TextEditingController();
   bool _isPrivate = false;
+  // 按 UTF-8 字节上限与后端字段约束保持一致（名称 <= 100B，分类 <= 50B）。
   bool get _nameTooLong => utf8.encode(_name.text.trim()).length > 100;
   bool get _categoryTooLong => utf8.encode(_category.text.trim()).length > 50;
 
@@ -1089,6 +1127,7 @@ class _CreateChannelDialogState extends State<_CreateChannelDialog> {
     super.dispose();
   }
 
+  /// 校验名称非空且未超字节上限后关闭对话框并返回表单草稿。
   void _submit() {
     final value = _name.text.trim();
     if (value.isEmpty || _nameTooLong || _categoryTooLong) return;
@@ -1166,6 +1205,7 @@ class _CreateChannelDialogState extends State<_CreateChannelDialog> {
   }
 }
 
+/// 群组频道选择与管理底部弹窗，支持选择进入频道、切换个人静音以及管理员新建/编辑/删除频道。
 class _GroupChannelPicker extends ConsumerStatefulWidget {
   const _GroupChannelPicker({
     required this.group,
@@ -1177,6 +1217,7 @@ class _GroupChannelPicker extends ConsumerStatefulWidget {
 
   final V2ChatGroup group;
   final List<V2ChatChannel> channels;
+  /// 外部上下文有效性校验（覆盖实时连接代际、会话版本及 `chatApiProvider` 实例）。
   final bool Function() isCurrent;
   final Future<bool> Function(V2ChatChannel, bool) onMute;
   final Future<V2ChatChannel?> Function()? onCreate;
@@ -1190,13 +1231,16 @@ class _GroupChannelPickerState extends ConsumerState<_GroupChannelPicker> {
   late List<V2ChatChannel> _channels;
   late final VoidCallback _stopSessionListener;
   bool _creating = false;
+  /// 当会话或 API 实例在弹窗打开期间发生变化时置为 `true`，锁定界面防止跨账号操作。
   bool _expired = false;
+  /// 正在提交静音切换的频道 ID 集合，用于禁用对应菜单项防连点。
   final _pendingMute = <int>{};
 
   @override
   void initState() {
     super.initState();
     _channels = List.of(widget.channels);
+    // 监听登录态与 ChatApi 替换，一旦宿主上下文失效立即进入过期保护态。
     _stopSessionListener = ref.read(tokenStoreProvider).listenSessionChanges(
       () {
         if (!widget.isCurrent()) _expire();
@@ -1207,6 +1251,7 @@ class _GroupChannelPickerState extends ConsumerState<_GroupChannelPicker> {
     });
   }
 
+  /// 标记弹窗上下文已过期并清空本地频道列表，禁止继续交互。
   void _expire() {
     if (!mounted || _expired) return;
     setState(() {
@@ -1222,6 +1267,7 @@ class _GroupChannelPickerState extends ConsumerState<_GroupChannelPicker> {
     super.dispose();
   }
 
+  /// 触发新建频道，创建成功后直接返回新频道并自动进入。
   Future<void> _handleCreate() async {
     final onCreate = widget.onCreate;
     if (onCreate == null || _creating || !widget.isCurrent()) return;
@@ -1235,6 +1281,7 @@ class _GroupChannelPickerState extends ConsumerState<_GroupChannelPicker> {
     Navigator.of(context).pop(channel);
   }
 
+  /// 切换指定频道的个人静音状态，并以服务端确认值更新本地列表项。
   Future<void> _handleMute(V2ChatChannel channel) async {
     final id = channel.channelId;
     if (!widget.isCurrent() || _pendingMute.contains(id)) return;
@@ -1261,6 +1308,7 @@ class _GroupChannelPickerState extends ConsumerState<_GroupChannelPicker> {
     }
   }
 
+  /// 弹出频道编辑表单并调用 `updateChannel`，校验回执归属后就地替换列表项。
   Future<void> _handleEdit(V2ChatChannel channel) async {
     if (!widget.isCurrent()) return;
     final draft = await showDialog<_ChannelDraft>(
@@ -1297,6 +1345,7 @@ class _GroupChannelPickerState extends ConsumerState<_GroupChannelPicker> {
     }
   }
 
+  /// 二次确认后删除指定频道，并从当前弹窗列表中移除对应条目。
   Future<void> _handleDelete(V2ChatChannel channel) async {
     if (!widget.isCurrent()) return;
     final confirmed = await showDialog<bool>(
@@ -1335,6 +1384,7 @@ class _GroupChannelPickerState extends ConsumerState<_GroupChannelPicker> {
     }
   }
 
+  /// 就地替换编辑后的频道对象，同时保留本地当前的个人静音标记。
   void _replaceChannel(V2ChatChannel channel) {
     final index = _channels.indexWhere(
       (item) => item.channelId == channel.channelId,
@@ -1479,6 +1529,7 @@ class _GroupChannelPickerState extends ConsumerState<_GroupChannelPicker> {
   }
 }
 
+/// 复制 `V2ChatChannel` 并仅覆写指定可变展示字段。
 V2ChatChannel _copyChannel(
   V2ChatChannel channel, {
   String? name,

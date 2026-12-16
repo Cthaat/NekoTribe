@@ -1,3 +1,7 @@
+// B2.2 聊天发现与扩展能力 API 客户端及响应契约模型。
+// 覆盖跨频道/私信全局消息搜索、频道消息子话题（Thread）查询与回复、个人通话历史分页查询。
+// 所有响应均采用严格白名单字段与格式校验，供全局搜索、子话题与通话记录弹窗等展示层调用。
+
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -8,39 +12,51 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/utils/json_utils.dart';
 import '../domain/chat_models.dart';
 
+/// 客户端是否默认启用 B2.2 聊天发现功能的编译期开关。
 const bool kB22ChatDiscoveryEnabledDefault = bool.fromEnvironment(
   'NEKOTRIBE_B22_CLIENT_ENABLED',
   defaultValue: true,
 );
 
+/// JS/JSON 兼容的最大安全正整数 ID 上限（2^53 - 1）。
 const int b22MaxSafeId = 9007199254740991;
+/// 全局搜索查询关键词允许的最大 UTF-8 字节数。
 const int b22SearchQueryMaxBytes = 400;
+/// B2.2 各类游标分页接口的默认单页条数。
 const int b22DefaultLimit = 20;
+/// B2.2 各类游标分页接口允许的最大单页条数。
 const int b22MaxLimit = 50;
 
+/// 游标使用的微秒精度 UTC 时间戳正则（`YYYY-MM-DDTHH:MM:SS.ffffffZ`）。
 final RegExp b22MicrosecondUtcRegex = RegExp(
   r'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6}Z$',
 );
+/// 标准小写 UUID 格式正则，用于校验通话 ID 及通话历史游标。
 final RegExp b22LowercaseUuidRegex = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
 );
 
+/// 全局消息搜索的检索范围（全部、仅频道、仅私信）。
 enum B22ChatSearchScope {
   all('all'),
   channel('channel'),
   direct('direct');
 
   const B22ChatSearchScope(this.wire);
+  /// 传递给后端接口的协议字符串值。
   final String wire;
 }
 
+/// 全局搜索单条命中记录所属的会话类别（频道或私信）。
 enum B22ChatSearchKind {
   channel('channel'),
   direct('direct');
 
   const B22ChatSearchKind(this.wire);
+  /// 协议层对应的类型标识。
   final String wire;
 
+  /// 严格解析命中类型，遇到未知值直接抛出 `FormatException`。
   static B22ChatSearchKind parse(Object? raw) {
     return switch (raw) {
       'channel' => B22ChatSearchKind.channel,
@@ -50,6 +66,7 @@ enum B22ChatSearchKind {
   }
 }
 
+/// 通话历史记录中的呼叫方向（呼入 / 呼出）。
 enum B22CallDirection {
   incoming('incoming'),
   outgoing('outgoing');
@@ -57,6 +74,7 @@ enum B22CallDirection {
   const B22CallDirection(this.wire);
   final String wire;
 
+  /// 严格解析呼叫方向，非法值抛出 `FormatException`。
   static B22CallDirection parse(Object? raw) {
     return switch (raw) {
       'incoming' => B22CallDirection.incoming,
@@ -66,6 +84,7 @@ enum B22CallDirection {
   }
 }
 
+/// 通话媒体模式（语音 / 视频）。
 enum B22CallMode {
   voice('voice'),
   video('video');
@@ -73,6 +92,7 @@ enum B22CallMode {
   const B22CallMode(this.wire);
   final String wire;
 
+  /// 严格解析通话模式，非法值抛出 `FormatException`。
   static B22CallMode parse(Object? raw) {
     return switch (raw) {
       'voice' => B22CallMode.voice,
@@ -82,6 +102,7 @@ enum B22CallMode {
   }
 }
 
+/// 通话最终结果状态（已接通完成、拒接、取消、未接、异常断开）。
 enum B22CallOutcome {
   completed('completed'),
   declined('declined'),
@@ -92,6 +113,7 @@ enum B22CallOutcome {
   const B22CallOutcome(this.wire);
   final String wire;
 
+  /// 严格解析通话结果枚举，非法值抛出 `FormatException`。
   static B22CallOutcome parse(Object? raw) {
     return switch (raw) {
       'completed' => B22CallOutcome.completed,
@@ -104,6 +126,7 @@ enum B22CallOutcome {
   }
 }
 
+/// 全局消息搜索的复合翻页游标，使用 `(beforeAt, beforeKind, beforeId)` 稳定跨表定位。
 class B22GlobalSearchCursor {
   const B22GlobalSearchCursor({
     required this.beforeAt,
@@ -115,6 +138,7 @@ class B22GlobalSearchCursor {
   final B22ChatSearchKind beforeKind;
   final int beforeId;
 
+  /// 从响应 `meta.next_before` 解析并校验搜索游标。
   factory B22GlobalSearchCursor.fromJson(Map<String, dynamic> json) {
     final beforeAt = _requireMicrosecondUtc(json['before_at']);
     final beforeKind = B22ChatSearchKind.parse(json['before_kind']);
@@ -127,6 +151,7 @@ class B22GlobalSearchCursor {
   }
 }
 
+/// 全局消息搜索的单条命中结果，支持频道消息与私信消息两种来源。
 class B22GlobalSearchHit {
   const B22GlobalSearchHit({
     required this.kind,
@@ -156,7 +181,9 @@ class B22GlobalSearchHit {
     'created_at',
   };
 
+  /// 按字段白名单严格反序列化命中记录，并校验 `channel_id` 与 `conversation_id` 的互斥不变量。
   factory B22GlobalSearchHit.fromJson(Map<String, dynamic> json) {
+    // 拒绝契约之外的多余字段，及早暴露服务端协议漂移。
     for (final key in json.keys) {
       if (!_allowedKeys.contains(key)) {
         throw FormatException('Unexpected search hit key: $key');
@@ -169,6 +196,7 @@ class B22GlobalSearchHit {
     final rawChan = json['channel_id'];
     int? conversationId;
     int? channelId;
+    // 频道命中必须仅携带 channel_id，私信命中必须仅携带 conversation_id。
     if (kind == B22ChatSearchKind.channel) {
       if (rawConv != null) {
         throw const FormatException('channel hit must have null conversation_id');
@@ -197,6 +225,7 @@ class B22GlobalSearchHit {
   }
 }
 
+/// 全局消息搜索的单页返回结果及下一页游标信息。
 class B22GlobalSearchResult {
   const B22GlobalSearchResult({
     required this.items,
@@ -209,6 +238,7 @@ class B22GlobalSearchResult {
   final B22GlobalSearchCursor? nextBefore;
 }
 
+/// 频道子话题（Thread）回复列表的游标定位结构。
 class B22ThreadCursor {
   const B22ThreadCursor({
     required this.beforeAt,
@@ -218,6 +248,7 @@ class B22ThreadCursor {
   final String beforeAt;
   final int beforeId;
 
+  /// 解析并校验子话题翻页游标。
   factory B22ThreadCursor.fromJson(Map<String, dynamic> json) {
     return B22ThreadCursor(
       beforeAt: _requireMicrosecondUtc(json['before_at']),
@@ -226,6 +257,7 @@ class B22ThreadCursor {
   }
 }
 
+/// 频道子话题查询结果，包含根消息、当前页回复列表与下一页游标。
 class B22ThreadResult {
   const B22ThreadResult({
     required this.root,
@@ -240,6 +272,7 @@ class B22ThreadResult {
   final B22ThreadCursor? nextBefore;
 }
 
+/// 个人通话历史分页游标，通过 `(beforeAt, beforeCallId)` 消除同一时刻并列歧义。
 class B22OwnCallHistoryCursor {
   const B22OwnCallHistoryCursor({
     required this.beforeAt,
@@ -249,6 +282,7 @@ class B22OwnCallHistoryCursor {
   final String beforeAt;
   final String beforeCallId;
 
+  /// 解析并校验通话历史翻页游标。
   factory B22OwnCallHistoryCursor.fromJson(Map<String, dynamic> json) {
     return B22OwnCallHistoryCursor(
       beforeAt: _requireMicrosecondUtc(json['before_at']),
@@ -257,6 +291,7 @@ class B22OwnCallHistoryCursor {
   }
 }
 
+/// 个人通话历史的单条记录模型，未接通时 `answeredAt` 为空。
 class B22OwnCallHistoryEntry {
   const B22OwnCallHistoryEntry({
     required this.callId,
@@ -292,6 +327,7 @@ class B22OwnCallHistoryEntry {
     'ended_at',
   };
 
+  /// 按字段白名单严格解析通话历史条目，校验 UUID、安全 ID 与 RFC3339 时间戳。
   factory B22OwnCallHistoryEntry.fromJson(Map<String, dynamic> json) {
     for (final key in json.keys) {
       if (!_allowedKeys.contains(key)) {
@@ -314,6 +350,7 @@ class B22OwnCallHistoryEntry {
   }
 }
 
+/// 个人通话历史单页返回结果。
 class B22OwnCallHistoryResult {
   const B22OwnCallHistoryResult({
     required this.items,
@@ -326,6 +363,7 @@ class B22OwnCallHistoryResult {
   final B22OwnCallHistoryCursor? nextBefore;
 }
 
+/// 校验字段为 `1..b22MaxSafeId` 范围内的安全正整数 ID。
 int _requireSafeId(Object? raw) {
   if (raw is! int || raw < 1 || raw > b22MaxSafeId) {
     throw FormatException('Invalid safe integer id: $raw');
@@ -333,6 +371,7 @@ int _requireSafeId(Object? raw) {
   return raw;
 }
 
+/// 校验分页 `limit` 落在 `[1, b22MaxLimit]` 合法区间内。
 int _requireLimit(int limit) {
   if (limit < 1 || limit > b22MaxLimit) {
     throw RangeError.range(limit, 1, b22MaxLimit, 'limit');
@@ -340,6 +379,7 @@ int _requireLimit(int limit) {
   return limit;
 }
 
+/// 校验游标时间戳严格满足微秒精度 UTC 字符串格式。
 String _requireMicrosecondUtc(Object? raw) {
   if (raw is! String || !b22MicrosecondUtcRegex.hasMatch(raw)) {
     throw FormatException('Invalid microsecond UTC cursor timestamp: $raw');
@@ -347,6 +387,7 @@ String _requireMicrosecondUtc(Object? raw) {
   return raw;
 }
 
+/// 校验通用 RFC3339/ISO-8601 时间字符串并返回去除首尾空白后的文本。
 String _requireIsoTimestamp(Object? raw) {
   if (raw is! String || raw.trim().isEmpty || DateTime.tryParse(raw) == null) {
     throw FormatException('Invalid RFC3339 timestamp: $raw');
@@ -354,6 +395,7 @@ String _requireIsoTimestamp(Object? raw) {
   return raw.trim();
 }
 
+/// 校验标识为标准小写 UUID 字符串。
 String _requireUuid(Object? raw) {
   if (raw is! String || !b22LowercaseUuidRegex.hasMatch(raw)) {
     throw FormatException('Invalid lowercase UUID: $raw');
@@ -361,11 +403,14 @@ String _requireUuid(Object? raw) {
   return raw;
 }
 
+/// B2.2 聊天发现与扩展能力网络接口封装，委托 `ApiClient` 发起请求并执行信封级校验。
 class B22ChatDiscoveryApi {
   B22ChatDiscoveryApi(this._client);
 
   final ApiClient _client;
 
+  /// 判断异常是否属于服务端 B2.2 功能未启用或暂不可用（404/503 或对应业务码）。
+  /// 展示层据此区分“功能不可用”降级提示与常规网络错误。
   static bool isUnavailableError(Object error) {
     return error is ApiException &&
         (error.statusCode == 404 ||
@@ -374,6 +419,8 @@ class B22ChatDiscoveryApi {
             error.code == 50301);
   }
 
+  /// 校验入参并构造全局搜索请求 Query 参数表。
+  /// 约束：`q` 裁剪后须为 1..400 UTF-8 字节；若同时传入 `startAt` 与 `endAt`，前者必须早于后者。
   static Map<String, dynamic> buildSearchQuery({
     required String q,
     B22ChatSearchScope scope = B22ChatSearchScope.all,
@@ -408,6 +455,7 @@ class B22ChatDiscoveryApi {
     };
   }
 
+  /// 解析全局搜索接口的完整响应信封，同步校验 `data` 列表与 `meta` 翻页元数据。
   static B22GlobalSearchResult parseSearchEnvelope(Object? envelope) {
     final env = toMap(envelope);
     final rawData = env['data'];
@@ -432,6 +480,7 @@ class B22ChatDiscoveryApi {
     );
   }
 
+  /// 解析频道子话题接口的完整响应信封，提取根消息、回复列表及游标状态。
   static B22ThreadResult parseThreadEnvelope(Object? envelope) {
     final env = toMap(envelope);
     final data = toMap(env['data']);
@@ -459,6 +508,7 @@ class B22ChatDiscoveryApi {
     );
   }
 
+  /// 解析个人通话历史接口的完整响应信封，返回条目列表及下一页游标。
   static B22OwnCallHistoryResult parseCallHistoryEnvelope(Object? envelope) {
     final env = toMap(envelope);
     final rawData = env['data'];
@@ -483,6 +533,7 @@ class B22ChatDiscoveryApi {
     );
   }
 
+  /// 执行跨频道/私信全局消息搜索，并在信封校验阶段直接完成反序列化。
   Future<B22GlobalSearchResult> searchGlobal({
     required String q,
     B22ChatSearchScope scope = B22ChatSearchScope.all,
@@ -502,6 +553,7 @@ class B22ChatDiscoveryApi {
       limit: limit,
       cursor: cursor,
     );
+    // 借由 validateSuccessEnvelope 拿到包含 data 与 meta 的原始信封，避免丢失翻页游标。
     B22GlobalSearchResult? parsed;
     await _client.request<dynamic>(
       '${ApiPaths.chatMessages}/search',
@@ -514,6 +566,7 @@ class B22ChatDiscoveryApi {
     return parsed!;
   }
 
+  /// 查询指定频道消息的子话题详情（根消息 + 游标分页回复列表）。
   Future<B22ThreadResult> listChannelMessageThread({
     required int channelId,
     required int messageId,
@@ -543,6 +596,7 @@ class B22ChatDiscoveryApi {
     return parsed!;
   }
 
+  /// 向指定频道的子话题根消息发送一条回复，允许纯文本、纯媒体或图文混合。
   Future<V2ChatMessage> sendThreadReply({
     required int channelId,
     required int threadRootId,
@@ -553,6 +607,7 @@ class B22ChatDiscoveryApi {
     _requireSafeId(channelId);
     _requireSafeId(threadRootId);
     final trimmed = content.trim();
+    // 文本与媒体不能同时为空。
     if (trimmed.isEmpty && mediaIds.isEmpty) {
       throw ArgumentError.value(content, 'content', 'Reply cannot be empty');
     }
@@ -569,6 +624,7 @@ class B22ChatDiscoveryApi {
     );
   }
 
+  /// 分页查询当前登录用户自己的通话历史记录。
   Future<B22OwnCallHistoryResult> listOwnCallHistory({
     int limit = b22DefaultLimit,
     B22OwnCallHistoryCursor? cursor,

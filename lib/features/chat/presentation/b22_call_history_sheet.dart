@@ -1,3 +1,7 @@
+// B2.2 个人通话历史底部弹窗（Liquid Glass Bottom Sheet）。
+// 按游标分页拉取当前用户的语音/视频通话记录，展示方向、媒体模式、通话结果与本地时间，点击可跳转对应私信会话。
+// 通过递增请求序号防御并发刷新与翻页竞态，并对服务端 B2.2 不可用错误做独立降级提示。
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -12,6 +16,8 @@ import '../../../shared/widgets/glass/liquid_glass_overlays.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../data/b22_chat_discovery_api.dart';
 
+/// 以 Liquid Glass 底部弹窗形式展示当前用户的 B2.2 通话历史列表。
+/// 若传入 `onSelectConversation`，用户点击记录后将关闭弹窗并回调目标 `conversationId`。
 Future<void> showB22CallHistorySheet({
   required BuildContext context,
   ValueChanged<int>? onSelectConversation,
@@ -24,9 +30,11 @@ Future<void> showB22CallHistorySheet({
   );
 }
 
+/// 个人通话历史弹窗主体组件，依赖 `b22ChatDiscoveryApiProvider` 拉取历史数据。
 class B22CallHistorySheet extends ConsumerStatefulWidget {
   const B22CallHistorySheet({super.key, this.onSelectConversation});
 
+  /// 选中某条通话记录时的私信会话跳转回调，为空时条目不可点击。
   final ValueChanged<int>? onSelectConversation;
 
   @override
@@ -35,13 +43,17 @@ class B22CallHistorySheet extends ConsumerStatefulWidget {
 }
 
 class _B22CallHistorySheetState extends ConsumerState<B22CallHistorySheet> {
+  /// 当前已加载的通话历史记录列表。
   List<B22OwnCallHistoryEntry> _entries = const [];
+  /// 下一页游标，由服务端 `meta.next_before` 返回。
   B22OwnCallHistoryCursor? _nextBefore;
   bool _hasNext = false;
   bool _loading = true;
   bool _loadingMore = false;
+  /// 服务端功能关闭/不可用标识，用于区分柔和提示色与错误红。
   bool _unavailable = false;
   String? _errorText;
+  /// 递增请求序号，用于忽略已过期的并发响应。
   int _requestId = 0;
 
   @override
@@ -50,6 +62,7 @@ class _B22CallHistorySheetState extends ConsumerState<B22CallHistorySheet> {
     unawaited(_load());
   }
 
+  /// 加载通话历史：首次加载清空游标覆盖列表，分页加载沿 `_nextBefore` 追加。
   Future<void> _load({bool loadMore = false}) async {
     final req = ++_requestId;
     setState(() {
@@ -66,6 +79,7 @@ class _B22CallHistorySheetState extends ConsumerState<B22CallHistorySheet> {
       final result = await ref
           .read(b22ChatDiscoveryApiProvider)
           .listOwnCallHistory(cursor: loadMore ? _nextBefore : null);
+      // 弹窗已销毁或有更新请求发出时丢弃本次结果。
       if (!mounted || req != _requestId) return;
       setState(() {
         _entries = loadMore ? [..._entries, ...result.items] : result.items;
@@ -76,6 +90,7 @@ class _B22CallHistorySheetState extends ConsumerState<B22CallHistorySheet> {
       if (!mounted || req != _requestId) return;
       final l10n = AppLocalizations.of(context);
       setState(() {
+        // 区分功能未开启（404/503）与普通网络/解析失败。
         if (B22ChatDiscoveryApi.isUnavailableError(e)) {
           _unavailable = true;
           _errorText = l10n.t('b22.common.unavailable');
@@ -93,7 +108,9 @@ class _B22CallHistorySheetState extends ConsumerState<B22CallHistorySheet> {
     }
   }
 
+  /// 按通话结果、视频模式与呼入/呼出方向映射条目左侧图标。
   IconData _iconFor(B22OwnCallHistoryEntry entry) {
+    // 未接或拒接优先突出未接来电图标。
     if (entry.outcome == B22CallOutcome.missed ||
         entry.outcome == B22CallOutcome.declined) {
       return Icons.phone_missed_rounded;
@@ -170,6 +187,7 @@ class _B22CallHistorySheetState extends ConsumerState<B22CallHistorySheet> {
                       itemCount: _entries.length + (_hasNext ? 1 : 0),
                       separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, index) {
+                        // 列表末尾附加游标翻页触发按钮。
                         if (index == _entries.length) {
                           return Center(
                             child: TextButton(

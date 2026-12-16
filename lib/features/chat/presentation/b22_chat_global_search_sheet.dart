@@ -1,3 +1,7 @@
+// B2.2 跨频道/私信全局消息搜索底部弹窗。
+// 支持关键词输入、UTF-8 字节上限前置校验、搜索作用域（全部/频道/私信）切换与游标分页加载。
+// 命中项点击后先关闭弹窗再通过 `onSelectHit` 通知外层聊天主页执行跳转。
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -13,6 +17,7 @@ import '../../../shared/widgets/glass/liquid_glass_overlays.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../data/b22_chat_discovery_api.dart';
 
+/// 以 Liquid Glass 底部弹窗形式打开 B2.2 全局消息搜索表单。
 Future<void> showB22GlobalSearchSheet({
   required BuildContext context,
   void Function(B22GlobalSearchHit hit)? onSelectHit,
@@ -23,9 +28,11 @@ Future<void> showB22GlobalSearchSheet({
   );
 }
 
+/// 全局消息搜索弹窗主体组件，调用 `b22ChatDiscoveryApiProvider.searchGlobal` 检索消息。
 class B22GlobalSearchSheet extends ConsumerStatefulWidget {
   const B22GlobalSearchSheet({super.key, this.onSelectHit});
 
+  /// 用户点击某条搜索命中项后的回调（在弹窗 pop 之后触发）。
   final void Function(B22GlobalSearchHit hit)? onSelectHit;
 
   @override
@@ -35,15 +42,18 @@ class B22GlobalSearchSheet extends ConsumerStatefulWidget {
 
 class _B22GlobalSearchSheetState extends ConsumerState<B22GlobalSearchSheet> {
   final _queryController = TextEditingController();
+  /// 当前选中的检索范围，默认同时检索频道与私信。
   B22ChatSearchScope _scope = B22ChatSearchScope.all;
   List<B22GlobalSearchHit> _hits = const [];
   B22GlobalSearchCursor? _nextBefore;
   bool _hasNext = false;
   bool _loading = false;
   bool _loadingMore = false;
+  /// 是否至少成功完成过一次查询，用于区分初始引导态与空结果态。
   bool _hasSearched = false;
   bool _unavailable = false;
   String? _errorText;
+  /// 递增请求序号，防止连续提交或翻页回包乱序覆盖当前结果。
   int _requestId = 0;
 
   @override
@@ -52,9 +62,11 @@ class _B22GlobalSearchSheetState extends ConsumerState<B22GlobalSearchSheet> {
     super.dispose();
   }
 
+  /// 校验输入并提交全局搜索；`loadMore` 为 `true` 时沿 `_nextBefore` 追加结果。
   Future<void> _submit({bool loadMore = false}) async {
     final l10n = AppLocalizations.of(context);
     final trimmed = _queryController.text.trim();
+    // 与后端接口保持一致，按 UTF-8 编码字节数而非字符数校验 400 字节上限。
     final bytes = utf8.encode(trimmed).length;
     if (trimmed.isEmpty) {
       setState(() => _errorText = l10n.t('b22.search.validation_empty'));
@@ -85,6 +97,7 @@ class _B22GlobalSearchSheetState extends ConsumerState<B22GlobalSearchSheet> {
             limit: b22DefaultLimit,
             cursor: loadMore ? _nextBefore : null,
           );
+      // 丢弃已卸载组件或已被更新查询取代的响应。
       if (!mounted || req != _requestId) return;
       setState(() {
         _hits = loadMore ? [..._hits, ...result.items] : result.items;
@@ -95,6 +108,7 @@ class _B22GlobalSearchSheetState extends ConsumerState<B22GlobalSearchSheet> {
     } catch (e) {
       if (!mounted || req != _requestId) return;
       setState(() {
+        // 服务端特性未开放时显示温和提示，其余异常按加载失败标红提示。
         if (B22ChatDiscoveryApi.isUnavailableError(e)) {
           _unavailable = true;
           _errorText = l10n.t('b22.common.unavailable');
@@ -232,6 +246,7 @@ class _B22GlobalSearchSheetState extends ConsumerState<B22GlobalSearchSheet> {
                       itemCount: _hits.length + (_hasNext ? 1 : 0),
                       separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, index) {
+                        // 列表末尾按 hasNext 渲染加载更多按钮。
                         if (index == _hits.length) {
                           return Center(
                             child: TextButton(

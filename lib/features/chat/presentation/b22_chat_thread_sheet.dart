@@ -1,3 +1,7 @@
+// B2.2 频道消息子话题（Thread）底部弹窗。
+// 展示指定频道根消息及其游标分页的子话题回复列表，并在允许发言且功能可用时提供内联发送回复能力。
+// 回复成功后本地即时追加并回调通知外层频道页面同步状态。
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -13,6 +17,7 @@ import '../../../shared/widgets/ui/surface_card.dart';
 import '../data/b22_chat_discovery_api.dart';
 import '../domain/chat_models.dart';
 
+/// 以 Liquid Glass 底部弹窗展示指定频道根消息的子话题详情与回复输入框。
 Future<void> showB22ChannelThreadSheet({
   required BuildContext context,
   required int channelId,
@@ -31,6 +36,7 @@ Future<void> showB22ChannelThreadSheet({
   );
 }
 
+/// 频道子话题弹窗组件，负责加载根消息/回复并发送子话题回复。
 class B22ChannelThreadSheet extends ConsumerStatefulWidget {
   const B22ChannelThreadSheet({
     super.key,
@@ -42,7 +48,9 @@ class B22ChannelThreadSheet extends ConsumerStatefulWidget {
 
   final int channelId;
   final int rootMessageId;
+  /// 是否允许当前用户在该子话题下发送回复（受频道禁言/只读状态控制）。
   final bool canSend;
+  /// 新回复发送成功后的外部同步回调。
   final ValueChanged<V2ChatMessage>? onReplySent;
 
   @override
@@ -62,6 +70,7 @@ class _B22ChannelThreadSheetState
   bool _sending = false;
   bool _unavailable = false;
   String? _errorText;
+  /// 递增请求序号，防止首次加载与加载更多响应乱序覆盖。
   int _requestId = 0;
 
   @override
@@ -76,6 +85,7 @@ class _B22ChannelThreadSheetState
     super.dispose();
   }
 
+  /// 拉取子话题根消息与回复列表；`loadMore` 为 `true` 时使用 `_nextBefore` 追加下一页。
   Future<void> _load({bool loadMore = false}) async {
     final req = ++_requestId;
     setState(() {
@@ -109,6 +119,7 @@ class _B22ChannelThreadSheetState
       if (!mounted || req != _requestId) return;
       final l10n = AppLocalizations.of(context);
       setState(() {
+        // 服务端未开启 B2.2 时标记 _unavailable，同步隐藏底部发送栏。
         if (B22ChatDiscoveryApi.isUnavailableError(e)) {
           _unavailable = true;
           _errorText = l10n.t('b22.common.unavailable');
@@ -126,6 +137,7 @@ class _B22ChannelThreadSheetState
     }
   }
 
+  /// 发送子话题文本回复，成功后清空输入、本地追加回复并触发 `onReplySent`。
   Future<void> _sendReply() async {
     final trimmed = _replyController.text.trim();
     if (trimmed.isEmpty || _sending || _unavailable) return;
@@ -160,9 +172,11 @@ class _B22ChannelThreadSheetState
     }
   }
 
+  /// 获取消息发送者展示名，优先显示昵称，缺失时回退用户名。
   String _authorLabel(V2ChatMessage msg) =>
       msg.author.displayName.isEmpty ? msg.author.username : msg.author.displayName;
 
+  /// 将 ISO-8601 时间字符串格式化为本地“月/日 时:分”，解析失败时原样回退。
   String _formatTs(String iso) {
     final parsed = DateTime.tryParse(iso);
     if (parsed == null) return iso;
@@ -312,6 +326,7 @@ class _B22ChannelThreadSheetState
                       ],
                     ),
             ),
+            // 仅当调用方允许发言且服务可用时展示底部子话题回复输入栏。
             if (widget.canSend && !_unavailable) ...[
               const SizedBox(height: 8),
               Row(
