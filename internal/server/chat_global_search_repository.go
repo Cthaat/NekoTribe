@@ -1,3 +1,7 @@
+// 文件职责：实现全局聊天消息搜索的 Oracle 只读事务仓储查询。
+// 核心流程：根据 scope 拼接频道/私聊受众与可见消息 CTE -> 统一换算 UTC 时间戳并应用发送者、时间窗、
+// 三元组游标与契约关键词过滤 -> 扫描结果并校验 ID/时间合法性及私聊内容可见性脱敏。
+// 关键不变量：任何未通过结构目录校验（频道）或无单方删消息基线校验（私聊）的请求均采用 fail-closed 返回不可用。
 package server
 
 import (
@@ -6,6 +10,10 @@ import (
 	"strings"
 )
 
+// chatSearchChannelCTE 构造群组频道消息的可见性流水线：
+// 1) channel_audience 筛出当前成员有权的频道及其入群时间；
+// 2) eligible 过滤删除消息、入群前历史、非公开作者及双向拉黑作者；
+// 3) channel_hits 要求话题回复的根消息同样位于 eligible 中，防止孤儿回复泄漏。
 const chatSearchChannelCTE = `channel_audience AS (
  SELECT c.channel_id,c.group_id,gm.joined_at ` + chatChannelReadTablesSQL + `
  WHERE ` + chatChannelReadGateSQL + `
@@ -24,6 +32,7 @@ const chatSearchChannelCTE = `channel_audience AS (
  FROM eligible e WHERE ` + chatReadVisibleRoot + `
 )`
 
+// chatReadDirectAudienceCTE 筛选当前用户参与、双方账号均活跃且无双向拉黑关系的未删除私聊会话。
 // Same participant and two-way block policy as the existing direct_typing_peer
 // query, applied to the authorized set within this Oracle snapshot.
 const chatReadDirectAudienceCTE = `direct_audience AS (
@@ -39,6 +48,7 @@ const chatReadDirectAudienceCTE = `direct_audience AS (
    )
 )`
 
+// chatSearchDirectCTE 在授权私聊会话内提取未删除且发送者属于会话双方的消息，并将创建时间换算为 UTC。
 const chatSearchDirectCTE = chatReadDirectAudienceCTE + `, direct_hits AS (
  SELECT 'direct' AS kind,1 AS source_rank,dm.message_id,dm.conversation_id AS resource_id,
         dm.sender_id,dm.content,SYS_EXTRACT_UTC(FROM_TZ(dm.created_at,:direct_offset)) AS created_utc
@@ -46,6 +56,7 @@ const chatSearchDirectCTE = chatReadDirectAudienceCTE + `, direct_hits AS (
  WHERE dm.is_deleted=0 AND dm.sender_id IN (a.user_low_id,a.user_high_id)
 )`
 
+// chatSearchFilterSQL 对汇总候选集统一施加发送者过滤、半开时间区间 [start, end) 以及三元组降序游标条件。
 const chatSearchFilterSQL = `
 SELECT hit.kind,hit.message_id,hit.resource_id,hit.sender_id,hit.content,
  TO_CHAR(hit.created_utc,'` + chatThreadOracleTimestamp + `')
@@ -58,6 +69,7 @@ FROM hits hit WHERE (:search_sender=0 OR hit.sender_id=:search_sender)
   )))
 `
 
+// chatGlobalSearchSQL 按检索范围（all/channel/direct）动态组合 CTE、UNION ALL、契约关键词谓词及 TOP-N 排序。
 func chatGlobalSearchSQL(scope string) string {
 	ctes, candidates := chatSearchChannelCTE, "SELECT * FROM channel_hits"
 	switch scope {
@@ -72,6 +84,7 @@ func chatGlobalSearchSQL(scope string) string {
 		keyword + " ORDER BY hit.created_utc DESC,hit.source_rank DESC,hit.message_id DESC FETCH FIRST :sample_count ROWS ONLY"
 }
 
+// scanChatGlobalSearchHit 扫描单行全局搜索结果，校验所有安全 ID 与游标时间格式，并对私聊内容执行可见性转换。
 func scanChatGlobalSearchHit(row *sql.Rows) (chatGlobalSearchHit, error) {
 	var hit chatGlobalSearchHit
 	var id int64
@@ -88,6 +101,7 @@ func scanChatGlobalSearchHit(row *sql.Rows) (chatGlobalSearchHit, error) {
 		hit.ChannelID = &id
 	case "direct":
 		hit.ConversationID = &id
+		// 对私聊消息内容应用与私聊历史一致的可见内容归一化/脱敏规则。
 		content.String = directVisibleContent(content.String)
 	default:
 		return hit, errChatGlobalSearchUnavailable
@@ -96,13 +110,16 @@ func scanChatGlobalSearchHit(row *sql.Rows) (chatGlobalSearchHit, error) {
 	return hit, nil
 }
 
+// SearchChatMessages 在 Oracle 只读快照事务中执行全局搜索，返回最多 limit+1 条结果以供上层判定 has_next。
 func (s OracleSessions) SearchChatMessages(ctx context.Context, viewer int64, query chatGlobalSearchQuery, cfg chatGlobalSearchConfig, channel chatThreadConfig) ([]chatGlobalSearchHit, error) {
 	withChannel := query.scope == "all" || query.scope == "channel"
 	withDirect := query.scope == "all" || query.scope == "direct"
+	// 私聊搜索前必须验证无单方删除基线与私聊时间戳偏移配置，防止跨时区误判或越权泄漏。
 	if !withChannel && !withDirect || withDirect &&
 		(!cfg.directNoViewerRemovalVerified || !validChatThreadOffset(cfg.directOffset)) {
 		return nil, errChatGlobalSearchUnavailable
 	}
+	// 开启只读事务以在同一 Oracle 一致性快照下联合检索频道与私聊表。
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, errChatGlobalSearchUnavailable
@@ -115,6 +132,7 @@ func (s OracleSessions) SearchChatMessages(ctx context.Context, viewer int64, qu
 		sql.Named("before_rank", chatSourceRank(query.before.Kind)), sql.Named("before_id", query.before.ID),
 		sql.Named("sample_count", query.limit+1)}
 	if withChannel {
+		// 频道分支依赖话题 schema 目录与时间偏移就绪，否则直接 fail-closed。
 		if err := readyChatThread(ctx, tx, channel); err != nil {
 			return nil, errChatGlobalSearchUnavailable
 		}

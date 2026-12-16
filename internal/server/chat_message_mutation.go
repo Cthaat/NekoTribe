@@ -1,3 +1,8 @@
+// 文件职责：处理已发送频道消息的各类写变更——编辑正文（PATCH）、软删除（DELETE）、置顶切换（PUT pin-status）
+// 以及表情回应增删（POST/DELETE reactions）。
+// 核心流程：反查消息所属频道 -> 加频道与成员锁并锁定目标消息行（附带话题可见性守卫）-> 按操作类型执行细粒度权限校验 ->
+// 落库并维护频道摘要/回读消息 -> 提交后触发未读变更并向频道房间发布实时 WebSocket 事件。
+// 关键不变量：删除消息后必须重算频道消息数与最新消息摘要（话题模式下排除孤儿回复），且实时事件推送使用 WithoutCancel 避免客户端断连中断广播。
 package server
 
 import (
@@ -14,6 +19,7 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
 
+// chatMutation 封装对单条频道消息的变更请求（kind 取值 edit/delete/pin/react/unreact）。
 type chatMutation struct {
 	kind    string
 	content string
@@ -21,34 +27,53 @@ type chatMutation struct {
 	emoji   string
 }
 
+// chatMutationResult 承载变更落库后的所属频道 ID 及最新消息投影（删除操作仅填充 channel）。
 type chatMutationResult struct {
 	channel int64
 	message chatMessage
 }
 
+// chatMutationStore 定义频道消息写变更的仓储接口。
 type chatMutationStore interface {
 	MutateChatMessage(context.Context, int64, int64, chatMutation, StorageURLPolicy) (chatMutationResult, error)
 }
 
 var (
+	// errChatMessageMissing 表示目标消息不存在、已软删除、类型不支持编辑或对当前观察者不可见。
 	errChatMessageMissing    = errors.New("chat message missing")
+	// errChatMutationForbidden 表示用户虽有权访问频道，但缺乏执行本次消息操作的角色或作者身份。
 	errChatMutationForbidden = errors.New("chat message mutation forbidden")
 )
 
+// chatMutationChannelSQL 在加锁前根据 message_id 反查未删除消息所属频道。
 const chatMutationChannelSQL = `SELECT channel_id FROM n_chat_messages WHERE message_id=:message_id AND is_deleted=0`
+
+// chatReactionAddSQL 幂等添加单条 emoji 表情回应。
 const chatReactionAddSQL = `MERGE INTO n_chat_message_reactions r
 USING (SELECT :message_id AS message_id,:user_id AS user_id,:emoji AS emoji FROM dual) src
 ON (r.message_id=src.message_id AND r.user_id=src.user_id AND r.emoji=src.emoji)
 WHEN NOT MATCHED THEN INSERT (message_id,user_id,emoji) VALUES (src.message_id,src.user_id,src.emoji)`
+
+// chatReactionRemoveSQL 幂等移除当前用户在目标消息上的指定 emoji 回应。
 const chatReactionRemoveSQL = `DELETE FROM n_chat_message_reactions WHERE message_id=:message_id AND user_id=:user_id AND emoji=:emoji`
+
+// chatMutationTargetSQL 在持群/成员锁后对目标消息加行锁并读取作者与消息类型，防止并发删改竞态。
 const chatMutationTargetSQL = `SELECT author_id,message_type FROM n_chat_messages
 WHERE message_id=:message_id AND channel_id=:channel_id AND is_deleted=0 FOR UPDATE`
+
+// chatEditSQL 更新文本消息正文并记录 edited_at。
 const chatEditSQL = `UPDATE n_chat_messages SET content=:content,edited_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
 WHERE message_id=:message_id AND is_deleted=0`
+
+// chatPinSQL 更新消息置顶状态。
 const chatPinSQL = `UPDATE n_chat_messages SET is_pinned=:is_pinned,updated_at=CURRENT_TIMESTAMP
 WHERE message_id=:message_id AND is_deleted=0`
+
+// chatDeleteSQL 对消息执行软删除并审计记录删除操作者与时间。
 const chatDeleteSQL = `UPDATE n_chat_messages SET is_deleted=1,deleted_by=:user_id,deleted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
 WHERE message_id=:message_id AND is_deleted=0`
+
+// chatDeleteSummarySQL 在非话题表结构下维护删除后的频道消息计数；仅当被删消息正好是最新消息时回退 last_message_id/at。
 const chatDeleteSummarySQL = `UPDATE n_chat_channels c
 SET message_count=GREATEST(c.message_count-1,0),
 last_message_id=CASE WHEN c.last_message_id=:message_id THEN
@@ -60,6 +85,8 @@ last_message_at=CASE WHEN c.last_message_id=:message_id THEN
  ELSE c.last_message_at END,
 updated_at=CURRENT_TIMESTAMP WHERE c.channel_id=:channel_id AND c.is_deleted=0`
 
+// chatDeleteThreadSummarySQL 在话题模式下全量重算频道摘要：若删除的是话题根消息，其孤儿子回复会被
+// chatThreadRootGuard 同步排除在计数与最新消息之外，确保频道摘要与根存活不变量一致。
 var chatDeleteThreadSummarySQL = `UPDATE n_chat_channels c
 SET (message_count,last_message_id,last_message_at)=(
  SELECT COUNT(*),MAX(m.message_id),MAX(m.created_at) KEEP (DENSE_RANK LAST ORDER BY m.message_id)
@@ -67,6 +94,8 @@ SET (message_count,last_message_id,last_message_at)=(
  AND m.is_deleted=0` + chatThreadRootGuard("m") + `),
 updated_at=CURRENT_TIMESTAMP WHERE c.channel_id=:channel_id AND c.is_deleted=0`
 
+// MutateChatMessage 在单事务内完成消息编辑、删除、置顶或表情回应，并按操作类型校验权限矩阵：
+// edit（仅文本消息+作者本人+active 未禁言+全局发布策略）；delete（作者或管理员）；pin（仅管理员）；react/unreact（频道可达成员）。
 func (s OracleSessions) MutateChatMessage(ctx context.Context, user, id int64, change chatMutation, storage StorageURLPolicy) (chatMutationResult, error) {
 	var out chatMutationResult
 	tx, err := s.DB.BeginTx(ctx, nil)
@@ -97,6 +126,7 @@ func (s OracleSessions) MutateChatMessage(ctx context.Context, user, id int64, c
 	}
 	view := threadViewer(ctx, user)
 	targetSQL := chatMutationTargetSQL
+	// 话题模式下锁行查询附带观察者可见性守卫，阻止对不可见（被拉黑/入群前/孤儿）消息执行任何写操作。
 	if threaded {
 		targetSQL = chatThreadLegacyLockSQL(targetSQL, view)
 	}
@@ -112,6 +142,7 @@ func (s OracleSessions) MutateChatMessage(ctx context.Context, user, id int64, c
 	args := []any{messageBind}
 	switch change.kind {
 	case "edit":
+		// 系统消息不可编辑；禁言成员与非作者均无编辑权限，同时受全局发布风控策略约束。
 		if messageType != "text" {
 			return out, errChatMessageMissing
 		}
@@ -144,6 +175,7 @@ func (s OracleSessions) MutateChatMessage(ctx context.Context, user, id int64, c
 	default:
 		return out, errSessionStore
 	}
+	// 表情回应的 MERGE/DELETE 允许影响 0 行以实现幂等；其余变更必须精确影响 1 行。
 	if change.kind == "react" || change.kind == "unreact" {
 		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
 			return out, errSessionStore
@@ -174,6 +206,7 @@ func (s OracleSessions) MutateChatMessage(ctx context.Context, user, id int64, c
 	return out, nil
 }
 
+// writeOneChatRow 执行写语句并断言精确影响 1 行，确保所有非幂等更新未因并发条件失效而静默跳过。
 func writeOneChatRow(ctx context.Context, tx *sql.Tx, query string, args ...any) error {
 	result, err := tx.ExecContext(ctx, query, args...)
 	if err != nil {
@@ -185,6 +218,7 @@ func writeOneChatRow(ctx context.Context, tx *sql.Tx, query string, args ...any)
 	return nil
 }
 
+// readChatMessage 在事务内回读单条完整消息（含话题统计、规范化头像、媒体附件与聚合表情回应）。
 func readChatMessage(ctx context.Context, tx *sql.Tx, viewer, channel, id int64, manage, threaded bool, storage StorageURLPolicy) (chatMessage, error) {
 	view := threadViewer(ctx, viewer)
 	query := chatThreadLegacyMessageSQL(chatMessageByIDSQL, threaded, view)
@@ -201,6 +235,8 @@ func readChatMessage(ctx context.Context, tx *sql.Tx, viewer, channel, id int64,
 	return items[0], nil
 }
 
+// chatMutationRoute 路由并处理 /api/v2/chat/messages/{id}[/pin-status|/reactions] 的编辑、删除、置顶与回应请求。
+// 事务成功后会将对应事件发布到频道房间（优先 ChatChannelEvents，回退 NotificationPublisher），推送失败仅记录日志不影响 HTTP 200。
 func chatMutationRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repository SessionRepository, config RefreshConfig) bool {
 	path, ok := strings.CutPrefix(r.URL.EscapedPath(), "/api/v2/chat/messages/")
 	if !ok {
@@ -256,6 +292,7 @@ func chatMutationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Token
 		case "react", "unreact":
 			emoji, _ := body["emoji"].(string)
 			change.emoji = strings.TrimFunc(emoji, jsTrimSpace)
+			// 同时限制 UTF-8 字节长度（<=32）与 UTF-16 码元长度（<=16），与数据库列宽和 JS/Flutter 校验保持一致。
 			if change.emoji == "" || len(change.emoji) > 32 || len(utf16.Encode([]rune(change.emoji))) > 16 {
 				respond(w, 400, 40001, "emoji 参数错误", nil)
 				return true
@@ -294,6 +331,7 @@ func chatMutationRoute(w http.ResponseWriter, r *http.Request, codec *auth.Token
 		if !ok {
 			publisher, ok = config.NotificationPublisher.(chatRoomPublisher)
 		}
+		// 使用 WithoutCancel 脱离 HTTP 请求生命周期，确保客户端提前断开时房间广播仍能发往 Redis。
 		if !ok || publisher.PublishChatRoomEvent(context.WithoutCancel(r.Context()), event) != nil {
 			log.Print("chat message delivery unavailable")
 		}
