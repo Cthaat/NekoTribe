@@ -1,3 +1,6 @@
+// 群组邀请码输入、预览与入群确认页面，同时承载无参手工输入邀请码/链接及带路由 `code` 参数直接预览两种入口。
+// 通过递增请求序号 `_sequence` 过滤过期异步回调，并在 `groupsApiProvider` 变更（如登录后切换会话）时自动刷新邀请预览。
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -10,15 +13,19 @@ import '../../../shared/providers/providers.dart';
 import '../../../shared/widgets/status_views.dart';
 import '../domain/group_models.dart';
 
+/// 群组邀请码预览与加入页面；当 `code` 为 `null` 时展示手工输入表单，非空时自动请求邀请预览。
 class GroupInviteScreen extends ConsumerStatefulWidget {
+  /// 构造群组邀请页面，可选传入来自路由或深链的邀请码 `code`。
   const GroupInviteScreen({super.key, this.code});
 
+  /// 路由传入的原始邀请码；为 `null` 表示当前处于邀请码输入模式。
   final String? code;
 
   @override
   ConsumerState<GroupInviteScreen> createState() => _GroupInviteScreenState();
 }
 
+/// `GroupInviteScreen` 的状态管理类，负责邀请码规范化、预览加载、入群提交及并发序号防竞态。
 class _GroupInviteScreenState extends ConsumerState<GroupInviteScreen> {
   final _input = TextEditingController();
   V2GroupInvitePreview? _preview;
@@ -27,6 +34,8 @@ class _GroupInviteScreenState extends ConsumerState<GroupInviteScreen> {
   bool _loading = false;
   bool _joining = false;
   bool _invalidInput = false;
+
+  /// 请求代际序号，用于丢弃客户端切换或重试后迟到的旧预览/入群响应。
   int _sequence = 0;
 
   @override
@@ -41,6 +50,7 @@ class _GroupInviteScreenState extends ConsumerState<GroupInviteScreen> {
     super.dispose();
   }
 
+  /// 规范化路由 `widget.code` 并拉取群组邀请预览，同步恢复当前用户在该群组中已有的成员状态。
   Future<void> _load() async {
     final sequence = ++_sequence;
     final code = normalizeGroupInviteCode(widget.code);
@@ -58,6 +68,7 @@ class _GroupInviteScreenState extends ConsumerState<GroupInviteScreen> {
       final preview = await api.previewInvite(code);
       if (!mounted || sequence != _sequence) return;
       setState(() {
+        // 服务端标记无效或群组 ID 非法时统一按无效邀请码处理，避免展示空壳卡片。
         if (!preview.isValid || preview.group.groupId < 1) {
           _invalidInput = true;
         } else {
@@ -75,6 +86,7 @@ class _GroupInviteScreenState extends ConsumerState<GroupInviteScreen> {
     }
   }
 
+  /// 解析用户输入栏中的原始邀请码或完整邀请链接，有效则跳转到对应的邀请预览路由。
   void _openInput() {
     final code = parseGroupInviteInput(_input.text);
     if (code == null) {
@@ -84,9 +96,11 @@ class _GroupInviteScreenState extends ConsumerState<GroupInviteScreen> {
     context.push(groupInviteLocation(code)!);
   }
 
+  /// 使用当前预览对应的群组 ID 与规范化邀请码提交入群请求，并更新成员状态回显。
   Future<void> _join() async {
     final preview = _preview;
     final code = normalizeGroupInviteCode(widget.code);
+    // 已有入群请求在途或用户已具备成员状态（含待审/封禁）时禁止重复提交。
     if (_joining || _status != null || preview == null || code == null) return;
     final sequence = _sequence;
     final api = ref.read(groupsApiProvider);
@@ -111,6 +125,7 @@ class _GroupInviteScreenState extends ConsumerState<GroupInviteScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // 当登录态变化导致 `groupsApiProvider` 更新时，重新拉取预览以同步最新成员身份。
     ref.listen(groupsApiProvider, (previous, next) {
       if (widget.code != null && previous != next) unawaited(_load());
     });
@@ -129,6 +144,7 @@ class _GroupInviteScreenState extends ConsumerState<GroupInviteScreen> {
                   shrinkWrap: true,
                   padding: const EdgeInsets.all(24),
                   children: [
+                    // 路由未携带邀请码时显示手工输入框；否则按预览结果或无效提示渲染。
                     if (widget.code == null) ...[
                       TextField(
                         controller: _input,
@@ -169,6 +185,7 @@ class _GroupInviteScreenState extends ConsumerState<GroupInviteScreen> {
                           child: Text(l10n.t('group.join')),
                         )
                       else
+                        // 使用实时播报区域提示入群结果（待审批、受限或已加入），改善无障碍读屏体验。
                         Semantics(
                           liveRegion: true,
                           child: Text(
@@ -179,6 +196,7 @@ class _GroupInviteScreenState extends ConsumerState<GroupInviteScreen> {
                             }),
                           ),
                         ),
+                      // 仅在成员可访问群组（正常或禁言状态）且具备有效 slug 时展示进入群组按钮。
                       if ((status == 'active' || status == 'muted') &&
                           preview.group.slug.isNotEmpty)
                         TextButton(

@@ -1,3 +1,6 @@
+// 群组邀请历史查看页面，面向管理员分页展示本群发出的公开邀请码与定向用户邀请记录，并支持复制有效邀请码。
+// 结合 `CancelToken`、会话变更监听与 `groupsApiProvider` 实例变更监听，在账号切换或端点变更时立即失效并清空页面数据。
+
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -7,9 +10,12 @@ import '../../../shared/i18n/app_localizations.dart';
 import '../../../shared/providers/providers.dart';
 import '../domain/group_models.dart';
 
+/// 群组历史邀请列表页，按页展示指定 `groupId` 的全部邀请记录。
 class GroupInviteHistoryScreen extends ConsumerStatefulWidget {
+  /// 构造群组邀请历史页，传入目标群组 ID。
   const GroupInviteHistoryScreen({super.key, required this.groupId});
 
+  /// 当前查看邀请历史所属的群组 ID。
   final int groupId;
 
   @override
@@ -17,9 +23,13 @@ class GroupInviteHistoryScreen extends ConsumerStatefulWidget {
       _GroupInviteHistoryScreenState();
 }
 
+/// `GroupInviteHistoryScreen` 的状态类，负责分页拉取、跨群响应校验、剪贴板复制与会话失效处理。
 class _GroupInviteHistoryScreenState
     extends ConsumerState<GroupInviteHistoryScreen> {
+  /// 当前在途邀请列表请求的取消令牌，非空即表示正在加载。
   CancelToken? _request;
+
+  /// 注销会话变更监听的回调句柄。
   late final VoidCallback _stopSessionListener;
   List<V2GroupInvite> _invites = [];
   int _page = 1;
@@ -29,6 +39,7 @@ class _GroupInviteHistoryScreenState
   void initState() {
     super.initState();
     final session = ref.read(tokenStoreProvider);
+    // 若进入页面时会话正处于切换过程中，直接标记为失效而不发起旧会话请求。
     _expired = session.isSessionChanging;
     _stopSessionListener = session.listenSessionChanges(_expire);
     _load(1);
@@ -41,6 +52,7 @@ class _GroupInviteHistoryScreenState
     super.dispose();
   }
 
+  /// 将页面置为会话失效态：中止在途请求并清空已加载的邀请列表。
   void _expire() {
     if (!mounted || _expired) return;
     _request?.cancel();
@@ -52,6 +64,7 @@ class _GroupInviteHistoryScreenState
     });
   }
 
+  /// 拉取指定页码的群组邀请历史，并校验每条邀请记录均归属当前 `widget.groupId`。
   Future<void> _load(int page) async {
     if (_expired || _request != null) return;
     final request = CancelToken();
@@ -67,6 +80,7 @@ class _GroupInviteHistoryScreenState
           .read(groupsApiProvider)
           .groupInvites(widget.groupId, page: page, cancelToken: request);
       if (!mounted || _request != request) return;
+      // 校验返回记录的群组归属，防范异常或错位响应泄露其他群组的邀请码。
       if (result.items.any(
         (invite) => invite.group?['group_id'] != widget.groupId,
       )) {
@@ -86,6 +100,7 @@ class _GroupInviteHistoryScreenState
     }
   }
 
+  /// 将有效公开邀请码写入系统剪贴板，并在会话仍有效时弹出提示条。
   Future<void> _copy(String code) async {
     if (_expired) return;
     await Clipboard.setData(ClipboardData(text: code));
@@ -96,6 +111,7 @@ class _GroupInviteHistoryScreenState
 
   @override
   Widget build(BuildContext context) {
+    // 监听 GroupsApi 实例变更（如切换后端地址或重建鉴权客户端），立即使当前视图失效。
     ref.listen(groupsApiProvider, (previous, next) {
       if (!identical(previous, next)) _expire();
     });
@@ -140,6 +156,7 @@ class _GroupInviteHistoryScreenState
     );
   }
 
+  /// 构建单条邀请卡片：定向邀请显示被邀请用户名，公开邀请码在有效时提供复制按钮。
   Widget _inviteTile(AppLocalizations l10n, V2GroupInvite invite) {
     final code = invite.inviteCode;
     final invitee = invite.invitee;
@@ -148,6 +165,7 @@ class _GroupInviteHistoryScreenState
     return Card(
       key: ValueKey(invite.inviteId),
       child: ListTile(
+        // 有明确被邀请人时展示 `@用户名`，否则回退展示公开邀请码或邀请 ID。
         title: Text(
           invitee == null
               ? code ?? '#${invite.inviteId}'
@@ -161,6 +179,7 @@ class _GroupInviteHistoryScreenState
               '${l10n.t('group.invite_history.expires')} $expires',
           ].join('\n'),
         ),
+        // 仅对仍有效且非定向的公开邀请码暴露复制入口，避免将私人定向邀请误当通用码分享。
         trailing:
             invite.isValid && invitee == null && code != null && code.isNotEmpty
             ? IconButton(
