@@ -1,3 +1,8 @@
+// 内部知识检索索引服务（HTTP）客户端与响应防御性校验模块。
+// 支持公开/群组范围检索（`discover`/`discover_scoped`）以及受保护群组知识文档专用检索（`discover_documents`）。
+// 关键不变量：索引服务仅作为不可信候选召回层，只接收源标识与分片号而不接受任何正文；
+// 强制禁用重定向、限制 8KB 响应体、校验群组回显与整批无重合规，并在可降级故障时返回 `None` 交由上层平滑回落 Oracle 词法搜索。
+
 use std::{sync::OnceLock, time::Duration};
 
 use serde::{Deserialize, Serialize};
@@ -8,6 +13,7 @@ use super::{
     knowledge_turn::{Hit, TurnError},
 };
 
+/// 发送给公开/群组内部检索端点的请求载荷。
 #[derive(Serialize)]
 struct SearchRequest<'a> {
     query: &'a str,
@@ -16,6 +22,7 @@ struct SearchRequest<'a> {
     group_id: Option<i64>,
 }
 
+/// 公开/群组内部检索端点返回的候选列表载荷（禁止未知字段）。
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SearchResponse {
@@ -25,6 +32,7 @@ struct SearchResponse {
     candidates: Vec<SearchHit>,
 }
 
+/// 单条常规检索候选命中项（仅含引用标识与可选分片序号，拒绝正文注入）。
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SearchHit {
@@ -35,6 +43,7 @@ struct SearchHit {
     chunk: Option<usize>,
 }
 
+/// 发送给受保护群组知识文档检索端点的请求载荷。
 #[derive(Serialize)]
 struct DocumentSearch<'a> {
     query: &'a str,
@@ -43,6 +52,7 @@ struct DocumentSearch<'a> {
     viewer_id: i64,
 }
 
+/// 受保护群组知识文档检索响应（必须回显版本号、能力标识与目标 `group_id`）。
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DocumentResponse {
@@ -52,6 +62,7 @@ struct DocumentResponse {
     candidates: Vec<DocumentHit>,
 }
 
+/// 单条群组知识文档候选命中项（显式携带文档 ID、修订号、内容指纹与分片号）。
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DocumentHit {
@@ -63,18 +74,21 @@ struct DocumentHit {
     chunk: usize,
 }
 
+/// 强制 `chunk` 字段存在时为非负整数，拒绝显式 `null`。
 fn present_chunk<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<usize>, D::Error> {
     usize::deserialize(deserializer).map(Some)
 }
 
+/// 强制 `group_id` 字段存在时为整数，拒绝显式 `null`。
 fn present_group_id<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<i64>, D::Error> {
     i64::deserialize(deserializer).map(Some)
 }
 
+/// 懒加载共享 HTTP 客户端：禁用重定向并设置 11 秒硬超时。
 fn client() -> Result<&'static reqwest::Client, TurnError> {
     static HTTP: OnceLock<Option<reqwest::Client>> = OnceLock::new();
     HTTP.get_or_init(|| {
@@ -93,6 +107,7 @@ fn index_endpoint(address: &str) -> Result<String, TurnError> {
     search_endpoint(address, Scope::Public)
 }
 
+/// 校验检索服务基地址并按知识范围拼接对应内部检索路径；`Scope::Personal` 不允许走外部索引。
 fn search_endpoint(address: &str, scope: Scope) -> Result<String, TurnError> {
     if address.len() > 2048 || !super::model_config::valid_url(address) {
         return Err(TurnError::Dependency);
@@ -105,6 +120,7 @@ fn search_endpoint(address: &str, scope: Scope) -> Result<String, TurnError> {
     Ok(format!("{}{path}", address.trim_end_matches('/')))
 }
 
+/// 调用内部索引服务检索公开知识候选。
 pub(super) async fn discover(
     address: &str,
     viewer: i64,
@@ -114,6 +130,7 @@ pub(super) async fn discover(
     discover_scoped(address, viewer, Scope::Public, query, limit).await
 }
 
+/// 按公开或群组范围调用内部索引服务；输入合法性校验优先于地址/网络层，可恢复故障按降级开关返回 `Ok(None)`。
 pub(super) async fn discover_scoped(
     address: &str,
     viewer: i64,
@@ -121,6 +138,7 @@ pub(super) async fn discover_scoped(
     query: &str,
     limit: usize,
 ) -> Result<Option<Vec<Hit>>, TurnError> {
+    // 优先校验查询词与分页上限，保证非法入参不会暴露下游依赖配置错误或触发外部请求。
     let query = crate::auth::login::js_trim(query);
     if !(1..=20).contains(&limit)
         || query.is_empty()
@@ -135,10 +153,12 @@ pub(super) async fn discover_scoped(
         Scope::Group(_) => return Err(TurnError::InvalidSource),
         _ => None,
     };
+    // 校验内部服务间鉴权 Bearer Token 长度（32..=512）且仅含可见 ASCII 字符。
     let token = std::env::var("AI_INDEX_SERVICE_TOKEN").map_err(|_| TurnError::Dependency)?;
     if !(32..=512).contains(&token.len()) || !token.bytes().all(|b| (b'!'..=b'~').contains(&b)) {
         return Err(TurnError::Dependency);
     }
+    // 群组检索默认允许故障降级为 Oracle 词法检索；公开检索需显式开启 `AI_KNOWLEDGE_INDEX_FALLBACK=lexical`。
     let lexical_fallback = group_id.is_some()
         || std::env::var("AI_KNOWLEDGE_INDEX_FALLBACK").is_ok_and(|value| value == "lexical");
     let response = client()?
@@ -155,6 +175,7 @@ pub(super) async fn discover_scoped(
         .await;
     let mut response = match response {
         Ok(response) => response,
+        // 传输超时、建连失败或请求级瞬时错误在开启降级时返回 `Ok(None)` 交由上层词法兜底。
         Err(error)
             if lexical_fallback
                 && (error.is_timeout() || error.is_connect() || error.is_request()) =>
@@ -169,6 +190,7 @@ pub(super) async fn discover_scoped(
         }
         return Err(TurnError::Dependency);
     }
+    // 流式读取并严格限制响应体不超过 8 KiB，防止异常响应撑爆内存。
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| TurnError::Dependency)? {
         if chunk.len() > 8192 - body.len() {
@@ -180,6 +202,7 @@ pub(super) async fn discover_scoped(
 }
 
 /// The caller must first prove the active session, group membership and model approval.
+/// 调用受保护群组知识文档专用索引检索：使用禁用代理的直连客户端，任意配置/网络/契约异常均返回 `None` 平滑回落词法搜索。
 pub(super) async fn discover_documents(
     viewer_id: i64,
     group_id: i64,
@@ -199,6 +222,7 @@ pub(super) async fn discover_documents(
     if !(32..=512).contains(&token.len()) || !token.bytes().all(|b| (b'!'..=b'~').contains(&b)) {
         return None;
     }
+    // 文档检索强制 `no_proxy()` 直连内部服务且禁用重定向，降低凭据与群组查询泄露风险。
     static DIRECT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
     let client = DIRECT.get_or_init(|| {
         reqwest::Client::builder()
@@ -226,6 +250,7 @@ pub(super) async fn discover_documents(
     parse_document_response(&body, viewer_id, group_id, limit)
 }
 
+/// 严格校验文档索引响应：任一条候选的类型、群组 ID、分片上限（<=102）或整批去重校验失败即整批拒收。
 fn parse_document_response(body: &[u8], viewer: i64, group: i64, limit: usize) -> Option<Vec<Hit>> {
     let response: DocumentResponse = serde_json::from_slice(body).ok()?;
     if response.version != 1 || response.capability != CAPABILITY
@@ -253,6 +278,7 @@ fn parse_document_response(body: &[u8], viewer: i64, group: i64, limit: usize) -
     }).collect())
 }
 
+/// 校验公开/群组常规检索响应：核对版本、群组回显、禁止混入知识文档类型、分片范围及整批源格式合法性。
 fn parse_response(
     body: &[u8],
     viewer: i64,

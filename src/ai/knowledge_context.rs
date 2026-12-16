@@ -1,23 +1,36 @@
 //! Bounded, untrusted conversation context for knowledge generation.
+// 知识问答多轮上下文有界裁剪与依赖提取模块。
+// 先对历史消息列表执行全量严格校验（序号递增、角色白名单、助手消息引用与依赖合法性），
+// 再从最新用户提问向前逆序累积连续最近历史，受序列化字节上限 `max_bytes` 与去重源上限 `max_sources` 双重约束；
+// 上游由 `knowledge_service` 调用，产出的 `Context.snapshot` 会随新回答原子落盘供审计与后续复核。
 use super::knowledge_source::{self, Candidate};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
+/// 上下文筛选错误分类。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ContextError {
+    /// 历史消息格式非法、序号不递增、引用契约违背，或历史中同一源出现相互冲突的版本。
     Invalid,
+    /// 即使不携带任何历史消息，仅当前提问本身序列化后已超过 `max_bytes` 预算。
     TooLarge,
 }
 
+/// 裁剪并规整后的知识问答上下文。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Context {
+    /// 末条用户消息提取的当前提问正文。
     pub question: String,
+    /// 送入模型提示词的精简历史消息列表（仅含 `role` 与 `content`，按时间正序）。
     pub history: Vec<Value>,
+    /// 被纳入历史所依赖的去重源列表（后续须重新校验当前有效性）。
     pub sources: Vec<Candidate>,
+    /// 实际保留的连续后缀原始规整消息快照（含当前提问及助手引用/依赖），用于落盘留痕。
     pub snapshot: Vec<Value>,
 }
 
 /// Validate all supplied messages, then retain a contiguous recent suffix within both limits.
+/// 校验全部输入消息的格式与引用契约，随后在 `max_bytes` 与 `max_sources` 双重预算内保留最近一段连续历史。
 pub fn select(
     messages: &[Value],
     max_bytes: usize,
@@ -28,6 +41,7 @@ pub fn select(
     }
     let mut previous = 0;
     let mut normalized = Vec::with_capacity(messages.len());
+    // 第一阶段：全量验证并规整每条历史消息，确保未进入裁剪窗口的损坏历史也不会被静默忽略。
     for message in messages {
         let seq = message
             .get("sequence_no")
@@ -47,6 +61,7 @@ pub fn select(
             .ok_or(ContextError::Invalid)?;
         let mut item = json!({"sequence_no":seq,"role":role,"content":content});
         if role == "assistant" {
+            // 知识会话中的每条助手回复都必须附带 1..=20 条有效引用。
             let citations = message
                 .get("citations")
                 .and_then(Value::as_array)
@@ -55,6 +70,7 @@ pub fn select(
             let mut refs = Vec::new();
             let mut clean = Vec::new();
             for citation in citations {
+                // 群组知识文档引用拥有独立的 `(group_id, revision)` 结构，直接按 `Candidate` 反序列化。
                 if citation["kind"] == super::knowledge_document::KIND {
                     let reference = serde_json::from_value(citation.clone())
                         .map_err(|_| ContextError::Invalid)?;
@@ -74,6 +90,7 @@ pub fn select(
                     .get("version")
                     .and_then(Value::as_str)
                     .ok_or(ContextError::Invalid)?;
+                // `terms` 类型严禁携带 `post_id`，其他帖子/评论类型必须携带有效 `post_id`。
                 let post_id = if kind == "terms" {
                     if citation.get("post_id").is_some() {
                         return Err(ContextError::Invalid);
@@ -121,6 +138,7 @@ pub fn select(
             }
             knowledge_source::validate(1, &refs).map_err(|_| ContextError::Invalid)?;
             item["citations"] = Value::Array(clean);
+            // 若助手消息带有全量依赖列表（含未直接展示的源），核验其合法且覆盖全部可见 `citations`。
             if let Some(value) = message.get("knowledge_dependencies") {
                 let dependencies: Vec<Candidate> =
                     serde_json::from_value(value.clone()).map_err(|_| ContextError::Invalid)?;
@@ -131,10 +149,12 @@ pub fn select(
         } else if message.get("citations").is_some()
             || message.get("knowledge_dependencies").is_some()
         {
+            // 用户消息不允许伪造携带引用或依赖元数据。
             return Err(ContextError::Invalid);
         }
         normalized.push(item);
     }
+    // 末条消息必须是当前待回答的用户提问。
     let last = normalized.last().ok_or(ContextError::Invalid)?;
     if last["role"] != "user" {
         return Err(ContextError::Invalid);
@@ -155,6 +175,7 @@ pub fn select(
     let mut sources = Vec::new();
     let mut versions = HashMap::new();
     let mut first = normalized.len() - 1;
+    // 第二阶段：从最新一条历史开始逆向贪心纳入，保证保留的是连续后缀且不突破字节和去重源上限。
     for i in (0..first).rev() {
         let msg = &normalized[i];
         let mut next = history.clone();
@@ -163,6 +184,7 @@ pub fn select(
             break;
         }
         let mut new = Vec::new();
+        // 优先提取完整依赖 `knowledge_dependencies`（若无则回退到 `citations`）用于版本一致性复核。
         if let Some(citations) = msg
             .get("knowledge_dependencies")
             .or_else(|| msg.get("citations"))
@@ -180,6 +202,7 @@ pub fn select(
                     }
                 };
                 let key = (r.kind.clone(), r.id);
+                // 若同一来源在历史消息中出现不一致的版本指纹，直接按 fail-closed 报错拒绝继续拼接上下文。
                 if let Some(version) = versions.get(&key) {
                     if version != &r {
                         return Err(ContextError::Invalid);
@@ -189,6 +212,7 @@ pub fn select(
                 new.push(r);
             }
         }
+        // 新增去重源会突破上限时停止向前延伸，截断更早的历史。
         if sources.len() + new.len() > max_sources {
             break;
         }

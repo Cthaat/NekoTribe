@@ -1,4 +1,7 @@
 //! Versioned knowledge answer storage and current-source checks.
+// 知识问答助手消息的版本化存储编解码与历史源一致性复核模块。
+// 支持 v1（仅记录可见 `sources`）与 v2（同时记录未直接引用但参与上下文推理的全量 `dependencies`，含群组知识文档源）两种封包；
+// 还原历史时通过 `hydrate` 回调重查所有依赖源的当前版本，若任意源失效或篡改则返回 `HistoryError::SourceChanged`，且只对外暴露可见引用。
 use super::{
     knowledge_citations, knowledge_document,
     knowledge_source::{self, Candidate, Source},
@@ -7,13 +10,19 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
+/// 历史问答记录编码与还原阶段的错误类型。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HistoryError {
+    /// 权限不足。
     Forbidden,
+    /// 存储封包结构、版本或引用/依赖契约非法。
     Invalid,
+    /// 历史所依赖的任一知识源已删除、权限撤销、内容变更或文档读取开关关闭。
     SourceChanged,
+    /// 底层数据库查询异常。
     Store,
 }
+/// 对外展示给客户端的单条已验证知识引用，按类型动态序列化不同位置字段。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Citation {
     pub kind: String,
@@ -26,6 +35,7 @@ pub struct Citation {
 impl Serialize for Citation {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
+        // 带有 `revision` 的群组知识文档引用委托给 `Candidate` 输出规范文档引用格式。
         if let Some(revision) = self.revision {
             return Candidate {
                 kind: self.kind.clone(),
@@ -48,6 +58,7 @@ impl Serialize for Citation {
         wire.end()
     }
 }
+/// 历史消息通过实时复核后还原出的问答正文、引用与可选全量依赖。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Restored {
     pub answer: Option<String>,
@@ -55,10 +66,12 @@ pub struct Restored {
     pub dependencies: Option<Vec<Candidate>>,
     pub citations: Vec<Citation>,
 }
+/// 将普通知识问答（无独立隐藏依赖）编码为 v1 存储封包字符串。
 pub fn encode(answer: &str, sources: &[Candidate]) -> Result<String, HistoryError> {
     encode_with_dependencies(answer, sources, None)
 }
 
+/// 将知识问答编码为 v1 或 v2（含 `dependencies`）JSON 字符串，强制 64KB 载荷上限及文档源必须使用 v2 的不变量。
 pub(crate) fn encode_with_dependencies(
     answer: &str,
     sources: &[Candidate],
@@ -75,6 +88,7 @@ pub(crate) fn encode_with_dependencies(
         validate_dependencies(dependencies, sources)?;
         json!({"version":2,"answer":answer,"sources":sources,"dependencies":dependencies})
     } else {
+        // 群组知识文档引用必须记录完整依赖，严禁以 v1 格式落盘。
         if sources.iter().any(|reference| reference.document.is_some()) {
             return Err(HistoryError::Invalid);
         }
@@ -87,6 +101,7 @@ pub(crate) fn encode_with_dependencies(
     Ok(encoded)
 }
 
+/// 校验依赖列表非空合规，且所有对外展示的 `sources` 必须是 `dependencies` 的子集。
 pub(crate) fn validate_dependencies(
     dependencies: &[Candidate],
     sources: &[Candidate],
@@ -100,6 +115,7 @@ pub(crate) fn validate_dependencies(
     Ok(())
 }
 
+/// 快速探测已编码的历史 JSON 中是否引用或依赖了群组知识文档，供读取门控判断是否需要文档会话权限。
 pub(super) fn is_document_history(encoded: &str) -> bool {
     serde_json::from_str::<Value>(encoded).is_ok_and(|body| {
         ["sources", "dependencies"].iter().any(|field| {
@@ -110,6 +126,7 @@ pub(super) fn is_document_history(encoded: &str) -> bool {
     })
 }
 
+/// 解码历史知识回答封包，并通过 `hydrate` 回调重查全部依赖源的实时版本；校验通过后仅暴露可见引用。
 pub fn restore(
     encoded: &str,
     hydrate: impl FnOnce(&[Candidate]) -> Result<Vec<Source>, HistoryError>,
@@ -120,6 +137,7 @@ pub fn restore(
     let value: Value = serde_json::from_str(encoded).map_err(|_| HistoryError::Invalid)?;
     let body = value.as_object().ok_or(HistoryError::Invalid)?;
     let version = body.get("version").and_then(Value::as_f64);
+    // 严格核对封包版本号与字段个数：v1 仅 3 键，v2 必含 `dependencies` 共 4 键。
     let dependencies = match version {
         Some(1.0) if body.len() == 3 => None,
         Some(2.0) if body.len() == 4 => Some(decode_references(body.get("dependencies"))?),
@@ -130,6 +148,7 @@ pub fn restore(
         .and_then(Value::as_str)
         .ok_or(HistoryError::Invalid)?;
     let candidates = decode_references(body.get("sources"))?;
+    // 复用编号模式引用校验器统一核对回答非空长度及全部引用去重合法。
     let answer = knowledge_citations::parse_with_mode(
         &json!({"answer":answer,"citations":(1..=candidates.len()).collect::<Vec<_>>()}).to_string(),
         &candidates,
@@ -139,6 +158,7 @@ pub fn restore(
     if let Some(ref dependencies) = dependencies {
         validate_dependencies(dependencies, &answer.sources)?;
     }
+    // 复核范围优先覆盖完整 `dependencies`（含未直接展示给前端的历史依赖源）。
     let refs = dependencies.as_deref().unwrap_or(&answer.sources);
     let uses_documents = refs.iter().any(|reference| reference.document.is_some());
     if uses_documents && version != Some(2.0) {
@@ -151,6 +171,7 @@ pub fn restore(
     if rows.len() != refs.len() {
         return Err(HistoryError::SourceChanged);
     }
+    // 逐一比对回查得到的每条实时源与原始依赖的版本指纹、唯一性及定位字段。
     let expected = refs
         .iter()
         .map(|s| ((s.kind.as_str(), s.id), s))
@@ -165,6 +186,7 @@ pub fn restore(
             return Err(HistoryError::SourceChanged);
         }
     }
+    // 仅从可见 `answer.sources` 构造对外 `citations`，避免将未直接引用的隐藏依赖泄露给前端。
     let citations = answer
         .sources
         .iter()
@@ -191,6 +213,7 @@ pub fn restore(
     })
 }
 
+/// 解码并校验 1..=20 条知识引用数组（自动分流群组文档引用与标准三元组引用）。
 fn decode_references(value: Option<&Value>) -> Result<Vec<Candidate>, HistoryError> {
     let raw = value
         .and_then(Value::as_array)

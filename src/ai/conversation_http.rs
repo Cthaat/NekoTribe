@@ -1,3 +1,8 @@
+// AI 会话体系的统一 HTTP 处理器模块。
+// 负责挂载于 `/api/v2/ai/...` 下的能力探测、知识问答生成、群运营草稿、审核建议及反馈、写作生成，
+// 以及会话 CRUD 与消息分页；内部通过 `CancelOnDrop` 将客户端断连转化为后台取消信号，
+// 并对受保护群组知识文档请求执行实时会话校验与 `Cache-Control: private, no-store` 响应保护。
+
 use super::knowledge_source::ScopeName;
 use crate::{
     ai::conversation_store::{self, AiOperation, Error, Input, ModerationPolicy},
@@ -14,9 +19,11 @@ use axum::{
 };
 use std::sync::Arc;
 
+/// 供 Axum Extension 注入的知识库只读存储运行时句柄。
 #[derive(Clone)]
 pub struct KnowledgeRuntime(pub Arc<dyn crate::ai::knowledge_service::KnowledgeStore>);
 
+/// 查询当前用户可用的 AI 功能开关、技能列表、推理服务就绪态与模型配置修订号。
 pub(crate) async fn availability(
     State(state): State<NativeState>,
     models: Option<Extension<crate::ai::writing::Settings>>,
@@ -60,6 +67,7 @@ pub(crate) async fn availability(
             let settings = models
                 .map(|Extension(settings)| settings)
                 .unwrap_or_default();
+            // 若用户开启了写作功能，优先探测其是否配置了个人模型供应商；未配置时回落到服务端默认推理检查。
             let personal_inference = if flags.writing {
                 match super::user_provider::writing_connection(
                     state.repository.as_ref(),
@@ -86,6 +94,7 @@ pub(crate) async fn availability(
     .into_response()
 }
 
+/// 结合服务端模型路由配置、各角色 API Key 环境变量健康度与个人写作覆盖态，计算各 AI 角色推理可用性。
 async fn inference_availability(
     settings: &crate::ai::writing::Settings,
     flags: super::skill_selection::UserAvailability,
@@ -97,11 +106,13 @@ async fn inference_availability(
         .await
         .filter(|raw| raw.len() <= 65536)
         .and_then(|raw| ModelRouter::from_json(&raw).ok());
+    // 以 `knowledge` 角色路由的配置修订号作为全局基线版本。
     let revision = router
         .as_ref()
         .and_then(|router| router.select("knowledge", &[]).ok())
         .map(|model| model.configuration_revision)
         .filter(|revision| *revision <= 999_999_999_999_999);
+    // 校验目标角色已配置且其声明的密钥环境变量存在、非空且仅含可见 ASCII 字符。
     let configured = |role: &str| {
         router
             .as_ref()
@@ -124,22 +135,26 @@ async fn inference_availability(
     (inference, revision)
 }
 
+/// 审核权限策略的环境变量配置载体。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ModerationSettings {
     pub allow_all: String,
     pub accounts: String,
 }
 impl ModerationSettings {
+    /// 从环境变量读取函数构造审核配置。
     pub fn from_lookup(get: &impl Fn(&str) -> Option<String>) -> Self {
         Self {
             allow_all: get("MODERATION_ALLOW_ALL").unwrap_or_default(),
             accounts: get("MODERATION_ADMIN_ACCOUNTS").unwrap_or_default(),
         }
     }
+    /// 转换为仓储层使用的 `ModerationPolicy`。
     pub(crate) fn policy(&self) -> ModerationPolicy {
         ModerationPolicy::new(&self.allow_all, &self.accounts)
     }
 }
+/// 若响应涉及受保护群组知识文档，则强制附加 `Cache-Control: private, no-store` 防止代理或浏览器缓存敏感正文。
 fn private_document_response(mut response: Response, documents: bool) -> Response {
     if documents {
         response.headers_mut().insert(axum::http::header::CACHE_CONTROL,
@@ -148,12 +163,14 @@ fn private_document_response(mut response: Response, documents: bool) -> Respons
     response
 }
 
+/// 判断给定路由与请求头名是否属于允许透传的群组知识文档能力协商头（供 CORS/中间件放行判断）。
 pub(crate) fn document_capability_header(path: Option<&str>, header: &str) -> bool {
     super::knowledge_document::read_enabled()
         && header == super::knowledge_document::CAPABILITY_HEADER
         && matches!(path, Some("/api/v2/ai/conversations/{id}/messages" | "/api/v2/ai/conversations/{id}/knowledge-generate"))
 }
 
+/// 知识问答生成 HTTP 处理器：按客户端能力头区分常规知识问答与受保护群组知识文档问答路径。
 pub(crate) async fn generate_knowledge(
     State(state): State<NativeState>,
     Path(id): Path<String>,
@@ -171,6 +188,7 @@ pub(crate) async fn generate_knowledge(
             knowledge_conversation::Error as KnowledgeError, knowledge_turn::TurnError,
         };
         let (parts, body) = request.into_parts();
+        // 当功能开关允许且客户端显式携带文档能力头时，切换为受保护文档会话校验路径。
         let selected_documents = super::knowledge_document::selection_requested()
             && super::knowledge_document::client_supports_documents(&parts.headers);
         let document_session = selected_documents
@@ -219,6 +237,7 @@ pub(crate) async fn generate_knowledge(
             document_session,
         )
         .await;
+        // 细粒度映射领域错误：受保护文档请求下将 Forbidden 折叠为 404 以隐藏私密群存在性。
         let result = match result {
             Ok(message) => message,
             Err(KnowledgeError::Knowledge(TurnError::Quota(quota_error))) => {
@@ -259,12 +278,14 @@ pub(crate) async fn generate_knowledge(
     .await
     .into_response()
 }
+/// RAII 取消守卫：当 Axum 请求 Future 因客户端断连被丢弃时，通过 `watch` 通道通知下游中止推理。
 struct CancelOnDrop(tokio::sync::watch::Sender<bool>);
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
         self.0.send_replace(true);
     }
 }
+/// 群运营草稿生成 HTTP 处理器：解析请求、透传可选情绪客户端与取消守卫，返回生成结果或证据不足状态。
 pub(crate) async fn generate_group(
     State(state): State<NativeState>,
     Path(id): Path<String>,
@@ -335,6 +356,7 @@ pub(crate) async fn generate_group(
     .await
     .into_response()
 }
+/// 审核建议生成 HTTP 处理器：支持本地存储媒体取证，按 `moderation_advice` 编排并返回建议消息。
 pub(crate) async fn generate_moderation(
     State(state): State<NativeState>,
     Path(id): Path<String>,
@@ -399,6 +421,7 @@ pub(crate) async fn generate_moderation(
     .await
     .into_response()
 }
+/// 审核建议反馈保存 HTTP 处理器：校验会话与消息 UUID 及评分载荷后落盘。
 pub(crate) async fn save_moderation_feedback(
     State(state): State<NativeState>,
     Path((id, message_id)): Path<(String, String)>,
@@ -442,6 +465,7 @@ pub(crate) async fn save_moderation_feedback(
     .into_response()
 }
 
+/// 写作辅助生成 HTTP 处理器：结合服务端配置或用户个人模型供应商执行写作推理并保存助手回复。
 pub(crate) async fn generate(
     State(state): State<NativeState>,
     Path(id): Path<String>,
@@ -494,6 +518,7 @@ pub(crate) async fn generate(
     .await
     .into_response()
 }
+/// 将 `conversation_store::Error` 映射为统一的客户端可读 HTTP 错误响应。
 fn error(error: Error) -> ApiError {
     match error {
         Error::Invalid => ApiError::bad_request("会话参数错误"),
@@ -509,6 +534,7 @@ fn error(error: Error) -> ApiError {
         Error::Store => ApiError::server_error("服务器内部错误"),
     }
 }
+/// 解析会话消息序列号游标分页参数：`after_sequence` 与 `before_sequence` 互斥，拒绝重复键与前导零。
 fn page(query: &str) -> Result<(i64, i64, i64), ApiError> {
     let url = reqwest::Url::parse(&format!("http://localhost/?{query}"))
         .map_err(|_| ApiError::bad_request("分页参数错误"))?;
@@ -537,11 +563,13 @@ fn page(query: &str) -> Result<(i64, i64, i64), ApiError> {
         *target = Some(n);
     }
     let limit = limit.unwrap_or(20);
+    // `before_sequence` 不能为 0，且不可与 `after_sequence` 同时传入。
     if limit < 1 || before.is_some_and(|n| n == 0 || after.is_some()) {
         return Err(ApiError::bad_request("分页参数错误"));
     }
     Ok((after.unwrap_or(0), before.unwrap_or(0), limit))
 }
+/// 解析当前用户会话列表的多维查询参数（游标、条数、用途、群组、知识范围及审核对象），并校验字段组合合法性。
 fn owned_page(query: &str) -> Result<AiOperation, ApiError> {
     let url = reqwest::Url::parse(&format!("http://localhost/?{query}"))
         .map_err(|_| ApiError::bad_request("分页参数错误"))?;
@@ -633,6 +661,7 @@ fn owned_page(query: &str) -> Result<AiOperation, ApiError> {
             _ => (),
         }
     }
+    // 仅指定了 `knowledge_scope` 而省略 `purpose` 时，隐式推断用途为 `"knowledge"`。
     if knowledge_scope.is_some() && purpose.is_none() {
         purpose = Some("knowledge".into());
     }
@@ -640,6 +669,7 @@ fn owned_page(query: &str) -> Result<AiOperation, ApiError> {
     if !conversation_store::valid_list_scope(&purpose, knowledge_scope, group_id) {
         return Err(ApiError::bad_request("会话参数错误"));
     }
+    // 审核对象筛选要求 `target_type` 与 `target_id` 成对出现且仅用于 `moderation` 会话。
     let target_title = match (target_kind, target_id) {
         (None, None) => String::new(),
         (Some(kind), Some(id)) if purpose == "moderation" => {
@@ -656,6 +686,7 @@ fn owned_page(query: &str) -> Result<AiOperation, ApiError> {
         target_title,
     })
 }
+/// 读取上限 1MB 的 JSON 对象请求体，同时拦截重复键导致的成员数膨胀。
 async fn json_body(body: Body) -> Result<serde_json::Map<String, serde_json::Value>, ApiError> {
     let bytes = to_bytes(body, 1024 * 1024)
         .await
@@ -672,6 +703,7 @@ async fn json_body(body: Body) -> Result<serde_json::Map<String, serde_json::Val
         })
         .ok_or_else(|| ApiError::bad_request("请求体必须是 JSON 对象"))
 }
+/// 解析创建会话的 JSON 载荷并校验白名单键、`knowledge_scope` 与 `group_id` 的组合合法性。
 fn parse_create(body: serde_json::Map<String, serde_json::Value>) -> Result<Input, ApiError> {
     if body.keys().any(|key| {
         !matches!(
@@ -748,6 +780,7 @@ mod knowledge_scope_tests {
     }
 }
 
+/// 通用会话 CRUD 与消息读写的统一执行器；在文档能力开启的 `list` 请求上切换为带会话校验的文档历史通道。
 async fn execute(
     state: NativeState,
     request: Request<Body>,
@@ -756,6 +789,7 @@ async fn execute(
     id: Option<String>,
 ) -> Result<Response, ApiError> {
     let (parts, body) = request.into_parts();
+    // 拉取消息列表且客户端声明支持群组知识文档时，使用 `candidate_session` 解析凭据供存储层实时核验。
     let document_session = (kind == "list" && super::knowledge_document::read_enabled()
         && super::knowledge_document::client_supports_documents(&parts.headers))
         .then(|| super::candidate_session::claims(&state, &crate::auth::sessions::access_token(&parts.headers)))
@@ -778,6 +812,7 @@ async fn execute(
         "delete" => AiOperation::Delete(id.expect("route id")),
         "append" => {
             let body = json_body(body).await?;
+            // 追加用户消息仅允许单一 `content` 字段，长度 1..=65536 字节。
             if body.len() != 1 || !body.contains_key("content") {
                 return Err(ApiError::bad_request("消息参数错误"));
             }
@@ -794,6 +829,7 @@ async fn execute(
         "list" => {
             let (after, before, limit) = page(parts.uri.query().unwrap_or_default())?;
             let id = id.expect("route id");
+            // 文档能力请求走 `DocumentHistory` 以支持对含知识文档引用的历史消息做实时复核与还原。
             if let Some(session) = document_session {
                 AiOperation::DocumentHistory { id, page: Some((after, before, limit)), session }
             } else {
@@ -815,6 +851,7 @@ async fn execute(
     let response = Json(V2Response::ok(result)).into_response();
     Ok(private_document_response(response, document_requested))
 }
+/// 创建新的 AI 会话。
 pub(crate) async fn create(
     State(state): State<NativeState>,
     settings: Option<Extension<ModerationSettings>>,
@@ -824,6 +861,7 @@ pub(crate) async fn create(
         .await
         .into_response()
 }
+/// 分页列出当前用户拥有的 AI 会话。
 pub(crate) async fn list_owned(
     State(state): State<NativeState>,
     settings: Option<Extension<ModerationSettings>>,
@@ -833,6 +871,7 @@ pub(crate) async fn list_owned(
         .await
         .into_response()
 }
+/// 读取单个 AI 会话元信息。
 pub(crate) async fn read(
     State(state): State<NativeState>,
     Path(id): Path<String>,
@@ -843,6 +882,7 @@ pub(crate) async fn read(
         .await
         .into_response()
 }
+/// 删除指定 AI 会话。
 pub(crate) async fn remove(
     State(state): State<NativeState>,
     Path(id): Path<String>,
@@ -853,6 +893,7 @@ pub(crate) async fn remove(
         .await
         .into_response()
 }
+/// 向指定会话追加一条用户消息。
 pub(crate) async fn append(
     State(state): State<NativeState>,
     Path(id): Path<String>,
@@ -863,6 +904,7 @@ pub(crate) async fn append(
         .await
         .into_response()
 }
+/// 分页拉取指定会话的消息历史。
 pub(crate) async fn list(
     State(state): State<NativeState>,
     Path(id): Path<String>,

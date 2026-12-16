@@ -1,4 +1,8 @@
 //! Internal knowledge conversation generation; caller authenticates the user.
+// 知识问答会话级编排模块，衔接 HTTP 层（`conversation_http`）、会话仓储与知识检索生成服务（`knowledge_service`）。
+// 核心流程：读取会话并解析 `Scope` -> 视情况开启受保护群组文档运行上下文（`DocumentRun`）
+// -> 加载历史并校验序号连续性与 `expected_sequence` 乐观锁 -> 读取技能代数 -> 执行范围取证与推理
+// -> 在落盘前后复核文档绑定审批状态并原子持久化助手回答、引用、隐藏依赖及上下文快照。
 use super::{
     conversation_store::{AiOperation, AssistantInput, ModerationPolicy},
     knowledge_document::DocumentRun,
@@ -14,16 +18,24 @@ use serde_json::Value;
 use std::sync::Arc;
 use tokio::sync::watch;
 
+/// 知识会话生成编排错误分类。
 #[derive(Debug)]
 pub enum Error {
+    /// 会话用途、范围、用户 ID、配置修订号或历史消息结构不符合知识问答上下文契约。
     Context,
+    /// 模型配置解析失败、缺失凭证或技能代数异常。
     Configuration,
+    /// 调用方取消信号已触发（如客户端断连）。
     Cancelled,
+    /// 知识取证、配额、引用校验或受保护文档运行守卫失败。
     Knowledge(TurnError),
+    /// 底层仓储连接/执行异常。
     Repository,
+    /// 会话存储层返回的业务错误（如 404/403/409）。
     Store(super::conversation_store::Error),
 }
 
+/// 为常规模型传输层叠加配额扣减能力的适配器，每次知识推理前扣减 1 单位配额。
 struct QuotaTransport<'a> {
     transport: Transport,
     quota: Option<&'a AiModelQuota>,
@@ -44,6 +56,7 @@ impl KnowledgeTransport for QuotaTransport<'_> {
         })
     }
 }
+/// 轮询取消信号；若上游已断开则立即返回 `Error::Cancelled`。
 fn cancelled(signal: &Option<watch::Receiver<bool>>) -> Result<(), Error> {
     if signal.as_ref().is_some_and(|s| *s.borrow()) {
         Err(Error::Cancelled)
@@ -51,6 +64,7 @@ fn cancelled(signal: &Option<watch::Receiver<bool>>) -> Result<(), Error> {
         Ok(())
     }
 }
+/// 执行单次会话仓储操作并将底层/业务错误映射为当前模块 `Error`。
 async fn store(
     repository: &dyn SessionRepository,
     user: u64,
@@ -65,6 +79,7 @@ async fn store(
 }
 
 /// Repository calls complete before model inference and the sequence is checked when writing.
+/// 使用调用方提供的传输层执行无额外搜索参数的知识会话生成（常用于测试或内部编排）。
 pub async fn generate_with_transport<S: KnowledgeStore + ?Sized, T: KnowledgeTransport>(
     repository: &dyn SessionRepository,
     knowledge: &S,
@@ -88,6 +103,7 @@ pub async fn generate_with_transport<S: KnowledgeStore + ?Sized, T: KnowledgeTra
     )
     .await
 }
+/// 使用指定传输层和检索参数（短语、期望序号、显式技能）执行标准知识会话生成。
 pub async fn generate_with_transport_and_search<
     S: KnowledgeStore + ?Sized,
     T: KnowledgeTransport,
@@ -105,11 +121,13 @@ pub async fn generate_with_transport_and_search<
     generate_run(repository, knowledge, user, id, policy, selection, transport, signal, input, None).await
 }
 
+/// 受保护群组知识文档问答上下文所需的会话凭据与配额管理器引用。
 struct DocumentRequest<'a> {
     session: super::candidate_session::Session,
     quota: Option<&'a AiModelQuota>,
 }
 
+/// 知识会话生成的核心状态机，统一支撑常规范围问答与受保护群组知识文档问答。
 async fn generate_run<S: KnowledgeStore + ?Sized, T: KnowledgeTransport>(
     repository: &dyn SessionRepository,
     knowledge: &S,
@@ -123,6 +141,7 @@ async fn generate_run<S: KnowledgeStore + ?Sized, T: KnowledgeTransport>(
     requested: Option<DocumentRequest<'_>>,
 ) -> Result<Option<Value>, Error> {
     cancelled(&signal)?;
+    // 入口校验用户安全整数边界、模型角色及配置修订号合法性。
     if user == 0
         || user > 9_007_199_254_740_991
         || selection.role != "knowledge"
@@ -153,6 +172,7 @@ async fn generate_run<S: KnowledgeStore + ?Sized, T: KnowledgeTransport>(
         Some(value) => Some(value.as_i64().ok_or(Error::Context)?),
     };
     let scope = name.resolve(group_id).ok_or(Error::Context)?;
+    // 仅当会话作用域为群组且调用方携带文档会话请求时，开启 `DocumentRun` 并改用文档历史通道。
     let (document_run, document_quota, history_operation) = match (scope, requested) {
         (Scope::Group(group), Some(request)) => {
             let run = DocumentRun::open(request.session.clone(), group).await.map_err(Error::Knowledge)?;
@@ -160,12 +180,14 @@ async fn generate_run<S: KnowledgeStore + ?Sized, T: KnowledgeTransport>(
         }
         _ => (None, None, AiOperation::Recent(id.into())),
     };
+    // 启用文档链路时，以群组文档绑定配置选定的模型快照覆盖默认知识模型选择。
     let selection = document_run.as_ref().map_or(selection, |run| run.selection().clone());
     let history = store(repository, user, history_operation, policy.clone()).await?;
     let messages = history
         .as_array()
         .filter(|m| m.len() <= 50)
         .ok_or(Error::Context)?;
+    // 逐条验证最近历史消息的序号单调递增、角色合法与正文非空。
     let mut previous = 0_i64;
     for message in messages {
         let sequence = message["sequence_no"]
@@ -180,6 +202,7 @@ async fn generate_run<S: KnowledgeStore + ?Sized, T: KnowledgeTransport>(
         previous = sequence;
     }
     let last = messages.last();
+    // 若客户端显式携带 `expected_sequence`，核对末条消息序号与角色完全匹配，防止并发写冲突。
     if input.expected_sequence.is_some_and(|sequence| {
         last.is_none_or(|message| {
             message["sequence_no"].as_i64() != Some(sequence) || message["role"] != "user"
@@ -192,6 +215,7 @@ async fn generate_run<S: KnowledgeStore + ?Sized, T: KnowledgeTransport>(
         return Err(Error::Context);
     }
     let query = last["content"].as_str().ok_or(Error::Context)?;
+    // 校验并拉取当前知识技能代数，供后续写库时核对技能配置未中途变更。
     let skill_generation = store(
         repository,
         user,
@@ -222,6 +246,7 @@ async fn generate_run<S: KnowledgeStore + ?Sized, T: KnowledgeTransport>(
                 transport, signal.clone(), messages,
             ).await
         };
+        // 非公开知识范围（个人/群组）关闭流式增量透出，防止未完成落盘复核前提前泄露私密内容。
         let generated = if scope == Scope::Public {
             generate.await
         } else {
@@ -233,6 +258,7 @@ async fn generate_run<S: KnowledgeStore + ?Sized, T: KnowledgeTransport>(
             return Ok(None);
         };
         let context = generated.context.ok_or(Error::Context)?;
+        // 落盘前复核文档绑定配置仍处于当前批准版本。
         if let Some(ref run) = document_run {
             run.check_approval().await.map_err(Error::Knowledge)?;
         }
@@ -260,6 +286,7 @@ async fn generate_run<S: KnowledgeStore + ?Sized, T: KnowledgeTransport>(
             policy,
         )
         .await?;
+        // 落盘后再校验一次文档绑定审批，确保返回给调用方瞬间配置未被撤销。
         if let Some(ref run) = document_run {
             run.check_approval().await.map_err(Error::Knowledge)?;
         }
@@ -273,6 +300,7 @@ async fn generate_run<S: KnowledgeStore + ?Sized, T: KnowledgeTransport>(
     result
 }
 /// The configuration and credentials are server-owned.
+/// 使用服务端模型配置与凭证执行默认搜索参数的知识问答生成。
 pub async fn generate<S: KnowledgeStore + ?Sized>(
     repository: &dyn SessionRepository,
     knowledge: &S,
@@ -296,6 +324,7 @@ pub async fn generate<S: KnowledgeStore + ?Sized>(
     )
     .await
 }
+/// 使用服务端配置与指定检索参数执行知识问答生成（不启用受保护文档通道）。
 pub async fn generate_and_search<S: KnowledgeStore + ?Sized>(
     repository: &dyn SessionRepository,
     knowledge: &S,
@@ -310,6 +339,7 @@ pub async fn generate_and_search<S: KnowledgeStore + ?Sized>(
     generate_for_http(repository, knowledge, user, id, policy, configuration, signal, input, quota, None).await
 }
 
+/// HTTP 入口调用的统一装配函数：解析服务端 `ModelRouter`、构建带配额限制的传输层，并透传可选文档会话凭据。
 pub(super) async fn generate_for_http<S: KnowledgeStore + ?Sized>(
     repository: &dyn SessionRepository,
     knowledge: &S,
