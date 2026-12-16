@@ -1,3 +1,6 @@
+// 群组资料与设置更新接口（PATCH /api/v2/groups/{id}）的参数解析、受管媒体锁定及 Oracle 事务更新实现。
+// 核心流程：白名单解析待更新字段与标签 -> 事务内锁群组并验证活跃管理员/群主权限 -> 按 media_id 升序锁定头像/封面防死锁与并发删除 -> 动态更新主表与标签后回读最新群详情。
+// 关键不变量：lockGroupMediaURLs 同时复用于群帖子附件校验，拒绝指向已删除或已被直连绑定的受管媒体并统一写回规范 public_url。
 package server
 
 import (
@@ -17,19 +20,25 @@ import (
 	"golang.org/x/text/language"
 )
 
+// groupSettingsPatch 承载单次 PATCH 请求解析出的群组列变更与标签全量替换意图。
 type groupSettingsPatch struct {
 	fields      map[string]any
 	tags        []string
 	replaceTags bool
 }
 
+// groupSettingsStore 定义群组设置更新的持久化接口。
 type groupSettingsStore interface {
 	PatchGroupSettings(context.Context, int64, int64, groupSettingsPatch, StorageURLPolicy) (groupDetail, error)
 }
 
+// groupSettingsColumns 定义允许通过 PATCH 接口修改的 n_groups 字段白名单，用于按固定顺序构造 UPDATE 语句。
 var groupSettingsColumns = []string{"name", "description", "avatar_url", "cover_url", "privacy", "join_approval", "post_permission", "category"}
+
+// errGroupImageMissing 表示引用的受管群组图片不存在、已被删除或不可被群组直接引用。
 var errGroupImageMissing = &groupMembershipFailure{400, "群组图片不存在或已删除"}
 
+// lockGroupImages 锁定本次更新中涉及的受管头像与封面媒体，并将规范化后的 public_url 回写到 fields 中。
 func lockGroupImages(ctx context.Context, tx *sql.Tx, fields map[string]any, storage StorageURLPolicy) error {
 	avatar, _ := fields["avatar_url"].(string)
 	cover, _ := fields["cover_url"].(string)
@@ -46,9 +55,11 @@ func lockGroupImages(ctx context.Context, tx *sql.Tx, fields map[string]any, sto
 	return nil
 }
 
+// lockGroupMediaURLs 在事务中核验并锁定 urls 中属于本站受管存储的媒体资产，阻止并发删图并原地替换为数据库中的规范 public_url。
 func lockGroupMediaURLs(ctx context.Context, tx *sql.Tx, urls []string, storage StorageURLPolicy) error {
 	keys := make([]string, 0, len(urls))
 	targets := make(map[int]string)
+	// 从入参 URL 中提取受管存储键；外链（key 为空）跳过锁定，草稿模式下额外识别预览别名键。
 	for index, url := range urls {
 		var key string
 		if mediaDraftEnabled(ctx) {
@@ -77,6 +88,7 @@ func lockGroupMediaURLs(ctx context.Context, tx *sql.Tx, urls []string, storage 
 		lookup = strings.Replace(lookup, "FROM n_media_assets", "FROM "+previewAssetKeys, 1)
 		lock = `SELECT m.public_url FROM n_media_assets m WHERE m.media_id=:media_id AND EXISTS (SELECT 1 FROM ` + previewAssetKeys + ` k WHERE k.media_id=m.media_id AND k.storage_key=:storage_key) FOR UPDATE`
 	}
+	// 契约查询 SQL 接受一对绑定键，因此按 2 个一组分批查出所有待锁媒体的 media_id。
 	for pair := range slices.Chunk(keys, 2) {
 		rows, err := tx.QueryContext(ctx, lookup,
 			sql.Named("first_key", pair[0]), sql.Named("second_key", pair[len(pair)-1]))
@@ -95,9 +107,11 @@ func lockGroupMediaURLs(ctx context.Context, tx *sql.Tx, urls []string, storage 
 			return errSessionStore
 		}
 	}
+	// 若命中数量与去重后的受管键数量不一致，说明存在无效或已删资源。
 	if len(matches) != len(keys) {
 		return errGroupImageMissing
 	}
+	// 按 media_id 升序加 FOR UPDATE 行锁，消除多图并发引用或删除时的交叉死锁风险。
 	slices.SortFunc(matches, func(a, b mediaRow) int { return cmp.Compare(a.id, b.id) })
 	locked := make(map[string]string, len(keys))
 	for _, media := range matches {
@@ -110,6 +124,7 @@ func lockGroupMediaURLs(ctx context.Context, tx *sql.Tx, urls []string, storage 
 		if err != nil {
 			return errSessionStore
 		}
+		// 拒绝引用已直连绑定到私密/专属会话资产的媒体，防止跨上下文泄露资源。
 		linked, err := directAssetLinked(ctx, tx, sql.Named("media_id", media.id))
 		if err != nil {
 			return err
@@ -119,6 +134,7 @@ func lockGroupMediaURLs(ctx context.Context, tx *sql.Tx, urls []string, storage 
 		}
 		locked[media.key] = url
 	}
+	// 将受管位置回写为已锁定的规范 public_url。
 	for index, key := range targets {
 		url := locked[key]
 		if url == "" {
@@ -132,6 +148,7 @@ func lockGroupMediaURLs(ctx context.Context, tx *sql.Tx, urls []string, storage 
 const groupClearTagsSQL = "DELETE FROM n_group_tags WHERE group_id=:group_id"
 const groupInsertTagSQL = "INSERT INTO n_group_tags (group_id,tag,tag_lower) VALUES (:group_id,:tag,:tag_lower)"
 
+// parseGroupSettings 解析并校验 PATCH 请求体中的群设置字段与标签数组，返回空字符串代表合法。
 func parseGroupSettings(raw []byte) (groupSettingsPatch, string) {
 	var input map[string]json.RawMessage
 	patch := groupSettingsPatch{fields: make(map[string]any)}
@@ -143,6 +160,7 @@ func parseGroupSettings(raw []byte) (groupSettingsPatch, string) {
 		if !found {
 			continue
 		}
+		// join_approval 在 JSON 中为布尔值，映射为 Oracle 数值标志位 0/1。
 		if key == "join_approval" {
 			var b *bool
 			if json.Unmarshal(value, &b) != nil || b == nil {
@@ -191,6 +209,7 @@ func parseGroupSettings(raw []byte) (groupSettingsPatch, string) {
 				return patch, key + " 参数错误"
 			}
 		}
+		// 可空字段传空字符串与传 null 等效，统一清空为 NULL。
 		if s == "" && nullable {
 			patch.fields[key] = nil
 		} else {
@@ -210,6 +229,7 @@ func parseGroupSettings(raw []byte) (groupSettingsPatch, string) {
 			return patch, "tags 参数错误"
 		}
 	}
+	// 规范化标签：去首尾空白与前导 #、保证原串与小写串均不超过 50 字节、大小写不敏感去重并截断至最多 8 个。
 	patch.replaceTags = true
 	seen := make(map[string]bool)
 	lower := cases.Lower(language.Und)
@@ -232,6 +252,7 @@ func parseGroupSettings(raw []byte) (groupSettingsPatch, string) {
 	return patch, ""
 }
 
+// PatchGroupSettings 在单事务中校验管理员/群主权限、锁定引用的受管图片、更新群资料与标签并回读完整群组详情。
 func (s OracleSessions) PatchGroupSettings(ctx context.Context, viewer, group int64, patch groupSettingsPatch, storage StorageURLPolicy) (groupDetail, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -248,6 +269,7 @@ func (s OracleSessions) PatchGroupSettings(ctx context.Context, viewer, group in
 	if err != nil {
 		return groupDetail{}, errSessionStore
 	}
+	// 仅活跃的管理员或与主表 owner_id 一致的群主可修改群设置（版主与普通成员无权修改）。
 	var role, status string
 	err = tx.QueryRowContext(ctx, membershipReadSQL, gb, sql.Named("user_id", viewer)).Scan(&role, &status)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && (status != "active" || !(role == "admin" || role == "owner" && owner == viewer)) {
@@ -259,6 +281,7 @@ func (s OracleSessions) PatchGroupSettings(ctx context.Context, viewer, group in
 	if err := lockGroupImages(ctx, tx, patch.fields, storage); err != nil {
 		return groupDetail{}, err
 	}
+	// 仅基于预定义白名单列拼接 SET 子句，即使仅替换标签也同步刷新 updated_at。
 	args := []any{gb}
 	var clauses []string
 	for _, key := range groupSettingsColumns {
@@ -281,6 +304,7 @@ func (s OracleSessions) PatchGroupSettings(ctx context.Context, viewer, group in
 			return groupDetail{}, errSessionStore
 		}
 	}
+	// 在同一事务内回读更新后的群组详情再提交，确保返回给调用方的数据与提交状态一致。
 	result, err := readGroupDetail(ctx, tx, viewer, groupLookup{id: group}, storage)
 	if err != nil {
 		return groupDetail{}, err
@@ -291,6 +315,7 @@ func (s OracleSessions) PatchGroupSettings(ctx context.Context, viewer, group in
 	return result, nil
 }
 
+// insertGroupTags 将已规范化去重的标签逐条写入 n_group_tags，同时保存原始大小写与小写检索键。
 func insertGroupTags(ctx context.Context, tx *sql.Tx, group sql.NamedArg, tags []string) error {
 	lower := cases.Lower(language.Und)
 	for _, tag := range tags {
@@ -301,6 +326,7 @@ func insertGroupTags(ctx context.Context, tx *sql.Tx, group sql.NamedArg, tags [
 	return nil
 }
 
+// groupSettingsRoute 处理 PATCH /api/v2/groups/{id} 请求。
 func groupSettingsRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repo SessionRepository, storage StorageURLPolicy) bool {
 	id, ok := strings.CutPrefix(r.URL.EscapedPath(), "/api/v2/groups/")
 	if r.Method != http.MethodPatch || !ok || id == "" || strings.Contains(id, "/") {
