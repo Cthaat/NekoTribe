@@ -1,3 +1,5 @@
+// 用户个人设置本地 JSON 文件存储模块（开发/演示环境持久化至 `temp/user-settings.json`）：
+// 管理双因素认证、登录提醒、主页隐私与推送/邮件通知偏好，为首次访问用户填充默认配置并支持局部合并更新。
 import { promises as fs } from 'fs';
 import path from 'path';
 
@@ -29,6 +31,7 @@ interface StoreShape {
   [userId: string]: UserSettings;
 }
 
+/** 读取本地设置存储文件；文件缺失或解析失败时自动建目录并初始化为空对象。 */
 async function ensureStore(): Promise<StoreShape> {
   try {
     const data = await fs.readFile(STORE_PATH, 'utf-8');
@@ -49,6 +52,7 @@ async function ensureStore(): Promise<StoreShape> {
   }
 }
 
+/** 将完整用户设置映射表格式化写回本地 JSON 文件。 */
 async function saveStore(store: StoreShape) {
   await fs.writeFile(
     STORE_PATH,
@@ -57,6 +61,7 @@ async function saveStore(store: StoreShape) {
   );
 }
 
+/** 生成新用户的安全、隐私与通知默认设置快照。 */
 function defaults(userId: number): UserSettings {
   // 新用户默认配置
   return {
@@ -71,6 +76,7 @@ function defaults(userId: number): UserSettings {
   };
 }
 
+/** 获取指定用户的配置；若尚未初始化则写入默认配置并落盘返回。 */
 export async function getUserSettings(
   userId: number
 ): Promise<UserSettings> {
@@ -82,6 +88,9 @@ export async function getUserSettings(
   return store[userId];
 }
 
+/**
+ * 以浅合并方式局部更新用户配置并持久化；末尾显式覆写 `userId` 防止 `patch` 篡改归属用户。
+ */
 export async function updateUserSettings(
   userId: number,
   patch: Partial<UserSettings>

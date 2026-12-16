@@ -1,3 +1,5 @@
+// 账户声明/违规记录本地 JSON 文件存储模块（开发/演示环境使用 `temp/statements.json`）：
+// 为用户惰性生成示例通知/警告/处罚记录，提供按状态和类型筛选分页、状态更新与申诉提交持久化能力。
 import { promises as fs } from 'fs';
 import path from 'path';
 
@@ -26,6 +28,7 @@ type StatementStatus =
   | 'dismissed'
   | 'appealed';
 
+/** 用户针对单条处罚/警告声明提交的申诉记录。 */
 export interface StatementAppeal {
   id: string;
   message: string;
@@ -34,6 +37,7 @@ export interface StatementAppeal {
   response?: string;
 }
 
+/** 单条账户声明/违规通知记录，包含策略编号、处理状态及可选申诉信息。 */
 export interface AccountStatement {
   id: string;
   userId: number;
@@ -50,6 +54,7 @@ interface StoreShape {
   [userId: string]: AccountStatement[];
 }
 
+/** 读取本地声明存储文件；首次运行或文件不可读时自动创建目录并初始化空对象。 */
 async function ensureStore(): Promise<StoreShape> {
   try {
     const data = await fs.readFile(STORE_PATH, 'utf-8');
@@ -71,6 +76,7 @@ async function ensureStore(): Promise<StoreShape> {
   }
 }
 
+/** 将完整声明映射表格式化写回本地 JSON 文件。 */
 async function saveStore(store: StoreShape) {
   await fs.writeFile(
     STORE_PATH,
@@ -79,6 +85,7 @@ async function saveStore(store: StoreShape) {
   );
 }
 
+/** 为首次查询的用户生成 3 条涵盖 warning/info/strike 类型的示例声明数据。 */
 function seedForUser(userId: number): AccountStatement[] {
   const now = new Date();
   const iso = (d: Date) => d.toISOString();
@@ -124,6 +131,10 @@ function seedForUser(userId: number): AccountStatement[] {
   ];
 }
 
+/**
+ * 分页查询指定用户的账户声明列表，支持按 `status`、`type` 精确筛选（`'all'` 表示不过滤），
+ * 并将 `pageSize` 钳制在 `[1, 100]` 区间内。
+ */
 export async function getStatements(options: {
   userId: number;
   page?: number;
@@ -162,6 +173,9 @@ export async function getStatements(options: {
   };
 }
 
+/**
+ * 局部更新指定用户的单条声明记录并落盘；目标不存在时抛出 404。
+ */
 export async function updateStatement(
   userId: number,
   id: string,
@@ -183,6 +197,9 @@ export async function updateStatement(
   return list[idx];
 }
 
+/**
+ * 为指定声明创建待审核（`pending`）申诉记录，并将声明状态同步变更为 `appealed`；声明不存在时抛出 404。
+ */
 export async function createAppeal(
   userId: number,
   id: string,

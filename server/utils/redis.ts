@@ -53,6 +53,11 @@ function createRedisConfig() {
   return resolveRedisOptions();
 }
 
+/**
+ * 在限定超时窗口内等待 Redis 实例进入就绪状态（ready / connect）。
+ * 监听就绪、关闭与错误事件并在任意分支触发时统一清理监听器与定时器，防止重复 resolve 或事件泄漏；
+ * 若在注册监听的瞬间连接已处于就绪态，立即回调 `onReady` 避免错过状态跃迁。
+ */
 function waitForRedisReady(
   client: Redis,
   label: string,
@@ -66,6 +71,7 @@ function waitForRedisReady(
     let settled = false;
     let timer: ReturnType<typeof setTimeout>;
 
+    // 无论成功、失败或超时，均释放定时器和全部一次性监听器
     const cleanup = () => {
       clearTimeout(timer);
       client.off('ready', onReady);
@@ -103,6 +109,7 @@ function waitForRedisReady(
     client.once('close', onUnavailable);
     client.once('error', onError);
 
+    // 二次检查状态，弥补函数入口判断与监听器挂载之间的竞争窗口
     if (client.status === 'ready' || client.status === 'connect') {
       onReady();
     }
@@ -221,6 +228,7 @@ export function getRedisPublisher(): Redis | null {
   if (!redisPublisher) {
     try {
       // 获取 Redis 连接配置
+      // 发布者采用更严格的超时与零重试策略，防止跨节点广播阻塞主业务请求，且错误日志不打印底层细节
       const config = {
         ...createRedisConfig(),
         commandTimeout: 1500,
@@ -354,6 +362,7 @@ export async function publishMessage(
   }
 
   try {
+    // 避免在连接尚未就绪时直接调用 publish 导致命令立即失败或卡死
     const ready = await waitForRedisReady(
       publisher,
       'Redis 发布者'
@@ -406,6 +415,7 @@ export async function subscribeToChannel(
 
   // 订阅指定频道
   // subscribe 方法是异步的，第二个参数是回调函数
+  // 需先确认订阅者已建立连接，再通过 Promise 包装回调式 subscribe 等待服务端确认
   const ready = await waitForRedisReady(
     subscriber,
     'Redis 订阅者'

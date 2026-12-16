@@ -1,3 +1,7 @@
+// 帖子媒体上传校验与元数据解析工具：
+// 1. 通过文件头魔数（file-type）、扩展名白名单与 500MB 体积上限拦截非法上传；
+// 2. 借助 sharp 与 ffprobe/ffmpeg 提取图片尺寸、音视频宽高/时长并可选生成缩略图；
+// 3. 元数据解析或缩略图生成失败时采取降级容错策略，不阻断合法媒体文件本身上传。
 import path from 'path';
 import type { File } from 'formidable';
 import { fileTypeFromFile } from 'file-type';
@@ -6,8 +10,10 @@ import ffprobe from 'ffprobe-static';
 import { promisify } from 'util';
 import { execFile } from 'child_process';
 
+// 使用 execFile 而非 shell exec，避免文件路径中的特殊字符触发命令注入
 const execFileAsync = promisify(execFile);
 
+// 允许上传的真实 MIME 类型白名单（依据文件头魔数识别结果匹配）
 const ALLOWED_MIME = [
   'image/jpeg',
   'image/png',
@@ -19,6 +25,7 @@ const ALLOWED_MIME = [
   'audio/wav',
   'audio/ogg'
 ];
+// 允许的原始文件扩展名白名单（统一转小写后比对）
 const ALLOWED_EXTS = [
   '.jpg',
   '.jpeg',
@@ -30,8 +37,12 @@ const ALLOWED_EXTS = [
   '.mp3',
   '.wav'
 ];
+// 单文件最大体积限制（500MB）
 const MAX_SIZE = 500 * 1024 * 1024; // 500MB
 
+/**
+ * 将真实 MIME 类型归一化为业务侧使用的媒体大类，其中 GIF 单独区分以保留动图处理逻辑。
+ */
 function getMediaType(
   mime: string
 ): 'image' | 'gif' | 'video' | 'audio' | 'unknown' {
@@ -85,6 +96,7 @@ async function getMediaInfo(filePath: string): Promise<{
 
     const info = JSON.parse(stdout);
 
+    // 分别定位首个视频流和音频流，供后续提取分辨率与回退时长
     const videoStream = info.streams?.find(
       (stream: any) => stream.codec_type === 'video'
     );
@@ -105,6 +117,7 @@ async function getMediaInfo(filePath: string): Promise<{
     }
 
     // 获取时长
+    // 优先读取容器级 format.duration，缺失时依次回退到视频流和音频流时长
     if (info.format?.duration) {
       result.duration = Math.round(
         parseFloat(info.format.duration)
@@ -127,6 +140,7 @@ async function getMediaInfo(filePath: string): Promise<{
 }
 
 // 生成缩略图
+// 图片/GIF 使用 sharp 等比缩放并转存 JPEG；视频调用 ffmpeg 抽取第 1 帧并限制最大边长 300px
 async function generateThumbnail(
   filePath: string,
   outputPath: string,
@@ -164,6 +178,11 @@ async function generateThumbnail(
   }
 }
 
+/**
+ * 完整校验上传媒体文件并解析元数据。
+ * - 先校验魔数 MIME、扩展名与体积上限；任一项不通过立即返回 `{ valid: false, message }`。
+ * - 校验通过后按类型解析宽高/时长，若传入 `generateThumbnail`、`thumbnailDir`、`tweetId` 则额外生成缩略图并返回对外访问路径。
+ */
 export async function checkMediaFile(
   file: File,
   options?: {
@@ -277,6 +296,7 @@ export async function checkMediaFile(
 }
 
 // 简化版本，只做基本检查
+// 跳过 sharp/ffprobe 元数据提取与缩略图生成，仅验证真实魔数 MIME、扩展名与文件大小上限
 export async function checkMediaFileBasic(
   file: File
 ): Promise<{

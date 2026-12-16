@@ -1,3 +1,8 @@
+// Oracle SQL 查询级 Redis 缓存拦截器模块：
+// 通过包装 `oracledb.Connection` 的 `execute` / `commit` / `rollback` 实现透明只读查询缓存与事务感知写失效：
+// 1. 以 SQL + 绑定参数 + 执行选项 + 登录用户 + 进程纪元 + 标签版本号生成确定性缓存键，实现 O(tags) 批量失效；
+// 2. 在单条连接上串行化数据库操作，保证事务内产生的待失效标签仅在提交后生效、回滚时丢弃；
+// 3. 对敏感表、锁查询、实时敏感路由、流式结果集及 Redis 故障场景自动绕过并降级直查 Oracle。
 import { createHash } from 'node:crypto';
 import type Redis from 'ioredis';
 import type { H3Event } from 'h3';
@@ -15,6 +20,8 @@ import {
   serializeLogError
 } from './logging';
 
+// 使用私有 Symbol 在连接实例上记录包装状态、原始 execute 方法及当前请求缓存上下文，
+// 避免污染 oracledb.Connection 的常规属性，并支持连接池复用时仅更新上下文而不重复代理
 const ORACLE_QUERY_CACHE_ATTACHED: unique symbol = Symbol(
   'nekotribe.oracleQueryCacheAttached'
 );
@@ -25,6 +32,7 @@ const ORACLE_QUERY_CACHE_SOURCE: unique symbol = Symbol(
   'nekotribe.oracleQueryCacheSource'
 );
 
+// 缓存数据结构版本号与 Redis 键命名空间前缀（版本号变更可自动淘汰旧格式条目）
 const QUERY_CACHE_SCHEMA_VERSION = '2';
 const QUERY_CACHE_KEY_PREFIX = 'nt:oracle-query-cache';
 const QUERY_HIT_KEY_PREFIX = 'nt:oracle-query-cache-hits';
@@ -39,12 +47,14 @@ interface OracleQueryCacheEventContext {
   auth?: OracleQueryCacheAuth;
 }
 
+/** 附加了查询缓存元信息的 Oracle 连接扩展类型。 */
 interface CachedOracleConnection extends oracledb.Connection {
   [ORACLE_QUERY_CACHE_ATTACHED]?: boolean;
   [ORACLE_QUERY_CACHE_ORIGINAL_EXECUTE]?: RawOracleExecute;
   [ORACLE_QUERY_CACHE_SOURCE]?: OracleQueryCacheSource;
 }
 
+/** 单次可缓存 SQL 查询计算出的 Redis 键、标签集合与基础/上限 TTL 策略。 */
 interface OracleQueryCacheContext {
   key: string;
   hitKey: string;
@@ -54,6 +64,7 @@ interface OracleQueryCacheContext {
   maxTtlSeconds: number;
 }
 
+/** 写入 Redis 的序列化查询结果信封，读取时用于核对 schema 版本与 cacheId 一致性。 */
 interface StoredOracleQueryResult {
   schema_version: string;
   cache_id: string;
@@ -67,6 +78,7 @@ type RawOracleExecute = (
   ...args: unknown[]
 ) => Promise<oracledb.Result<unknown>>;
 
+/** 驱动查询缓存行为的请求来源元数据（支持 HTTP 事件绑定或直连无缓存模式）。 */
 export interface OracleQueryCacheSource {
   event?: H3Event;
   redis?: Redis | null;
@@ -75,6 +87,7 @@ export interface OracleQueryCacheSource {
   path?: string;
 }
 
+/** 从 H3 请求上下文提取 Redis 客户端、鉴权用户与日志追踪字段，构造缓存来源对象。 */
 function cacheSourceFromEvent(
   event: H3Event
 ): OracleQueryCacheSource {
@@ -98,14 +111,17 @@ function authUserId(source: OracleQueryCacheSource): number | null {
   return source.authUserId ?? null;
 }
 
+/** 对缓存身份载荷与 SQL 摘要做 SHA-256 哈希，生成定长安全标识。 */
 function hash(input: string): string {
   return createHash('sha256').update(input).digest('hex');
 }
 
+/** 折叠连续空白符，使语义相同的 SQL 在不同缩进/换行下命中同一缓存键。 */
 function normalizeSql(sql: string): string {
   return sql.replace(/\s+/g, ' ').trim();
 }
 
+/** 循环剥离 SQL 开头可能嵌套出现的多行注释与单行注释，便于准确判定语句首关键字。 */
 function stripLeadingSqlComments(sql: string): string {
   let current = sql.trim();
   let previous = '';
@@ -121,10 +137,15 @@ function stripLeadingSqlComments(sql: string): string {
   return current;
 }
 
+/** 生成用于语句分类与关键字匹配的小写无前导注释 SQL。 */
 function normalizedSqlForMatch(sql: string): string {
   return stripLeadingSqlComments(sql).toLowerCase();
 }
 
+/**
+ * 判断 SQL 是否属于允许进入查询缓存的纯只读语句：
+ * 仅允许 SELECT / WITH 开头，排除序列递增（NEXTVAL）、行锁（FOR UPDATE）、动态可见性函数及敏感表。
+ */
 function isCacheableSelectSql(sql: string): boolean {
   const normalized = normalizedSqlForMatch(sql);
   if (
@@ -145,6 +166,9 @@ function isCacheableSelectSql(sql: string): boolean {
   return true;
 }
 
+/**
+ * 识别涉及凭证、会话、隐私关系、强实时草稿/投票、AI 对话或权限检查函数的敏感 SQL，禁止缓存。
+ */
 function isSensitiveSql(normalizedSql: string): boolean {
   return [
     'password_hash',
@@ -171,6 +195,10 @@ function isSensitiveSql(normalizedSql: string): boolean {
   ].some(token => normalizedSql.includes(token));
 }
 
+/**
+ * 识别对业务缓存结果无影响的“中性写操作”（仅刷新会话活跃时间且不涉及吊销），
+ * 避免每个已认证请求的会话续活写库都触发全局鉴权/用户缓存失效。
+ */
 function isCacheNeutralMutationSql(sql: string): boolean {
   const normalized = normalizedSqlForMatch(sql);
   return (
@@ -183,11 +211,13 @@ function isCacheNeutralMutationSql(sql: string): boolean {
   );
 }
 
+/** 判断 SQL 是否为会改变数据状态的 DML 或匿名 PL/SQL 块。 */
 function isMutatingSql(sql: string): boolean {
   const normalized = normalizedSqlForMatch(sql);
   return /^(insert|update|delete|merge|begin|declare)\b/.test(normalized);
 }
 
+/** 将标签或键片段规范为小写安全字符集，用于构造规范化 Redis 键名。 */
 function normalizeKeyPart(input: string): string {
   return input
     .toLowerCase()
@@ -196,6 +226,7 @@ function normalizeKeyPart(input: string): string {
     .replace(/^:+|:+$/g, '') || 'generic';
 }
 
+/** 去除表名中的引号与 Schema 前缀并统一转小写。 */
 function normalizeTableName(input: string): string {
   return input
     .replace(/^"+|"+$/g, '')
@@ -203,6 +234,7 @@ function normalizeTableName(input: string): string {
     .toLowerCase();
 }
 
+/** 静态提取 SQL 中 `FROM / JOIN / UPDATE / INSERT INTO / DELETE FROM / MERGE INTO` 引用的表名集合。 */
 function tableRefs(sql: string): string[] {
   const refs = new Set<string>();
   const normalized = normalizedSqlForMatch(sql);
@@ -228,6 +260,10 @@ function addTag(tags: Set<string>, value: string): void {
   tags.add(normalizeKeyPart(value));
 }
 
+/**
+ * 根据 SQL 文本及引用的表名推导关联业务域标签，确保写操作能跨关联视图联动失效读缓存
+ * （例如修改评论或媒体时同步失效帖子与用户相关缓存）。
+ */
 function addDomainTags(
   tags: Set<string>,
   normalizedSql: string,
@@ -289,6 +325,9 @@ function addDomainTags(
   }
 }
 
+/**
+ * 组装单条 SQL 对应的完整缓存标签列表：包含全局 `oracle`、表级 `table:*`、业务域标签及查看者维度标签。
+ */
 function tagsForSql(
   sql: string,
   source: OracleQueryCacheSource
@@ -313,6 +352,10 @@ function tagsForSql(
   return [...tags].sort();
 }
 
+/**
+ * 按业务域的实时性要求分级返回基础 TTL 与热点续期上限 TTL（秒）：
+ * 聊天/通知/账号鉴权最短（20s/120s），审核次之（45s/240s），内容/群组/用户较长（90s/480s）。
+ */
 function ttlPolicyForTags(tags: string[]): {
   ttlSeconds: number;
   maxTtlSeconds: number;
@@ -345,6 +388,10 @@ function ttlPolicyForTags(tags: string[]): {
   return { ttlSeconds: 60, maxTtlSeconds: 300 };
 }
 
+/**
+ * 递归规范化绑定参数与执行选项：统一 Date/bigint/Buffer 表示并对对象键排序，
+ * 确保等价参数（即便属性声明顺序不同）计算出完全一致的 cacheId。
+ */
 function normalizeForCache(value: unknown): unknown {
   if (value instanceof Date) return value.toISOString();
   if (typeof value === 'bigint') return value.toString();
@@ -377,6 +424,9 @@ function executeOptionsFromArgs(args: unknown[]): unknown {
   return args.length >= 3 ? args[2] : undefined;
 }
 
+/**
+ * 递归检测查询结果中是否包含无法无损 JSON 序列化的值（如 Buffer、自定义类/LOB 实例、函数等）。
+ */
 function hasUnsupportedResultValue(value: unknown): boolean {
   if (value === null || value === undefined) return false;
   if (
@@ -403,6 +453,9 @@ function hasUnsupportedResultValue(value: unknown): boolean {
   return true;
 }
 
+/**
+ * 仅允许非流式（无 resultSet）、已物化 `rows` 且所有字段均可安全 JSON 往返的查询结果写入缓存。
+ */
 function isCacheableResult(
   result: oracledb.Result<unknown>
 ): boolean {
@@ -421,6 +474,7 @@ function jsonStringifyCache(value: unknown): string {
   );
 }
 
+/** 批量读取当前 SQL 关联的所有标签版本号，用于拼接到缓存身份键中实现 O(tags) 逻辑失效。 */
 async function queryTagVersions(
   redis: Redis,
   tags: string[]
@@ -432,6 +486,10 @@ async function queryTagVersions(
   return tags.map((tag, index) => [tag, values[index]!]);
 }
 
+/**
+ * 构造单次查询的完整缓存上下文（主缓存键、热点命中计数键、cacheId、标签及 TTL 策略）。
+ * 将 `cacheProcessEpoch` 与标签版本号纳入哈希，进程重启或任一关联标签轮转都会自然命中新键。
+ */
 async function buildQueryCacheContext(
   source: OracleQueryCacheSource,
   sql: string,
@@ -466,6 +524,9 @@ async function buildQueryCacheContext(
   };
 }
 
+/**
+ * 基于 `cacheId` 前缀计算确定性 TTL 抖动（10% 范围且上限 30 秒），错峰过期以减轻缓存雪崩。
+ */
 function ttlWithJitter(context: OracleQueryCacheContext): number {
   const jitterRange = Math.max(
     1,
@@ -477,6 +538,9 @@ function ttlWithJitter(context: OracleQueryCacheContext): number {
   return Math.min(context.maxTtlSeconds, context.ttlSeconds + jitter);
 }
 
+/**
+ * 热点查询自适应续期：每次缓存命中递增计数，并按 `log2(hits)` 阶梯放大 TTL（最多放大至 6 倍且受 maxTtlSeconds 封顶）。
+ */
 async function extendHotQueryTtl(
   redis: Redis,
   context: OracleQueryCacheContext
@@ -512,6 +576,10 @@ function queryLogPayload(
   };
 }
 
+/**
+ * 尝试从 Redis 读取查询缓存并校验 schema 版本与 cacheId 完整性；
+ * 命中后自动触发热点 TTL 续期并上报 `hit` 指标，异常时上报 `degraded` 并降级回源。
+ */
 async function readOracleQueryCache(
   source: OracleQueryCacheSource,
   redis: Redis,
@@ -554,6 +622,9 @@ async function readOracleQueryCache(
   }
 }
 
+/**
+ * 将可缓存的 Oracle 查询结果与初始命中计数（0）通过 Redis pipeline 原子写入。
+ */
 async function writeOracleQueryCache(
   source: OracleQueryCacheSource,
   redis: Redis,
@@ -597,6 +668,9 @@ async function writeOracleQueryCache(
   }
 }
 
+/**
+ * 轮转受影响标签在查询缓存中的版本号，并在存在 HTTP 请求上下文时联动失效上层 v2 API 响应缓存。
+ */
 async function invalidateOracleQueryCacheTags(
   source: OracleQueryCacheSource,
   redis: Redis,
@@ -629,6 +703,12 @@ async function invalidateOracleQueryCacheTags(
   }
 }
 
+/**
+ * 为 Oracle 连接挂载带事务感知的查询缓存拦截器：
+ * - 单后端缓存未启用时直接返回原连接；
+ * - 同一池化连接若已挂载过拦截器，仅刷新其 `ORACLE_QUERY_CACHE_SOURCE` 指向当前请求，避免重复代理；
+ * - 包装 `execute` / `commit` / `rollback` 并通过 `inConnectionOrder` 串行化，保证事务提交/回滚与标签失效顺序一致。
+ */
 export function attachOracleQueryCacheWithSource(
   source: OracleQueryCacheSource,
   connection: oracledb.Connection
@@ -637,6 +717,7 @@ export function attachOracleQueryCacheWithSource(
   const cachedConnection = connection as CachedOracleConnection;
   cachedConnection[ORACLE_QUERY_CACHE_SOURCE] = source;
 
+  // 池化连接可能被多个请求依次复用：只需替换 source，切勿重复包装 execute/commit/rollback
   if (cachedConnection[ORACLE_QUERY_CACHE_ATTACHED]) {
     return connection;
   }
@@ -644,8 +725,10 @@ export function attachOracleQueryCacheWithSource(
   cachedConnection[ORACLE_QUERY_CACHE_ORIGINAL_EXECUTE] =
     connection.execute.bind(connection) as RawOracleExecute;
 
+  // 记录当前连接未提交写操作累积的待失效标签，以及串行执行队列尾指针
   const pendingTags = new Set<string>();
   let operations = Promise.resolve();
+  // 将同一连接上的 execute / commit / rollback 严格按调用顺序排队执行，防止并发读写竞态破坏 pendingTags
   function inConnectionOrder<T>(action: () => Promise<T>): Promise<T> {
     const result = operations.then(action);
     operations = result.then(() => undefined, () => undefined);
@@ -666,6 +749,7 @@ export function attachOracleQueryCacheWithSource(
         await commit();
       } catch (error) {
         // The server may have committed before a connection error was reported.
+        // 数据库端可能在网络中断前已完成提交，因此异常时也必须先失效待提交标签防止返回脏缓存
         await invalidatePending(current, 'commit');
         throw error;
       }
@@ -677,6 +761,7 @@ export function attachOracleQueryCacheWithSource(
     const rollback = connection.rollback.bind(connection);
     cachedConnection.rollback = (() => inConnectionOrder(async () => {
       await rollback();
+      // 事务回滚后数据未变更，直接丢弃未提交写操作收集的待失效标签
       pendingTags.clear();
     })) as oracledb.Connection['rollback'];
   }
@@ -700,6 +785,7 @@ export function attachOracleQueryCacheWithSource(
     const binds = args.length >= 2 ? args[1] : undefined;
     const options = executeOptionsFromArgs(args);
 
+    // 强一致性/高实时性/个性化路由白名单排除：这些接口必须直读 Oracle 最新状态，不走查询缓存
     const sourcePath = (activeSource.path ?? '').split('?')[0] ?? '';
     const isAiPath = sourcePath === '/api/v2/ai' || sourcePath.startsWith('/api/v2/ai/');
     const isSettingsPath = sourcePath.replace(/\/+$/, '') === '/api/v2/users/me/settings';
@@ -717,6 +803,7 @@ export function attachOracleQueryCacheWithSource(
     const isAnalyticsPath = /^\/api\/v2\/(?:posts|users)\/[^/]+\/analytics(?:\/|$)/.test(sourcePath);
     const isFeedbackPath = /^\/api\/v2\/(?:posts(?:\/trending)?|recommendations\/feedback)\/*$/.test(sourcePath);
     let cacheContext: OracleQueryCacheContext | undefined;
+    // 仅当无未提交写标签、当前不在事务中、不属于实时排除路由且 SQL 本身可缓存时，才尝试查缓存
     const cacheEligible = pendingTags.size === 0 && !connection.transactionInProgress && !isAiPath && !isSettingsPath && !isStatementPath && !isRelationshipPath && !isRegistrationPath && !isDirectMessagePath && !isChatChannelPath && !isGroupReadPath && !isGroupMembershipPath && !isPostLikersPath && !isPostDraftOrPollPath && !isPinnedPostPath && !isCredentialPath && !isAnalyticsPath && !isFeedbackPath && isCacheableSelectSql(sql);
     if (cacheEligible && redis) {
       try {
@@ -748,6 +835,7 @@ export function attachOracleQueryCacheWithSource(
     } else if (cacheEligible && sourcePath !== 'oracle:direct') observeCacheRead('degraded');
 
     const result = await originalExecute(...args);
+    // 实际产生行变更的非中性写语句会收集关联标签；自动提交模式立即失效，显式事务则延迟到 commit 时失效
     if (isMutatingSql(sql) && !isCacheNeutralMutationSql(sql) && result.rowsAffected !== 0) {
       for (const tag of tagsForSql(sql, activeSource)) pendingTags.add(tag);
     }
@@ -755,6 +843,7 @@ export function attachOracleQueryCacheWithSource(
       await invalidatePending(activeSource, sql);
       pendingTags.clear();
     }
+    // 仅在非事务状态下回写未命中的只读查询，避免将未提交事务内的中间态写入共享缓存
     if (cacheContext && redis && !connection.transactionInProgress) {
       await writeOracleQueryCache(activeSource, redis, cacheContext, sql, result);
     }
@@ -765,6 +854,9 @@ export function attachOracleQueryCacheWithSource(
   return connection;
 }
 
+/**
+ * 清除连接上绑定的 HTTP 请求缓存来源，将其重置为直连无缓存模式（用于连接池签出隔离）。
+ */
 export function clearOracleQueryCacheSource(
   connection: oracledb.Connection
 ): oracledb.Connection {
@@ -779,6 +871,9 @@ export function clearOracleQueryCacheSource(
   return connection;
 }
 
+/**
+ * 为 H3 请求获取的 Oracle 连接绑定查询缓存上下文；通话记录与 B22 频道发现接口跳过缓存直接读取快照。
+ */
 export function attachOracleQueryCache(
   event: H3Event,
   connection: oracledb.Connection

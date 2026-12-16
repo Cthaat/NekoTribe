@@ -1,3 +1,5 @@
+// 本地 JSON 文件会话存储模块（开发/演示环境使用 `temp/sessions.json` 持久化）：
+// 为每个用户惰性生成示例登录会话，支持按 token 后缀识别当前设备、吊销单条会话以及注销除当前设备外的全部会话。
 import { promises as fs } from 'fs';
 import path from 'path';
 
@@ -14,6 +16,7 @@ const STORE_PATH = path.resolve(
   'sessions.json'
 );
 
+/** 单条设备登录会话结构，其中 `tokenSuffix` 用于标识当前请求对应的设备。 */
 export interface UserSession {
   id: string;
   userId: number;
@@ -30,6 +33,7 @@ interface StoreShape {
   [userId: string]: UserSession[];
 }
 
+/** 读取本地会话存储文件；文件不存在或解析失败时自动创建目录并初始化为空对象。 */
 async function ensureStore(): Promise<StoreShape> {
   try {
     const data = await fs.readFile(STORE_PATH, 'utf-8');
@@ -50,6 +54,7 @@ async function ensureStore(): Promise<StoreShape> {
   }
 }
 
+/** 将完整会话映射表以格式化 JSON 写回本地存储文件。 */
 async function saveStore(store: StoreShape) {
   await fs.writeFile(
     STORE_PATH,
@@ -58,6 +63,7 @@ async function saveStore(store: StoreShape) {
   );
 }
 
+/** 为首次访问的用户构造 3 条跨端示例会话，并优先将首条关联至当前 `tokenSuffix`。 */
 function seedForUser(
   userId: number,
   tokenSuffix?: string
@@ -99,6 +105,10 @@ function seedForUser(
   return list;
 }
 
+/**
+ * 获取指定用户的全部会话列表：
+ * 首次访问自动写入种子会话；若调用方提供 `tokenSuffix` 且现有列表无匹配设备，则回填至首条会话。
+ */
 export async function getSessions(options: {
   userId: number;
   tokenSuffix?: string;
@@ -128,6 +138,9 @@ export async function getSessions(options: {
   return sessions;
 }
 
+/**
+ * 按 `sessionId` 吊销指定用户的单条会话并落盘；目标会话不存在时抛出 404。
+ */
 export async function revokeSession(
   userId: number,
   sessionId: string
@@ -145,6 +158,9 @@ export async function revokeSession(
   await saveStore(store);
 }
 
+/**
+ * 注销指定用户除当前设备（`tokenSuffix` 匹配项）之外的全部会话；未传入 `tokenSuffix` 时清空所有会话。
+ */
 export async function revokeAllExcept(
   userId: number,
   tokenSuffix?: string

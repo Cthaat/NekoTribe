@@ -16,12 +16,14 @@ import { createHash } from 'node:crypto';
 import { parseChatRealtimeDetail, typingTtlMs } from './chat-realtime-details';
 import { isCallServerEvent, parseCallEvent, type CallEventData, type CallServerEventType } from './webrtc-signaling';
 
+// 当前服务端进程的唯一实例标识，用于跨节点 Redis Pub/Sub 识别并去重本实例自发回声消息
 export const WS_SERVER_ID = `ws_server_${Date.now()}_${Math.random().toString(36).slice(2)}`;
 
 // =====================================
 // 类型定义
 // =====================================
 
+/** WebSocket 握手验签后绑定的 v2 登录态载荷（仅允许 `type === 'access'` 的令牌入池）。 */
 export interface WSSessionAuthPayload {
   userId: number;
   userName?: string;
@@ -44,7 +46,9 @@ export interface WSSession {
   auth: WSSessionAuthPayload; // 已认证的 v2 用户信息
   joinedRooms: Set<string>; // 用户已加入的房间集合（使用 Set 避免重复）
   lastActivity: number; // 最后活动时间戳，用于清理不活跃的连接
+  // 投递前实时复检登录态与会话有效性的回调
   authorize: () => Promise<boolean>;
+  // 聊天、私信与通话事件的细粒度权限复检与视图投影钩子（按会话绑定）
   chatAccess?: {
     authorize: (channel: number) => Promise<boolean>;
     leave: (channel: number) => void;
@@ -54,10 +58,13 @@ export interface WSSession {
     authorizeDirectRead?: (conversation: number, reader: number, message: number) => Promise<boolean>;
     authorizeCall?: (type: CallServerEventType, data: CallEventData) => Promise<boolean>;
   };
+  // 串行发送队列尾 Promise 与待投递计数（用于保序与慢消费者背压踢线）
   notificationTail: Promise<void>;
   pendingNotifications: number;
   closing: boolean;
+  // 会话移除时释放关联实时订阅等外部资源的清理回调
   dispose: () => void;
+  // 本节点已本地直推的消息 SHA-256 指纹与时间戳表，用于过滤经 Redis 回环到达的重复帧
   localEchoes: Map<string, number>;
 }
 
@@ -76,6 +83,7 @@ class WSSessionManager {
   // key: sessionId（会话ID）, value: WSSession（会话对象）
   private sessions = new Map<string, WSSession>();
 
+  /** 统计当前节点活跃 WebSocket 连接总数与去重后的活跃房间/频道总数，供可观测指标采集。 */
   metrics() {
     const rooms = new Set<string>();
     for (const session of this.sessions.values()) {
@@ -84,6 +92,7 @@ class WSSessionManager {
     return { connections: this.sessions.size, channels: rooms.size };
   }
 
+  /** 检查单节点并发连接数是否仍在 1024 上限以内。 */
   hasCapacity(): boolean {
     return this.sessions.size < 1024;
   }
@@ -103,6 +112,7 @@ class WSSessionManager {
     dispose: () => void = () => {},
     chatAccess?: WSSession['chatAccess']
   ): boolean {
+    // 准入保护：超容量、sessionId 冲突、非法用户 ID 或非 access 令牌均拒绝入池
     if (!this.hasCapacity() || this.sessions.has(sessionId) ||
         !Number.isSafeInteger(auth.userId) || auth.userId <= 0 || auth.type !== 'access') return false;
     // 创建新的会话对象
@@ -171,6 +181,7 @@ class WSSessionManager {
     const session = this.sessions.get(sessionId);
     if (!session) return false; // 如果会话不存在，返回失败
 
+    // 限制单连接最多同时加入 64 个房间，与跨节点实时频道订阅上限保持一致
     if (!session.joinedRooms.has(roomId) && session.joinedRooms.size >= 64) return false;
 
     // 将房间ID添加到用户的已加入房间集合中
@@ -223,6 +234,7 @@ class WSSessionManager {
     return sessions; // 返回房间内所有会话的数组
   }
 
+  /** 查询指定用户在当前进程上全部活跃 WebSocket 会话（支持多标签/多设备同时在线）。 */
   getUserSessions(userId: number): WSSession[] {
     const sessions: WSSession[] = [];
 
@@ -235,10 +247,12 @@ class WSSessionManager {
     return sessions;
   }
 
+  /** 返回指定用户在当前节点的活跃连接数。 */
   getUserSessionCount(userId: number): number {
     return this.getUserSessions(userId).length;
   }
 
+  /** 判断指定用户在当前节点是否存在至少一条活跃连接。 */
   isUserOnline(userId: number): boolean {
     return this.getUserSessionCount(userId) > 0;
   }
@@ -318,6 +332,7 @@ class WSSessionManager {
  */
 export const sessionManager = new WSSessionManager();
 
+/** 向指定房间内所有在线会话串行鉴权并投递消息。 */
 export function sendWsToRoom(
   roomId: string,
   message: unknown
@@ -325,6 +340,7 @@ export function sendWsToRoom(
   return sendWsToTargets(sessionManager.getRoomSessions(roomId), message);
 }
 
+/** 向指定用户的全部在线会话串行鉴权并投递消息。 */
 export function sendWsToUser(
   userId: number,
   message: unknown
@@ -332,6 +348,10 @@ export function sendWsToUser(
   return sendWsToTargets(sessionManager.getUserSessions(userId), message);
 }
 
+/**
+ * 幂等关闭指定会话：先摘除会话池槽位并释放外部订阅，再关闭底层连接；
+ * 当发生慢消费者溢出或非法大帧时传入 `hard = true` 立即调用 `terminate()` 强制断开。
+ */
 function closeWsSession(session: WSSession, hard = false): void {
   if (session.closing) return;
   session.closing = true;
@@ -342,15 +362,18 @@ function closeWsSession(session: WSSession, hard = false): void {
   } catch { /* The peer may already be closed. */ }
 }
 
+/** 按 `sessionId` 主动断开单个 WebSocket 会话。 */
 export function disconnectWsSession(sessionId: string): void {
   const session = sessionManager.getSession(sessionId);
   if (session) closeWsSession(session);
 }
 
+/** 执行会话登录态实时复检（受 1.5 秒超时保护）。 */
 async function authorizeNotification(session: WSSession): Promise<boolean> {
   return authorizeWithTimeout(session.authorize);
 }
 
+/** 为单次鉴权或投影异步钩子施加 1.5 秒超时与异常兜底，超时或报错一律按 `false` 拒绝处理。 */
 async function authorizeWithTimeout<T>(authorize: () => Promise<T>): Promise<T | false> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -400,29 +423,40 @@ export async function sendWsNotificationToUser(
   await sendWsToTargets(sessionManager.getUserSessions(userId), message);
 }
 
+/** 向当前节点所有活跃会话广播消息（每条会话仍各自执行登录态复检与背压控制）。 */
 export function sendWsToAll(message: unknown): Promise<void> {
   return sendWsToTargets(sessionManager.getAllSessions(), message);
 }
 
+// 单帧最大 256KB，底层 socket 写缓冲上限 4MB（超限视为慢消费者并强制断连防 OOM）
 const MAX_WS_FRAME_BYTES = 262144;
 const MAX_WS_BUFFERED_BYTES = 16 * MAX_WS_FRAME_BYTES;
 
+/** 校验序列化帧同时满足字符长度快速剪枝与 UTF-8 精确字节上限。 */
 function validWire(raw: string): boolean {
   return raw.length <= MAX_WS_FRAME_BYTES && new TextEncoder().encode(raw).byteLength <= MAX_WS_FRAME_BYTES;
 }
 
+/** 经 `chatDelivery` 解析出的待二次鉴权/投影投递描述符（按通话、私信、打字、已读与群聊分派）。 */
 type ChatDelivery = {channel: number; typingUser?: number; channelMessage?: number; channelDeleted?: boolean; channelRefresh?: true} |
   {conversation: number; message: number; deleted: boolean} |
   {typingConversation: number; typingUser: number} |
   {readConversation: number; reader: number; message: number} |
   {call: CallEventData; type: CallServerEventType};
 
+/**
+ * 解析待下发 JSON 帧中需要业务级权限复检或视图投影的事件元数据：
+ * - 返回 `undefined` 表示非聊天/通话类的普通事件（如通知、在线状态），仅需登录态鉴权即可直接下发；
+ * - 返回 `null` 表示帧格式损坏、打字提示已过期或命中禁发事件（如 `room_message`），调用方应静默丢弃；
+ * - 返回具体 `ChatDelivery` 表示必须在发包前执行对应的权限校验/频道投影。
+ */
 function chatDelivery(raw: string): ChatDelivery | null | undefined {
   let frame: { type?: string; room?: string; timestamp?: number; data?: {
     channel_id?: number; conversation_id?: number; message_id?: number; server_id?: string;
     message?: {channel_id?: number; message_id?: number}; direct_message?: {conversation_id?: number; message_id?: number};
   } };
   try { frame = JSON.parse(raw); } catch { return undefined; }
+  // WebRTC 通话信令需校验信封完整性与参与方权限
   if (typeof frame?.type === 'string' && isCallServerEvent(frame.type)) {
     const call = parseCallEvent(frame.type,frame.data);
     return call && Object.keys(frame).length === 3 && typeof frame.timestamp === 'number' &&
@@ -434,6 +468,7 @@ function chatDelivery(raw: string): ChatDelivery | null | undefined {
     return {readConversation:detail.read.conversation_id,reader:detail.read.reader_id,message:detail.read.last_read_message_id};
   }
   if (detail && 'typing' in detail) {
+    // 丢弃超过打字状态 TTL 的陈旧提示，避免网络抖动后向前端展示过期的“正在输入”
     if (typeof frame.timestamp !== 'number' || Date.now() - frame.timestamp >= typingTtlMs) return null;
     return 'channel_id' in detail.typing
       ? {channel:detail.typing.channel_id,typingUser:detail.typing.user_id}
@@ -452,6 +487,7 @@ function chatDelivery(raw: string): ChatDelivery | null | undefined {
         serverId !== undefined && (typeof serverId !== 'string' || serverId.length === 0))) return null;
     return {conversation, message, deleted};
   }
+  // 禁止通过未鉴权的通用 room_message 通道绕过聊天频道权限控制
   if (frame?.type === 'room_message') return null;
   if (!frame || !['chat_message', 'chat_message_updated', 'chat_message_deleted', 'chat_reaction_updated',
     'chat_channel_updated'].includes(frame.type ?? '')) return undefined;
@@ -468,6 +504,10 @@ function chatDelivery(raw: string): ChatDelivery | null | undefined {
   return { channel, channelMessage: message, channelDeleted: frame.type === 'chat_message_deleted' };
 }
 
+/**
+ * 为携带当前节点 `WS_SERVER_ID` 的非 presence 帧计算 SHA-256 指纹，
+ * 用于识别并过滤“本节点已直推 + Redis Pub/Sub 又回环推送回来”的重复消息。
+ */
 function echoKey(raw: string): string | null {
   let event: unknown;
   try { event = JSON.parse(raw) as unknown; } catch { return null; }
@@ -478,19 +518,29 @@ function echoKey(raw: string): string | null {
   return createHash('sha256').update(raw).digest('hex');
 }
 
+/** 清理超过 60 秒窗口的本地回声去重指纹。 */
 function pruneEchoes(session: WSSession): void {
   const oldest = Date.now() - 60_000;
   for (const [key, time] of session.localEchoes) if (time < oldest) session.localEchoes.delete(key);
 }
 
+/**
+ * 将单条原始帧排入目标会话的串行投递队列：
+ * - 执行帧大小检查、远端回声去重及待发队列深度保护（>=16 强制踢线）；
+ * - 依次完成会话登录态复检、按事件类别的业务授权与群聊按接收者投影（无权时自动退房退订）；
+ * - 发包前校验底层 WebSocket 就绪态与 4MB 发送缓冲区背压阈值，避免慢连接耗尽服务端内存。
+ */
 function enqueueWs(session: WSSession, raw: string, local: boolean): Promise<void> {
   if (session.closing || sessionManager.getSession(session.id) !== session) return Promise.resolve();
   if (!validWire(raw)) { closeWsSession(session, true); return Promise.resolve(); }
   pruneEchoes(session);
   const fingerprint = echoKey(raw);
+  // 若来自远端 Redis 通道且命中本节点 60 秒内已直推的指纹，直接丢弃避免客户端收到双份消息
   if (!local && fingerprint && session.localEchoes.has(fingerprint)) return Promise.resolve();
+  // 单连接积压待发消息达到 16 条视为慢消费者，立即强制断开以防队列无限增长
   if (session.pendingNotifications >= 16) { closeWsSession(session, true); return Promise.resolve(); }
   if (local && fingerprint) {
+    // 刷新指纹时间戳并按插入序 FIFO 淘汰超过 128 条的旧指纹
     session.localEchoes.delete(fingerprint);
     session.localEchoes.set(fingerprint, Date.now());
     while (session.localEchoes.size > 128) {
@@ -502,11 +552,13 @@ function enqueueWs(session: WSSession, raw: string, local: boolean): Promise<voi
   const delivery = session.notificationTail.then(async () => {
     const active = () => !session.closing && sessionManager.getSession(session.id) === session;
     if (!active()) return;
+    // 每次投递前均复检实时登录态，令牌吊销或过期立即断连并中止下发
     if (!await authorizeNotification(session)) { closeWsSession(session); return; }
     if (!active()) return;
     const chat = chatDelivery(raw);
     let outgoing = raw;
     if (chat === null) return;
+    // 按业务事件类型分派细粒度授权；对于打字提示自动跳过本人回显
     if (chat && 'call' in chat) {
       const authorize = session.chatAccess?.authorizeCall;
       if (!authorize || !await authorizeWithTimeout(() => authorize(chat.type,chat.call)) || !active()) return;
@@ -527,11 +579,13 @@ function enqueueWs(session: WSSession, raw: string, local: boolean): Promise<voi
       if (!access || chat.typingUser === session.auth.userId || !session.joinedRooms.has(room)) return;
       const allowed = await authorizeWithTimeout(() => access.authorize(channel));
       if (!active() || !session.joinedRooms.has(room)) return;
+      // 成员若已被踢出群组或失去频道权限，立即退出本地房间并通知底层取消该频道的 Redis 订阅
       if (!allowed) {
         sessionManager.leaveRoom(session.id, room);
         access.leave(channel);
         return;
       }
+      // 若配置了频道投影钩子，则根据当前接收者重新构造/裁剪外发载荷（防泄漏已撤回或越权字段）
       const project = access.projectChannel;
       if (chat.channelRefresh && !project) return;
       if (project && chat.typingUser === undefined) {
@@ -550,6 +604,7 @@ function enqueueWs(session: WSSession, raw: string, local: boolean): Promise<voi
       }
     }
     try {
+      // 发送前检查底层 socket OPEN 状态及写缓冲区背压上限，超限则强制断开
       const socket = session.peer.websocket;
       if ((typeof socket?.readyState === 'number' && socket.readyState !== 1) ||
           (typeof socket?.bufferedAmount === 'number' && socket.bufferedAmount + new TextEncoder().encode(outgoing).byteLength > MAX_WS_BUFFERED_BYTES)) {
@@ -562,16 +617,19 @@ function enqueueWs(session: WSSession, raw: string, local: boolean): Promise<voi
   return delivery;
 }
 
+/** 安全序列化待发消息，遇到循环引用等不可序列化对象时返回 `undefined`。 */
 function encodeMessage(message: unknown): string | undefined {
   try { return JSON.stringify(message); } catch { return undefined; }
 }
 
+/** 将本地事件序列化后以 `local = true` 并发排入一组目标会话的投递队列。 */
 async function sendWsToTargets(targets: WSSession[], message: unknown): Promise<void> {
   const raw = encodeMessage(message);
   if (typeof raw !== 'string') { targets.forEach(session => closeWsSession(session)); return; }
   await Promise.all(targets.map(session => enqueueWs(session, raw, true)));
 }
 
+/** 向单个会话下发结构化事件对象（按远端/非本地回声标记投递）。 */
 export async function sendWsEventToSession(sessionId: string, message: unknown): Promise<void> {
   const session = sessionManager.getSession(sessionId);
   if (!session) return;
@@ -580,6 +638,7 @@ export async function sendWsEventToSession(sessionId: string, message: unknown):
   await enqueueWs(session, raw, false);
 }
 
+/** 向单个会话直接透传来自 Redis 订阅的原始 JSON 帧（受回声去重与完整鉴权管线保护）。 */
 export async function sendWsRawToSession(sessionId: string, raw: string): Promise<void> {
   const session = sessionManager.getSession(sessionId);
   if (session) await enqueueWs(session, raw, false);
@@ -598,6 +657,7 @@ setInterval(
   5 * 60 * 1000
 ).unref(); // 5分钟 = 5 * 60 * 1000 毫秒
 
+// 每 30 秒周期性巡检全部活跃连接登录态（以互斥标志防止上一轮巡检尚未完成时重入叠加）
 let revalidationRunning = false;
 setInterval(() => {
   if (revalidationRunning) return;
