@@ -1,3 +1,7 @@
+// 发现与搜索页面，提供帖子关键词搜索、用户发现搜索、实时匹配标签栏、本地搜索历史与热门标签推荐。
+// 上下游交互：对接 `postsApiProvider`、`authSessionProvider`、`tokenStoreProvider` 与 `SharedPreferences`，
+// 通过 `_postRequest` 和 `_tagRequest` 递增代次计数器拦截过期并发响应，并在切号或 API 切换时重置搜索结果。
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -19,9 +23,13 @@ import '../domain/post_models.dart';
 import 'post_card.dart';
 import 'report_dialog.dart';
 
+/// 发现与搜索页面组件。
+///
+/// 支持通过路由传入 `initialQuery` 自动执行首次搜索，并可在“帖子”与“用户”两个分栏间切换。
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key, this.initialQuery});
 
+  /// 可选的初始搜索词；非空时在页面挂载或参数变更时自动触发查询。
   final String? initialQuery;
 
   @override
@@ -29,25 +37,64 @@ class SearchScreen extends ConsumerStatefulWidget {
 }
 
 class _SearchScreenState extends ConsumerState<SearchScreen> {
+  /// 本地持久化最近搜索历史所使用的 `SharedPreferences` 键名。
   static const _recentSearchesKey = 'nekotribe.recent_searches';
+
+  /// 顶栏搜索输入控制器。
   final _controller = TextEditingController();
+
+  /// 搜索框焦点节点，用于驱动聚焦边框与背景色过渡动画。
   final _searchFocus = FocusNode();
+
+  /// 搜索框当前是否获得输入焦点。
   bool _isFocused = false;
+
+  /// 最近搜索关键词列表（最多保留 6 条）。
   List<String> _recentSearches = [];
+
+  /// 当前帖子搜索命中的结果列表。
   List<V2Post> _posts = [];
+
+  /// 发现初始态展示的热门话题标签列表（仅已登录用户拉取）。
   List<V2TagItem> _trendingTags = [];
+
+  /// 与当前搜索词匹配的关联话题标签（展示在结果流顶部横向滚动条）。
   List<V2TagItem> _matchingTags = [];
+
+  /// 首屏搜索请求进行中标志。
   bool _loading = false;
+
+  /// 分页加载更多请求进行中标志。
   bool _loadingMore = false;
+
+  /// 是否已完成至少一次搜索（用于区分初始发现页与搜索空结果态）。
   bool _hasSearched = false;
+
+  /// 帖子搜索结果是否还有下一页。
   bool _hasNext = false;
+
+  /// 当前已加载的帖子搜索页码。
   int _page = 1;
+
+  /// 最近一次提交并生效的帖子查询关键词，供翻页与会话重置后重载使用。
   String _lastQuery = '';
+
+  /// 当前是否激活“用户”搜索分栏（`false` 为帖子分栏）。
   bool _showUsers = false;
+
+  /// 传递给 `UserDiscoveryResults` 的用户搜索词快照。
   String _accountQuery = '';
+
+  /// 首屏搜索失败时的异常对象。
   Object? _error;
+
+  /// 帖子搜索与匹配标签共享的请求代次计数器，用于丢弃过期并发响应。
   int _postRequest = 0;
+
+  /// 热门标签拉取的请求代次计数器。
   int _tagRequest = 0;
+
+  /// 解除 `tokenStoreProvider` 会话监听的清理回调。
   late final VoidCallback _stopSessionListener;
 
   @override
@@ -59,10 +106,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     if (query != null && query.isNotEmpty) {
       _controller.text = query;
     }
+    // 监听会话变更与 API 客户端重建，防止切换账号后残留原账号权限下的搜索结果。
     _stopSessionListener = ref
         .read(tokenStoreProvider)
         .listenSessionChanges(_resetOwner);
     ref.listenManual(postsApiProvider, (_, _) => _resetOwner());
+    // 登录态切换时同步拉取或清空热门标签（热门标签接口需登录鉴权）。
     ref.listenManual(authSessionProvider, (prev, next) {
       if (!mounted) return;
       if (next.isAuthenticated && prev?.isAuthenticated != true) {
@@ -78,6 +127,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       unawaited(_loadTrending());
     }
     unawaited(_loadRecentSearches());
+    // 延后到微任务执行初始查询，避免在 `initState` 同步阶段触发状态更新冲突。
     if (_controller.text.isNotEmpty) {
       scheduleMicrotask(() {
         if (mounted) unawaited(_search());
@@ -106,6 +156,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     super.dispose();
   }
 
+  /// 同步搜索框焦点态以更新顶栏输入框的边框与底色高亮。
   void _onFocusChanged() {
     if (!mounted) return;
     if (_isFocused != _searchFocus.hasFocus) {
@@ -113,6 +164,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     }
   }
 
+  /// 从本地 `SharedPreferences` 读取最多 6 条历史搜索词，读失败时静默降级。
   Future<void> _loadRecentSearches() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -122,6 +174,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     } catch (_) {}
   }
 
+  /// 将新搜索词去重并置顶记录至最近搜索（上限 6 条）后异步落盘。
   Future<void> _recordRecentSearch(String query) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return;
@@ -136,6 +189,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     } catch (_) {}
   }
 
+  /// 删除单条最近搜索记录并同步更新持久化存储。
   Future<void> _removeRecentSearch(String query) async {
     final next = _recentSearches.where((item) => item != query).toList();
     if (mounted) setState(() => _recentSearches = next);
@@ -145,6 +199,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     } catch (_) {}
   }
 
+  /// 清空全部最近搜索记录。
   Future<void> _clearRecentSearches() async {
     if (mounted) setState(() => _recentSearches = []);
     try {
@@ -153,6 +208,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     } catch (_) {}
   }
 
+  /// 监听输入变化：当搜索词被完全清空时立即重置结果态，回到最近搜索与热门标签发现页。
   void _onQueryChanged() {
     if (!mounted) return;
     setState(() {
@@ -164,10 +220,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     });
   }
 
+  /// 清空搜索输入框（由 `_onQueryChanged` 联动重置查询状态）。
   void _clearSearch() {
     _controller.clear();
   }
 
+  /// 递增 `_postRequest` 作废在途搜索请求，并清空帖子列表、匹配标签与分页状态。
   void _clearPostResults() {
     _postRequest++;
     _posts = [];
@@ -180,6 +238,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     _loadingMore = false;
   }
 
+  /// 会话归属或后端 API 实例变更时清空现有结果，并在会话稳定后重拉热门标签与上次查询。
   void _resetOwner() {
     if (!mounted) return;
     setState(() {
@@ -194,6 +253,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     if (_lastQuery.isNotEmpty) unawaited(_search(query: _lastQuery));
   }
 
+  /// 提交当前搜索词：写入历史并按当前激活分栏分别触发用户检索或帖子搜索。
   void _submitSearch() {
     final q = _controller.text.trim();
     if (q.isNotEmpty) unawaited(_recordRecentSearch(q));
@@ -204,6 +264,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     }
   }
 
+  /// 拉取热门话题标签（仅已登录且非会话切换期执行），通过 `_tagRequest` 过滤过期响应。
   Future<void> _loadTrending() async {
     if (ref.read(tokenStoreProvider).isSessionChanging ||
         !ref.read(authSessionProvider).isAuthenticated) {
@@ -217,6 +278,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     } catch (_) {}
   }
 
+  /// 执行第 1 页帖子搜索；已登录时并行拉取关联匹配标签，并通过递增 `_postRequest` 隔离并发。
   Future<void> _search({String? query}) async {
     final q = query ?? _controller.text.trim();
     if (q.isEmpty || ref.read(tokenStoreProvider).isSessionChanging) return;
@@ -256,6 +318,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     }
   }
 
+  /// 并行检索与关键词匹配的话题标签；与主帖子请求共享 `request` 代次，失败时静默降级。
   Future<void> _searchTags(String query, int request) async {
     try {
       final tags = await ref.read(postsApiProvider).searchTags(query);
@@ -266,6 +329,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     }
   }
 
+  /// 加载下一页帖子搜索结果并按 `postId` 去重合并，防止翻页期间内容漂移产生重复卡片。
   Future<void> _loadMore() async {
     if (_loading || _loadingMore || !_hasNext || _lastQuery.isEmpty) return;
     if (ref.read(tokenStoreProvider).isSessionChanging) return;
@@ -296,6 +360,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     }
   }
 
+  /// 优先交由 `go_router` 处理常规返回栈；若处于深链直达且无可出栈路由，则提供回到首页的兜底返回按钮。
   /// Prefer go_router canPop when available; fall back to Navigator for tests.
   Widget? _searchLeading(BuildContext context) {
     final router = GoRouter.maybeOf(context);
@@ -396,6 +461,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           ),
           child: Column(
             children: [
+              // 顶部“帖子 / 用户”滑动胶囊分段切换条。
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
                 child: Container(
@@ -460,6 +526,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   ),
                 ),
               ),
+              // 帖子搜索态下展示与当前查询词匹配的关联标签横向列表。
               if (!_showUsers && _matchingTags.isNotEmpty)
                 SizedBox(
                   height: 48,
@@ -486,6 +553,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     );
   }
 
+  /// 构建单个话题标签芯片，点击跳转至对应标签聚合页。
   Widget _tagChip(V2TagItem tag) {
     final social = SocialColors.of(context);
     final theme = Theme.of(context);
@@ -504,6 +572,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     );
   }
 
+  /// 构建帖子搜索分栏主体：依次处理首屏骨架、错误重试、分页结果流、空搜索态及默认发现页（历史 + 热门标签）。
   Widget _postResults(AppLocalizations l10n, ThemeData theme) {
     final social = SocialColors.of(context);
     return SkeletonCrossFade(loading: _loading, child: _loading
@@ -571,6 +640,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         : ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 108),
             children: [
+              // 最近搜索历史卡片：支持点击快捷重搜、逐条删除或一键清空。
               if (_recentSearches.isNotEmpty) ...[
                 SurfaceCard(
                   padding: const EdgeInsets.all(16),
@@ -642,6 +712,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   ),
                 ),
               ),
+              // 热门标签区：窄屏单列、宽屏（>=340px）双列 Bento 卡片布局。
               if (_trendingTags.isEmpty)
                 SurfaceCard(
                   padding: const EdgeInsets.symmetric(
@@ -717,6 +788,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           ));
   }
 
+  /// 构建用户搜索分栏：未登录时引导鉴权，已登录时委托 `UserDiscoveryResults` 展示账号检索结果。
   Widget _userResults(AppLocalizations l10n) {
     final session = ref.watch(authSessionProvider);
     if (session.loading) return const LoadingView();
@@ -732,6 +804,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 }
 
+/// 搜索页顶部“帖子 / 用户”分段切换的单个按钮项。
 class _SearchTabButton extends StatelessWidget {
   const _SearchTabButton({
     required this.label,
@@ -739,8 +812,13 @@ class _SearchTabButton extends StatelessWidget {
     required this.onTap,
   });
 
+  /// 按钮文案。
   final String label;
+
+  /// 是否处于当前选中态。
   final bool selected;
+
+  /// 点击切换回调。
   final VoidCallback onTap;
 
   @override
@@ -774,6 +852,7 @@ class _SearchTabButton extends StatelessWidget {
   }
 }
 
+/// 热门话题发现网格中的单个 Bento 卡片，前三名以主色柔和徽章突出排名。
 class _TrendingTagBentoCard extends StatelessWidget {
   const _TrendingTagBentoCard({
     required this.rank,
@@ -781,8 +860,13 @@ class _TrendingTagBentoCard extends StatelessWidget {
     required this.onTap,
   });
 
+  /// 从 1 开始的热度排名序号。
   final int rank;
+
+  /// 话题标签实体（包含名称与关联帖子数）。
   final V2TagItem tag;
+
+  /// 点击卡片跳转到该标签详情页的回调。
   final VoidCallback onTap;
 
   @override

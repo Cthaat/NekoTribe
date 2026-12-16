@@ -1,3 +1,9 @@
+// 帖子卡片核心展示与互动组件，支持信息流列表态（`focused: false`）与详情页主帖聚焦态（`focused: true`）。
+// 核心能力：渲染正文/Markdown、长文折叠、位置与话题标签、链接预览、多媒体网格（灯箱/视频/私密附件）及投票卡片，
+// 并内聚点赞、收藏、引用转发、编辑、删除、主页置顶、推荐负反馈与举报等交互。
+// 关键不变量：所有异步操作均通过 `_captureInteraction` 锁定 `postId`、token 会话 revision 与 API 实例，
+// 避免列表复用、切号或 API 重建后将过期回执写回错误状态。
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -28,6 +34,7 @@ import '../domain/post_models.dart';
 import 'post_poll_card.dart';
 import 'post_markdown_body.dart';
 
+/// 帖子卡片组件，承载帖子内容展示及点赞、收藏、引用、编辑、删除等完整互动流程。
 class PostCard extends ConsumerStatefulWidget {
   const PostCard({
     super.key,
@@ -46,18 +53,43 @@ class PostCard extends ConsumerStatefulWidget {
     this.onOpenLikers,
   });
 
+  /// 当前要展示的帖子数据模型。
   final V2Post post;
+
+  /// 帖子状态更新（点赞、收藏、引用计数或编辑）后通知父级同步列表的回调。
   final void Function(V2Post updated)? onChanged;
+
+  /// 收藏状态切换完成后的专用回调（例如收藏列表页用于移出已取消收藏项）。
   final ValueChanged<bool>? onBookmarkChanged;
+
+  /// 帖子编辑保存后的回调；未提供时回退调用 `onChanged`。
   final void Function(V2Post updated)? onEdited;
+
+  /// 点击菜单“举报”项时由外层打开举报弹窗的回调。
   final VoidCallback? onReport;
+
+  /// 帖子在本卡片或详情页中被成功删除后的回调。
   final VoidCallback? onDeleted;
+
+  /// 引用转发成功后的回调（详情页用于刷新转发列表）。
   final VoidCallback? onRetweeted;
+
+  /// 推荐流负反馈提交成功后的回调（首页推荐流用于触发刷新）。
   final VoidCallback? onRecommendationFeedback;
+
+  /// 是否在个人主页展示“已置顶”徽标及菜单中的“取消置顶”项。
   final bool profilePinned;
+
+  /// 个人主页置顶/取消置顶切换回调；为空时菜单不展示置顶项。
   final ValueChanged<bool>? onChangeProfilePin;
+
+  /// 可选头像 `Hero` 动画标签，用于列表页与详情页平滑转场。
   final String? avatarHeroTag;
+
+  /// 是否以详情页主帖聚焦样式渲染（放大正文、展示完整时间与统计汇总行）。
   final bool focused;
+
+  /// 聚焦态下点击点赞数打开点赞用户列表的回调。
   final VoidCallback? onOpenLikers;
 
   @override
@@ -65,11 +97,22 @@ class PostCard extends ConsumerStatefulWidget {
 }
 
 class _PostCardState extends ConsumerState<PostCard> {
+  /// 卡片本地持有的帖子快照，用于在异步回执返回后及时刷新 UI。
   late V2Post _post;
+
+  /// 点赞/取消点赞请求进行中锁。
   bool _busyLike = false;
+
+  /// 收藏/取消收藏请求进行中锁。
   bool _busyBookmark = false;
+
+  /// 引用转发弹窗或提交进行中锁。
   bool _busyRetweet = false;
+
+  /// 删除确认或删除请求进行中锁。
   bool _busyDelete = false;
+
+  /// 信息流列表态下长纯文本是否已手动展开。
   bool _expandedText = false;
 
   @override
@@ -85,12 +128,14 @@ class _PostCardState extends ConsumerState<PostCard> {
       _post = widget.post;
       return;
     }
+    // 仅在未执行引用转发提交时接受父级下发的最新副本，避免阻塞点赞/收藏期间的外部刷新。
     // Keep parent refreshes available while likes and bookmarks await a receipt.
     if (!_busyRetweet) {
       _post = widget.post;
     }
   }
 
+  /// 捕获当前交互的会话、API 实例与目标 `postId`，返回用于异步回执落地前校验的闭包。
   bool Function() _captureInteraction(PostsApi api, int postId) {
     final session = ref.read(tokenStoreProvider);
     final revision = session.revision;
@@ -102,6 +147,7 @@ class _PostCardState extends ConsumerState<PostCard> {
         identical(ref.read(postsApiProvider), api);
   }
 
+  /// 切换点赞状态：以服务端返回的权威点赞状态与计数回写本地副本并向上同步。
   Future<void> _toggleLike() async {
     if (_busyLike) return;
     if (!requireAuthenticatedAction(context, ref)) return;
@@ -133,6 +179,7 @@ class _PostCardState extends ConsumerState<PostCard> {
     }
   }
 
+  /// 切换收藏状态：更新本地状态后同时触发 `onChanged` 与 `onBookmarkChanged`。
   Future<void> _toggleBookmark() async {
     if (_busyBookmark) return;
     if (!requireAuthenticatedAction(context, ref)) return;
@@ -166,6 +213,7 @@ class _PostCardState extends ConsumerState<PostCard> {
     }
   }
 
+  /// 经二次确认后删除当前帖子（要求 `viewerState.canDelete` 且会话在弹窗期间未变更）。
   Future<void> _deletePost() async {
     if (_busyDelete || !_post.viewerState.canDelete) return;
     if (!requireAuthenticatedAction(context, ref)) return;
@@ -218,6 +266,7 @@ class _PostCardState extends ConsumerState<PostCard> {
     }
   }
 
+  /// 弹出引用附言对话框并创建引用转发；对网络超时导致的 `UnconfirmedRetweetError` 给出专门提示。
   Future<void> _quotePost() async {
     if (_busyRetweet) return;
     if (!requireAuthenticatedAction(context, ref)) return;
@@ -266,6 +315,7 @@ class _PostCardState extends ConsumerState<PostCard> {
     }
   }
 
+  /// 向推荐引擎上报负反馈（`not_interested` / `show_less`）并回调父流刷新。
   Future<void> _sendFeedback(String feedback) async {
     if (!requireAuthenticatedAction(context, ref)) return;
     final l10n = AppLocalizations.of(context);
@@ -287,10 +337,12 @@ class _PostCardState extends ConsumerState<PostCard> {
     }
   }
 
+  /// 打开帖子详情页，并在详情页存活期间监听 `savedPostProvider` 以同步详情页内的编辑或删除结果。
   Future<void> _openPost() async {
     final id = _post.postId;
     final current = _captureInteraction(ref.read(postsApiProvider), id);
     V2Post? saved;
+    // 在进入详情页前挂载监听，以便捕获详情页触发编辑并保存后写入的最新帖子状态。
     final receipt = ref.listenManual(savedPostProvider(id), (_, updated) {
       if (current() && updated?.postId == id) saved = updated;
     });
@@ -307,6 +359,7 @@ class _PostCardState extends ConsumerState<PostCard> {
     }
   }
 
+  /// 跳转帖子编辑页并在返回时校验会话、API 实例与 `postId` 未变化后写回更新。
   Future<void> _editPost() async {
     if (!requireAuthenticatedAction(context, ref)) return;
     final tokens = ref.read(tokenStoreProvider);
@@ -327,11 +380,13 @@ class _PostCardState extends ConsumerState<PostCard> {
     _applyEdit(updated);
   }
 
+  /// 应用编辑后的帖子副本，优先回调 `onEdited`，未传入时回退至 `onChanged`。
   void _applyEdit(V2Post updated) {
     setState(() => _post = updated);
     (widget.onEdited ?? widget.onChanged)?.call(updated);
   }
 
+  /// 分发右上角“更多”弹出菜单中的各项动作。
   void _handleMenu(String value) {
     switch (value) {
       case 'edit':
@@ -364,19 +419,23 @@ class _PostCardState extends ConsumerState<PostCard> {
     }
   }
 
+  /// 将 ISO 时间格式化为面向当前语言环境的相对时间（如“5 分钟前”）。
   String _formatDate(BuildContext context, String iso) {
     return formatRelativeTime(iso, locale: Localizations.localeOf(context));
   }
 
+  /// 将 ISO 时间格式化为完整绝对时间戳（用于 Tooltip 或聚焦态展示）。
   String _fullDate(BuildContext context, String iso) {
     return formatFullTimestamp(iso, locale: Localizations.localeOf(context));
   }
 
+  /// 判断纯文本正文是否超过列表态折叠阈值（超过 320 字符或至少 7 个换行符）。
   bool get _isLongPlainText {
     if (_post.content.length > 320) return true;
     return '\n'.allMatches(_post.content).length >= 7;
   }
 
+  /// 构建帖子右上角操作菜单，按作者编辑/删除权限与主页置顶能力动态裁剪菜单项。
   Widget _buildPopupMenu(AppLocalizations l10n, Color muted) {
     return SizedBox(
       height: 28,
@@ -434,6 +493,7 @@ class _PostCardState extends ConsumerState<PostCard> {
     );
   }
 
+  /// 构建帖子主体与扩展区块：Markdown/纯文本正文（含展开收起）、位置与话题胶囊、链接预览、媒体网格与投票卡片。
   List<Widget> _buildBodyAndExtras(
     BuildContext context,
     ThemeData theme,
@@ -511,6 +571,7 @@ class _PostCardState extends ConsumerState<PostCard> {
     ];
   }
 
+  /// 构建底部互动条：聚焦态采用等宽铺满布局且隐藏重复计数，信息流列表态展示各指标计数并将收藏按钮置右。
   Widget _buildActionBar(
     AppLocalizations l10n,
     ColorScheme scheme,
@@ -646,6 +707,7 @@ class _PostCardState extends ConsumerState<PostCard> {
       avatar = Hero(tag: widget.avatarHeroTag!, child: avatar);
     }
 
+    // 分支一：帖子详情页聚焦布局（放大头像与正文、完整发布时间、独立统计行和铺满操作栏）。
     if (widget.focused) {
       return SurfaceCard(
         radius: AppRadius.card,
@@ -774,6 +836,7 @@ class _PostCardState extends ConsumerState<PostCard> {
       );
     }
 
+    // 分支二：信息流/搜索页列表卡片布局（整卡点击进入详情，含可选主页置顶标记与单行元信息头）。
     final tertiaryInk = social.inkTertiary;
     return SurfaceCard(
       radius: AppRadius.card,
@@ -895,6 +958,7 @@ class _PostCardState extends ConsumerState<PostCard> {
   }
 }
 
+/// 详情页聚焦卡片统计行中的单个“数字 + 标签”展示项，数字变更时平滑滚动过渡。
 class _StatCountItem extends StatelessWidget {
   const _StatCountItem({required this.count, required this.label});
 
@@ -925,6 +989,7 @@ class _StatCountItem extends StatelessWidget {
   }
 }
 
+/// 引用转发附言输入弹窗，确认后向调用方返回去除首尾空白的附言文本。
 class _QuotePostDialog extends StatefulWidget {
   const _QuotePostDialog({required this.l10n});
 
@@ -977,6 +1042,10 @@ class _QuotePostDialogState extends State<_QuotePostDialog> {
   }
 }
 
+/// 帖子多媒体分流渲染器。
+///
+/// 将公开图片汇总交给 `_PublicMediaGrid` 拼图展示，将受鉴权保护的私密附件交由 `PrivateAttachmentButton`，
+/// 公开视频则渲染内嵌播放器与复制视频链接按钮。
 class _MediaGrid extends ConsumerWidget {
   const _MediaGrid({required this.media});
   final List<V2MediaAsset> media;
@@ -1006,6 +1075,7 @@ class _MediaGrid extends ConsumerWidget {
     );
   }
 
+  /// 构建公开视频区块：校验 URL 合法且仅限无凭证的 http/https 地址，合法时附带视频播放器与复制链接按钮。
   Widget _publicVideo(BuildContext context, WidgetRef ref, V2MediaAsset asset) {
     final l10n = AppLocalizations.of(context);
     final label = l10n.t('media.copy_video_link');
@@ -1063,10 +1133,15 @@ class _MediaGrid extends ConsumerWidget {
   }
 }
 
+/// 公开图片自适应多图拼图网格。
+///
+/// 按数量分别渲染 1 图（16:10 中图）、2 图（16:9 双列）、3 图（左大右二 16:10）与 4 图（2x2 网格），
+/// 开启 B13 变体时网格优先加载缩略/中等图与 BlurHash 占位，点击灯箱加载原图并通过共享 `heroTag` 转场。
 class _PublicMediaGrid extends ConsumerWidget {
   const _PublicMediaGrid({required this.media});
   final List<V2MediaAsset> media;
 
+  /// 打开全屏图片灯箱并传入全部公开图片的原图地址与无障碍描述。
   void _open(BuildContext context, int index, bool b13Enabled) {
     showMediaLightbox(
       context: context,
@@ -1259,6 +1334,7 @@ class _PublicMediaGrid extends ConsumerWidget {
   }
 }
 
+/// 帖子操作栏通用图标按钮，集成悬停圆底高亮、按压回弹/触觉反馈、激活态弹簧动效与数字滚动动画。
 class _ActionButton extends StatefulWidget {
   const _ActionButton({
     super.key,

@@ -1,3 +1,8 @@
+// 帖子详情页面，承载主帖聚焦展示、关联回复帖/转发帖切换、评论楼层与嵌套回复、底部悬浮评论输入框，
+// 以及 B21 收藏夹归类/编辑历史、B31 帖子串、B23 AI 翻译与摘要和 AI 讨论总结等扩展能力。
+// 支持全量帖子详情（`commentId == null`）与 AI 知识库引用单评论聚焦（`commentId != null`）两种模式；
+// 通过 `_expired`、`_loadRevision` 与 `_relatedRevision` 隔离会话变更与快速切 Tab 引发的异步竞态。
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -33,6 +38,9 @@ import 'post_likers_screen.dart';
 import 'compose_post_screen.dart';
 import 'report_dialog.dart';
 
+/// 帖子详情页面组件。
+///
+/// 传入 `commentId` 时进入单条引用评论聚焦模式，隐藏关联帖列表并展示“查看全部评论”跳转入口。
 class PostDetailScreen extends ConsumerStatefulWidget {
   const PostDetailScreen({
     super.key,
@@ -40,8 +48,14 @@ class PostDetailScreen extends ConsumerStatefulWidget {
     this.commentId,
     this.b21EnabledOverride,
   });
+
+  /// 目标帖子 ID。
   final int postId;
+
+  /// 可选的聚焦评论 ID（如从 AI 知识库引用直达某条评论）。
   final int? commentId;
+
+  /// 测试或局部覆盖 B21（收藏夹/修订历史）功能开关的可选参数。
   final bool? b21EnabledOverride;
 
   @override
@@ -49,35 +63,94 @@ class PostDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
+  /// 当前加载完成的主帖详情模型。
   V2Post? _post;
+
+  /// 关联帖分段栏当前是否选中“转发”（`false` 表示“回复”）。
   bool _showRetweets = false;
+
+  /// 用户是否已显式点击过回复/转发切换标签（未点击且结果为空时不展示冗长空态提示）。
   bool _relatedSelected = false;
+
+  /// 已加载的评论列表（单评论聚焦模式下最多含 1 条目标评论）。
   List<V2Comment> _comments = [];
+
+  /// 关联回复帖或转发帖列表。
   List<V2Post> _relatedPosts = [];
+
+  /// 关联帖当前已加载的页码。
   int _relatedPage = 0;
+
+  /// 关联帖请求的代次版本号，用于丢弃快速切换回复/转发或重置前的旧响应。
   int _relatedRevision = 0;
+
+  /// 关联帖加载中标志。
   bool _relatedPending = false;
+
+  /// 关联帖是否还有下一页。
   bool _relatedHasNext = false;
+
+  /// 关联帖加载失败时的异常对象。
   Object? _relatedError;
+
+  /// 主帖首屏加载中标志。
   bool _loading = true;
+
+  /// 评论区滚底翻页加载中标志。
   bool _loadingMore = false;
+
+  /// 评论区首屏加载中标志。
   bool _commentsPending = false;
+
+  /// AI 讨论总结草稿准备中标志（防止重复点击触发多次校验请求）。
   bool _summaryPending = false;
+
+  /// 评论区首屏加载失败时的异常对象。
   Object? _commentsError;
+
+  /// 评论区是否还有下一页。
   bool _hasNext = false;
+
+  /// 评论区当前已加载页码。
   int _page = 1;
+
+  /// 主帖与评论加载代次版本号，用于拦截重载或会话失效前的过期回调。
   int _loadRevision = 0;
+
+  /// 会话切换或 API 客户端重建后置为 `true`，锁定页面并展示会话变更提示。
   bool _expired = false;
+
+  /// 主帖加载失败时的异常对象。
   Object? _error;
+
+  /// 解除 `tokenStoreProvider` 会话变更监听的清理回调。
   VoidCallback? _stopSession;
+
+  /// 正在提交点赞请求的评论 ID 集合，用于单条评论级别的防连点锁定。
   final _pendingCommentLikes = <int>{};
+
+  /// 是否正在执行评论删除确认/提交，防止并发删评冲突。
   bool _deletingComment = false;
+
+  /// 当前底部输入框正在回复的父评论；为空表示直接评论主帖。
   V2Comment? _replyTarget;
+
+  /// 是否正在提交新评论。
   bool _sendingComment = false;
+
+  /// 实测底部悬浮评论输入栏高度，用于动态调整列表底部留白避免遮挡最后一条评论。
   double _composerHeight = 108;
+
+  /// 底部评论文本输入控制器。
   final _replyController = TextEditingController();
+
+  /// 顶部 2px 细条阅读进度值（`0.0 ~ 1.0`），通过 `ValueNotifier` 避免滚动时整页重建。
   final _readProgress = ValueNotifier<double>(0);
+
+  /// 页面是否处于存活且会话未失效的有效状态。
   bool get _active => mounted && !_expired;
+
+  /// B21 收藏夹与修订历史功能是否启用。
   bool get _b21Enabled =>
       widget.b21EnabledOverride ?? b21BookmarksRevisionsEnabled;
 
@@ -86,10 +159,12 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     super.initState();
     final store = ref.read(tokenStoreProvider);
     _expired = store.isSessionChanging;
+    // 会话或 API 实例变动时立即作废当前详情页状态，避免跨账号浏览私密帖子与评论。
     _stopSession = store.listenSessionChanges(_expire);
     ref.listenManual(postsApiProvider, (previous, next) {
       if (!identical(previous, next)) _expire();
     });
+    // 登录态改变时同步加载或清空仅登录可见的关联帖列表。
     ref.listenManual(
       authSessionProvider.select((session) => session.isAuthenticated),
       (_, signedIn) {
@@ -119,6 +194,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     super.dispose();
   }
 
+  /// 标记当前详情页已失效并清空主帖、评论、关联帖及输入草稿。
   void _expire() {
     if (!_active) return;
     _replyController.clear();
@@ -132,6 +208,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     });
   }
 
+  /// 主帖被删除后退出详情页：可出栈时回传已删 `postId` 供上游列表即时移除，否则跳回首页。
   void _leaveDeletedPost() {
     if (!_active) return;
     if (context.canPop()) {
@@ -141,6 +218,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     }
   }
 
+  /// 发起 AI 讨论总结：仅限公开帖子且非单评论模式，先回源校验最新主帖与可见评论再跳转 AI 写作页。
   Future<void> _openDiscussionSummary() async {
     final post = _post;
     if (!_active ||
@@ -156,6 +234,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     final revision = store.revision;
     final load = _loadRevision;
     final api = ref.read(postsApiProvider);
+    // 校验帖子来源、加载代次、登录会话与 API 实例未发生变化。
     bool sameSource() =>
         _active &&
         _loadRevision == load &&
@@ -172,6 +251,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
         .toSet();
     setState(() => _summaryPending = true);
     try {
+      // 仅纳入当前页已见且回源校验仍存在的首屏评论，避免把已删除评论带入 AI 摘要上下文。
       final confirmed = seen.isEmpty
           ? const <V2Comment>[]
           : (await api.getComments(post.postId, page: 1, size: 20)).items
@@ -209,6 +289,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     }
   }
 
+  /// 加载主帖详情并在成功后拉取关联帖与评论区。
   Future<void> _load() async {
     if (!_active) return;
     final revision = ++_loadRevision;
@@ -241,6 +322,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     }
   }
 
+  /// 加载评论区首屏：单评论模式仅拉取 `widget.commentId` 指定评论，常规模式分页拉取前 20 条。
   Future<void> _loadComments() async {
     if (!_active || _commentsPending || _post == null) return;
     final revision = _loadRevision;
@@ -274,6 +356,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     }
   }
 
+  /// 滚底触发加载下一页评论，失败时保留已展示评论并弹出错误提示。
   Future<void> _loadMore() async {
     if (!_active || _loadingMore || !_hasNext || _loading) return;
     final revision = _loadRevision;
@@ -300,6 +383,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     }
   }
 
+  /// 按当前分段加载关联回复帖或转发帖；通过 `_relatedRevision` 隔离切 Tab 并发并按归属 ID 与 `postId` 过滤去重。
   Future<void> _loadRelatedPosts({bool reset = false}) async {
     if (!_active ||
         widget.commentId != null ||
@@ -338,6 +422,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
       setState(() {
         _relatedPosts = [
           if (!reset) ..._relatedPosts,
+          // 防御性校验每条结果确属当前主帖的转发或回复，并去重防止翻页漂移重复。
           for (final post in result.items)
             if ((retweets ? post.repostOfPostId : post.replyToPostId) ==
                     widget.postId &&
@@ -354,6 +439,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     }
   }
 
+  /// 切换关联帖分段（回复 / 转发）并重置加载第 1 页。
   void _selectRelatedPosts({required bool retweets}) {
     if (!_active || (_relatedSelected && _showRetweets == retweets)) return;
     setState(() {
@@ -363,6 +449,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     _loadRelatedPosts(reset: true);
   }
 
+  /// 提交评论或二级回复；常规模式下前置插入列表，单评论聚焦模式下仅弹出成功提示不破坏单条聚焦视图。
   Future<void> _submitReply() async {
     if (!_active ||
         _sendingComment ||
@@ -405,6 +492,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     }
   }
 
+  /// 设置底部输入框当前回复的目标评论。
   void _replyToComment(V2Comment comment) {
     if (!_active ||
         _sendingComment ||
@@ -414,6 +502,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     setState(() => _replyTarget = comment);
   }
 
+  /// 二次确认后删除评论；若服务端返回 404 说明此前已被删除，同样将其从本地列表剔除。
   Future<void> _deleteComment(V2Comment comment) async {
     if (!_active ||
         _deletingComment ||
@@ -459,6 +548,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     }
   }
 
+  /// 从本地评论列表中移除指定 `id` 的评论。
   void _removeComment(int id) {
     setState(() {
       _comments = _comments
@@ -467,6 +557,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     });
   }
 
+  /// 切换单条评论的点赞状态；以评论 ID 粒度加锁防连点，遇 404 同步移除已删评论。
   Future<void> _toggleCommentLike(V2Comment comment) async {
     final id = comment.commentId;
     if (!_active ||
@@ -502,6 +593,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     }
   }
 
+  /// 打开发帖编辑器撰写对当前主帖的回复帖，发布成功后重置刷新关联回复列表。
   Future<void> _openCompose() async {
     if (!_active || !requireAuthenticatedAction(context, ref)) return;
     final created = await Navigator.of(context).push<V2Post>(
@@ -523,6 +615,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     final social = SocialColors.of(context);
     final topInset = kToolbarHeight + MediaQuery.paddingOf(context).top;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
+    // 评论加载完成且无错时展示底部悬浮输入框；单评论聚焦模式仅在点击回复目标后才显示输入框。
     final showComposer =
         !_commentsPending &&
         _commentsError == null &&
@@ -535,6 +628,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
       appBar: LiquidGlassAppBar(
         leading: const SafeBackButton(),
         title: Text(l10n.t('post.title')),
+        // B21 启用且已登录时，在顶栏挂载“收藏夹归类”与“编辑修订历史”快捷入口。
         actions: _b21Enabled &&
                 signedIn &&
                 _post != null &&
@@ -607,6 +701,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                       NotificationListener<ScrollNotification>(
                         onNotification: (n) {
                           if (n.depth == 0 && n.metrics.axis == Axis.vertical) {
+                            // 内容可滚动高度超过 160px 时按比例更新顶部阅读进度，采用 0.004 阈值降低无意义重绘。
                             final maxExtent = n.metrics.maxScrollExtent;
                             final next = maxExtent > 160
                                 ? (n.metrics.pixels / maxExtent).clamp(0.0, 1.0)
@@ -626,6 +721,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                             PinnedHeaderSliver(
                               child: SizedBox(height: topInset),
                             ),
+                            // 单评论聚焦模式下提供返回全量帖子详情的快捷按钮。
                             if (widget.commentId != null)
                               SliverToBoxAdapter(
                                 child: TextButton(
@@ -637,6 +733,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                                   ),
                                 ),
                               ),
+                            // 主帖聚焦卡片及登录态扩展操作芯片（写回复帖、AI 总结、B31 串、B23 翻译/摘要）。
                             SliverPadding(
                               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                               sliver: SliverToBoxAdapter(
@@ -894,6 +991,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                                 ),
                               ),
                             ),
+                            // 吸顶的“回复 / 转发”关联帖分段栏与结果列表（仅已登录且全量模式显示）。
                             if (showRelatedPosts)
                               SliverPersistentHeader(
                                 pinned: true,
@@ -955,6 +1053,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                                   },
                                 ),
                               ),
+                            // 评论区主列表：首项为评论标题与计数，其后依次处理加载/错误/空态与楼层卡片。
                             SliverPadding(
                               padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
                               sliver: SliverList.builder(
@@ -1073,6 +1172,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                                 },
                               ),
                             ),
+                            // 底部安全留白：根据实测的悬浮输入栏高度预留空间，防止末条评论被遮挡。
                             SliverPadding(
                               padding: EdgeInsets.only(
                                 bottom: showComposer
@@ -1086,6 +1186,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                           ],
                         ),
                       ),
+                      // 顶栏下沿 2px 细条阅读进度指示器。
                       Positioned(
                         top: topInset,
                         left: 0,
@@ -1113,6 +1214,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                           ),
                         ),
                       ),
+                      // 底部液态玻璃悬浮评论输入框，支持嵌套回复目标栏与高度实测回调。
                       if (showComposer)
                         Align(
                           alignment: Alignment.bottomCenter,
@@ -1277,6 +1379,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     );
   }
 
+  /// 构建关联帖列表底部尾项：依次处理加载指示器、错误重试、加载更多及用户显式切栏后的空态文案。
   Widget _relatedFooter(AppLocalizations l10n) {
     if (_relatedPending) {
       return const Padding(
@@ -1327,6 +1430,9 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
   }
 }
 
+/// 帖子详情页单条评论卡片组件。
+///
+/// 当 `isNestedReply` 为 `true` 时，在左侧追加缩进与竖向线程连接线以表达楼中楼回复层级。
 class _CommentTile extends StatelessWidget {
   const _CommentTile({
     required this.comment,
@@ -1336,11 +1442,23 @@ class _CommentTile extends StatelessWidget {
     required this.canDelete,
     this.onDelete,
   });
+
+  /// 评论数据实体。
   final V2Comment comment;
+
+  /// 是否作为二级嵌套回复渲染左侧引导竖线。
   final bool isNestedReply;
+
+  /// 点赞/取消点赞回调；为空时表示正在提交中。
   final VoidCallback? onLike;
+
+  /// 点击回复图标选中本评论为回复目标的回调。
   final VoidCallback? onReply;
+
+  /// 点击删除图标触发删除确认的回调。
   final VoidCallback? onDelete;
+
+  /// 当前查看者是否拥有删除该评论的权限。
   final bool canDelete;
 
   @override
@@ -1522,6 +1640,7 @@ class _CommentTile extends StatelessWidget {
   }
 }
 
+/// 帖子详情页吸顶“回复 / 转发”双选项胶囊分段头委托（固定高度 60px）。
 class _RelatedTabsDelegate extends SliverPersistentHeaderDelegate {
   _RelatedTabsDelegate({
     required this.showRetweets,
@@ -1530,9 +1649,16 @@ class _RelatedTabsDelegate extends SliverPersistentHeaderDelegate {
     required this.onSelect,
   });
 
+  /// 当前是否选中“转发”分栏（`false` 为“回复”）。
   final bool showRetweets;
+
+  /// “回复”标签本地化文案。
   final String repliesLabel;
+
+  /// “转发”标签本地化文案。
   final String repostsLabel;
+
+  /// 切换回复/转发分栏的回调。
   final void Function({required bool retweets}) onSelect;
 
   @override
@@ -1541,6 +1667,7 @@ class _RelatedTabsDelegate extends SliverPersistentHeaderDelegate {
   @override
   double get maxExtent => 60;
 
+  /// 构建单个分段标签芯片，选中时叠加主色胶囊底板。
   Widget _buildTabChip(BuildContext context, String label, bool retweets) {
     final selected = retweets == showRetweets;
     final scheme = Theme.of(context).colorScheme;
