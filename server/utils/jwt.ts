@@ -1,9 +1,17 @@
 // server/utils/jwt.ts
+/**
+ * 通用 JWT 签发、验证与凭证提取工具（面向传统/WebSocket 认证路径）。
+ * 使用 Nuxt `runtimeConfig.accessSecret` 统一校验固定签发方（`NekoTribe`）与受众（`NekoTribe-Users`），
+ * 提供 7 天访问令牌、30 天刷新令牌的签发校验，以及 HTTP Authorization 头和查询参数提取。
+ */
 import jwt from 'jsonwebtoken';
 import type { Secret, SignOptions } from 'jsonwebtoken';
 
 const runtimeConfig = useRuntimeConfig();
 
+/**
+ * 读取 JWT 签名密钥；若未配置 `ACCESS_SECRET` 则立即抛错，防止以空密钥签发或验证令牌。
+ */
 function jwtSecret(): Secret {
   const secret = String(runtimeConfig.accessSecret || '');
   if (!secret) {
@@ -68,7 +76,7 @@ export function extractTokenFromHeader(
     return match[1] ?? null;
   }
 
-  // 也支持直接传递 token
+  // 也支持直接传递 token（兼容未带 Bearer 前缀的旧客户端）
   return authHeader;
 }
 
@@ -78,6 +86,7 @@ export function extractTokenFromHeader(
 export function extractTokenFromQuery(
   query: Record<string, unknown>
 ): string | null {
+  // 优先读取 `token`，缺省时回退到 `access_token`
   const token = query.token ?? query.access_token;
   return typeof token === 'string' ? token : null;
 }
@@ -88,6 +97,7 @@ export function extractTokenFromQuery(
 export function generateRefreshToken(
   payload: UserPayload
 ): string {
+  // 注入 `type: 'refresh'` 声明，便于校验阶段与普通访问令牌区分
   const refreshPayload = { ...payload, type: 'refresh' };
   const options: SignOptions = {
     expiresIn: '30d',
@@ -110,6 +120,7 @@ export function verifyRefreshToken(
       audience: 'NekoTribe-Users'
     }) as UserPayload & { type: string };
 
+    // 强制校验载荷类型必须为 refresh，阻止拿普通访问令牌冒充刷新令牌
     if (decoded.type !== 'refresh') {
       return null;
     }

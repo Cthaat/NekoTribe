@@ -1,7 +1,13 @@
+/**
+ * 认证与 v2 接口统一错误清洗守卫。
+ * 通过按 HTTP 状态码维护的公开固定文案白名单，确保仅允许已知安全的业务错误透传给客户端，
+ * 并通过重建全新的 H3Error 实例剥离底层数据库/驱动附带的 `cause` 与堆栈，防止敏感内部细节泄露。
+ */
 import { createError, isError } from 'h3';
 import { v2ServerError } from './v2';
 import type { V2RouteHandler } from './v2';
 
+// 按 HTTP 状态码分桶的允许对外暴露的固定中文错误文案白名单（下文按业务域逐步追加）
 // Only public, fixed messages from these authentication entry points are safe
 // to log. Recreate errors so an attached driver cause or stack cannot escape.
 const publicMessages: Record<number, ReadonlySet<string>> = {
@@ -80,14 +86,21 @@ publicMessages[409] = new Set([...publicMessages[409]!, '收藏夹名称已存�
 
 export { v2ServiceUnavailable } from './v2-service-unavailable';
 
+/**
+ * 校验异常是否属于允许公开透传的标准 v2 业务错误，若是则重建脱敏后的 H3Error。
+ * 不符合白名单或字段不变量（如业务码非 `statusCode * 100 + 1`、`data`/`meta` 非 `null`）一律返回 `null`，
+ * 交由上层统一收敛为 500 服务器内部错误。
+ */
 function sanitizedPublicError(error: unknown): ReturnType<typeof createError> | null {
   if (!isError(error)) return null;
   // H3's JSON parser emits a fixed 400 without the v2 envelope.
+  // 特例放行 H3 内置 JSON 解析失败抛出的固定 400 错误，并重建干净对象以切断原始 cause
   if (error.statusCode === 400 && error.message === 'Invalid JSON body' && error.data === undefined) {
     return createError({statusCode: 400, statusMessage: 'Bad Request', message: 'Invalid JSON body'});
   }
   const data = error.data as V2Response<null> | undefined;
   const message = data?.message;
+  // 严格核对白名单文案、v2 业务码规则以及 503 特定的 statusMessage 约定，防止畸形错误绕过脱敏
   if (typeof message !== 'string' || !publicMessages[error.statusCode]?.has(message) ||
       data?.code !== error.statusCode * 100 + 1 || data.data !== null || data.meta !== null ||
       (error.statusCode === 503 ? error.message !== 'Service temporarily unavailable' : error.message !== message)) return null;
@@ -98,17 +111,23 @@ function sanitizedPublicError(error: unknown): ReturnType<typeof createError> | 
   });
 }
 
+/** 将 v2 路由处理器包裹在安全错误清洗守卫中执行，确保认证与写操作入口不泄露底层错误 */
 export function safeAuthEntry<T>(handler: V2RouteHandler<T>): V2RouteHandler<T> {
   return async (event, connection) => {
     return safeV2Action(() => handler(event, connection));
   };
 }
 
+/**
+ * 通用 v2 异步动作错误清洗边界：
+ * 捕获任意异常并尝试转换为白名单公开错误，否则（包括检查异常对象属性时自身抛错）一律抛出通用 500。
+ */
 export async function safeV2Action<T>(action: () => Promise<T>): Promise<T> {
     try {
       return await action();
     } catch (error) {
       // Driver exceptions can expose unexpected getters or proxy objects.
+      // 二次保护：读取驱动异常属性本身可能触发异常 getter，失败时直接兜底 500
       let sanitized: ReturnType<typeof createError> | null;
       try { sanitized = sanitizedPublicError(error); }
       catch { v2ServerError(); }

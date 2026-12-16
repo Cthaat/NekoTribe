@@ -1,4 +1,8 @@
 // server/utils/auth.ts
+/**
+ * 开发与原型测试阶段使用的伪造令牌工具（格式为 `fake-jwt-for-user-<userId>`）。
+ * 仅用于模拟鉴权流程，不具备密码学签名保护；生产环境真实 JWT 校验请使用 `jwt.ts` 或 `auth-session-token.ts`。
+ */
 
 /**
  * 伪造的 JWT 验证函数
@@ -9,13 +13,14 @@
 export function verifyTokenAndGetUserId(
   token: string
 ): string | null {
+  // 仅接受满足固定模拟前缀的字符串令牌，拒绝其他类型或格式
   if (
     typeof token !== 'string' ||
     !token.startsWith('fake-jwt-for-user-')
   ) {
     return null;
   }
-  // 简单地从令牌中提取 userId
+  // 简单地从令牌中提取 userId（尾段为空串时归一化为 null）
   const userId = token.split('-').pop();
   return userId || null;
 }

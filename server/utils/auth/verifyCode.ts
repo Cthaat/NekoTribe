@@ -1,3 +1,8 @@
+/**
+ * 基于 Redis 的一次性验证码校验工具。
+ * 从 `verification_code:<account>` 读取已签发验证码并严格区分过期/缺失（400）与输入错误（401），
+ * 校验通过后立即删除键以防验证码被重复使用。
+ */
 import Redis from 'ioredis';
 
 /**
@@ -14,6 +19,7 @@ export async function verifyCode(
   const storedCode: string | null = await redis.get(
     `verification_code:${account}`
   );
+  // 键不存在说明未发送、已过期或已被消费，返回 400 提示重新获取
   if (!storedCode) {
     throw createError({
       statusCode: 400,
@@ -27,6 +33,7 @@ export async function verifyCode(
       } as ErrorResponse
     });
   }
+  // 验证码存在但不匹配时保留原键（允许在有效期内重试），返回 401
   if (code !== storedCode) {
     throw createError({
       statusCode: 401,
@@ -40,6 +47,7 @@ export async function verifyCode(
       } as ErrorResponse
     });
   }
+  // 校验通过后立即消费并删除 Redis 键，防止同一验证码被重放
   await redis.del(`verification_code:${account}`);
   return true;
 }
