@@ -1,3 +1,8 @@
+/**
+ * 视觉 AI 媒体描述建议与替代文本（`alt_text`）维护服务：
+ * 为图片所有者调用带 `vision` 能力的模型生成屏幕阅读器描述及话题标签建议，
+ * 并提供未关联图片的替代文本事务加锁更新能力。
+ */
 import { setResponseHeader, type H3Event } from 'h3';
 import type { Connection } from 'oracledb';
 import policy from '../../../specifications/requirements/ai-vision.json';
@@ -13,13 +18,17 @@ import { AiRunAudit } from './run-audit';
 import { mediaFromRow, imageReference } from './vision-image-record';
 import { readImage } from './vision-images';
 
+/** 校验正安全整数媒体 ID。 */
 const validId = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 
+/** 校验替代文本为合法 UTF-16、不含 ASCII 控制字符且不超过策略字节上限。 */
 function validAltText(value: unknown): value is string {
   return typeof value === 'string' && value.isWellFormed() &&
     Buffer.byteLength(value) <= policy.max_alt_text_bytes && !/[\u0000-\u001f\u007f]/.test(value);
 }
+
+/** 有界读取 JSON 请求体并验证顶层键数量精确匹配且无重复成员，失败统一返回 400。 */
 async function bodyFields(event: H3Event, count: number): Promise<Record<string, unknown>> {
   try {
     const bytes = await readBoundedAiBody(event.node.req);
@@ -31,6 +40,10 @@ async function bodyFields(event: H3Event, count: number): Promise<Record<string,
   v2BadRequest('图片参数错误');
 }
 
+/**
+ * 解析并清洗视觉模型返回的 JSON 建议（限制 ≤4096 字节、精确含 `alt_text` 与 `tags` 两字段）。
+ * 去除标签前导 `#`、拦截空白/控制字符与超长标签，并保持原序去重。
+ */
 function parseSuggestions(raw: string) {
   if (Buffer.byteLength(raw) > 4096 || hasTooManyAiBodyMembers(raw,2)) throw new Error('INVALID_VISION_REPLY');
   const value: unknown = JSON.parse(raw);
@@ -49,6 +62,7 @@ function parseSuggestions(raw: string) {
   return {alt_text:altText,tags};
 }
 
+/** 查询当前用户拥有的目标媒体并校验其 MIME、大小与存储作用域均受视觉策略支持。 */
 async function ownedImage(event: H3Event, actorId: number, mediaId: number) {
   const connection = await v2Connection(event);
   try {
@@ -60,12 +74,18 @@ async function ownedImage(event: H3Event, actorId: number, mediaId: number) {
   } finally { await connection.close(); }
 }
 
+/**
+ * 为用户拥有的媒体生成 AI 替代文本与标签建议。
+ * 核心流程：读取图片字节 -> 选择支持 `vision` 的模型 -> 扣减配额并推理 -> 解析输出 ->
+ * 复核数据库图片版本与作用域未在推理期间发生变更或被删除，防止返回陈旧建议。
+ */
 export async function describeMedia(event: H3Event) {
   setResponseHeader(event,'Cache-Control','private, no-store');
   return safeV2Action(async () => {
     const {userId} = v2Auth(event);
     const {media_id:mediaId,locale} = await bodyFields(event,2);
     if (!validId(mediaId) || (locale !== 'zh' && locale !== 'en')) v2BadRequest('图片参数错误');
+    // 将 HTTP 请求中止/关闭事件绑定到 AbortController，及时中断对象读取和推理请求。
     const controller = new AbortController();
     const cancel = () => controller.abort();
     const {req,res} = event.node;
@@ -93,10 +113,12 @@ export async function describeMedia(event: H3Event) {
         if (result.finishReason !== 'stop' || result.toolCalls.length) throw new Error('INVALID_VISION_REPLY');
         suggestions = parseSuggestions(result.text);
       } catch (error) {
+        // 仅放行配额错误以便外层映射为 429，其余模型或解析失败统一收敛为 503。
         if (error instanceof AiQuotaError) throw error;
         v2ServiceUnavailable();
       }
       controller.signal.throwIfAborted();
+      // 推理完成后再次校验媒体版本摘要与访问作用域未变动，防止已删除或替换图片的建议泄漏。
       const current = await ownedImage(event,userId,mediaId);
       if (imageReference(current).version !== imageReference(media).version || current.scope !== media.scope) v2NotFound('图片不存在');
       audit.finish('generated');
@@ -112,6 +134,10 @@ export async function describeMedia(event: H3Event) {
   });
 }
 
+/**
+ * 事务加锁更新用户尚未关联到帖子的媒体替代文本（`alt_text`）。
+ * 纯空白文本会归一化为 `null`（清空替代文本）；若媒体已被帖子引用则返回 409 冲突。
+ */
 export async function updateMediaAltText(event: H3Event, connection: Connection) {
   setResponseHeader(event,'Cache-Control','private, no-store');
   const {userId} = v2Auth(event);
@@ -123,6 +149,7 @@ export async function updateMediaAltText(event: H3Event, connection: Connection)
   const params = {viewer_id:userId,media_id:mediaId};
   let committing = false;
   try {
+    // 锁定归属媒体行，防止在检查未关联与写入 alt_text 之间被并发发帖绑定。
     if (!await v2One(connection,policy.sql.lock_owned_image,params)) v2NotFound('图片不存在');
     if (await v2One(connection,policy.sql.image_is_attached,{media_id:mediaId})) v2Conflict('图片已关联');
     if (await v2Execute(connection,policy.sql.write_alt_text,{...params,alt_text:altText},false) !== 1) v2ServerError();
