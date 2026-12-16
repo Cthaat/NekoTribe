@@ -45,6 +45,7 @@ export default defineNuxtPlugin(() => {
       mql = null;
     }
 
+    // 监听操作系统明暗模式切换事件，仅在 theme_mode === 'system' 时激活
     function onSystemChange(e: MediaQueryListEvent) {
       e.matches ? useDark() : useLight();
     }
@@ -52,6 +53,7 @@ export default defineNuxtPlugin(() => {
     if (mode === 'dark') useDark();
     else if (mode === 'light') useLight();
     else {
+      // 跟随系统模式：读取当前媒体查询结果并注册变更回调
       mql = window.matchMedia(
         '(prefers-color-scheme: dark)'
       );
@@ -92,8 +94,13 @@ export default defineNuxtPlugin(() => {
     else html.classList.remove('compact');
   };
 
+  /**
+   * 同步当前 i18n 语言到用户偏好 Store 与 `<html lang="...">` 属性，
+   * 确保持久化偏好、文档语言属性与路由语言控制器三方保持一致。
+   */
   const applyLanguage = () => {
     const lang = normalizeAppLocale(locale.value);
+    // 仅在规范化后的语言值确实发生变化时回写 Store，避免无意义触发响应式更新
     if (
       normalizeAppLocale(pref.preferences.language) !== lang
     ) {
@@ -128,6 +135,7 @@ export default defineNuxtPlugin(() => {
     { deep: false }
   );
 
+  // 单独监听 i18n 控制器语言切换，实时更新文档 lang 属性与持久化偏好
   watch(locale, () => {
     applyLanguage();
   });

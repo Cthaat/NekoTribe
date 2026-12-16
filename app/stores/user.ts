@@ -1,3 +1,11 @@
+/**
+ * 全局用户偏好与认证会话状态 Store（`usePreferenceStore`）。
+ *
+ * 职责与核心流程：
+ * - 使用 `useCookie('user-preferences-and-auth')` 在 SSR 与客户端间持久化外观偏好、当前用户资料快照及非敏感会话元信息（不含明文令牌）；
+ * - 集成 `authQueueFor(authApp)` 的身份修订号（`revision`），为令牌刷新、会话清理与登出提供并发去重和防跨账号脏写保护；
+ * - Store 初始化时自动修复历史/残缺 Cookie 字段（空用户结构、头像路径规范化、语言码映射及玻璃强度白名单校正）。
+ */
 import { defineStore } from 'pinia';
 import { useNuxtApp } from '#app';
 import { authQueueFor } from '@/services/auth-request-queue';
@@ -16,13 +24,16 @@ import {
 } from '@/services';
 import { normalizeAvatarUrl } from '@/utils/assets';
 
+/** `clearAuthState` 的可选配置：控制清空登录态后是否自动跳转登录页。 */
 interface ClearAuthStateOptions {
   redirect?: boolean;
 }
 
+/** 当前会话登出动作的返回结果，携带登出完成后的新身份版本号及远端请求成败状态。 */
 type LogoutResult = { revision: number; ok: true }
   | { revision: number; ok: false; error: unknown };
 
+/** 构造未登录态的空白用户占位对象（`id === 0` 作为未登录判定基准）。 */
 function createEmptyUser(): CurrentUserVM {
   return {
     id: 0,
@@ -57,6 +68,7 @@ function createEmptyUser(): CurrentUserVM {
   };
 }
 
+/** 对已登录存储用户的头像地址执行统一规范化；未登录占位用户原样返回。 */
 function normalizeStoredUser(
   user: CurrentUserVM
 ): CurrentUserVM {
@@ -70,6 +82,7 @@ function normalizeStoredUser(
   };
 }
 
+/** 将历史 Cookie 中的各类语言写法（如 `cn`、`zh-CN`、`en-US`）归一化为 `zh` 或 `en`，缺省回退 `zh`。 */
 function normalizeStoredLanguage(
   language: string | undefined
 ): LanguageCode {
@@ -122,6 +135,7 @@ const defaultPreferences: UserPreference = {
   authSession: null
 };
 
+/** 解析带当前语言前缀的登录页路由；在 Nuxt 路由上下文不可用时安全回退为 `/auth/login`。 */
 function resolveLoginPath(): string {
   try {
     const localePath = useLocalePath();
@@ -131,6 +145,7 @@ function resolveLoginPath(): string {
   }
 }
 
+/** 客户端执行登录页跳转：优先走 Vue Router SPA 导航，上下文不可用时降级为原生 `location.assign`。 */
 function redirectToLogin(): void {
   if (!import.meta.client) {
     return;
@@ -153,6 +168,7 @@ export const usePreferenceStore = defineStore(
   'preferences',
   () => {
     const authApp = useNuxtApp();
+    // 获取绑定当前 Nuxt 实例的身份变更队列，用于同步推进版本号并通知下游插件
     const authQueue = authQueueFor(authApp);
     const authRevision = (): number => authQueue.revision;
     const isAuthCurrent = (revision: number): boolean => authRevision() === revision;
@@ -202,10 +218,12 @@ export const usePreferenceStore = defineStore(
       }
     }
 
+    /** 写入当前已登录用户资料，并顺带规范化其头像 URL。 */
     function setCurrentUser(user: CurrentUserVM) {
       updatePreference('user', normalizeStoredUser(user));
     }
 
+    /** 写入或清空当前认证会话元信息（仅包含 sessionId 与过期时间）。 */
     function setCurrentSession(
       session: AuthSessionVM | null
     ) {
@@ -218,6 +236,14 @@ export const usePreferenceStore = defineStore(
     // 标记是否正在刷新token
     const isRefreshingToken = ref(false);
 
+    /**
+     * 刷新当前登录会话的访问令牌（支持并发请求复用同一在途 Promise）。
+     *
+     * 并发与安全不变量：
+     * - 同一身份版本号（`revision`）下已有刷新进行中时直接复用 `refreshPromise`；
+     * - 刷新返回后核验身份版本未变更且新旧 `sessionId` 一致，防止切号期间将旧刷新结果写回新账号；
+     * - 仅在当前身份仍有效时于失败分支执行 `clearAuthState()`，避免旧刷新失败误清空已切换的新登录态。
+     */
     async function refreshAccessToken() {
       const revision = authRevision();
       const previousSessionId = preferences.value.authSession?.sessionId;
@@ -290,17 +316,25 @@ export const usePreferenceStore = defineStore(
       updatePreference('language', language);
     }
 
+    /**
+     * 执行当前会话登出流程：
+     * - 核对预期身份版本号，过期调用直接返回 `null`；
+     * - 先请求服务端撤销当前会话，无论远端请求成功与否，只要期间未发生新的身份切换，
+     *   一律重置本地默认状态（保留语言偏好）并返回最新版本号与远端执行结果。
+     */
     async function logoutCurrentSession(expectedRevision = authRevision()): Promise<LogoutResult | null> {
       if (!isAuthCurrent(expectedRevision)) return null;
       const request = authApp.runWithContext(v2LogoutCurrent);
       const revision = authRevision();
       let outcome: { ok: true } | { ok: false; error: unknown } = { ok: true };
       try { await request; } catch (error) { outcome = { ok: false, error }; }
+      // 若等待远端登出期间已发生其他身份切换，放弃清理以保护新会话状态
       if (!isAuthCurrent(revision)) return null;
       resetToDefaults();
       return { revision: authRevision(), ...outcome };
     }
 
+    // 初始化兜底迁移：修复残缺 Cookie 结构，并统一规范化已存储的头像地址、语言码与液态玻璃强度
     if (preferences.value.user.id === undefined) {
       preferences.value = structuredClone(defaultPreferences);
     }

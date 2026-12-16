@@ -1,3 +1,11 @@
+/**
+ * 旧版客户端 JWT Token 定时心跳刷新插件（已废弃，当前为空实现）。
+ *
+ * 背景说明：
+ * - 早期方案在客户端读取明文 `access_token` 并每 30 秒解码 `exp` 字段，在过期前 60 秒主动调用刷新；
+ * - 现已升级为 HttpOnly Cookie 会话与按需串行刷新机制（见 `stores/user.ts` 与 `services/auth-request-queue.ts`），
+ *   故本文件内所有可执行逻辑均已注释停用，仅保留历史参考。
+ */
 // 已更换为新的Token刷新方法，此方法废弃
 
 // import { jwtDecode } from 'jwt-decode';

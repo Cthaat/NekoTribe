@@ -1,3 +1,11 @@
+/**
+ * 用户资料、关注关系、用户搜索推荐及创作者数据分析的前端服务层。
+ *
+ * 职责与核心流程：
+ * - 衔接 `api/v2/users` 接口层，对外暴露统一的 `PublicUserVM`/`CurrentUserVM` 及关系与分析视图模型；
+ * - 导出 `mapPublicUser` 与 `mapCurrentUser` 供 `services/auth.ts` 等模块复用，保证登录态与个人主页数据结构一致；
+ * - 负责头像 URL 规范化、整型状态位布尔化以及分页元信息包装。
+ */
 import {
   v2ChangeEmail as apiChangeEmail,
   v2FollowUser as apiFollowUser,
@@ -44,6 +52,7 @@ import type {
 import type { PageViewModel } from '@/types/posts';
 import { normalizeAvatarUrl } from '@/utils/assets';
 
+/** 将 v2 分页结果与已映射列表合并为通用 `PageViewModel`。 */
 function mapPageMeta<TDto, TViewModel>(
   result: V2PagedResult<TDto>,
   items: TViewModel[]
@@ -58,6 +67,7 @@ function mapPageMeta<TDto, TViewModel>(
   };
 }
 
+/** 将公开用户 DTO 映射为前端 `PublicUserVM`（含头像地址规范化、认证标记与双向关注/拉黑关系）。 */
 export function mapPublicUser(dto: V2PublicUser): PublicUserVM {
   return {
     id: dto.user_id,
@@ -84,6 +94,7 @@ export function mapPublicUser(dto: V2PublicUser): PublicUserVM {
   };
 }
 
+/** 在公开用户字段基础上扩展邮箱、手机号、生日与账号状态，映射为当前登录用户的 `CurrentUserVM`。 */
 export function mapCurrentUser(dto: V2SelfUser): CurrentUserVM {
   return {
     ...mapPublicUser(dto),
@@ -98,6 +109,7 @@ export function mapCurrentUser(dto: V2SelfUser): CurrentUserVM {
   };
 }
 
+/** 映射用户创作者总览数据指标（发帖趋势、获赞、互动分等）。 */
 function mapAnalytics(dto: V2UserAnalytics): UserAnalyticsVM {
   return {
     userId: dto.user_id,
@@ -112,6 +124,7 @@ function mapAnalytics(dto: V2UserAnalytics): UserAnalyticsVM {
   };
 }
 
+/** 映射用户按日聚合的创作者活跃与互动趋势单日数据点。 */
 function mapDailyAnalytics(
   dto: V2UserDailyAnalytics
 ): UserDailyAnalyticsVM {
@@ -127,6 +140,7 @@ function mapDailyAnalytics(
   };
 }
 
+/** 映射关注或取关操作返回的最新关系状态与粉丝数。 */
 function mapFollowResult(dto: V2FollowUserData): FollowUserVM {
   return {
     targetUserId: dto.target_user_id,
@@ -135,6 +149,7 @@ function mapFollowResult(dto: V2FollowUserData): FollowUserVM {
   };
 }
 
+/** 映射头像上传成功后的规范化头像地址与关联媒体 ID。 */
 function mapAvatar(dto: V2AvatarData): AvatarVM {
   return {
     avatarUrl: normalizeAvatarUrl(dto.avatar_url),
@@ -142,6 +157,7 @@ function mapAvatar(dto: V2AvatarData): AvatarVM {
   };
 }
 
+/** 将更换邮箱表单映射为 v2 邮箱变更请求载荷。 */
 function mapChangeEmailForm(
   form: ChangeEmailFormVM
 ): V2ChangeEmailPayload {
@@ -152,6 +168,7 @@ function mapChangeEmailForm(
   };
 }
 
+/** 映射更换邮箱成功后的新邮箱地址与验证时间。 */
 function mapChangeEmail(dto: V2ChangeEmailData): ChangeEmailVM {
   return {
     email: dto.email,
@@ -159,6 +176,7 @@ function mapChangeEmail(dto: V2ChangeEmailData): ChangeEmailVM {
   };
 }
 
+/** 将个人资料编辑表单映射为 v2 局部更新载荷。 */
 function mapUpdateProfileForm(
   form: UpdateUserProfileFormVM
 ): V2UpdateUserPayload {
@@ -172,28 +190,33 @@ function mapUpdateProfileForm(
   };
 }
 
+/** 获取当前已登录用户的完整个人档案信息。 */
 export async function v2GetMe(): Promise<CurrentUserVM> {
   return mapCurrentUser(await apiGetMe());
 }
 
+/** 更新当前登录用户的公开资料与基础信息。 */
 export async function v2PatchMe(
   form: UpdateUserProfileFormVM
 ): Promise<CurrentUserVM> {
   return mapCurrentUser(await apiPatchMe(mapUpdateProfileForm(form)));
 }
 
+/** 提交邮箱验证码完成当前账号绑定邮箱变更。 */
 export async function v2ChangeEmail(
   form: ChangeEmailFormVM
 ): Promise<ChangeEmailVM> {
   return mapChangeEmail(await apiChangeEmail(mapChangeEmailForm(form)));
 }
 
+/** 上传新头像表单数据并返回规范化后的头像视图模型。 */
 export async function v2UpdateAvatar(
   formData: FormData
 ): Promise<AvatarVM> {
   return mapAvatar(await apiUpdateAvatar(formData));
 }
 
+/** 按关键词、认证筛选与排序分页搜索用户，支持传入 `AbortSignal` 取消防抖前的旧请求。 */
 export async function v2SearchUsers(
   query: UserSearchRequestVM,
   signal?: AbortSignal
@@ -208,22 +231,26 @@ export async function v2SearchUsers(
   return mapPageMeta(result, result.items.map(mapPublicUser));
 }
 
+/** 按用户 ID 获取他人公开资料卡片信息。 */
 export async function v2GetUserById(
   userId: number
 ): Promise<PublicUserVM> {
   return mapPublicUser(await apiGetUserById(userId));
 }
 
+/** 获取推荐关注用户列表（按 `limit` 控制返回数量）。 */
 export async function v2RecommendedUsers(limit: number): Promise<PublicUserVM[]> {
   return (await apiRecommendedUsers(limit)).map(mapPublicUser);
 }
 
+/** 获取指定用户的创作者综合分析统计。 */
 export async function v2GetUserAnalytics(
   userId: number
 ): Promise<UserAnalyticsVM> {
   return mapAnalytics(await apiGetUserAnalytics(userId));
 }
 
+/** 获取指定用户近 N 天按日拆分的创作者趋势序列，支持取消过期图表请求。 */
 export async function v2GetUserDailyAnalytics(
   userId: number,
   query: {
@@ -236,6 +263,7 @@ export async function v2GetUserDailyAnalytics(
   ).map(mapDailyAnalytics);
 }
 
+/** 分页查询指定用户的粉丝列表。 */
 export async function v2ListUserFollowers(
   userId: number,
   request: UserRelationshipListRequestVM = {}
@@ -250,6 +278,7 @@ export async function v2ListUserFollowers(
   );
 }
 
+/** 分页查询指定用户正在关注的用户列表。 */
 export async function v2ListUserFollowing(
   userId: number,
   request: UserRelationshipListRequestVM = {}
@@ -264,12 +293,14 @@ export async function v2ListUserFollowing(
   );
 }
 
+/** 关注目标用户并返回更新后的关系与粉丝总数。 */
 export async function v2FollowUser(
   userId: number
 ): Promise<FollowUserVM> {
   return mapFollowResult(await apiFollowUser(userId));
 }
 
+/** 取消关注目标用户并返回更新后的关系与粉丝总数。 */
 export async function v2UnfollowUser(
   userId: number
 ): Promise<FollowUserVM> {

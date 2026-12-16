@@ -1,3 +1,10 @@
+/**
+ * 站内通知中心前端服务层。
+ *
+ * 职责与核心流程：
+ * - 封装通知分页拉取、单条/批量已读状态切换、软删除与已删恢复等 v2 API；
+ * - 统一将后端整型 `is_read`（0/1）、蛇形字段和触发者（actor）头像地址映射为前端 `NotificationVM` 体系。
+ */
 import {
   v2BatchSetNotificationReadStatus as apiBatchSetNotificationReadStatus,
   v2DeleteNotification,
@@ -28,8 +35,10 @@ import type {
 } from '@/types/notifications';
 import { normalizeAvatarUrl } from '@/utils/assets';
 
+// 直接透传通知软删除接口
 export { v2DeleteNotification };
 
+/** 将 v2 分页结果与已映射的通知项组装为通用 `PageViewModel`。 */
 function mapPageMeta<TDto, TViewModel>(
   result: V2PagedResult<TDto>,
   items: TViewModel[]
@@ -44,6 +53,7 @@ function mapPageMeta<TDto, TViewModel>(
   };
 }
 
+/** 映射通知触发者简要信息；系统类通知无触发者时返回 `null`。 */
 function mapNotificationActor(
   actor: V2Notification['actor']
 ): NotificationActorVM | null {
@@ -57,6 +67,7 @@ function mapNotificationActor(
   };
 }
 
+/** 将单条通知 DTO 映射为前端通知视图模型（`is_read === 1` 转为布尔 `read`）。 */
 function mapNotification(dto: V2Notification): NotificationVM {
   return {
     id: dto.notification_id,
@@ -75,6 +86,7 @@ function mapNotification(dto: V2Notification): NotificationVM {
   };
 }
 
+/** 将前端通知筛选条件（分页、类型、仅未读、含已删）映射为查询参数。 */
 function mapListRequest(
   request: NotificationListRequestVM
 ): {
@@ -93,6 +105,7 @@ function mapListRequest(
   };
 }
 
+/** 将单条已读状态更新表单映射为请求载荷。 */
 function mapReadForm(
   form: SetNotificationReadStatusFormVM
 ): V2NotificationReadPayload {
@@ -101,6 +114,7 @@ function mapReadForm(
   };
 }
 
+/** 将批量已读状态更新表单映射为请求载荷。 */
 function mapBatchReadForm(
   form: BatchSetNotificationReadStatusFormVM
 ): V2NotificationBatchReadPayload {
@@ -110,6 +124,7 @@ function mapBatchReadForm(
   };
 }
 
+/** 映射单条已读状态修改后的服务端回执。 */
 function mapReadResult(
   dto: V2NotificationReadData
 ): NotificationReadStatusVM {
@@ -120,6 +135,7 @@ function mapReadResult(
   };
 }
 
+/** 映射批量已读操作影响的通知条数回执。 */
 function mapBatchReadResult(
   dto: V2NotificationBatchReadData
 ): NotificationBatchReadStatusVM {
@@ -128,6 +144,7 @@ function mapBatchReadResult(
   };
 }
 
+/** 分页获取当前用户的站内通知列表。 */
 export async function v2ListNotifications(
   request: NotificationListRequestVM = {}
 ): Promise<NotificationPageVM> {
@@ -135,6 +152,7 @@ export async function v2ListNotifications(
   return mapPageMeta(result, result.items.map(mapNotification));
 }
 
+/** 切换单条通知的已读/未读状态并返回更新后的状态快照。 */
 export async function v2SetNotificationReadStatus(
   notificationId: number,
   form: SetNotificationReadStatusFormVM
@@ -147,6 +165,7 @@ export async function v2SetNotificationReadStatus(
   );
 }
 
+/** 批量标记一组通知为已读或未读，返回实际更新条数。 */
 export async function v2BatchSetNotificationReadStatus(
   form: BatchSetNotificationReadStatusFormVM
 ): Promise<NotificationBatchReadStatusVM> {
@@ -157,6 +176,7 @@ export async function v2BatchSetNotificationReadStatus(
   );
 }
 
+/** 恢复一条处于软删除（回收站）状态的通知。 */
 export async function v2RestoreNotification(
   notificationId: number
 ): Promise<RestoredNotificationVM> {

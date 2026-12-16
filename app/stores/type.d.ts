@@ -1,3 +1,10 @@
+/**
+ * 用户偏好与登录态 Pinia Store（`stores/user.ts`）的核心类型声明文件。
+ *
+ * 职责与核心流程：
+ * - 定义持久化在 `user-preferences-and-auth` Cookie 中的 `UserPreference` 完整结构及外观/隐私枚举类型；
+ * - 供 `usePreferenceStore`、`plugins/ui-preferences.client.ts` 与各类设置页面共享强类型契约。
+ */
 import type {
   AuthSessionVM,
   CurrentUserVM
@@ -5,24 +12,31 @@ import type {
 
 // 用户偏好设置类型定义（TypeScript）
 
+/** 外观主题模式枚举：暗色、亮色或跟随操作系统偏好。 */
 export type ThemeMode = 'dark' | 'light' | 'system';
+/** 液态玻璃视觉强度：标准玻璃质感或减弱半透明效果。 */
 export type GlassIntensity = 'standard' | 'subtle';
+/** 全局字号档位（保留 `string` 兼容历史持久化值）。 */
 export type FontSize =
   | 'normal'
   | 'large'
   | 'small'
   | string;
+/** 应用界面语言码（主支持 `zh`/`en`，保留 `string` 供初始化规范化迁移）。 */
 export type LanguageCode = 'zh' | 'en' | string;
+/** 个人主页资料可见性策略。 */
 export type ProfileVisibility =
   | 'public'
   | 'followers'
   | 'private';
+/** 默认首页落地 Tab 标识。 */
 export type HomeTab =
   | 'timeline'
   | 'trending'
   | 'notifications'
   | string;
 
+/** 持久化于客户端/SSR 共享 Cookie 的用户偏好与当前认证会话快照模型。 */
 export interface UserPreference {
   // 1. 主题相关
   theme_mode: ThemeMode; // 主题模式

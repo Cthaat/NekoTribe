@@ -1,3 +1,11 @@
+/**
+ * 内容审核与社区治理前端服务层（面向版主/管理员后台）。
+ *
+ * 职责与核心流程：
+ * - 封装待审内容队列、审核统计看板、举报单处理、用户管控、申诉审批与审核配置读写等 v2 接口；
+ * - 统一将后端蛇形字段 DTO 与分页元信息转换为页面 ViewModel；
+ * - 在内容审核列表映射中自动校验 AI 情感辅助信号范围并过滤私有媒体附件，防止非公开媒体在审核视图中泄漏。
+ */
 import type {
   V2ApiMeta,
   V2MediaAsset,
@@ -45,6 +53,7 @@ import {
   normalizeAvatarUrl
 } from '@/utils/assets';
 
+/** 合并 v2 分页结果与映射后的视图项列表，缺失分页元信息时回退为当前页数据推断值。 */
 function mapPageMeta<TDto, TViewModel>(
   result: V2PagedResult<TDto>,
   items: TViewModel[]
@@ -59,6 +68,7 @@ function mapPageMeta<TDto, TViewModel>(
   };
 }
 
+/** 将审核条目中的公开媒体 DTO 规范化为图片或视频预览对象。 */
 function mapMedia(media: V2MediaAsset): {
   type: 'image' | 'video';
   url: string;
@@ -78,6 +88,7 @@ function mapMedia(media: V2MediaAsset): {
   };
 }
 
+/** 将举报记录 DTO 映射为举报列表视图模型（举报人与处理人优先展示昵称，缺省回退用户名）。 */
 function mapReport(
   report: V2ModerationReport
 ): ModerationReportVM {
@@ -105,10 +116,17 @@ function mapReport(
   };
 }
 
+/**
+ * 将待审帖子条目 DTO 映射为审核工作台卡片模型。
+ * 逻辑要点：
+ * - 校验 `sentiment_signal` 的标签属于合法三分类且置信度在 `[0, 1]` 有限数值区间内才透出；
+ * - 过滤掉标记为私有内容（`isPrivateMediaContent`）的媒体资源。
+ */
 function mapContentItem(
   item: V2ModerationContentItem
 ): ModerationTweetVM {
   const signal = item.sentiment_signal;
+  // 防御性校验 AI 情感信号格式，丢弃异常标签或越界置信度
   const validSignal = signal && ['negative','neutral','positive'].includes(signal.label) &&
     Number.isFinite(signal.confidence) && signal.confidence >= 0 && signal.confidence <= 1;
   return {
@@ -142,6 +160,7 @@ function mapContentItem(
   };
 }
 
+/** 映射审核工作台核心统计看板指标（待审、通过、拒绝、标记、处理耗时与申诉通过率）。 */
 function mapStats(
   stats: V2ModerationStats
 ): ModerationStatsVM {
@@ -157,6 +176,7 @@ function mapStats(
   };
 }
 
+/** 将审核后台的用户管理条目 DTO 转换为视图模型（整型状态位转换为布尔值）。 */
 function mapUser(
   user: V2ModerationUserItem
 ): ModerationUserVM {
@@ -180,6 +200,7 @@ function mapUser(
   };
 }
 
+/** 将审核策略配置项 DTO 映射为表单渲染视图模型。 */
 function mapSetting(
   setting: V2ModerationSetting
 ): ModerationSettingVM {
@@ -193,6 +214,7 @@ function mapSetting(
   };
 }
 
+/** 将用户处罚申诉记录 DTO 映射为申诉审批视图模型。 */
 function mapAppeal(
   appeal: V2ModerationAppeal
 ): ModerationAppealVM {
@@ -211,6 +233,7 @@ function mapAppeal(
   };
 }
 
+/** 分页查询待审/历史内容队列，固定附带 `sentiment_signal: '1'` 以请求后端附带 AI 情感研判信号。 */
 export async function listModerationContent(
   request: ModerationContentRequestVM = {}
 ): Promise<ModerationContentPageVM> {
@@ -228,10 +251,12 @@ export async function listModerationContent(
   return mapPageMeta(result, result.items.map(mapContentItem));
 }
 
+/** 获取审核后台概览统计数据。 */
 export async function getModerationStats(): Promise<ModerationStatsVM> {
   return mapStats(await apiGetModerationStats());
 }
 
+/** 对指定帖子执行审核动作（批准/拒绝/标记/删除/恢复/认领/释放）并记录审核备注。 */
 export async function moderatePost(
   postId: number,
   action:
@@ -252,6 +277,7 @@ export async function moderatePost(
   );
 }
 
+/** 分页查询用户举报工单列表（支持按状态、理由与目标类型筛选）。 */
 export async function listModerationReports(
   request: ModerationReportRequestVM = {}
 ): Promise<ModerationReportPageVM> {
@@ -265,6 +291,7 @@ export async function listModerationReports(
   return mapPageMeta(result, result.items.map(mapReport));
 }
 
+/** 更新指定举报单的处理状态并返回最新记录。 */
 export async function updateModerationReportStatus(
   reportId: number,
   status: ModerationReportStatusVM
@@ -274,6 +301,7 @@ export async function updateModerationReportStatus(
   );
 }
 
+/** 分页查询社区用户治理列表（支持关键词、状态过滤与排序）。 */
 export async function listModerationUsers(
   request: ModerationUserRequestVM = {}
 ): Promise<ModerationUserPageVM> {
@@ -287,6 +315,7 @@ export async function listModerationUsers(
   return mapPageMeta(result, result.items.map(mapUser));
 }
 
+/** 分页查询用户提交的处罚申诉列表。 */
 export async function listModerationAppeals(request: {
   status?: string;
   page?: number;
@@ -300,6 +329,7 @@ export async function listModerationAppeals(request: {
   return mapPageMeta(result, result.items.map(mapAppeal));
 }
 
+/** 审批指定用户申诉（通过或驳回）并附带管理员回复意见。 */
 export async function updateModerationAppeal(
   appealId: number,
   status: 'approved' | 'rejected',
@@ -313,6 +343,7 @@ export async function updateModerationAppeal(
   );
 }
 
+/** 对目标用户执行治理操作（封禁/解封/禁言/解除禁言/添加内部备注）。 */
 export async function moderateUser(
   userId: number,
   action: 'ban' | 'unban' | 'mute' | 'unmute' | 'note',
@@ -332,12 +363,14 @@ export async function moderateUser(
   );
 }
 
+/** 读取全局审核规则与阈值配置列表。 */
 export async function getModerationSettings(): Promise<
   ModerationSettingVM[]
 > {
   return (await apiGetModerationSettings()).map(mapSetting);
 }
 
+/** 批量提交审核配置键值变更并返回服务端生效后的最新配置列表。 */
 export async function updateModerationSettings(
   settings: ModerationSettingVM[]
 ): Promise<ModerationSettingVM[]> {

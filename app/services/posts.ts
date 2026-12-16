@@ -1,3 +1,11 @@
+/**
+ * 帖子（推文）、多类型时间线、评论与媒体资源映射的前端服务层。
+ *
+ * 职责与核心流程：
+ * - 衔接 `api/v2/posts` 接口层，将帖子、评论、数据分析、作者及附件 DTO 转换为前端 `PostVM`/`CommentVM`；
+ * - 针对媒体附件严格区分私有内容与公开内容，按需解析多档位清晰度变体（thumb/medium/original）与 BlurHash 占位图；
+ * - 提供统一的时间线路由分发器（`v2ListTimelinePosts`），按场景路由至首页、热门、我的帖子、提及、收藏、点赞或用户主页流。
+ */
 import type {
   V2ApiMeta,
   V2Comment,
@@ -67,12 +75,14 @@ import {
 import { isPrivateMediaContent } from '@/utils/private-media';
 import { isValidMediaBlurHash, parseMediaVariants } from '@/utils/b13-media-multipart';
 
+// 透传无需 ViewModel 转换的删除与媒体上传方法
 export {
   v2DeleteComment,
   v2DeletePost,
   v2UploadMedia
 } from '@/api/v2/posts';
 
+/** 输出帖子服务层结构化诊断日志，用于排查时间线分支调度与分页映射结果。 */
 function logPostsService(
   message: string,
   payload: Record<string, unknown>
@@ -80,6 +90,7 @@ function logPostsService(
   console.info(`[posts-service] ${message}`, payload);
 }
 
+/** 根据后端媒体类型标记或 MIME 前缀区分视频与图片附件。 */
 function mediaTypeOf(media: V2MediaAsset): PostMediaType {
   return media.media_type === 'video' ||
     media.mime_type.startsWith('video/')
@@ -87,6 +98,7 @@ function mediaTypeOf(media: V2MediaAsset): PostMediaType {
     : 'image';
 }
 
+/** 将 v2 分页元信息与已映射条目列表封装为通用 `PageViewModel`。 */
 function mapPageMeta<TDto, TViewModel>(
   result: V2PagedResult<TDto>,
   items: TViewModel[]
@@ -101,6 +113,7 @@ function mapPageMeta<TDto, TViewModel>(
   };
 }
 
+/** 将公开用户 DTO 映射为帖子/评论卡片使用的作者视图模型。 */
 export function mapPublicUserToPostAuthor(
   user: V2PublicUser
 ): PostAuthorVM {
@@ -121,6 +134,14 @@ export function mapPublicUserToPostAuthor(
   };
 }
 
+/**
+ * 将后端媒体资产 DTO 映射为帖子渲染模型 `PostMediaVM`。
+ *
+ * 隐私与渲染保护逻辑：
+ * - 私有媒体（`isPrivateMediaContent`）保留原始受保护路径、清空公开缩略图并跳过变体与 BlurHash 解析，
+ *   改由 `privateFileName` 配合鉴权媒体组件渲染；
+ * - 公开媒体则解析并规范化 `thumb/medium/original` 多档位地址与合法的 BlurHash 渐进占位符。
+ */
 export function mapMediaToPostMedia(
   media: V2MediaAsset
 ): PostMediaVM {
@@ -159,6 +180,7 @@ export function mapMediaToPostMedia(
   };
 }
 
+/** 将单篇帖子 v2 DTO 映射为完整前端 `PostVM`（包含统计计数、当前查看者互动态、投票及 Markdown 标志）。 */
 export function mapPost(dto: V2Post): PostVM {
   return {
     id: dto.post_id,
@@ -194,6 +216,7 @@ export function mapPost(dto: V2Post): PostVM {
   };
 }
 
+/** 将单篇帖子的数据分析 DTO 映射为详情分析视图模型。 */
 export function mapPostAnalytics(
   dto: V2PostAnalytics
 ): PostAnalyticsVM {
@@ -209,6 +232,7 @@ export function mapPostAnalytics(
   };
 }
 
+/** 将帖子 DTO 精简为预览卡片所需的作者与正文摘要视图模型。 */
 export function mapPostToPreview(dto: V2Post): PreviewPostVM {
   return {
     id: dto.post_id,
@@ -221,6 +245,7 @@ export function mapPostToPreview(dto: V2Post): PreviewPostVM {
   };
 }
 
+/** 将帖子评论 DTO 映射为含楼中楼父/根引用及查看者权限的 `CommentVM`。 */
 export function mapComment(dto: V2Comment): CommentVM {
   return {
     id: dto.comment_id,
@@ -242,6 +267,7 @@ export function mapComment(dto: V2Comment): CommentVM {
   };
 }
 
+/** 映射整页帖子列表并打印前 5 条映射前后 ID 对照日志以便链路追踪。 */
 function mapPostPage(
   result: V2PagedResult<V2Post>
 ): PostPageVM {
@@ -258,6 +284,7 @@ function mapPostPage(
   return mapPageMeta(result, posts);
 }
 
+/** 映射整页评论列表及其分页元信息。 */
 function mapCommentPage(
   result: V2PagedResult<V2Comment>
 ): CommentPageVM {
@@ -265,6 +292,7 @@ function mapCommentPage(
   return mapPageMeta(result, comments);
 }
 
+/** 将发帖表单映射为 v2 创建帖子请求体（仅在有值时附带 `poll` 与 `markdown` 字段）。 */
 function mapCreatePostForm(
   form: CreatePostFormVM
 ): V2CreatePostPayload {
@@ -283,6 +311,7 @@ function mapCreatePostForm(
   };
 }
 
+/** 将帖子编辑表单映射为 v2 更新载荷。 */
 function mapUpdatePostForm(
   form: UpdatePostFormVM
 ): V2UpdatePostPayload {
@@ -298,6 +327,7 @@ function mapUpdatePostForm(
   };
 }
 
+/** 将评论发表表单映射为 v2 创建评论载荷。 */
 function mapCreateCommentForm(
   form: CreateCommentFormVM
 ): V2CreateCommentPayload {
@@ -307,6 +337,7 @@ function mapCreateCommentForm(
   };
 }
 
+/** 将转发/引用表单映射为 v2 转发请求载荷。 */
 function mapCreateRetweetForm(
   form: CreateRetweetFormVM
 ): V2RetweetPayload {
@@ -316,6 +347,7 @@ function mapCreateRetweetForm(
   };
 }
 
+/** 校验并规范化外部或路由传入的时间线类型字符串，非法值安全回退为 `'home'`。 */
 export function normalizePostTimelineType(
   value: string
 ): PostTimelineType {
@@ -334,6 +366,7 @@ export function normalizePostTimelineType(
   return 'home';
 }
 
+/** 按分页、排序、时间线模式及搜索词查询帖子列表。 */
 export async function v2ListPosts(query: {
   page?: number;
   pageSize?: number;
@@ -350,10 +383,12 @@ export async function v2ListPosts(query: {
   }));
 }
 
+/** 按话题标签名称分页查询关联帖子列表。 */
 export async function v2ListTagPosts(name: string, page: number, pageSize: number): Promise<PostPageVM> {
   return mapPostPage(await apiListTagPosts(name, { page, page_size: pageSize }));
 }
 
+/** 查询轻量帖子预览分页列表（用于侧栏/弹窗等无需完整媒体与统计的预览场景）。 */
 export async function v2ListPostPreviews(query: {
   page?: number;
   pageSize?: number;
@@ -371,6 +406,7 @@ export async function v2ListPostPreviews(query: {
   return mapPageMeta(result, result.items.map(mapPostToPreview));
 }
 
+/** 分页获取全站热门趋势帖子流。 */
 export async function v2ListTrendingPosts(query: {
   page?: number;
   pageSize?: number;
@@ -381,6 +417,7 @@ export async function v2ListTrendingPosts(query: {
   }));
 }
 
+/** 分页获取指定用户发布的公开/可见帖子列表。 */
 export async function v2ListUserPosts(
   userId: number,
   query: {
@@ -396,6 +433,7 @@ export async function v2ListUserPosts(
   }));
 }
 
+/** 分页获取当前登录用户自己发布的帖子列表（支持关键词搜索）。 */
 export async function v2ListMyPosts(query: {
   page?: number;
   pageSize?: number;
@@ -410,6 +448,7 @@ export async function v2ListMyPosts(query: {
   }));
 }
 
+/** 分页获取当前用户收藏夹中的帖子列表。 */
 export async function v2ListMyBookmarkedPosts(query: {
   page?: number;
   pageSize?: number;
@@ -422,6 +461,7 @@ export async function v2ListMyBookmarkedPosts(query: {
   }));
 }
 
+/** 分页获取当前用户点赞过的帖子列表。 */
 export async function v2ListMyLikedPosts(query: {
   page?: number;
   pageSize?: number;
@@ -434,6 +474,7 @@ export async function v2ListMyLikedPosts(query: {
   }));
 }
 
+/** 分页获取指定帖子的回复贴列表。 */
 export async function v2ListPostReplies(
   postId: number,
   query: {
@@ -449,6 +490,7 @@ export async function v2ListPostReplies(
   }));
 }
 
+/** 分页获取指定帖子的转发贴列表。 */
 export async function v2ListPostRetweets(
   postId: number,
   query: {
@@ -464,6 +506,10 @@ export async function v2ListPostRetweets(
   }));
 }
 
+/**
+ * 统一时间线分页入口：根据 `request.type` 路由到对应后端列表接口，
+ * 并在所有分支记录结构化调度日志；`user` 分支缺省 `userId` 时回落到首页流。
+ */
 export async function v2ListTimelinePosts(
   request: PostFeedPageRequest
 ): Promise<PostPageVM> {
@@ -565,6 +611,7 @@ export async function v2ListTimelinePosts(
   });
 }
 
+/** 获取单篇帖子详情（支持通过 `AbortSignal` 取消过期的详情请求）。 */
 export async function v2GetPost(
   postId: number,
   signal?: AbortSignal
@@ -572,18 +619,21 @@ export async function v2GetPost(
   return mapPost(await apiGetPost(postId, signal));
 }
 
+/** 获取指定帖子的曝光、点赞率与互动得分统计。 */
 export async function v2GetPostAnalytics(
   postId: number
 ): Promise<PostAnalyticsVM> {
   return mapPostAnalytics(await apiGetPostAnalytics(postId));
 }
 
+/** 发布新帖子并返回服务端落库后的完整视图模型。 */
 export async function v2CreatePost(
   form: CreatePostFormVM
 ): Promise<PostVM> {
   return mapPost(await apiCreatePost(mapCreatePostForm(form)));
 }
 
+/** 编辑更新已有帖子内容或可见性，并返回更新后的视图模型。 */
 export async function v2UpdatePost(
   postId: number,
   form: UpdatePostFormVM,
@@ -594,8 +644,10 @@ export async function v2UpdatePost(
   );
 }
 
+// 透传幂等写操作“未确认落库”错误类型，供 UI 引导用户刷新核对而不盲目重复提交
 export { UnconfirmedPostError, UnconfirmedPostUpdateError, UnconfirmedRetweetError } from '@/api/v2/posts';
 
+/** 转发或带评引用指定帖子，返回新生成的转发贴视图模型。 */
 export async function v2CreateRetweet(
   postId: number,
   form: CreateRetweetFormVM
@@ -603,6 +655,7 @@ export async function v2CreateRetweet(
   return mapPost(await apiCreateRetweet(postId, mapCreateRetweetForm(form)));
 }
 
+/** 为指定帖子点赞并返回最新点赞态与计数。 */
 export async function v2LikePost(
   postId: number
 ): Promise<PostLikeVM> {
@@ -614,6 +667,7 @@ export async function v2LikePost(
   };
 }
 
+/** 取消对指定帖子的点赞并返回最新点赞态与计数。 */
 export async function v2UnlikePost(
   postId: number
 ): Promise<PostLikeVM> {
@@ -625,6 +679,7 @@ export async function v2UnlikePost(
   };
 }
 
+/** 收藏指定帖子。 */
 export async function v2BookmarkPost(
   postId: number
 ): Promise<PostBookmarkVM> {
@@ -635,6 +690,7 @@ export async function v2BookmarkPost(
   };
 }
 
+/** 取消收藏指定帖子。 */
 export async function v2UnbookmarkPost(
   postId: number
 ): Promise<PostBookmarkVM> {
@@ -645,6 +701,7 @@ export async function v2UnbookmarkPost(
   };
 }
 
+/** 分页查询帖子评论列表，支持排序及通过 `commentId` 定位目标评论上下文。 */
 export async function v2ListComments(
   postId: number,
   query: {
@@ -662,6 +719,7 @@ export async function v2ListComments(
   }));
 }
 
+/** 发表帖子评论或回复评论并返回新评论视图模型。 */
 export async function v2CreateComment(
   postId: number,
   form: CreateCommentFormVM
@@ -669,6 +727,7 @@ export async function v2CreateComment(
   return mapComment(await apiCreateComment(postId, mapCreateCommentForm(form)));
 }
 
+/** 为指定评论点赞并返回最新点赞态与计数。 */
 export async function v2LikeComment(
   commentId: number
 ): Promise<CommentLikeVM> {
@@ -680,6 +739,7 @@ export async function v2LikeComment(
   };
 }
 
+/** 取消对指定评论的点赞并返回最新点赞态与计数。 */
 export async function v2UnlikeComment(
   commentId: number
 ): Promise<CommentLikeVM> {
