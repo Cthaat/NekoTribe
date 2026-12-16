@@ -1,3 +1,5 @@
+// 本文件实现普通帖子编辑的 HTTP 入口、请求体字段解析校验与响应水合。
+// 实际数据库事务更新由 post_update_transaction.go 完成；本文件负责将各类领域错误映射为规范 HTTP 状态码。
 package server
 
 import (
@@ -10,6 +12,8 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
 
+// PostUpdateInput 以指针字段表达局部更新语义：字段为 nil 表示客户端未传入、保持原值；
+// markdown 为非 nil 但其 body 为 nil 时表示显式移除帖子附带的长文。
 type PostUpdateInput struct {
 	Content    *string    `json:"content,omitempty"`
 	Visibility *string    `json:"visibility,omitempty"`
@@ -21,11 +25,15 @@ type PostUpdateInput struct {
 	markdown   *postMarkdownEdit
 }
 
+// postLanguagePattern 约束帖子语言代码为小写 ISO-639-1 及可选地区/文字子标签（如 zh、en-us）。
 var postLanguagePattern = regexp.MustCompile(`^[a-z]{2}(-[a-z0-9]{2,7})?$`)
 
+// readPostUpdateInput 解析并校验编辑请求体中的显式字段，兼容 snake_case 与 camelCase 键名；
+// 校验失败时在第二个返回值中返回面向用户的中文错误提示。
 func readPostUpdateInput(body map[string]interface{}) (PostUpdateInput, string) {
 	input := PostUpdateInput{}
 	if value, present := body["markdown"]; present {
+		// 显式传入 markdown: null 表示清空长文；非 null 时按长文规则校验正文。
 		input.markdown = &postMarkdownEdit{}
 		if value != nil {
 			markdown, err := parsePostMarkdown(value)
@@ -62,6 +70,7 @@ func readPostUpdateInput(body map[string]interface{}) (PostUpdateInput, string) 
 		v := registrationString(value)
 		input.Location = &v
 	}
+	// 媒体、标签与提及数组均兼容后端下划线与前端驼峰两种命名。
 	if postHasField(body, "media_ids", "mediaIds") {
 		v := postNumberArray(postBodyField(body, "media_ids", "mediaIds"))
 		input.MediaIDs = &v
@@ -76,12 +85,14 @@ func readPostUpdateInput(body map[string]interface{}) (PostUpdateInput, string) 
 	}
 	return input, ""
 }
+// postHasField 检查请求 JSON 对象中是否包含主字段名或兼容别名。
 func postHasField(body map[string]interface{}, primary, fallback string) bool {
 	_, a := body[primary]
 	_, b := body[fallback]
 	return a || b
 }
 
+// postUpdateStore 组合帖子原子更新与详情回读能力，用于更新后返回完整水合视图。
 type postUpdateStore interface {
 	postDetailStore
 	UpdatePostAtomic(context.Context, int64, int64, PostUpdateInput) error
@@ -89,6 +100,10 @@ type postUpdateStore interface {
 
 var _ postUpdateStore = OracleSessions{}
 
+// updatePost 处理普通帖子编辑请求：
+// 1. 鉴权并解析帖子 ID 及 JSON 请求体；
+// 2. 执行原子更新并将各类权限/资源/Schema 错误转换为对应的 HTTP 响应；
+// 3. 更新成功后重新查询并水合帖子详情返回给调用方。
 func updatePost(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repository SessionRepository, config RefreshConfig, raw string) {
 	actor, id, ok := interactionIdentity(w, r, codec, repository, raw)
 	if !ok {
@@ -110,6 +125,7 @@ func updatePost(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager
 		return
 	}
 	if err := store.UpdatePostAtomic(r.Context(), actor, id, input); err != nil {
+		// 按业务错误类型精准映射状态码；编辑历史不可用复用 bookmarkJSONWriter 的 503 响应格式。
 		switch {
 		case errors.Is(err, errPostRevisionsUnavailable):
 			bookmarkJSONWriter{w, r.URL.EscapedPath()}.writeError(503, 50301, "编辑历史暂不可用")

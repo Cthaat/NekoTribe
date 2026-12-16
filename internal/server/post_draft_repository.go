@@ -1,3 +1,6 @@
+// 本文件负责帖子草稿（普通帖与群组帖）的 Oracle 持久化读写、事务变更及发布后通知派发。
+// 上游由草稿 HTTP 接口与后台定时清扫器调用，下游依赖 contracts.PostDraftsSchemaCatalog 契约 SQL、
+// 帖子/群组帖创建逻辑及通知发布器；所有写入均在单一事务内校验所有权与状态机不变量。
 package server
 
 import (
@@ -11,6 +14,8 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/contracts"
 )
 
+// postDraftConnection 获取独立数据库连接并在操作前校验 post-drafts 表结构契约，
+// 若契约未就绪则立即释放连接并返回 errPostDraftUnavailable，避免后续 SQL 报底层表错误。
 func (s OracleSessions) postDraftConnection(ctx context.Context) (*sql.Conn, error) {
 	conn, err := s.DB.Conn(ctx)
 	if err != nil {
@@ -25,6 +30,8 @@ func (s OracleSessions) postDraftConnection(ctx context.Context) (*sql.Conn, err
 	return conn, nil
 }
 
+// scanPostDraft 扫描单条草稿记录并重新解析 payload JSON，
+// 同时校验数据库列（group_id、status、published_post_id）与载荷结构及 ID 边界一致，防止脏数据透出。
 func scanPostDraft(row interface{ Scan(...any) error }) (*postDraftRecord, error) {
 	var draft postDraftRecord
 	var group, published sql.NullInt64
@@ -37,6 +44,7 @@ func scanPostDraft(row interface{ Scan(...any) error }) (*postDraftRecord, error
 	if err != nil {
 		return nil, errSessionStore
 	}
+	// 反向解析载荷并与表字段交叉核验，确保群组归属与已发布帖子 ID 满足领域不变量。
 	input, err := parsePostDraft([]byte(payload))
 	if err != nil || input.group.group != group.Int64 || group.Valid != (input.group.group != 0) ||
 		draft.ID < 1 || draft.ID > maxSocketID || draft.owner < 1 ||
@@ -49,6 +57,8 @@ func scanPostDraft(row interface{ Scan(...any) error }) (*postDraftRecord, error
 	return &draft, nil
 }
 
+// ListPostDrafts 按作者、游标 before_id 与可选群组范围分页查询草稿列表。
+// 查询时多取 1 条（limit+1）以判断是否还有下一页，并在超额命中时设置 NextBefore 游标。
 func (s OracleSessions) ListPostDrafts(ctx context.Context, owner int64, query postDraftQuery) (postDraftList, error) {
 	if query.limit < 1 || query.limit > postDrafts.MaxLimit {
 		return postDraftList{}, errPostDraftInvalid
@@ -66,6 +76,7 @@ func (s OracleSessions) ListPostDrafts(ctx context.Context, owner int64, query p
 	defer rows.Close()
 	result := postDraftList{Items: make([]postDraftRecord, 0, query.limit)}
 	for rows.Next() {
+		// 读到第 limit+1 条说明存在后续数据，以当前页最后一条草稿 ID 作为下一页游标并提前结束扫描。
 		if len(result.Items) == query.limit {
 			result.NextBefore = &result.Items[len(result.Items)-1].ID
 			break
@@ -82,11 +93,13 @@ func (s OracleSessions) ListPostDrafts(ctx context.Context, owner int64, query p
 	return result, nil
 }
 
+// postDraftResult 承载单次草稿事务的产出：最新草稿快照及本次新发布的正式帖子 ID（未发布时为 0）。
 type postDraftResult struct {
 	record    *postDraftRecord
 	newPostID int64
 }
 
+// postDraftTx 在给定数据库连接上执行草稿事务，出错时显式回滚并将回滚异常归类为存储层错误。
 func postDraftTx(ctx context.Context, conn *sql.Conn, work func(*sql.Tx) (postDraftResult, error)) (postDraftResult, error) {
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
@@ -95,6 +108,7 @@ func postDraftTx(ctx context.Context, conn *sql.Conn, work func(*sql.Tx) (postDr
 	defer tx.Rollback()
 	result, err := work(tx)
 	if err != nil {
+		// 显式检测回滚错误，避免静默吞掉连接断链或事务中止异常。
 		if rollback := tx.Rollback(); rollback != nil && !errors.Is(rollback, sql.ErrTxDone) {
 			return postDraftResult{}, errSessionStore
 		}
@@ -106,6 +120,8 @@ func postDraftTx(ctx context.Context, conn *sql.Conn, work func(*sql.Tx) (postDr
 	return result, nil
 }
 
+// ChangePostDraft 是草稿创建、编辑、定时、取消定时、发布与删除的统一入口。
+// 事务提交并归还数据库连接后，如产生新发布的帖子，再触发异步语义的通知派发。
 func (s OracleSessions) ChangePostDraft(ctx context.Context, owner int64, action postDraftAction, config RefreshConfig) (*postDraftRecord, error) {
 	conn, err := s.postDraftConnection(ctx)
 	if err != nil {
@@ -114,6 +130,7 @@ func (s OracleSessions) ChangePostDraft(ctx context.Context, owner int64, action
 	result, err := postDraftTx(ctx, conn, func(tx *sql.Tx) (postDraftResult, error) {
 		return changePostDraft(ctx, tx, owner, action, config.Storage)
 	})
+	// 在发送外部通知前提前释放数据库连接，防止通知耗时占用连接池。
 	_ = conn.Close()
 	if err != nil {
 		return nil, err
@@ -122,6 +139,8 @@ func (s OracleSessions) ChangePostDraft(ctx context.Context, owner int64, action
 	return result.record, nil
 }
 
+// changePostDraft 在事务内执行草稿状态机流转：
+// create 先取序列 ID，remove 按作者校验行数，其余操作先通过 lock_owner 行锁校验归属并阻断已发布草稿的二次变更。
 func changePostDraft(ctx context.Context, tx *sql.Tx, owner int64, action postDraftAction, storage StorageURLPolicy) (postDraftResult, error) {
 	user := sql.Named("owner_id", owner)
 	if action.kind == "create" {
@@ -143,6 +162,7 @@ func changePostDraft(ctx context.Context, tx *sql.Tx, owner int64, action postDr
 	}
 	var previous *postDraftRecord
 	if action.kind != "create" {
+		// 非新建操作必须先锁定草稿行，防止与后台定时清扫或并发编辑产生竞态。
 		var err error
 		previous, err = scanPostDraft(tx.QueryRowContext(ctx, postDrafts.SQL["lock_owner"], key...))
 		if err != nil {
@@ -151,6 +171,7 @@ func changePostDraft(ctx context.Context, tx *sql.Tx, owner int64, action postDr
 		if action.kind == "publish" {
 			return publishPostDraft(ctx, tx, previous, storage)
 		}
+		// 已发布的草稿属于终态，不允许再被编辑、重新定时或取消定时。
 		if previous.Status == "published" {
 			return postDraftResult{}, errPostDraftPublished
 		}
@@ -168,6 +189,7 @@ func changePostDraft(ctx context.Context, tx *sql.Tx, owner int64, action postDr
 		}
 		binds = append(binds, sql.Named("group_id", group), sql.Named("payload_json", string(action.body.json)))
 	case "schedule":
+		// 设定定时前预检权限、内容与投票截止时间，尽量在定时阶段暴露非法配置。
 		if err := validatePostDraftSchedule(ctx, tx, previous, action.when); err != nil {
 			return postDraftResult{}, err
 		}
@@ -180,6 +202,7 @@ func changePostDraft(ctx context.Context, tx *sql.Tx, owner int64, action postDr
 	if err != nil {
 		return postDraftResult{}, err
 	}
+	// schedule SQL 带有数据库当前时间比较条件，影响 0 行表示计划时间已落于当前时间之前。
 	if action.kind == "schedule" && changed == 0 {
 		return postDraftResult{}, errPostDraftSchedule
 	}
@@ -190,6 +213,8 @@ func changePostDraft(ctx context.Context, tx *sql.Tx, owner int64, action postDr
 	return postDraftResult{record: draft}, err
 }
 
+// validatePostDraftSchedule 在草稿设置定时发布前预检业务前置条件：
+// 校验投票截止时间必须晚于计划发布时间，校验普通帖/群组帖的发帖资格与内容合法性，并核验扩展表 Schema 可用。
 func validatePostDraftSchedule(ctx context.Context, tx *sql.Tx, draft *postDraftRecord, scheduled time.Time) error {
 	in := draft.input
 	poll := in.regular.Poll
@@ -198,6 +223,7 @@ func validatePostDraftSchedule(ctx context.Context, tx *sql.Tx, draft *postDraft
 		poll = in.group.poll
 		markdown = in.group.markdown
 	}
+	// 投票必须在帖子定时发布之后才会截止，避免发布即过期。
 	if poll != nil && !poll.closesAt.After(scheduled) {
 		return errPostDraftPollCutoff
 	}
@@ -212,6 +238,7 @@ func validatePostDraftSchedule(ctx context.Context, tx *sql.Tx, draft *postDraft
 		if in.group.content == "" {
 			return errPostContentEmpty
 		}
+		// 群组帖需先锁定群组记录以保证并发封禁/退群检查一致性。
 		if err := lockGroupContent(ctx, tx, sql.Named("user_id", draft.owner), sql.Named("group_id", *draft.group)); err != nil {
 			return err
 		}
@@ -222,6 +249,8 @@ func validatePostDraftSchedule(ctx context.Context, tx *sql.Tx, draft *postDraft
 	return checkPostCreationExtras(ctx, tx, poll, markdown)
 }
 
+// publishPostDraft 在事务内将已加锁的草稿发布为正式普通帖或群组帖。
+// 若草稿已是 published 状态则幂等返回；发布完成后原子更新草稿状态与 published_post_id。
 func publishPostDraft(ctx context.Context, tx *sql.Tx, draft *postDraftRecord, storage StorageURLPolicy) (postDraftResult, error) {
 	if draft.Status == "published" {
 		return postDraftResult{record: draft}, nil
@@ -229,6 +258,7 @@ func publishPostDraft(ctx context.Context, tx *sql.Tx, draft *postDraftRecord, s
 	owner, in := draft.owner, draft.input
 	var postID int64
 	if draft.group == nil {
+		// 普通帖发布分支：准备创建载荷 -> 校验扩展表 -> 预留帖子 ID -> 写入主表及关联数据。
 		creation, err := preparePostCreation(owner, in.regular)
 		if err != nil {
 			return postDraftResult{}, err
@@ -247,6 +277,7 @@ func publishPostDraft(ctx context.Context, tx *sql.Tx, draft *postDraftRecord, s
 			return postDraftResult{}, err
 		}
 	} else {
+		// 群组帖发布分支：校验非空正文与扩展表 -> 锁定群组内容 -> 写入群组帖。
 		if in.group.content == "" {
 			return postDraftResult{}, errPostContentEmpty
 		}
@@ -270,6 +301,8 @@ func publishPostDraft(ctx context.Context, tx *sql.Tx, draft *postDraftRecord, s
 	return postDraftResult{record: record, newPostID: postID}, err
 }
 
+// notifyDraftPublication 在草稿正式发布且事务提交后派发普通帖或群组帖的新帖通知；
+// 通知通道异常仅降级记录日志，不影响已持久化的发布结果。
 func (s OracleSessions) notifyDraftPublication(ctx context.Context, config RefreshConfig, result postDraftResult) {
 	if result.newPostID == 0 {
 		return

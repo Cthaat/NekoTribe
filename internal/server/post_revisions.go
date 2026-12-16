@@ -1,3 +1,6 @@
+// 本文件实现帖子编辑历史查询的 HTTP 路由、分页参数解析以及带权限隔离的只读数据库读取。
+// 仅帖子作者本人，或当前动态名册中被指派处理该帖待审/标记工单的审核员可读取 90 天留存期内的修订记录，
+// 未授权与帖子不存在统一返回 404 以避免暴露私密帖存在性。
 package server
 
 import (
@@ -13,6 +16,7 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/internal/auth"
 )
 
+// postRevision 表示单条已归档的帖子历史版本快照。
 type postRevision struct {
 	Number     int64   `json:"revision_no"`
 	Content    *string `json:"content"`
@@ -20,10 +24,13 @@ type postRevision struct {
 	ArchivedAt string  `json:"archived_at"`
 }
 
+// postRevisionStore 定义编辑历史分页读取仓储接口。
 type postRevisionStore interface {
 	ReadPostRevisions(context.Context, int64, int64, int64, int64, moderationPolicy) ([]postRevision, error)
 }
 
+// parsePostRevisionQuery 严格解析编辑历史查询参数，仅允许单值正整数 limit（默认 20，最大 50）
+// 与游标 before_revision_no，出现重复键或未知参数即判非法。
 func parsePostRevisionQuery(raw string) (limit, before int64, ok bool) {
 	limit = 20
 	valuesByKey, err := url.ParseQuery(raw)
@@ -53,6 +60,8 @@ func parsePostRevisionQuery(raw string) (limit, before int64, ok bool) {
 	return limit, before, true
 }
 
+// postRevisionsRoute 处理 GET /api/v2/posts/{id}/revisions 请求：
+// 完成鉴权与参数校验后拉取 limit+1 条修订用于计算下一页游标，并统一以 bookmarkJSONWriter 输出响应。
 func postRevisionsRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repo SessionRepository, cfg RefreshConfig) bool {
 	path := r.URL.EscapedPath()
 	post, ok := strings.CutPrefix(path, "/api/v2/posts/")
@@ -88,6 +97,7 @@ func postRevisionsRoute(w http.ResponseWriter, r *http.Request, codec *auth.Toke
 		}
 		return true
 	}
+	// 仓储查询最多返回 limit+1 条，若超出 limit 则截断并以当前页最后一条修订号作为下一页游标。
 	var next *int64
 	if int64(len(items)) > limit {
 		items = items[:limit]
@@ -106,6 +116,7 @@ func postRevisionsRoute(w http.ResponseWriter, r *http.Request, codec *auth.Toke
 	return true
 }
 
+// 编辑历史时间基准、90 天保留期及只读查询 SQL 常量。
 const revisionUTC = "SYS_EXTRACT_UTC(SYSTIMESTAMP)"
 const revisionExpired = "INTERVAL '90' DAY"
 const revisionUTCFormat = "YYYYMMDDHH24MISSFF6"
@@ -121,6 +132,9 @@ FROM n_post_revisions WHERE post_id=:post_id AND (:before_no=0 OR revision_no<:b
 AND archived_at>TO_TIMESTAMP(:snapshot_utc,'` + revisionUTCFormat + `')-` + revisionExpired + `
 ORDER BY revision_no DESC FETCH FIRST :sample_count ROWS ONLY`
 
+// ReadPostRevisions 在只读事务内校验帖子可见性与读取授权后分页返回未过期的历史版本（最多 limit+1 条）。
+// 非作者访问时同时要求：1) 处于实时审核员名册；2) 拥有该帖指派给自己的 pending/flagged 审核工单；
+// 3) 查询完成后动态名册未发生变化，防止审核权限在读取窗口被撤销后泄露历史内容。
 func (s OracleSessions) ReadPostRevisions(ctx context.Context, actor, post, limit, before int64, policy moderationPolicy) ([]postRevision, error) {
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -130,6 +144,7 @@ func (s OracleSessions) ReadPostRevisions(ctx context.Context, actor, post, limi
 	var author int64
 	var snapshot string
 	id, user := sql.Named("post_id", post), sql.Named("user_id", actor)
+	// 先在只读事务中验证帖子可见并固定单一数据库 UTC 快照时间，用于过滤 90 天过期边界。
 	err = tx.QueryRowContext(ctx, postRevisionReaderSQL, id, user).Scan(&author, &snapshot)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errPostReferenceUnavailable
@@ -140,6 +155,7 @@ func (s OracleSessions) ReadPostRevisions(ctx context.Context, actor, post, limi
 	cfg, _ := ctx.Value(postRevisionsContext{}).(postRevisionsConfig)
 	var live moderationPolicy
 	if author != actor {
+		// 非作者需通过动态审核员名册校验，且当前被指派处理该帖活跃审核工单。
 		live = currentPostRevisionReviewers(cfg.reviewersPath, policy)
 		eligible, err := checkModerationAccess(ctx, tx, actor, live)
 		if err != nil {
@@ -179,6 +195,7 @@ func (s OracleSessions) ReadPostRevisions(ctx context.Context, actor, post, limi
 	if rows.Err() != nil {
 		return nil, errSessionStore
 	}
+	// 读取结束前二次核验动态审核员名册快照是否被轮换，防止权限撤销竞态。
 	if author != actor && !maps.Equal(live.Accounts, currentPostRevisionReviewers(cfg.reviewersPath, policy).Accounts) {
 		return nil, errPostReferenceUnavailable
 	}
