@@ -1,5 +1,8 @@
 //! Internal provider transport. Tools are proposals only; decoded
 //! structured objects still require business validation and authorization.
+// 内部 AI 模型提供方统一传输层：适配 `openai-compatible` 与 `ollama` 两种上游协议，
+// 负责请求编码（含多轮工具调用配对校验、受信任视觉图片注入与结构化输出约束）、
+// SSE / NDJSON 流式分帧转发、非流式响应大小/压缩/JSON 深度防护、统一响应归一化及取消/超时协同。
 use super::model_config::SelectionSnapshot;
 use super::stream_response;
 use crate::media::vision::{Image, MAX_IMAGES, MAX_TOTAL_IMAGE_BYTES};
@@ -9,9 +12,11 @@ use serde_json::{Map, Value, json};
 use std::{collections::HashSet, sync::Arc, time::Duration};
 use tokio::sync::watch;
 
+/// 传输层机器可读错误码包装（隐藏底层 HTTP/解析细节，便于上游精准映射状态码）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TransportError(pub &'static str);
 impl TransportError {
+    /// 返回静态错误码字符串。
     pub fn code(&self) -> &'static str {
         self.0
     }
@@ -24,10 +29,13 @@ impl std::fmt::Display for TransportError {
 impl std::error::Error for TransportError {}
 const INVALID: TransportError = TransportError("INVALID_PROVIDER_RESPONSE");
 const INVALID_REQUEST: TransportError = TransportError("INVALID_REQUEST");
+/// 非图片请求体与单次响应累计读取的最大字节数（1 MiB）。
 const LIMIT: usize = 1048576;
+/// 流式响应单个 SSE/NDJSON 帧允许的最大字节数（64 KiB）。
 const STREAM_FRAME_LIMIT: usize = 65536;
 const TOO_LARGE: TransportError = TransportError("RESPONSE_TOO_LARGE");
 
+/// 模型提议的一次工具调用；仅作为候选提案，执行前必须经过业务层白名单与权限验证。
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolProposal {
@@ -35,12 +43,16 @@ pub struct ToolProposal {
     pub name: String,
     pub arguments: Map<String, Value>,
 }
+
+/// 归一化后的输入/输出 Token 消耗统计。
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InferenceUsage {
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
 }
+
+/// 屏蔽协议差异后的统一模型推理结果。
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InferenceResult {
@@ -49,14 +61,18 @@ pub struct InferenceResult {
     pub finish_reason: String,
     pub usage: InferenceUsage,
 }
+
+/// 按凭据引用名惰性解析上游 API Key 的回调类型。
 pub type CredentialResolver = Arc<dyn Fn(&str) -> Result<String, TransportError> + Send + Sync>;
 
+/// 面向 AI 提供方的有界 HTTP 传输客户端（禁用重定向与自动重试）。
 pub struct Transport {
     resolver: Option<CredentialResolver>,
     timeout: Duration,
     client: reqwest::Client,
 }
 
+/// 上游流式响应增量解析状态机（同时支持 OpenAI SSE 与 Ollama NDJSON 两种帧协议）。
 struct ProviderStream {
     openai: bool,
     terminal: bool,
@@ -68,6 +84,7 @@ struct ProviderStream {
 }
 
 impl ProviderStream {
+    /// 解析单个完整事件载荷：更新终止标记、用量与结束原因，并提取非空增量文本。
     fn record(&mut self, payload: &[u8]) -> Result<Option<String>, TransportError> {
         if self.openai && payload == b"[DONE]" {
             self.terminal = true;
@@ -96,6 +113,7 @@ impl ProviderStream {
             }
             &response["message"]
         };
+        // 流式通道不支持中途切入工具调用（含工具的请求在 encode 阶段已关闭 stream）
         if !fragment.is_object() || !fragment["tool_calls"].is_null() {
             return Err(INVALID);
         }
@@ -106,6 +124,7 @@ impl ProviderStream {
         Ok(Some(text.to_owned()))
     }
 
+    /// 消费单行原始流字节：Ollama 逐行即 JSON，OpenAI 按 SSE `data:` 累积直至空行分帧。
     fn line(&mut self, line: &[u8]) -> Result<Option<String>, TransportError> {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
         if line.len() > STREAM_FRAME_LIMIT {
@@ -120,6 +139,7 @@ impl ProviderStream {
         }
         if line.is_empty() && !self.frame.is_empty() {
             let mut frame = std::mem::take(&mut self.frame);
+            // 去除多行 `data:` 拼接时在末尾追加的换行符
             frame.pop();
             return self.record(&frame);
         }
@@ -135,6 +155,7 @@ impl ProviderStream {
     }
 }
 
+/// 流式读取上游响应体并实时将增量文本推送至 `sender`，结束后复用 `normalize` 完成统一验收。
 async fn read_provider_stream(
     response: &mut reqwest::Response,
     selection: &SelectionSnapshot,
@@ -153,6 +174,7 @@ async fn read_provider_stream(
     let mut bytes = 0;
     let mut line = Vec::new();
     let sender = &sender;
+    // 若下游 SSE 消费者已断开导致通道关闭，立即将发送失败映射为 CANCELLED 中止拉流
     let emit = move |delta: String| async move {
         sender
             .send(stream_response::delta(&delta))
@@ -165,6 +187,7 @@ async fn read_provider_stream(
             .await
             .map_err(|_| TransportError("PROVIDER_UNAVAILABLE"))?
         else {
+            // 连接正常 EOF 时冲刷残留未换行片段及 SSE 尾帧
             if let Some(delta) = state.line(&line)? {
                 emit(delta).await?;
             }
@@ -196,9 +219,11 @@ async fn read_provider_stream(
             }
         }
     }
+    // 必须收到上游显式终止标记（`[DONE]` 或 `done: true`），防止半截断流被误当作完整回答
     if !state.terminal {
         return Err(INVALID);
     }
+    // 将流式累积结果重建为等价的非流式响应形态，统一交给 `normalize` 校验
     let message = json!({"role":"assistant","content":state.text});
     let formatted = if state.openai {
         json!({
@@ -211,9 +236,13 @@ async fn read_provider_stream(
     };
     normalize(selection, formatted, &HashSet::new(), structured)
 }
+
+/// 要求 JSON 值为对象，否则返回 `INVALID`。
 fn object(v: &Value) -> Result<&Map<String, Value>, TransportError> {
     v.as_object().ok_or(INVALID)
 }
+
+/// 使用显式栈迭代检测已解析 JSON 值的嵌套深度不超过 `max`，防止递归栈溢出。
 fn depth(v: &Value, max: usize) -> bool {
     let mut stack = vec![(v, 0)];
     while let Some((value, level)) = stack.pop() {
@@ -235,6 +264,8 @@ fn depth(v: &Value, max: usize) -> bool {
     }
     true
 }
+
+/// 在反序列化前扫描原始 JSON 字节校验 UTF-8 合法性与容器嵌套深度，拦截恶意超深载荷。
 fn parse(data: &[u8], max: usize) -> Result<Value, TransportError> {
     // Reject invalid UTF-8/BOM and excess nesting before parsing.
     std::str::from_utf8(data).map_err(|_| INVALID)?;
@@ -266,11 +297,15 @@ fn parse(data: &[u8], max: usize) -> Result<Value, TransportError> {
     }
     serde_json::from_slice(data).map_err(|_| INVALID)
 }
+
+/// 校验 JSON 对象包含全部必填键且不包含任何未声明键。
 fn exact(m: &Map<String, Value>, required: &[&str], optional: &[&str]) -> bool {
     required.iter().all(|k| m.contains_key(*k))
         && m.keys()
             .all(|k| required.contains(&k.as_str()) || optional.contains(&k.as_str()))
 }
+
+/// 校验工具名称符合跨提供方安全标识符规范（ASCII 字母/下划线开头，总长 <= 64）。
 fn tool_name(name: &str) -> bool {
     let mut b = name.bytes();
     let Some(first) = b.next() else { return false };
@@ -278,16 +313,21 @@ fn tool_name(name: &str) -> bool {
         && (first.is_ascii_alphabetic() || first == b'_')
         && b.all(|v| v.is_ascii_alphanumeric() || v == b'_')
 }
+
+/// 编码完成的请求体与供响应验收使用的工具名白名单、结构化输出标记。
 struct Encoded {
     body: Vec<u8>,
     names: HashSet<String>,
     structured: bool,
 }
+
+/// 校验并按目标协议转换消息历史：强制每条 `assistant.toolCalls` 后紧跟顺序完全匹配的 `tool` 结果。
 fn encode_history_messages(
     s: &SelectionSnapshot,
     messages: &[Value],
 ) -> Result<(Vec<Value>, bool), TransportError> {
     let mut output = Vec::with_capacity(messages.len());
+    // 记录当前待配对的 (tool_call_id, tool_name) 列表及消费游标
     let mut pending: Vec<(String, String)> = Vec::new();
     let mut cursor = 0usize;
     let mut has_history = false;
@@ -305,6 +345,7 @@ fn encode_history_messages(
             if !exact(message, &["role", "content", "toolCallId"], &[]) {
                 return Err(INVALID_REQUEST);
             }
+            // 工具结果必须严格按顺序匹配先前未闭合的 assistant 工具调用
             let (id, name) = pending.get(cursor).ok_or(INVALID_REQUEST)?;
             if message.get("toolCallId").and_then(Value::as_str) != Some(id.as_str()) {
                 return Err(INVALID_REQUEST);
@@ -321,6 +362,7 @@ fn encode_history_messages(
             }
             continue;
         }
+        // 尚有未配对工具调用时禁止插入其他角色消息
         if !pending.is_empty() || !matches!(role, "system" | "user" | "assistant") {
             return Err(INVALID_REQUEST);
         }
@@ -356,6 +398,7 @@ fn encode_history_messages(
                 return Err(INVALID_REQUEST);
             }
             pending.push((id.to_owned(), name.to_owned()));
+            // Ollama 接收对象形态的 arguments，OpenAI 兼容接口要求序列化为 JSON 字符串
             provider_calls.push(if s.adapter == "ollama" {
                 json!({"type":"function","function":{"index":index,"name":name,"arguments":args}})
             } else {
@@ -366,11 +409,14 @@ fn encode_history_messages(
         has_history = true;
         output.push(json!({"role":"assistant","content":content,"tool_calls":provider_calls}));
     }
+    // 历史末尾不得残留未得到 tool 响应的悬空调用
     if !pending.is_empty() {
         return Err(INVALID_REQUEST);
     }
     Ok((output, has_history))
 }
+
+/// 校验并编码上游模型请求体：整合消息、图片、工具声明、结构化输出 schema 与能力门控。
 fn encode(
     s: &SelectionSnapshot,
     input: &Value,
@@ -418,17 +464,20 @@ fn encode(
         }
         encoded_tools.push(json!({"type":"function","function":tool}));
     }
+    // `responseSchema` 必须为 JSON object schema 且不可与工具调用同时启用
     let schema = request.get("responseSchema");
     if let Some(v) = schema {
         if !v.is_object() || v["type"] != "object" || !tools.is_empty() {
             return Err(INVALID_REQUEST);
         }
     }
+    // 校验所选模型快照声明了本次请求所需的 `tools` / `structured-output` 能力
     if ((!tools.is_empty() || has_history) && !s.capabilities.iter().any(|v| v == "tools"))
         || (schema.is_some() && !s.capabilities.iter().any(|v| v == "structured-output"))
     {
         return Err(TransportError("UNSUPPORTED_CAPABILITY"));
     }
+    // 当存在可用工具时强制关闭流式输出，确保工具调用解析走完整的非流式校验路径
     let mut body =
         json!({"model":s.model,"messages":encoded_messages,"stream":stream && names.is_empty()});
     match s.adapter.as_str() {
@@ -437,6 +486,7 @@ fn encode(
             body["max_tokens"] = json!(s.max_output_tokens)
         }
         "ollama" => {
+            // 关闭模型隐藏思考链输出，并显式下发输出上限与上下文窗口
             body["think"] = json!(false);
             body["options"] =
                 json!({"num_predict":s.max_output_tokens,"num_ctx":s.context_window_tokens})
@@ -457,6 +507,7 @@ fn encode(
         return Err(INVALID_REQUEST);
     }
     let body = serde_json::to_vec(&body).map_err(|_| INVALID_REQUEST)?;
+    // 基础文本载荷上限为 1 MiB，已校验视觉图片的 Base64 体积单独计入额外放行配额
     let image_allowance = images
         .iter()
         .map(|image| image.bytes().len().div_ceil(3) * 4 + 128)
@@ -471,6 +522,7 @@ fn encode(
     })
 }
 
+/// 校验视觉能力与图片总限额后，将受信任图片仅附加到最后一条 `user` 消息中。
 fn add_images(
     selection: &SelectionSnapshot,
     messages: &mut [Value],
@@ -517,6 +569,8 @@ fn add_images(
     }
     Ok(())
 }
+
+/// 解析可选的 Token 用量字段，要求其为 JS 安全整数范围内的非负有限整数。
 fn tokens(m: &Map<String, Value>, key: &str) -> Result<Option<u64>, TransportError> {
     let Some(v) = m.get(key) else { return Ok(None) };
     let number = v.as_f64().ok_or(INVALID)?;
@@ -571,6 +625,7 @@ mod vision_tests {
         }
     }
 }
+/// 将 OpenAI 或 Ollama 原始 JSON 响应校验并归一化为 `InferenceResult`。
 fn normalize(
     s: &SelectionSnapshot,
     raw: Value,
@@ -579,6 +634,7 @@ fn normalize(
 ) -> Result<InferenceResult, TransportError> {
     let response = object(&raw)?;
     let openai = s.adapter == "openai-compatible";
+    // 1. 按协议提取主消息、规范化结束原因与 Token 用量
     let (message, mut finish, input_tokens, output_tokens) = if openai {
         let choices = response
             .get("choices")
@@ -636,6 +692,7 @@ fn normalize(
     if calls.len() > 32 {
         return Err(INVALID);
     }
+    // 2. 校验每条工具调用提案：名称必须在本次下发的白名单内，ID 去重，参数须为合规深度 JSON 对象
     let mut proposals = Vec::new();
     let mut ids = HashSet::new();
     for (index, value) in calls.iter().enumerate() {
@@ -660,6 +717,7 @@ fn normalize(
             }
             id.to_owned()
         } else {
+            // Ollama 不返回调用 ID，按顺序合成确定性本地 ID
             format!("ollama-{index}")
         };
         let args = function.get("arguments").ok_or(INVALID)?;
@@ -677,6 +735,7 @@ fn normalize(
             arguments: object(&args)?.clone(),
         });
     }
+    // 3. 核对工具提案与结束原因的一致性，并将 Ollama 的 stop + tool_calls 统一归约成 "tool-calls"
     if !calls.is_empty() {
         if (openai && finish != "tool-calls") || (!openai && finish != "stop") {
             return Err(INVALID);
@@ -691,6 +750,7 @@ fn normalize(
     if calls.is_empty() && (text.is_empty() || finish == "tool-calls") {
         return Err(INVALID);
     }
+    // 4. 结构化输出模式下要求正常结束且文本必须能安全解析为 JSON 对象
     if structured {
         if finish != "stop" {
             return Err(INVALID);
@@ -707,6 +767,8 @@ fn normalize(
         },
     })
 }
+
+/// 将可选取消 watch 通道转换为挂起至收到 `true` 时完成的 Future。
 async fn cancelled(mut signal: Option<watch::Receiver<bool>>) {
     if let Some(ref mut receiver) = signal {
         loop {
@@ -721,6 +783,7 @@ async fn cancelled(mut signal: Option<watch::Receiver<bool>>) {
     std::future::pending::<()>().await;
 }
 impl Transport {
+    /// 构造常规模型传输客户端（遵循系统代理配置，默认超时 30 秒）。
     pub fn new(
         resolver: Option<CredentialResolver>,
         timeout_ms: Option<u64>,
@@ -728,10 +791,12 @@ impl Transport {
         Self::build(resolver, timeout_ms, false)
     }
 
+    /// 构造直连（`no_proxy`）模型传输客户端，供受审批绑定管控的场景使用。
     pub(super) fn new_direct(resolver: Option<CredentialResolver>) -> Result<Self, TransportError> {
         Self::build(resolver, None, true)
     }
 
+    /// 校验超时区间（1ms..=300s）并构建禁用重定向与重试的底层 `reqwest::Client`。
     fn build(
         resolver: Option<CredentialResolver>,
         timeout_ms: Option<u64>,
@@ -753,6 +818,7 @@ impl Transport {
             client,
         })
     }
+    /// 执行纯文本模型推理，支持通过 `cancel` 信号或丢弃 Future 立即取消请求。
     /// A true watch value cancels this call. Dropping the future also cancels I/O.
     pub async fn infer(
         &self,
@@ -763,6 +829,7 @@ impl Transport {
         self.infer_with_images(snapshot, input, &[], cancel).await
     }
 
+    /// 执行可附带受信任视觉图片的模型推理，并在流式通道可用且无工具调用时实时透传增量文本。
     pub(crate) async fn infer_with_images(
         &self,
         snapshot: &SelectionSnapshot,
@@ -770,6 +837,7 @@ impl Transport {
         images: &[Image],
         cancel: Option<watch::Receiver<bool>>,
     ) -> Result<InferenceResult, TransportError> {
+        // 发起网络调用前先检查是否已被取消
         if cancel.as_ref().is_some_and(|signal| *signal.borrow()) {
             return Err(TransportError("CANCELLED"));
         }
@@ -786,6 +854,7 @@ impl Transport {
             selection.base_url.trim_end_matches('/')
         ))
         .map_err(|_| INVALID_REQUEST)?;
+        // 严格限制目标 URL 不得夹带用户凭据、查询参数或锚点片段
         if !matches!(url.scheme(), "http" | "https")
             || !url.username().is_empty()
             || url.password().is_some()
@@ -799,6 +868,7 @@ impl Transport {
             reqwest::header::CONTENT_TYPE,
             reqwest::header::HeaderValue::from_static("application/json"),
         );
+        // 强制声明 identity 编码，防止上游返回压缩炸弹绕过体积上限校验
         headers.insert(
             reqwest::header::ACCEPT_ENCODING,
             reqwest::header::HeaderValue::from_static("identity"),
@@ -815,6 +885,7 @@ impl Transport {
             let mut authorization =
                 reqwest::header::HeaderValue::from_str(&format!("Bearer {key}"))
                     .map_err(|_| TransportError("MISSING_CREDENTIAL"))?;
+            // 标记敏感请求头避免被调试日志意外打印
             authorization.set_sensitive(true);
             headers.insert(reqwest::header::AUTHORIZATION, authorization);
         }
@@ -830,6 +901,7 @@ impl Transport {
             if !response.status().is_success() {
                 return Err(TransportError("PROVIDER_REJECTED"));
             }
+            // 拒绝任何非 identity 的 Content-Encoding 响应头
             let encodings = response
                 .headers()
                 .get_all(reqwest::header::CONTENT_ENCODING);
@@ -848,10 +920,12 @@ impl Transport {
             {
                 return Err(INVALID);
             }
+            // 流式路径：仅当任务上下文注入了 SSE 发送器且本次未提供工具列表时启用
             if let Some(sender) = stream.filter(|_| encoded.names.is_empty()) {
                 return read_provider_stream(&mut response, &selection, encoded.structured, sender)
                     .await;
             }
+            // 非流式路径：分块有界读取至多 1 MiB 响应并完成安全解析与归一化
             let mut bytes = Vec::new();
             while let Some(chunk) = response
                 .chunk()
@@ -870,6 +944,7 @@ impl Transport {
                 encoded.structured,
             )
         };
+        // 优先响应取消信号，同时为整个网络与响应读取阶段设置统一超时
         tokio::select! {biased;_ = cancelled(cancel)=>Err(TransportError("CANCELLED")),result=tokio::time::timeout(self.timeout,operation)=>result.map_err(|_|TransportError("TIMEOUT"))?}
     }
 }

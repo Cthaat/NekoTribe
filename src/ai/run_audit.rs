@@ -1,3 +1,6 @@
+// AI 运行审计与可观测性模块：以 RAII 方式跟踪单次 AI 操作的阶段、配置版本、
+// 技能代次、工具调用计数与端到端耗时，在正常结束或异常中止时统一上报指标与结构化 `ai.run` 日志，
+// 并与 HTTP 请求中间件共享 `RequestId`，严格避免记录用户输入或模型正文等敏感数据。
 use std::time::Instant;
 
 use super::model_quota::QuotaError;
@@ -6,19 +9,26 @@ use crate::{
     observability::{metrics, AiResult},
 };
 
+/// 单次 AI 任务执行期间的审计记录器，未显式 `finish` 时由 `Drop` 兜底上报中止结果。
 pub(super) struct AiRunAudit {
     operation: &'static str,
     request_id: Option<RequestId>,
+    /// 当前所处的执行阶段（如 validation / configuration / quota / inference / persist）。
     pub stage: &'static str,
+    /// 本次执行所采用模型配置或审批绑定的修订号。
     pub config_revision: u64,
     skill_generation: i64,
+    /// 技能匹配方式（默认 `"purpose-default"`，显式指定时为 `"explicit"`）。
     pub skill_selection: &'static str,
+    /// 本次执行过程中累计触发的工具调用次数。
     pub tool_count: usize,
     started_at: Instant,
+    /// 标记是否已通过 `finish` 上报，防止 `Drop` 重复发送审计事件。
     finished: bool,
 }
 
 impl AiRunAudit {
+    /// 创建审计上下文并捕获当前任务局部的 `RequestId`，开始计时。
     pub fn new(operation: &'static str, skill_generation: i64) -> Self {
         Self {
             operation,
@@ -33,12 +43,14 @@ impl AiRunAudit {
         }
     }
 
+    /// 根据最终执行结果、取消状态及配额错误判定函数归类 `outcome` 并立即上报审计记录。
     pub fn finish<T, E>(
         &mut self,
         result: &Result<Option<T>, E>,
         cancelled: bool,
         quota_error: impl FnOnce(&E) -> Option<QuotaError>,
     ) {
+        // 将业务结果归约到固定低基数结果标签，便于监控聚合与告警
         let outcome = match result {
             Ok(Some(_)) => "generated",
             Ok(None) => "insufficient_evidence",
@@ -53,6 +65,7 @@ impl AiRunAudit {
         self.emit(outcome);
     }
 
+    /// 计算耗时后同时写入 Prometheus/观测指标与结构化 `ai.run` tracing 事件。
     fn emit(&self, outcome: &'static str) {
         let elapsed = self.started_at.elapsed();
         let result = match outcome {
@@ -60,6 +73,7 @@ impl AiRunAudit {
             "cancelled" => AiResult::Cancelled,
             _ => AiResult::Failure,
         };
+        // 将配额耗尽/不可用单独标注给指标层，便于区分限流与推理故障
         metrics().ai(
             self.operation,
             result,
@@ -83,6 +97,7 @@ impl AiRunAudit {
     }
 }
 
+/// 兜底审计实现：当 Future 因客户端断开被取消或线程 panic 提前退出时，确保不会漏报。
 impl Drop for AiRunAudit {
     fn drop(&mut self) {
         if !self.finished {
@@ -141,6 +156,8 @@ mod observability_tests {
         }
     }
 
+    // 验证 SSE 响应流中的 `ai.run` 事件与外层 `http.complete` 事件共享相同 `request_id`，
+    // 且两者均不会将鉴权头、查询串、路径参数或响应正文写入日志字段。
     #[tokio::test]
     async fn sse_audit_and_http_completion_share_request_id_without_recording_body_or_query() {
         let capture = Capture::default();

@@ -1,4 +1,8 @@
 //! Account-owned, preset-bound credentials for writing only.
+// 账号专属个人 AI 提供方配置、加密存储与探活模块（仅限写作场景使用）：
+// 通过内嵌契约 `ai-user-provider.json` 严格限制可选端点预设（`default` / 运维配置的 `provided`），
+// 使用 AES-256-GCM 并将 `(aad_version, user_id, preset, base_url)` 绑定为 AAD 封装用户 API Key，
+// 在 Oracle 行锁事务中实现单用户配置读写与删除，并提供 `/models` 探活验证及写作推理连接构造。
 use super::{
     model_config::{self, SelectionSnapshot},
     transport::{CredentialResolver, TransportError},
@@ -39,9 +43,12 @@ use std::{
     time::Duration,
 };
 
+/// 个人提供方配置单调修订号上限（对齐前端安全整数边界）。
 const MAX_REVISION: u64 = 999_999_999_999_999;
+/// 传递给传输层凭据解析器的内部虚拟引用名（仅在内存回调中匹配，不读取环境变量）。
 const CREDENTIAL_REFERENCE: &str = "PERSONAL_WRITING_KEY";
 
+/// 反序列化自 `ai-user-provider.json` 的个人提供方安全与存储契约。
 #[derive(Deserialize)]
 struct Contract {
     default_base_url: String,
@@ -59,6 +66,7 @@ struct Contract {
     sql: Queries,
 }
 
+/// 个人提供方持久化所使用的固定参数化 SQL 集合。
 #[derive(Deserialize)]
 struct Queries {
     read: String,
@@ -67,6 +75,7 @@ struct Queries {
     delete: String,
 }
 
+/// 懒加载并缓存个人 AI 提供方契约单例。
 fn contract() -> &'static Contract {
     static CONTRACT: OnceLock<Contract> = OnceLock::new();
     CONTRACT.get_or_init(|| {
@@ -77,6 +86,7 @@ fn contract() -> &'static Contract {
     })
 }
 
+/// 服务端级个人提供方运行配置：32 字节 AES-256-GCM 主密钥与可选的运维预设端点 URL。
 #[derive(Clone)]
 pub struct Settings {
     master: Option<[u8; 32]>,
@@ -84,6 +94,7 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// 从环境变量查询闭包解析主密钥与可选 `provided` 端点（去除末尾斜杠并做安全 URL 校验）。
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Self {
         let master = get("AI_USER_PROVIDER_SECRET_B64")
             .and_then(|text| STANDARD.decode(js_trim(&text)).ok())
@@ -98,6 +109,7 @@ impl Settings {
         Self { master, provided }
     }
 
+    /// 将受控预设标识（`"default"` / `"provided"`）解析为服务端核准的基地址。
     fn endpoint(&self, preset: &str) -> Option<&str> {
         match preset {
             "default" => Some(&contract().default_base_url),
@@ -106,8 +118,10 @@ impl Settings {
         }
     }
 
+    /// 校验记录中绑定的 `base_url` 与当前预设地址一致后解密 API Key；地址漂移或主密钥轮换时返回 `None`。
     fn credential(&self, user: u64, record: &Record) -> Option<String> {
         let endpoint = self.endpoint(&record.preset)?;
+        // 阻止在运维变更预设地址后将旧密钥发送到新端点
         if endpoint != record.base_url {
             return None;
         }
@@ -120,6 +134,7 @@ impl Settings {
         )
     }
 
+    /// 生成面向客户端的脱敏配置视图：永不暴露密文或明文 Key，仅指示是否需要重新连接。
     fn view(&self, user: u64, record: Option<&Record>) -> Value {
         let mut presets = vec![json!({"id":"default","base_url":contract().default_base_url})];
         if let Some(base) = self.provided.as_ref() {
@@ -137,6 +152,7 @@ impl Settings {
     }
 }
 
+/// 获取个人提供方配置：优先使用 Axum Extension 注入项，未注入时回退进程级环境变量单例。
 pub(crate) fn configured(extension: Option<&Extension<Settings>>) -> &Settings {
     static SETTINGS: OnceLock<Settings> = OnceLock::new();
     if let Some(Extension(settings)) = extension {
@@ -146,6 +162,7 @@ pub(crate) fn configured(extension: Option<&Extension<Settings>>) -> &Settings {
     }
 }
 
+/// 返回给前端的脱敏配置视图结构。
 #[derive(Serialize)]
 struct ConfigView<'a> {
     preset: &'a str,
@@ -156,6 +173,7 @@ struct ConfigView<'a> {
     reconnect_required: bool,
 }
 
+/// 数据库中单用户的个人 AI 提供方持久化记录（仅保存加密后的 `secret_box`）。
 pub struct Record {
     preset: String,
     base_url: String,
@@ -165,6 +183,7 @@ pub struct Record {
     revision: u64,
 }
 
+/// 客户端 `PUT` 提交的配置入参（拒绝未知字段；`api_key` 缺省表示沿用旧密钥，但拒绝显式 `null`）。
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
@@ -175,16 +194,19 @@ pub struct Input {
     api_key: Option<String>,
 }
 
+/// 定制反序列化器：要求显式传入的 `api_key` 必须为非 `null` 字符串。
 fn present_key<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     String::deserialize(d).map(Some)
 }
 
+/// 个人提供方仓储支持的三类原子操作。
 pub enum Operation {
     Read,
     Save(Input, Settings),
     Delete,
 }
 
+/// 个人提供方领域错误：参数非法、未配置、密钥/端点漂移冲突、服务或存储不可用。
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     Invalid,
@@ -193,11 +215,13 @@ pub enum Error {
     Unavailable,
 }
 
+/// 校验明文 API Key 长度在契约上限内且全部为可见 ASCII（防止 HTTP Authorization 头注入）。
 fn valid_key(key: &str) -> bool {
     (1..=contract().max_key_bytes).contains(&key.len())
         && key.bytes().all(|byte| (b'!'..=b'~').contains(&byte))
 }
 
+/// 校验模型名长度受限、以 ASCII 字母数字开头且仅含安全标识符字符。
 fn valid_model(model: &str) -> bool {
     (1..=contract().max_model_length).contains(&model.len())
         && model.as_bytes()[0].is_ascii_alphanumeric()
@@ -206,10 +230,12 @@ fn valid_model(model: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b"._:/-".contains(&byte))
 }
 
+/// 构造 AES-256-GCM 认证关联数据（AAD），将密文密码学绑定到特定用户、预设与精确基地址。
 fn aad(user: u64, preset: &str, base_url: &str) -> String {
     format!("{}\n{user}\n{preset}\n{base_url}", contract().aad_version)
 }
 
+/// 生成随机 96 位 nonce 并以 AES-256-GCM 加密 API Key，输出无填充 URL-safe Base64 密文包。
 fn seal(
     master: &[u8; 32],
     user: u64,
@@ -233,6 +259,7 @@ fn seal(
     Some(URL_SAFE_NO_PAD.encode([nonce.as_slice(), &sealed].concat()))
 }
 
+/// 校验密文长度与 AAD 绑定后执行 AES-256-GCM 解密，并对解密结果再次执行 `valid_key` 检查。
 fn open(
     master: &[u8; 32],
     user: u64,
@@ -242,6 +269,7 @@ fn open(
 ) -> Option<String> {
     let spec = contract();
     let overhead = spec.nonce_bytes + spec.tag_bytes;
+    // 解码前先按最大 Base64 膨胀长度拦截异常大载荷
     if packed.len() > (overhead + spec.max_key_bytes).div_ceil(3) * 4 {
         return None;
     }
@@ -264,6 +292,7 @@ fn open(
     String::from_utf8(plain).ok().filter(|key| valid_key(key))
 }
 
+/// 校验用户 ID 处于正安全整数范围并构造 `user_id` 绑定参数表。
 fn owner(user: u64) -> Result<BindMap, Error> {
     let user = i64::try_from(user)
         .ok()
@@ -272,6 +301,7 @@ fn owner(user: u64) -> Result<BindMap, Error> {
     Ok(BindMap::from([("user_id".into(), DbValue::I64(user))]))
 }
 
+/// 在事务内读取并校验当前用户的个人提供方配置行（至多 1 行）。
 fn read(tx: &impl Transaction, user: u64) -> Result<Option<Record>, Error> {
     let rows = tx
         .query(&contract().sql.read, owner(user)?)
@@ -312,6 +342,7 @@ fn read(tx: &impl Transaction, user: u64) -> Result<Option<Record>, Error> {
     }))
 }
 
+/// 在持有用户行锁的事务中保存配置：传入新 Key 时重新加密，省略 Key 时仅在预设与端点未漂移时复用旧密文。
 fn save(
     tx: &impl Transaction,
     user: u64,
@@ -334,6 +365,7 @@ fn save(
     let secret_box = if let Some(ref key) = input.api_key {
         seal(master, user, &input.preset, &base_url, key).ok_or(Error::Unavailable)?
     } else {
+        // 首次配置必须提供 API Key；更新时若切换了预设或原密文已无法在当前端点解密，则拒绝复用旧密钥
         let previous = previous.ok_or(Error::Invalid)?;
         if previous.preset != input.preset || settings.credential(user, &previous).is_none() {
             return Err(Error::Conflict);
@@ -370,6 +402,7 @@ fn save(
     Ok(record)
 }
 
+/// 事务协调器：只读直接查询，写/删先锁用户主行串行化并发操作，最后按执行结果提交或回滚。
 fn transaction(
     tx: &impl Transaction,
     user: u64,
@@ -379,6 +412,7 @@ fn transaction(
         return read(tx, user);
     }
     let result = (|| {
+        // 先锁定所属用户行，避免同账号并发 PUT/DELETE 引发修订号覆盖或写入孤儿记录
         let owners = tx
             .query(&contract().sql.lock_user, owner(user)?)
             .map_err(|_| Error::Unavailable)?;
@@ -407,6 +441,7 @@ fn transaction(
     result
 }
 
+/// Oracle 存储执行入口：先校验 `ai-user-provider` 表结构就绪度，再在事务中执行目标操作。
 pub(crate) fn execute(
     connection: &oracle::Connection,
     user: u64,
@@ -419,6 +454,7 @@ pub(crate) fn execute(
     transaction(&OracleTx::new(connection), user, operation)
 }
 
+/// 通过 `SessionRepository` 异步调度个人提供方存储操作。
 async fn run(
     repository: &dyn SessionRepository,
     user: u64,
@@ -430,6 +466,8 @@ async fn run(
         .map_err(|_| Error::Unavailable)?
 }
 
+/// 为写作模块解析用户的个人提供方连接：未启用时返回 `Ok(None)` 以回退平台模型，
+/// 若已启用但凭据失效（如地址漂移或主密钥轮换）则返回错误，拒绝静默回退到平台模型。
 pub(crate) async fn writing_connection(
     repository: &dyn SessionRepository,
     settings: &Settings,
@@ -447,6 +485,7 @@ pub(crate) async fn writing_connection(
     let key = settings
         .credential(user, &record)
         .ok_or(Error::Unavailable)?;
+    // 构造仅接受固定虚拟引用名的内存凭据回调，避免明文 Key 进入环境变量或外泄
     let resolver: CredentialResolver = Arc::new(move |reference| {
         if reference == CREDENTIAL_REFERENCE {
             Ok(key.clone())
@@ -472,9 +511,11 @@ pub(crate) async fn writing_connection(
     Ok(Some((selection, resolver)))
 }
 
+/// 向 `{base_url}/models` 发起有界探活请求，确认鉴权有效且返回列表中包含所配置的目标模型。
 async fn verify_model(record: &Record, key: &str) -> Result<(), Error> {
     let spec = contract();
     let timeout = Duration::from_millis(spec.test_timeout_ms);
+    // 禁用自动重定向与重试，防止 SSRF 跳转泄漏用户 Bearer Key
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
@@ -494,6 +535,7 @@ async fn verify_model(record: &Record, key: &str) -> Result<(), Error> {
         {
             return Err(Error::Unavailable);
         }
+        // 分块限额读取响应体，防止超大 `/models` 列表耗尽内存
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(|_| Error::Unavailable)? {
             if chunk.len() > spec.test_max_response_bytes - bytes.len() {
@@ -516,6 +558,7 @@ async fn verify_model(record: &Record, key: &str) -> Result<(), Error> {
         .map_err(|_| Error::Unavailable)?
 }
 
+/// 将领域错误映射为对外中文 HTTP `ApiError`。
 fn failure(error: Error) -> ApiError {
     match error {
         Error::Invalid => ApiError::bad_request("AI 提供方参数错误"),
@@ -529,6 +572,7 @@ fn failure(error: Error) -> ApiError {
     }
 }
 
+/// 个人 AI 提供方配置路由处理器（`GET`/`PUT`/`DELETE /api/v2/users/me/ai-provider`）。
 pub(crate) async fn connection(
     State(state): State<NativeState>,
     settings: Option<Extension<Settings>>,
@@ -541,6 +585,7 @@ pub(crate) async fn connection(
         let repository = state.repository.as_ref();
         let value = match parts.method {
             axum::http::Method::GET => {
+                // 未配置加密主密钥时跳过读库，仅返回 setup_available = false 视图
                 let record = if settings.master.is_some() {
                     run(repository, actor, Operation::Read)
                         .await
@@ -553,6 +598,7 @@ pub(crate) async fn connection(
             axum::http::Method::PUT => {
                 let invalid = || failure(Error::Invalid);
                 let raw = to_bytes(body, 4096).await.map_err(|_| invalid())?;
+                // 要求顶层载荷必须是 JSON 对象，提前拒绝数组/标量等畸形输入
                 if raw.iter().find(|value| !value.is_ascii_whitespace()) != Some(&b'{') {
                     return Err(invalid());
                 }
@@ -576,6 +622,7 @@ pub(crate) async fn connection(
                 settings.view(actor, Some(&record))
             }
             axum::http::Method::DELETE => {
+                // 删除操作幂等，即便当前未配置主密钥也允许用户清理残留记录
                 run(repository, actor, Operation::Delete)
                     .await
                     .map_err(failure)?;
@@ -589,6 +636,7 @@ pub(crate) async fn connection(
     .into_response()
 }
 
+/// 个人 AI 提供方连通性测试路由处理器（`POST /api/v2/users/me/ai-provider/test`）。
 pub(crate) async fn test_connection(
     State(state): State<NativeState>,
     settings: Option<Extension<Settings>>,
