@@ -1,24 +1,43 @@
+/**
+ * B1.3 媒体分片上传、契约校验、BlurHash 客户端解码及错误脱敏工具集。
+ * 核心流程：计算 SHA-256 -> 初始化上传计划（自动适配本地直传或 S3 预签名分片）-> 分片上传与有限重试 -> 提交完成回执。
+ * 安全不变量：私有域（chat/post）媒体必须走受鉴权内容路由且禁止暴露变体/BlurHash；日志与错误回调必须脱敏签名 URL 与 ETag。
+ */
+
+/** S3 分片上传固定分片大小：8 MiB。 */
 export const B13_PART_SIZE = 8388608;
+/** 单文件最大允许体积：500 MiB。 */
 export const B13_MAX_FILE_SIZE = 524288000;
+/** 最大分片数上限（ceil(500 MiB / 8 MiB) = 63）。 */
 export const B13_MAX_PARTS = 63;
+/** 文件名 UTF-8 字节上限。 */
 export const B13_MAX_FILE_NAME_BYTES = 255;
+/** 替代文本（alt_text）UTF-8 字节上限。 */
 export const B13_MAX_ALT_TEXT_BYTES = 500;
+/** 媒体描述（description）UTF-8 字节上限。 */
 export const B13_MAX_DESCRIPTION_BYTES = 1000;
 
+/** BlurHash 标准 Base83 编码字符表（索引 0~82 对应数值）。 */
 export const B13_BLURHASH_ALPHABET =
   '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~';
 
+/** B1.3 固定 4x3 分量（总长 28 字符、首字符 'L'）的 BlurHash 格式校验正则。 */
 const BLURHASH_REGEX = /^L[0-9A-Za-z#$%*+,.:;=?@[\]^_{|}~-]{27}$/;
+/** 安全文件名正则：禁止 '.'/'..'、路径分隔符与 ASCII 控制字符。 */
 const FILENAME_REGEX = /^(?!\.{1,2}$)[^/\\\x00-\x1F\x7F]+$/;
 const MIME_TYPE_REGEX = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/;
 const SHA256_REGEX = /^[0-9a-f]{64}$/;
 const UUID_V4_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** S3 要求分片完成回执中的 ETag 必须为合法双引号包裹且不含换行。 */
 const QUOTED_ETAG_REGEX = /^"[^"\r\n]+"$/;
 
 const utf8Encoder = new TextEncoder();
 
+/** 媒体访问权限域：`public` 为公开媒体，`chat`/`post` 为受鉴权私有媒体。 */
 export type B13AccessScope = 'public' | 'chat' | 'post';
+/** B1.3 支持的图片派生变体槽位。 */
 export type B13MediaVariantSlot = 'thumb' | 'medium' | 'original';
+/** 上传状态机生命周期阶段。 */
 export type B13UploadStage =
   | 'hashing'
   | 'initializing'
@@ -62,17 +81,21 @@ export interface B13S3MediaUploadPlan {
   parts: B13S3PartDescriptor[];
 }
 
+/** 媒体上传初始化计划联合类型：由后端根据存储配置下发本地直传或 S3 分片直传方案。 */
 export type B13MediaUploadPlan = B13LocalMediaUploadPlan | B13S3MediaUploadPlan;
 
+/** 单个分片上传完成后记录的分片号与带引号 ETag。 */
 export interface B13CompletedPartReceipt {
   part_number: number;
   etag: string;
 }
 
+/** 提交至后端合并 S3 分片的完成回执载荷。 */
 export interface B13MediaUploadReceipt {
   parts: B13CompletedPartReceipt[];
 }
 
+/** 向上层 UI 回调上报的上传进度快照。 */
 export interface B13UploadProgress {
   stage: B13UploadStage;
   fileName: string;
@@ -105,21 +128,25 @@ export interface B13MediaAssetReceipt {
   variants?: B13MediaVariants;
 }
 
+/** 判断是否为非数组普通对象。 */
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+/** 严格检查对象的自身键集合是否与预期白名单完全一致（既无缺键也无多余字段）。 */
 function hasExactKeys(record: Record<string, unknown>, keys: readonly string[]): boolean {
   const actual = Object.keys(record);
   return actual.length === keys.length && keys.every(key => Object.prototype.hasOwnProperty.call(record, key));
 }
 
+/** 构造受鉴权私有媒体的规范内容访问路径。 */
 function privateContentPath(mediaId: number): string | null {
   return Number.isSafeInteger(mediaId) && mediaId > 0
     ? `/api/v2/media/${mediaId}/content`
     : null;
 }
 
+/** 判断 URL（含百分号编码解码后）是否指向后端私有媒体接口路由 `/api/v2/media/`。 */
 function usesContentRoute(value: string): boolean {
   try {
     const pathname = new URL(value, 'https://storage.invalid/').pathname;
@@ -130,15 +157,18 @@ function usesContentRoute(value: string): boolean {
   }
 }
 
+/** 计算字符串经 UTF-8 编码后的实际字节长度。 */
 export function utf8ByteLength(value: string): number {
   return utf8Encoder.encode(value).byteLength;
 }
 
+/** 提取并规范化主 MIME 类型（去除 `;charset=...` 等参数）；不合法时回退为 `application/octet-stream`。 */
 export function normalizeB13MimeType(raw: string | null | undefined): string {
   const base = (raw ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
   return isValidB13MimeType(base) ? base : 'application/octet-stream';
 }
 
+/** 校验文件名满足长度、UTF-8 字节上限与安全字符约束。 */
 export function isValidB13FileName(value: string): boolean {
   return (
     value.length >= 1 &&
@@ -168,6 +198,7 @@ export function isValidB13QuotedEtag(value: string): boolean {
   return value.length >= 3 && value.length <= 256 && QUOTED_ETAG_REGEX.test(value);
 }
 
+/** 根据文件字节数计算预期分片总数；文件大小越界或非安全正整数时抛出 RangeError。 */
 export function expectedB13PartCount(fileSize: number): number {
   if (!Number.isSafeInteger(fileSize) || fileSize < 1 || fileSize > B13_MAX_FILE_SIZE) {
     throw new RangeError(`Invalid B1.3 file size: ${fileSize}`);
@@ -175,16 +206,22 @@ export function expectedB13PartCount(fileSize: number): number {
   return Math.ceil(fileSize / B13_PART_SIZE);
 }
 
+/** 类型守卫：校验访问权限域是否属于受支持的 B1.3 枚举值。 */
 export function isValidB13AccessScope(value: unknown): value is B13AccessScope {
   return value === 'public' || value === 'chat' || value === 'post';
 }
 
+/** 按访问权限域映射本地存储模式对应的上传端点（公开走 `/api/v2/media`，私有走 `/api/v2/media/private`）。 */
 export function expectedLocalUploadPathForScope(
   scope: B13AccessScope
 ): '/api/v2/media' | '/api/v2/media/private' {
   return scope === 'public' ? '/api/v2/media' : '/api/v2/media/private';
 }
 
+/**
+ * 校验并构造媒体上传初始化请求体。
+ * 强制校验文件名、MIME、文件体积、SHA-256 摘要及访问域，并在可选 `altText`/`description` 非空时校验 UTF-8 字节上限。
+ */
 export function buildB13UploadInitPayload(input: {
   fileName: string;
   mimeType: string;
@@ -233,6 +270,11 @@ export function buildB13UploadInitPayload(input: {
   return payload;
 }
 
+/**
+ * 严格解析并验证上传初始化响应信封。
+ * 同时核对信封键集合、本地模式与 `scope` 的路径一致性，或 S3 模式的 UUID v4 `upload_id`、
+ * 过期时间、8 MiB 分片规格及 1..N 连续有序的 HTTP(S) 预签名 URL，任何契约偏差均直接抛错。
+ */
 export function parseB13UploadInitResponse(
   envelope: unknown,
   scope: B13AccessScope,
@@ -252,6 +294,7 @@ export function parseB13UploadInitResponse(
   }
 
   const data = envelope.data;
+  // 本地直传模式：校验服务端下发的 upload_path 严格匹配本次请求的公开/私有权限域。
   if (data.mode === 'local') {
     const expectedPath = expectedLocalUploadPathForScope(scope);
     if (!hasExactKeys(data, ['mode', 'upload_path']) || data.upload_path !== expectedPath) {
@@ -263,6 +306,7 @@ export function parseB13UploadInitResponse(
     };
   }
 
+  // S3 预签名分片直传模式：校验所有分片描述符的完整性、序号连续性与 URL 协议安全性。
   if (data.mode === 's3') {
     if (!hasExactKeys(data, ['mode', 'upload_id', 'expires_at', 'part_size', 'parts'])) {
       throw new Error('Unexpected fields in S3 upload init response');
@@ -320,6 +364,10 @@ export function parseB13UploadInitResponse(
   throw new Error('Unknown upload init mode');
 }
 
+/**
+ * 校验并标准化已完成分片的回执列表。
+ * 强制要求分片总数等于 `expectedCount`、分片序号严格按 `1..N` 递增且每个 ETag 为合法带引号字符串。
+ */
 export function buildB13UploadReceipt(
   parts: readonly B13CompletedPartReceipt[],
   expectedCount: number
@@ -347,10 +395,15 @@ export function buildB13UploadReceipt(
   return { parts: normalized };
 }
 
+/** 类型守卫：校验是否为符合 B1.3 规格的 28 字符 BlurHash 字符串。 */
 export function isValidMediaBlurHash(value: unknown): value is string {
   return typeof value === 'string' && value.length === 28 && BLURHASH_REGEX.test(value);
 }
 
+/**
+ * 校验并提取公开媒体的多规格变体对象（`thumb`/`medium`/`original`）。
+ * 私有媒体一律返回 null；若传入了 `thumbnailUrl`/`publicUrl`，还会校验 `thumb`/`original` 与之一致。
+ */
 export function parseMediaVariants(
   raw: unknown,
   opts?: {
@@ -382,6 +435,11 @@ export function parseMediaVariants(
   return { thumb, medium, original };
 }
 
+/**
+ * 严格校验上传完成接口返回的媒体资产信封与权限域安全不变量。
+ * - 私有域（`chat`/`post`）：`public_url` 必须等于 `/api/v2/media/{id}/content`，且不得泄露 `thumbnail_url`、`blurhash` 或 `variants`；
+ * - 公开域（`public`）：禁止使用私有内容路由，且若附带 `blurhash` 或 `variants` 则必须通过格式与一致性校验。
+ */
 export function parseB13UploadCompleteResponse(
   envelope: unknown,
   scope: B13AccessScope
@@ -410,6 +468,7 @@ export function parseB13UploadCompleteResponse(
     throw new Error('Invalid ready media asset receipt');
   }
 
+  // 公开与私有媒体的出站字段约束互斥，防止私有资源意外暴露直链或派生公开图。
   const isPrivate = scope !== 'public';
   if (isPrivate) {
     if (
@@ -442,6 +501,10 @@ export function parseB13UploadCompleteResponse(
   return asset;
 }
 
+/**
+ * 按特性开关、隐私标记与目标槽位选择最终展示的媒体预览 URL。
+ * 当 B1.3 未开启、属于私有媒体或无多规格变体时，回退至传统的 `originalUrl` / `thumbnailUrl`。
+ */
 export function selectB13MediaPreviewUrl(
   media: {
     originalUrl: string;
@@ -460,6 +523,7 @@ export function selectB13MediaPreviewUrl(
   return media.variants[slot] || media.originalUrl;
 }
 
+/** 将 BlurHash 指定切片按 Base83 解码为非负整数；含非法字符返回 -1。 */
 function decodeBase83(str: string, start: number, end: number): number {
   let value = 0;
   for (let i = start; i < end; i++) {
@@ -470,11 +534,13 @@ function decodeBase83(str: string, start: number, end: number): number {
   return value;
 }
 
+/** sRGB 8 位通道值转线性光强空间 [0, 1]（用于 BlurHash DC 分量解码）。 */
 function srgbToLinear(value: number): number {
   const v = value / 255;
   return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
 }
 
+/** 线性光强值裁剪并反伽马编码为 sRGB 整数像素通道 [0, 255]。 */
 function linearToSrgbByte(value: number): number {
   const clamped = Math.max(0, Math.min(1, value));
   const scaled = clamped <= 0.0031308
@@ -483,10 +549,16 @@ function linearToSrgbByte(value: number): number {
   return Math.max(0, Math.min(255, Math.round(scaled * 255)));
 }
 
+/** 带符号幂函数（`sign(val) * |val|^exp`），用于还原 BlurHash AC 分量非线性量化值。 */
 function signPow(val: number, exp: number): number {
   return Math.sign(val) * Math.pow(Math.abs(val), exp);
 }
 
+/**
+ * 纯前端 BlurHash 解码器：将 28 字符 BlurHash 还原为 `width * height * 4` 的 RGBA 像素缓冲区。
+ * 算法步骤：解析分量网格维度 (numX, numY) 与最大 AC 振幅 -> 解码 1 个 DC 均值色与若干 AC 频域系数 ->
+ * 对每个输出像素执行二维离散余弦逆变换（2D IDCT）并从线性空间映射回 sRGB。非法哈希返回 null。
+ */
 export function decodeBlurHashRgba(
   hash: string,
   width = 32,
@@ -495,6 +567,7 @@ export function decodeBlurHashRgba(
   if (!isValidMediaBlurHash(hash) || width < 1 || height < 1) {
     return null;
   }
+  // 第 0 位编码横向/纵向 DCT 分量个数，验证哈希总长度与分量数一致。
   const sizeFlag = decodeBase83(hash, 0, 1);
   if (sizeFlag < 0) return null;
   const numY = Math.floor(sizeFlag / 9) + 1;
@@ -503,10 +576,12 @@ export function decodeBlurHashRgba(
     return null;
   }
 
+  // 第 1 位编码所有 AC 分量的最大幅值缩放因子。
   const quantisedMax = decodeBase83(hash, 1, 2);
   if (quantisedMax < 0) return null;
   const maxValue = (quantisedMax + 1) / 166;
 
+  // 第 2~5 位编码 DC 平均色（24-bit RGB），转换到线性色彩空间。
   const colors: Array<[number, number, number]> = [];
   const dcVal = decodeBase83(hash, 2, 6);
   if (dcVal < 0) return null;
@@ -516,6 +591,7 @@ export function decodeBlurHashRgba(
     srgbToLinear(dcVal & 255)
   ]);
 
+  // 后续每 2 位编码一个 AC 频域系数的 19×19×19 量化 RGB 三元组。
   for (let i = 1; i < numX * numY; i++) {
     const val = decodeBase83(hash, 4 + i * 2, 6 + i * 2);
     if (val < 0) return null;
@@ -529,6 +605,7 @@ export function decodeBlurHashRgba(
     ]);
   }
 
+  // 按像素执行二维余弦基叠加（IDCT）并写入不透明 RGBA 字节流。
   const pixels = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -555,6 +632,7 @@ export function decodeBlurHashRgba(
   return pixels;
 }
 
+/** 剥离预签名上传 URL 的查询串，仅保留 `origin + pathname` 以便安全记录日志。 */
 export function redactSignedUploadUrl(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
@@ -565,6 +643,7 @@ export function redactSignedUploadUrl(rawUrl: string): string {
   }
 }
 
+/** 脱敏上传错误消息：隐藏 URL 查询参数、AWS `X-Amz-*` 签名字段与双引号 ETag，防止凭证泄露到日志或 UI。 */
 export function redactUploadErrorMessage(message: string): string {
   return message
     .replace(/(https?:\/\/[^\s?#]+)\?[^\s]*/gi, '$1?[REDACTED]')
@@ -572,6 +651,7 @@ export function redactUploadErrorMessage(message: string): string {
     .replace(/"[^"\r\n]{1,254}"/g, '"[ETAG]"');
 }
 
+/** 判断 HTTP 状态码或业务错误码是否属于瞬态冲突/服务端过载等可重试错误（如 409/5xx、40901/50301）。 */
 export function isRetryableB13Error(statusCode?: number, businessCode?: number): boolean {
   if (businessCode === 40901 || businessCode === 50301) return true;
   if (statusCode === 409 || statusCode === 503 || statusCode === 500 || statusCode === 502 || statusCode === 504) {
@@ -580,6 +660,7 @@ export function isRetryableB13Error(statusCode?: number, businessCode?: number):
   return false;
 }
 
+/** 使用浏览器原生 Web Crypto API 计算 Blob 内容的 64 位小写十六进制 SHA-256 摘要。 */
 export async function computeBlobSha256Hex(blob: Blob): Promise<string> {
   if (!globalThis.crypto?.subtle) {
     throw new Error('Web Crypto SHA-256 is unavailable in this environment');
@@ -594,6 +675,7 @@ export async function computeBlobSha256Hex(blob: Blob): Promise<string> {
   return hex;
 }
 
+/** `executeB13MultipartUpload` 的依赖注入选项，将加密、切片与网络传输抽象为回调以支持跨环境与单元测试。 */
 export interface ExecuteB13MultipartUploadOptions {
   fileName: string;
   mimeType: string;
@@ -617,6 +699,7 @@ export interface ExecuteB13MultipartUploadOptions {
   ) => Promise<B13MediaAssetReceipt>;
 }
 
+/** 从各类 Error / fetch 异常对象中兼容提取 HTTP 状态码与后端业务码。 */
 function readErrorStatus(error: unknown): { statusCode?: number; businessCode?: number } {
   if (!isPlainObject(error) && !(error instanceof Error)) return {};
   const record = error as { statusCode?: unknown; code?: unknown; data?: { code?: unknown } };
@@ -628,6 +711,14 @@ function readErrorStatus(error: unknown): { statusCode?: number; businessCode?: 
   };
 }
 
+/**
+ * B1.3 媒体上传主控状态机：
+ * 1. 计算文件 SHA-256 并向后端申请上传计划；
+ * 2. 若返回 `local` 模式，核对路径与权限域后执行单请求直传；
+ * 3. 若返回 `s3` 模式，按序切片上传各分片（每次前检查 `AbortSignal` 与会话过期时间，对瞬态网络/服务端错误执行最多 `maxPartRetries` 次重试），
+ *    最后构造有序回执调用 `completeUpload` 合并资产；
+ * 4. 任意步骤失败时均会向 `onProgress` 发送经脱敏的 `failed` 事件并原样重抛错误。
+ */
 export async function executeB13MultipartUpload(
   options: ExecuteB13MultipartUploadOptions
 ): Promise<B13MediaAssetReceipt> {
@@ -653,6 +744,7 @@ export async function executeB13MultipartUpload(
   let completedParts = 0;
 
   try {
+    // 阶段 1：计算文件摘要并初始化上传计划。
     options.signal?.throwIfAborted?.();
     emit({ stage: 'hashing', fraction: 0.04 });
     const sha256 = await options.computeSha256();
@@ -672,6 +764,7 @@ export async function executeB13MultipartUpload(
     const plan = await options.initUpload(initPayload, options.signal);
     options.signal?.throwIfAborted?.();
 
+    // 分支 A：本地存储模式，校验路径后一次性直传。
     if (plan.mode === 'local') {
       activeMode = 'local';
       const expectedPath = expectedLocalUploadPathForScope(options.accessScope);
@@ -696,6 +789,7 @@ export async function executeB13MultipartUpload(
       return asset;
     }
 
+    // 分支 B：S3 预签名分片直传，逐片校验截止时间、切片字节数与响应 ETag。
     activeMode = 's3';
     const deadlineMs = Date.parse(plan.expires_at);
     const receipts: B13CompletedPartReceipt[] = [];
@@ -715,6 +809,7 @@ export async function executeB13MultipartUpload(
         throw new Error(`Part ${part.part_number} byte length mismatch`);
       }
 
+      // 单片上传重试循环：仅对无 HTTP 状态码的非中止网络异常或可重试状态码重试。
       let etag = '';
       let lastError: unknown;
       for (let attempt = 0; attempt <= maxPartRetries; attempt++) {
@@ -743,6 +838,7 @@ export async function executeB13MultipartUpload(
       receipts.push({ part_number: part.part_number, etag });
       bytesSent += expectedLength;
       completedParts = index + 1;
+      // 将分片传输进度映射在 [0.10, 0.92] 区间，为后续 finalize 留出进度余量。
       emit({
         stage: 'uploading-parts',
         mode: 's3',
@@ -753,6 +849,7 @@ export async function executeB13MultipartUpload(
       });
     }
 
+    // 所有分片上传完成后再次校验中止与过期状态，再向后端提交合并回执。
     options.signal?.throwIfAborted?.();
     if (Number.isFinite(deadlineMs) && now() >= deadlineMs) {
       throw new Error('Upload session expired before finalize');
@@ -781,6 +878,7 @@ export async function executeB13MultipartUpload(
 
     return asset;
   } catch (error) {
+    // 对错误消息执行脱敏后再触发 failed 回调，避免预签名参数暴露到 UI 或遥测日志。
     const rawMsg = error instanceof Error ? error.message : String(error);
     const { statusCode, businessCode } = readErrorStatus(error);
     emit({

@@ -1,10 +1,21 @@
+/**
+ * NekoTribe V2 REST API 协议层（DTO）完整类型契约定义。
+ * 全部字段严格保持后端蛇形命名（snake_case），覆盖统一响应信封、基础枚举、认证与 2FA、用户与设置、
+ * 媒体资产、帖子/投票/草稿与定时发布、内容审核与申诉、评论与统计、通知、群组、群聊频道与私信等全量接口。
+ * 上游对应 Rust/Go 后端 `/api/v2/*` JSON 契约，下游由各服务模块消费并转换为前端 ViewModel。
+ */
+
+/** 通用可空包装类型。 */
 export type V2Nullable<T> = T | null;
+/** V2 协议允许的基础标量值类型（也用于查询参数值约束）。 */
 export type V2Primitive = string | number | boolean | null;
+/** 递归定义任意合法 JSON 值，用于扩展 metadata 与审计详情字段。 */
 export type V2Json =
   | V2Primitive
   | V2Json[]
   | { [key: string]: V2Json };
 
+/** V2 分页响应元数据；部分列表端点返回 `page`/`total`/`has_next`，轻量端点仅返回 `limit`。 */
 export interface V2ApiMeta {
   page?: number;
   page_size?: number;
@@ -13,6 +24,7 @@ export interface V2ApiMeta {
   limit?: number;
 }
 
+/** V2 接口统一外层响应信封；`code === 200` 表示业务成功，非分页接口的 `meta` 为 null。 */
 export interface V2ApiResponse<T> {
   code: number;
   message: string;
@@ -20,10 +32,13 @@ export interface V2ApiResponse<T> {
   meta: V2ApiMeta | null;
 }
 
+/** 拆包后的分页列表中间结构，便于服务层统一向 `PageViewModel<T>` 映射。 */
 export interface V2PagedResult<T> {
   items: T[];
   meta: V2ApiMeta | null;
 }
+
+// ---------- 全局协议枚举类型 ----------
 
 export type V2AuthTokenType = 'access' | 'refresh';
 export type V2AuthOtpType =
@@ -79,6 +94,9 @@ export type V2ChatChannelType =
   | 'voice'
   | 'video';
 
+// ---------- 用户资料与社交关系 DTO ----------
+
+/** 两个用户之间的双向关注与拉黑状态。 */
 export interface V2Relationship {
   is_self: boolean;
   is_following: boolean;
@@ -87,6 +105,7 @@ export interface V2Relationship {
   relation: string;
 }
 
+/** 对外公开的用户协议模型；注意 `is_verified` 为后端 0/1 数值标记而非布尔值。 */
 export interface V2PublicUser {
   user_id: number;
   username: string;
@@ -105,6 +124,7 @@ export interface V2PublicUser {
   last_seen_at: string | null;
 }
 
+/** 当前登录用户完整协议模型；`is_active` 为 0/1 数值标记。 */
 export interface V2SelfUser extends V2PublicUser {
   email: string;
   phone: string;
@@ -115,6 +135,8 @@ export interface V2SelfUser extends V2PublicUser {
   created_at: string;
   updated_at: string;
 }
+
+// ---------- 认证、OTP、2FA 与会话管理 DTO ----------
 
 export interface V2AuthOtpPayload {
   account: string;
@@ -182,6 +204,7 @@ export interface V2TwoFactorLoginChallengeData {
   expires_at: string;
 }
 
+/** 登录接口返回体判别联合：通过 `two_factor_required` 区分直接签发令牌与触发 2FA 挑战。 */
 export type V2LoginData =
   | V2LoginSuccessData
   | V2TwoFactorLoginChallengeData;
@@ -269,6 +292,8 @@ export interface V2AvatarData {
   avatar_media_id: number;
 }
 
+// ---------- 用户设置与账户声明 DTO ----------
+
 export interface V2UserSettings {
   user_id: number;
   two_factor_enabled: boolean;
@@ -339,12 +364,16 @@ export interface V2StatementAppealData {
   appeal_status: string;
 }
 
+// ---------- 媒体资产与帖子核心 DTO ----------
+
+/** B1.3 媒体多规格派生 URL（缩略图/中图/原图）。 */
 export interface V2MediaVariants {
   thumb: string;
   medium: string;
   original: string;
 }
 
+/** 媒体资产 DTO；私有媒体通过受鉴权内容路由暴露且不含 `blurhash`/`variants`。 */
 export interface V2MediaAsset {
   media_id: number;
   media_type: string;
@@ -400,6 +429,8 @@ export interface V2Post {
   created_at: string;
   updated_at: string;
 }
+
+// ---------- 内容审核、举报与申诉治理 DTO ----------
 
 export type V2ModerationReportReason =
   | 'spam'
@@ -567,6 +598,8 @@ export interface V2CreateReportPayload {
   priority?: V2ModerationPriority;
 }
 
+// ---------- 帖子写操作、标签与评论分析 DTO ----------
+
 export interface V2CreatePostPayload {
   markdown?: string;
   poll?: V2CreatePostPoll;
@@ -694,6 +727,9 @@ export interface V2UserDailyAnalytics {
   engagement_score: number;
 }
 
+// ---------- 站内通知 DTO ----------
+
+/** 站内通知协议模型；`is_read` 为 0/1 数值标记，`deleted_at` 支持软删除回收。 */
 export interface V2Notification {
   notification_id: number;
   type: string;
@@ -728,6 +764,8 @@ export interface V2NotificationReadData {
 export interface V2NotificationBatchReadData {
   updated_count: number;
 }
+
+// ---------- 群组、群内帖子、投票与草稿/定时发布 DTO ----------
 
 export interface V2GroupMembership {
   is_member: boolean;
@@ -844,18 +882,25 @@ export interface V2CreateGroupPostPayload {
   media_urls?: string[];
 }
 
+/** 创建帖子附带投票的输入结构；`closes_at` 为截止时间（RFC3339）。 */
 export interface V2CreatePostPoll {
   options: string[];
   multiple: boolean;
   closes_at: string;
 }
 
+/** 帖子草稿/定时发布公共基础字段。 */
 interface V2PostDraftBase {
   content: string;
   poll?: V2CreatePostPoll;
   markdown?: string;
 }
 
+/**
+ * 帖子草稿载荷判别联合：
+ * - `group_id: null` 表示个人主页公开/范围可见帖子草稿（支持 media_ids、标签、提及与位置）；
+ * - `group_id: number` 表示群组内帖子草稿（支持 media_urls 与公告开关）。
+ */
 export type V2PostDraftInput = V2PostDraftBase & ({
   group_id: null;
   visibility?: 'public' | 'followers' | 'mentioned' | 'private';
@@ -869,6 +914,7 @@ export type V2PostDraftInput = V2PostDraftBase & ({
   is_announcement?: boolean;
 });
 
+/** 持久化草稿与定时任务记录；定时发布失败时通过 `last_error` 反馈权限或素材不可用原因。 */
 export interface V2PostDraft {
   draft_id: number;
   payload: V2PostDraftInput;
@@ -879,11 +925,13 @@ export interface V2PostDraft {
   updated_at: string;
 }
 
+/** 基于 `next_before_id` 游标分页的草稿列表响应体。 */
 export interface V2PostDraftList {
   items: V2PostDraft[];
   next_before_id: number | null;
 }
 
+/** 帖子内嵌投票完整状态快照，含当前用户已选选项 `my_option_ids` 与各选项实时得票百分比。 */
 export interface V2PostPoll {
   poll_id: number;
   multiple: boolean;
@@ -1004,6 +1052,9 @@ export interface V2GroupNotificationPreference {
   updated_at: string;
 }
 
+// ---------- 查询字符串参数契约（Query Params） ----------
+
+/** 通用分页查询基类；索引签名允许直接透传给 HTTP 客户端查询序列化器。 */
 export interface V2PageQuery {
   [key: string]: V2Primitive | undefined;
   page?: number;
@@ -1060,6 +1111,8 @@ export interface V2GroupInviteListQuery extends V2PageQuery {
 export interface V2MyGroupInviteListQuery extends V2PageQuery {
   invite_id?: number;
 }
+
+// ---------- 群聊频道与私信（DM）DTO ----------
 
 export interface V2ChatGroup {
   group_id: number;
@@ -1253,6 +1306,9 @@ export interface V2CurrentUserSummary {
   likes_count: number;
   engagement_score: number;
 }
+
+// ---------- V2 端点请求与响应类型别名总表 ----------
+// 按业务域分组：认证/会话 -> 用户/设置/声明 -> 帖子/评论/媒体 -> 通知 -> 群组 -> 群聊/私信。
 
 export type V2CreateOtpRequest = V2AuthOtpPayload;
 export type V2CreateOtpResponse =
