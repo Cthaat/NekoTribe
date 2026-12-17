@@ -1,3 +1,7 @@
+// POST /api/v2/comments/:id/likes 点赞评论接口：
+// 经 `defineV2Handler` 与 `safeAuthEntry` 包装并禁止缓存，
+// 严格解析正整数评论 ID 后以 `true`（点赞）委托 `v2LikeComment` 幂等写入点赞记录并更新计数。
+
 import { v2LikeComment } from '~/server/services/v2/posts';
 import { defineV2Handler } from '~/server/utils/v2';
 import { v2SafeRouterId } from '~/server/utils/router-id';
