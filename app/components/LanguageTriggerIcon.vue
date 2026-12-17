@@ -1,3 +1,8 @@
+<!--
+  语言切换下拉按钮组件（LanguageTriggerIcon）
+  职责：在导航栏/工具栏中以 Liquid Glass 图标按钮形式提供多语言切换入口，展开语言列表并标记当前激活语言。
+  上游/下游：依赖 useAppLocale() 读取 locale、localeOptions 并调用 setAppLocale() 切换应用语言环境。
+-->
 <script setup lang="ts">
 import { Icon } from '@iconify/vue';
 import LiquidGlassIconButton from '@/components/glass/LiquidGlassIconButton.vue';
@@ -9,6 +14,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Check } from 'lucide-vue-next';
 
+// 从全局语言环境 composable 获取当前语言码、可选语言列表及切换方法
 const { t, locale, localeOptions, setAppLocale } =
   useAppLocale();
 </script>

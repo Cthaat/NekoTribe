@@ -1,3 +1,9 @@
+<!--
+  群组筛选与排序栏组件（GroupFilters）
+  职责：提供群组列表页的关键词搜索、隐私类型、分类与排序条件选择，并在存在激活筛选条件时渲染可单项移除的筛选徽章与重置按钮。
+  上游/下游：通过 v-model（modelValue / update:modelValue）与父页面双向同步 GroupFiltersData，重置时额外派发 reset 事件。
+  关键不变量：仅 search / privacy / category 的非默认项计入 hasActiveFilters()，排序方式 sortBy 变更不会触发筛选徽章与重置入口显示。
+-->
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { Search, X } from 'lucide-vue-next';
@@ -47,11 +53,13 @@ watch(
 );
 
 // 更新方法
+// 每次变更均发射浅拷贝对象，保持受控 v-model 单向数据流
 const updateSearch = (value: string | number) => {
   localFilters.value.search = String(value);
   emit('update:modelValue', { ...localFilters.value });
 };
 
+// 更新隐私筛选值，空值时回退为 'all'
 const updatePrivacy = (value: unknown) => {
   localFilters.value.privacy = value
     ? String(value)
@@ -59,6 +67,7 @@ const updatePrivacy = (value: unknown) => {
   emit('update:modelValue', { ...localFilters.value });
 };
 
+// 更新分类筛选值，空值时回退为 'all'
 const updateCategory = (value: unknown) => {
   localFilters.value.category = value
     ? String(value)
@@ -66,6 +75,7 @@ const updateCategory = (value: unknown) => {
   emit('update:modelValue', { ...localFilters.value });
 };
 
+// 更新排序维度，空值时回退为默认热门排序 'popular'
 const updateSortBy = (value: unknown) => {
   localFilters.value.sortBy = value
     ? String(value)
@@ -86,6 +96,7 @@ const resetFilters = () => {
 };
 
 // 检查是否有活动过滤器
+// 排序维度 sortBy 不作为筛选条件计入，因此仅变更排序不会展示重置按钮与筛选徽章
 const hasActiveFilters = () => {
   return (
     localFilters.value.search !== '' ||
@@ -123,6 +134,7 @@ const sortOptions = [
   { value: 'members', labelKey: 'groups.filters.sort.members' }
 ];
 
+// 将当前隐私枚举值解析为对应国际化展示文案，未命中时回退“全部”
 function getPrivacyOptionLabel(value: string): string {
   return t(
     privacyOptions.find(option => option.value === value)
@@ -130,6 +142,7 @@ function getPrivacyOptionLabel(value: string): string {
   );
 }
 
+// 将当前分类枚举值解析为对应国际化展示文案，未命中时回退“全部”
 function getCategoryOptionLabel(value: string): string {
   return t(
     categoryOptions.find(option => option.value === value)
@@ -140,6 +153,7 @@ function getCategoryOptionLabel(value: string): string {
 
 <template>
   <div class="flex flex-col gap-3">
+    <!-- 主筛选控件行：关键词输入框、隐私/分类/排序选择器及重置按钮 -->
     <div class="grid gap-2 sm:flex sm:flex-wrap sm:items-center">
       <div class="relative min-w-0 sm:min-w-[220px] sm:max-w-md sm:flex-1">
         <Search
@@ -219,6 +233,7 @@ function getCategoryOptionLabel(value: string): string {
       </Button>
     </div>
 
+    <!-- 已生效筛选条件徽章行：点击单个徽章可直接清除对应维度 -->
     <div
       v-if="hasActiveFilters()"
       class="flex flex-wrap items-center gap-1.5"

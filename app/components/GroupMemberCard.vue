@@ -1,3 +1,9 @@
+<!--
+  群组成员行卡片组件（GroupMemberCard）
+  职责：展示单个群成员的头像、禁言角标、昵称、角色徽章、用户名及加入时间，并为有管理权限的用户提供角色升降、禁言/解禁和移出群组操作菜单。
+  上游/下游：嵌入于 GroupDetailModal 等成员列表中，将点击查看资料（传 userId）及各项管理动作（传 member.id）以事件形式上抛父级执行。
+  关键不变量：管理下拉菜单严格受 canManage && !isCurrentUser && member.role !== 'owner' 限制，禁止对自身或群主执行管理操作。
+-->
 <script setup lang="ts">
 import { computed } from 'vue';
 import {
@@ -46,6 +52,7 @@ const emit = defineEmits<{
   (e: 'view-profile', userId: number): void;
 }>();
 
+// 按成员角色映射身份图标（群主皇冠 / 管理员及版主盾牌 / 普通成员用户图标）
 const roleIcon = computed(() => {
   switch (props.member.role) {
     case 'owner':
@@ -58,6 +65,7 @@ const roleIcon = computed(() => {
   }
 });
 
+// 按成员角色映射国际化展示文本
 const roleText = computed(() => {
   switch (props.member.role) {
     case 'owner':
@@ -71,6 +79,7 @@ const roleText = computed(() => {
   }
 });
 
+// 按成员角色返回徽章语义配色，突出区分群主与管理团队
 const roleBadgeClass = computed(() => {
   switch (props.member.role) {
     case 'owner':
@@ -83,11 +92,13 @@ const roleBadgeClass = computed(() => {
   }
 });
 
+// 优先取昵称、其次用户名首字母作为头像加载失败时的占位符
 const fallbackInitial = computed(() => {
   const source = props.member.nickname || props.member.username || '?';
   return source.slice(0, 1).toUpperCase();
 });
 
+// 按当前语言环境格式化成员入群日期
 const formatTime = (dateStr: string) => {
   const date = new Date(dateStr);
   return date.toLocaleDateString(
@@ -100,6 +111,7 @@ const formatTime = (dateStr: string) => {
   );
 };
 
+// 事件派发封装：注意管理动作透传成员记录主键 member.id，查看主页透传用户 ID member.userId
 const handleRemove = () => emit('remove', props.member.id);
 const handlePromote = () => emit('promote', props.member.id);
 const handleDemote = () => emit('demote', props.member.id);
@@ -112,6 +124,7 @@ const handleViewProfile = () => emit('view-profile', props.member.userId);
   <div
     class="flex items-center justify-between gap-3 rounded-lg p-2 transition-colors hover:bg-muted/40"
   >
+    <!-- 左侧成员身份信息区：点击跳转对应用户的个人主页 -->
     <button
       type="button"
       class="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left"
@@ -155,6 +168,7 @@ const handleViewProfile = () => emit('view-profile', props.member.userId);
       </div>
     </button>
 
+    <!-- 右侧入群时间与管理员专属操作菜单（排除自己和群主） -->
     <div class="flex shrink-0 items-center gap-2">
       <span class="hidden text-xs text-muted-foreground sm:inline">
         {{ t('groups.member.joinedAt', { date: formatTime(member.joinedAt) }) }}

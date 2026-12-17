@@ -1,3 +1,9 @@
+<!--
+  全屏媒体灯箱组件（Lightbox）
+  职责：基于 Reka UI Dialog 提供图片/视频全屏沉浸预览，支持缩略图坐标 FLIP 进出场动画、双击/滚轮/键盘缩放、放大平移、未放大阻尼下拉关闭、多图切换与 Liquid Glass 控制条。
+  上游/下游：接收父组件传入的 items、startIndex、open 与可选 originRect（支持静态坐标或按 URL 动态解析回调），关闭时通过 update:open 双向同步。
+  关键不变量：严格尊重系统 prefers-reduced-motion 偏好；媒体列表动态变更时优先锚定原 originalUrl；指针手势按缩放倍率在平移（pan）与下拉关闭（drag-to-dismiss）间互斥切换，且仅 pointerup 超过 90px 才触发关闭。
+-->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import {
@@ -22,6 +28,7 @@ import LiquidGlassIconButton from '@/components/glass/LiquidGlassIconButton.vue'
 import LiquidGlassSurface from '@/components/glass/LiquidGlassSurface.vue';
 import type { V2MediaVariants } from '@/types/v2';
 
+/** 触发灯箱的源缩略图视口矩形，用于计算 FLIP 进出场动画位移与缩放比例 */
 export interface LightboxOriginRect {
   top: number;
   left: number;
@@ -29,6 +36,7 @@ export interface LightboxOriginRect {
   height: number;
 }
 
+/** 单个可预览媒体条目描述（图片或视频） */
 interface MediaItem {
   type: 'image' | 'video';
   originalUrl: string;
@@ -49,12 +57,14 @@ const props = defineProps<{
 const emit = defineEmits(['update:open']);
 const { t } = useAppLocale();
 
+// 当前预览索引、舞台容器引用与 FLIP 进出场动效状态
 const currentIndex = ref(props.startIndex || 0);
 const stageRef = ref<HTMLElement | null>(null);
 const flipTransform = ref('');
 const flipActive = ref(false);
 const isClosing = ref(false);
 
+// 图片缩放倍率（1x~2.5x）、放大平移偏移、未放大下拉位移及单指针手势追踪状态
 const zoomScale = ref(1);
 const panX = ref(0);
 const panY = ref(0);
@@ -68,18 +78,23 @@ let panStartY = 0;
 let activePointerId: number | null = null;
 let flipRaf: number | null = null;
 
+// opening 标记控制首次媒体加载后仅触发一次入场 FLIP；closeTimer 负责退场动画结束后真正关闭 Dialog
 let opening = props.open;
 let closeTimer: ReturnType<typeof setTimeout> | undefined;
+
+// 解析当前媒体对应的缩略图源坐标：若传入函数则按当前 URL 动态查询，否则仅在停留在初始索引时复用静态 originRect
 function thumbnailRect() {
   if (typeof props.originRect === 'function') return props.originRect(props.items[currentIndex.value]?.originalUrl ?? '');
   return currentIndex.value === (props.startIndex ?? 0) ? props.originRect : null;
 }
 
+// 检测用户系统是否开启“减弱动态效果”，开启后跳过 FLIP 与弹簧过渡动画
 function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+// 复位缩放、平移、下拉关闭及指针捕获状态
 function resetTransformState(): void {
   zoomScale.value = 1;
   panX.value = 0;
@@ -90,6 +105,7 @@ function resetTransformState(): void {
   activePointerId = null;
 }
 
+// 计算从最终居中舞台位置反推回源缩略图矩形所需的 CSS translate3d + scale 变换（FLIP 的 Invert 步骤）
 function computeFlipDelta(rect: LightboxOriginRect | null | undefined, el: HTMLElement | null): string {
   if (!rect || !el || rect.width <= 0 || rect.height <= 0) return '';
   const target = el.getBoundingClientRect();
@@ -103,6 +119,7 @@ function computeFlipDelta(rect: LightboxOriginRect | null | undefined, el: HTMLE
   return `translate3d(${dx}px, ${dy}px, 0) scale(${rect.width / target.width}, ${rect.height / target.height})`;
 }
 
+// 媒体首帧就绪后执行入场 FLIP 动画：先无过渡定位到源缩略图，再经双 rAF 确保首帧提交后过渡归位至原尺寸
 async function runOpenFlip(): Promise<void> {
   if (!opening || !props.open || isClosing.value) return;
   opening = false;
@@ -128,6 +145,7 @@ async function runOpenFlip(): Promise<void> {
   });
 }
 
+// 清理尚未触发的关闭定时器与动画帧，防止快速开合或卸载时执行过期回调
 function cancelFlipAnimation(): void {
   clearTimeout(closeTimer);
   if (flipRaf !== null) {
@@ -136,6 +154,7 @@ function cancelFlipAnimation(): void {
   }
 }
 
+// 监听灯箱开关：每次打开时夹紧起始索引并允许执行一次入场 FLIP，关闭时清理残留动效变换
 watch(
   () => props.open,
   isOpen => {
@@ -152,12 +171,14 @@ watch(
   }
 );
 
+// 外部 items 列表在打开期间更新时，按原 URL 重新锚定当前索引；列表清空则自动关闭灯箱
 watch(() => props.items, (items, previous) => {
   if (!props.open) return;
   if (!items.length) return emit('update:open', false);
   const index = items.findIndex(item => item.originalUrl === previous[currentIndex.value]?.originalUrl);
   currentIndex.value = index >= 0 ? index : Math.min(currentIndex.value, items.length - 1);
 });
+// 切换当前展示的媒体项时复位缩放与平移状态，避免旧图的变换影响新图
 watch(() => props.items[currentIndex.value]?.originalUrl, () => {
   resetTransformState();
   flipActive.value = false;
@@ -172,6 +193,7 @@ const currentItem = computed(() => props.items[currentIndex.value]);
 const b13MediaEnabled = computed(
   () => useRuntimeConfig().public?.b13MediaMultipartEnabled === true
 );
+// 当 B13 多规格媒体开关开启且存在原图变体时优先使用 variants.original，否则回退 originalUrl
 const currentOriginalUrl = computed(() => {
   const item = currentItem.value;
   if (!item) return '';
@@ -183,12 +205,14 @@ const currentOriginalUrl = computed(() => {
 const hasMultiple = computed(() => props.items.length > 1);
 const isImage = computed(() => currentItem.value?.type === 'image');
 
+// 遮罩背景透明度：关闭时淡出为 0，未放大下拉拖拽时随下拉距离线性衰减（最低 0.24）
 const backdropOpacity = computed(() => {
   if (isClosing.value) return 0;
   const dragRatio = Math.min(Math.abs(dragY.value) / 360, 1);
   return Math.max(0.24, 0.92 * (1 - dragRatio * 0.72));
 });
 
+// 合成媒体容器的实时 transform 与过渡策略：FLIP 阶段优先应用 FLIP 变换，手势拖拽中关闭过渡以保证跟手
 const mediaSurfaceStyle = computed(() => {
   if (flipTransform.value && (isClosing.value || (!isDragging.value && zoomScale.value === 1))) {
     return {
@@ -212,6 +236,7 @@ const mediaSurfaceStyle = computed(() => {
   };
 });
 
+// 关闭灯箱：若存在源缩略图坐标且允许动效，则先执行 260ms 退场 FLIP 动画再派发 update:open(false)
 function closeLightbox(): void {
   if (isClosing.value) return;
   if (!prefersReducedMotion() && props.originRect) {
@@ -231,16 +256,19 @@ function closeLightbox(): void {
   emit('update:open', false);
 }
 
+// 循环切换至下一张媒体
 function next(): void {
   if (!hasMultiple.value || isClosing.value) return;
   currentIndex.value = (currentIndex.value + 1) % props.items.length;
 }
 
+// 循环切换至上一张媒体
 function prev(): void {
   if (!hasMultiple.value || isClosing.value) return;
   currentIndex.value = (currentIndex.value - 1 + props.items.length) % props.items.length;
 }
 
+// 设置图片缩放倍率（限制在 1x ~ 2.5x）；恢复 1x 时同步归零平移偏移
 function setZoom(nextScale: number): void {
   if (!isImage.value || isClosing.value) return;
   const clamped = Math.max(1, Math.min(2.5, Number(nextScale.toFixed(2))));
@@ -252,11 +280,13 @@ function setZoom(nextScale: number): void {
   }
 }
 
+// 双击图片在 1x 原比例与 2x 放大之间快速切换
 function toggleDoubleZoom(): void {
   if (!isImage.value) return;
   setZoom(zoomScale.value > 1.05 ? 1 : 2);
 }
 
+// 滚轮缩放：仅在按住 Ctrl/Meta（触控板捏合）或图片已处于放大态时拦截滚轮并按 0.25 步进缩放
 function onWheel(event: WheelEvent): void {
   if (!props.open || !isImage.value) return;
   if (!event.ctrlKey && !event.metaKey && zoomScale.value === 1) return;
@@ -265,6 +295,7 @@ function onWheel(event: WheelEvent): void {
   setZoom(zoomScale.value + step);
 }
 
+// 指针按下：中止残余 FLIP 并捕获主指针；放大态进入自由平移，原比例态进入下拉关闭手势
 function onPointerDown(event: PointerEvent): void {
   if (!isImage.value || !event.isPrimary || isClosing.value || event.button !== 0) return;
   cancelFlipAnimation();
@@ -283,6 +314,7 @@ function onPointerDown(event: PointerEvent): void {
   }
 }
 
+// 指针移动：平移模式实时更新 panX/panY；下拉模式仅在偏纵向拖动时启用非对称橡皮筋阻尼位移
 function onPointerMove(event: PointerEvent): void {
   if (activePointerId !== event.pointerId) return;
   if (isPanning.value) {
@@ -299,6 +331,7 @@ function onPointerMove(event: PointerEvent): void {
   }
 }
 
+// 指针抬起/取消：释放指针捕获；仅在正常 pointerup 且下拉阻尼位移超过 90px 时关闭灯箱，否则弹性回弹归零
 function onPointerUp(event: PointerEvent): void {
   if (activePointerId !== event.pointerId) return;
   const target = event.currentTarget as HTMLElement;
@@ -319,6 +352,7 @@ function onPointerUp(event: PointerEvent): void {
   }
 }
 
+// 键盘快捷键：左右键切图，+/- 缩放，0 复原，Escape 关闭灯箱
 function onKeydown(e: KeyboardEvent): void {
   if (!props.open || isClosing.value) return;
   if (e.key === 'ArrowRight') {
@@ -546,6 +580,7 @@ function onKeydown(e: KeyboardEvent): void {
 </template>
 
 <style scoped>
+/* 切换媒体项与说明文案时的淡入淡出过渡 */
 .lightbox-fade-enter-active,
 .lightbox-fade-leave-active {
   transition: opacity 0.16s ease;

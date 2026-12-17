@@ -1,3 +1,9 @@
+<!--
+  群组卡片组件（GroupCard）
+  职责：在群组列表/发现页中渲染单个群组摘要，展示封面图、头像、隐私级别、管理身份、人数与帖子统计、分类标签及快捷操作。
+  上游/下游：接收父组件传入的 Group 数据，通过 groupMembershipAction 推导操作意图，向上派发 join / leave / view-detail / settings 事件。
+  关键不变量：无封面图时隐私与角色徽章回落到正文顶部行；标签最多截断展示 3 个；操作菜单与底部按钮通过 @click.stop 阻止触发卡片详情跳转。
+-->
 <script setup lang="ts">
 import { computed } from 'vue';
 import {
@@ -41,6 +47,7 @@ const props = defineProps<{
   group: Group;
 }>();
 const { t } = useAppLocale();
+// 根据当前用户在群组中的成员状态与权限，计算底部主按钮应执行的操作意图（加入/退出/无）
 const membershipAction = computed(() => groupMembershipAction(props.group));
 
 const emit = defineEmits<{
@@ -50,11 +57,13 @@ const emit = defineEmits<{
   (e: 'settings', id: number): void;
 }>();
 
+// 提取群名首字符作为无头像时的回退标识（使用 Array.from 避免拆分多字节 Unicode/Emoji）
 const groupInitial = computed(() => {
   const trimmed = (props.group.name || '').trim();
   return trimmed ? Array.from(trimmed)[0]!.toUpperCase() : 'G';
 });
 
+// 按隐私可见性级别映射对应的展示图标，异常值统一回退为公开图标
 const privacyIcon = computed(() => {
   switch (props.group.privacy) {
     case 'public':
@@ -68,6 +77,7 @@ const privacyIcon = computed(() => {
   }
 });
 
+// 按隐私可见性级别映射国际化文案，异常值统一回退为公开文案
 const privacyText = computed(() => {
   switch (props.group.privacy) {
     case 'public':
@@ -81,6 +91,7 @@ const privacyText = computed(() => {
   }
 });
 
+// 将成员总数按万/千量级压缩为可读文本，不足一千时直接返回原始数值
 const formatMemberCount = (count: number) => {
   if (count >= 10000) {
     return t('groups.number.tenThousand', {
@@ -94,6 +105,7 @@ const formatMemberCount = (count: number) => {
   return count.toString();
 };
 
+// 根据计算出的成员动作派发退出或加入事件，由外层页面负责接口调用与状态刷新
 const handleJoinLeave = () => {
   if (membershipAction.value?.event === 'leave') {
     emit('leave', props.group.id);
@@ -102,10 +114,12 @@ const handleJoinLeave = () => {
   }
 };
 
+// 点击卡片主体或菜单查看项时，向父组件派发打开详情弹窗事件
 const handleViewDetail = () => {
   emit('view-detail', props.group);
 };
 
+// 群主或管理员点击管理入口时，派发打开群设置弹窗事件
 const handleSettings = () => {
   emit('settings', props.group.id);
 };
@@ -161,6 +175,7 @@ const handleSettings = () => {
     </div>
 
     <CardContent class="relative flex-1 px-4 pt-4 pb-3">
+      <!-- 无封面图时将角色与隐私徽章内联展示在内容顶部 -->
       <div
         v-if="!group.coverImage"
         class="mb-2.5 flex flex-wrap items-center justify-between gap-1.5"
@@ -191,6 +206,7 @@ const handleSettings = () => {
           {{ privacyText }}
         </Badge>
       </div>
+      <!-- 群组头像、名称统计与更多操作菜单 -->
       <div class="mb-2.5 flex items-center gap-3">
         <Avatar
           class="h-12 w-12 shrink-0 rounded-[14px] border-0 bg-secondary"
@@ -280,6 +296,7 @@ const handleSettings = () => {
       </div>
     </CardContent>
 
+    <!-- 底部主操作区：阻止点击冒泡，按成员状态渲染加入/退出或群主管理按钮 -->
     <CardFooter
       class="border-0 bg-transparent px-4 pt-0 pb-4"
       @click.stop

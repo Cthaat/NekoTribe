@@ -1,6 +1,13 @@
+<!--
+  全屏加载遮罩组件（LoadingOverlay）
+  职责：在全局异步提交或初始化期间覆盖视口以阻断重复操作，并向用户与辅助技术展示当前处理文案。
+  上游/下游：接收可选提示文本 text（缺省使用国际化 common.processing）与预留展示变体 variant。
+  关键不变量：根节点设置 role="status" 与 aria-live="polite"，确保屏幕阅读器温和播报加载态变化。
+-->
 <script setup lang="ts">
 import { Loader2 } from 'lucide-vue-next';
 
+// 接收自定义加载文案与变体标识；未传 text 时模板回退至默认“处理中”文案
 defineProps<{
   text?: string;
   variant?: 'overlay' | 'inline';

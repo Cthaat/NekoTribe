@@ -1,3 +1,9 @@
+<!--
+  群组详情预览弹窗（GroupDetailModal）
+  职责：以弹窗形式快速浏览群组概况（关于/帖子/成员三个页签），支持成员加入退出、群通知开关、成员角色与禁言管理，以及跳转至群独立详情页或帖子评论/举报页。
+  上游/下游：由父页面传入 open、group、members、posts 及加载/错误态，调用 groups 服务执行通知设置与成员管理，并派发 updated / members-updated / retry 等事件回传父级刷新。
+  关键不变量：拉取通知偏好使用 onCleanup 防竞态；切换通知采用乐观更新并支持失败回滚；memberActionKey 互斥锁防止成员管理操作并发重入；弹窗关闭时重置页签为 about。
+-->
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import {
@@ -74,15 +80,19 @@ const emit = defineEmits<{
   (e: 'retry'): void;
 }>();
 
+// 当前激活的详情页签（about / posts / members）
 const activeTab = ref('about');
+// 仅正式活跃成员允许邀请他人及配置群组通知偏好
 const activeMember = computed(() => props.group?.membershipStatus === 'active');
 const membershipAction = computed(() => props.group && groupMembershipAction(props.group));
 
+// 群通知开关状态、加载/保存态，以及成员管理操作互斥锁（非空表示有操作在途）
 const notificationsEnabled = ref(true);
 const notificationLoading = ref(false);
 const notificationSaving = ref(false);
 const memberActionKey = ref<string | null>(null);
 
+// 弹窗关闭后自动复位至“关于”页签，避免下次打开停留在旧群组的子页签
 watch(
   () => props.open,
   isOpen => {
@@ -92,6 +102,7 @@ watch(
   }
 );
 
+// 当弹窗打开且当前用户为目标群组的活跃成员时拉取通知偏好；通过 current 标记忽略过时异步响应
 watch(
   () => [props.open, props.group?.id, activeMember.value] as const,
   async ([isOpen, groupId, isActive], _, onCleanup) => {
@@ -108,6 +119,7 @@ watch(
         await getGroupNotificationPreference(groupId);
       if (current) notificationsEnabled.value = preference.is_enabled;
     } catch {
+      // 拉取失败时降级为默认开启态，避免阻塞用户交互
       if (current) notificationsEnabled.value = true;
     } finally {
       if (current) notificationLoading.value = false;
@@ -116,6 +128,7 @@ watch(
   { immediate: true }
 );
 
+// 将群组隐私类型映射为对应图标组件
 const getPrivacyIcon = (privacy: string) => {
   switch (privacy) {
     case 'public':
@@ -145,6 +158,7 @@ const getPrivacyText = (privacy: string) => {
 const getCategoryText = (category: string) =>
   t(`groups.filters.category.${category}`);
 
+// 根据当前语言环境格式化群组创建日期
 const formatDate = (dateStr: string) => {
   const date = new Date(dateStr);
   return date.toLocaleDateString(
@@ -157,6 +171,7 @@ const formatDate = (dateStr: string) => {
   );
 };
 
+// 触发加入或退出群组事件，具体请求由外层列表/页面处理
 const handleJoinLeave = () => {
   if (!props.group) return;
   if (membershipAction.value?.event === 'leave') {
@@ -166,6 +181,7 @@ const handleJoinLeave = () => {
   }
 };
 
+// 切换群组消息通知开关：采用乐观更新提升响应手感，接口失败时回滚至切换前状态
 const toggleNotifications = async () => {
   if (!props.group || notificationSaving.value) return;
   const previous = notificationsEnabled.value;
@@ -210,24 +226,28 @@ const closeDialog = () => {
   emit('update:open', false);
 };
 
+// 点击群主或成员项时校验有效用户 ID，先关闭弹窗再跳转至对应用户主页
 const openMemberProfile = (userId: number) => {
   if (!Number.isFinite(userId) || userId <= 0) return;
   closeDialog();
   void navigateTo(localePath(`/user/${userId}/profile`));
 };
 
+// 按成员记录 ID 查找成员实体，用于将子卡片事件转换为服务端所需的 userId
 function findMember(memberId: number): GroupMember | null {
   return (
     props.members?.find(member => member.id === memberId) ?? null
   );
 }
 
+// 成员管理成功后通知父组件重载成员列表，并重新拉取群组聚合信息（如成员总数变化）
 async function refreshGroupAfterMemberAction(): Promise<void> {
   if (!props.group) return;
   emit('members-updated', props.group.id);
   emit('updated', await getGroup(props.group.id));
 }
 
+// 统一封装成员管理操作：通过 memberActionKey 互斥防重入，并在完成后刷新群组与成员状态
 async function runMemberAction(
   key: string,
   action: () => Promise<void>,
@@ -249,6 +269,7 @@ async function runMemberAction(
   }
 }
 
+// 将普通成员提升为群管理员
 function promoteMember(memberId: number): void {
   const member = findMember(memberId);
   if (!props.group || !member) return;
@@ -264,6 +285,7 @@ function promoteMember(memberId: number): void {
   );
 }
 
+// 将群管理员降级为普通成员
 function demoteMember(memberId: number): void {
   const member = findMember(memberId);
   if (!props.group || !member) return;
@@ -279,6 +301,7 @@ function demoteMember(memberId: number): void {
   );
 }
 
+// 快捷禁言指定成员（默认时长 24 小时并附带默认禁言原因）
 function muteMember(memberId: number): void {
   const member = findMember(memberId);
   if (!props.group || !member) return;
@@ -295,6 +318,7 @@ function muteMember(memberId: number): void {
   );
 }
 
+// 解除指定成员的禁言状态
 function unmuteMember(memberId: number): void {
   const member = findMember(memberId);
   if (!props.group || !member) return;
@@ -309,6 +333,7 @@ function unmuteMember(memberId: number): void {
   );
 }
 
+// 将指定成员移出当前群组
 function removeMember(memberId: number): void {
   const member = findMember(memberId);
   if (!props.group || !member) return;
@@ -323,6 +348,7 @@ function removeMember(memberId: number): void {
   );
 }
 
+// 关闭预览弹窗并跳转到群帖子页面的评论抽屉视图
 function openPostComments(postId: number): void {
   if (!props.group) return;
   closeDialog();
@@ -333,6 +359,7 @@ function openPostComments(postId: number): void {
   );
 }
 
+// 关闭预览弹窗并跳转到群帖子页面的举报弹窗视图
 function openPostReport(postId: number): void {
   if (!props.group) return;
   closeDialog();
@@ -354,6 +381,7 @@ const handleTabChange = (value: string | number) => {
       class="flex max-h-[calc(100dvh-1rem)] max-w-2xl flex-col overflow-hidden rounded-xl border-border/60 p-0"
     >
       <template v-if="group">
+        <!-- 顶部封面图与群组身份概览区 -->
         <div
           class="relative h-32 bg-gradient-to-br from-primary/20 via-primary/10 to-background"
         >
@@ -411,6 +439,7 @@ const handleTabChange = (value: string | number) => {
             </div>
           </div>
 
+          <!-- 快捷操作栏：详情页跳转、加入/退出、邀请、通知开关与群管理设置 -->
           <div
             class="mobile-action-row mt-4 sm:flex-nowrap"
           >
@@ -478,6 +507,7 @@ const handleTabChange = (value: string | number) => {
 
         <div class="border-t border-border/60" />
 
+        <!-- 详情多页签：关于 / 帖子预览（只读） / 成员列表与快捷管理 -->
         <Tabs
           :model-value="activeTab"
           class="flex flex-1 flex-col"

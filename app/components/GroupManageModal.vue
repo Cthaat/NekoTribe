@@ -1,3 +1,9 @@
+<!--
+  群组综合管理弹窗组件（GroupManageModal）
+  职责：为群主、管理员及版主提供一站式群组管理界面，涵盖基础设置（含头像裁剪与封面上传）、待审/正式成员管理、邀请链接、AI 草稿、群知识库文档（B23 特性门控）、审计日志及解散群组危险区。
+  上游/下游：由父页面传入 open 与 group；调用 services/groups、v2UploadMedia 执行写操作，成功后派发 updated / deleted 同步父级状态；订阅 authQueueFor 监听身份切换。
+  关键不变量：各管理页签严格按成员角色与运行时特性开关门控，权限丧失时自动回退至 settings；成员与邀请请求使用独立 AbortController + auth.revision 校验防竞态与跨账号污染；成员写操作通过 actionKey 互斥锁串行化；退出或关闭时释放头像裁剪 ObjectURL。
+-->
 <script setup lang="ts">
 import {
   computed,
@@ -111,6 +117,7 @@ const { t, locale } = useAppLocale();
 const app = useNuxtApp();
 const auth = authQueueFor(app);
 
+// 当前激活的管理页签及按角色/特性开关动态派生的页签访问权限（权限失效时自动回退至基础设置）
 const activeTab = ref('settings');
 const canOpenAuditLogs = computed(() => props.group?.membershipStatus === 'active' &&
   ['owner', 'admin', 'moderator'].includes(props.group.membershipRole || ''));
@@ -132,6 +139,8 @@ watch(canOpenKnowledgeDocs, allowed => {
     activeTab.value = 'settings';
   }
 });
+
+// 成员与邀请列表的分页状态、加载态、在途请求控制器，以及表单/上传/操作互斥锁状态
 const members = shallowRef<GroupMember[]>([]);
 const memberPage = ref(0);
 const hasMoreMembers = ref(false);
@@ -159,6 +168,7 @@ const avatarCropDialogOpen = ref(false);
 const avatarCropSourceUrl = ref<string | null>(null);
 const avatarCropFileName = ref('avatar.jpg');
 
+// 群组基础设置表单草稿模型，与后端 UpdateGroupData 结构对齐
 const form = reactive<UpdateGroupData>({
   name: '',
   description: '',
@@ -222,6 +232,7 @@ const roleOptions: Array<{
   { value: 'admin', labelKey: 'groups.member.roles.admin' }
 ];
 
+// 操作权限分级：设置编辑限群主/管理员，成员审核与禁言包含版主，群主转让仅限活跃群主本人
 const canEditSettings = computed(
   () =>
     props.group?.isOwner ||
@@ -236,10 +247,12 @@ const canTransferOwnership = computed(
   () => props.group?.isOwner === true && props.group.membershipStatus === 'active'
 );
 
+// 从已加载成员中拆分待审批申请列表
 const pendingMembers = computed(() =>
   members.value.filter(member => member.status === 'pending')
 );
 
+// 过滤出非待审批成员，并在前端按昵称或用户名进行即时模糊搜索
 const managedMembers = computed(() => {
   const query = memberSearch.value.trim().toLowerCase();
   const activeMembers = members.value.filter(
@@ -257,6 +270,7 @@ const activeMemberCount = computed(
   () => props.group?.memberCount ?? 0
 );
 
+// 语义胶囊徽章的基础样式及隐私/成员状态/邀请有效性的色彩映射
 const PILL_BASE =
   'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium';
 
@@ -292,6 +306,7 @@ function invitePillClass(isValid: boolean): string {
     : `${PILL_BASE} border-border/60 bg-muted/40 text-muted-foreground`;
 }
 
+// 用当前群组快照复位表单、上传状态、删除确认词与激活页签
 function resetForm(group: Group): void {
   form.name = group.name;
   form.description = group.description;
@@ -313,12 +328,14 @@ function resetForm(group: Group): void {
   activeTab.value = 'settings';
 }
 
+// 重新拉取服务端最新群组详情并向上游同步
 async function refreshGroup(): Promise<void> {
   if (!props.group) return;
   const updated = await getGroup(props.group.id);
   emit('updated', updated);
 }
 
+// 中止成员分页请求并清空本地成员缓存
 function clearMembers() {
   memberRequest?.abort();
   memberRequest = undefined;
@@ -328,6 +345,7 @@ function clearMembers() {
   loadingMembers.value = false;
 }
 
+// 分页加载群成员列表（append=false 重载首页，append=true 追加下一页并按 id 去重合并）；通过 auth.revision 与 groupId 防止过时响应写入
 async function loadMembers(append = false): Promise<void> {
   const groupId = props.group?.id;
   if (!props.open || !groupId || auth.isIdentityChanging) return;
@@ -359,6 +377,7 @@ async function loadMembers(append = false): Promise<void> {
   }
 }
 
+// 中止邀请列表请求并清空本地邀请记录
 function clearInvites() {
   inviteRequest?.abort();
   inviteRequest = undefined;
@@ -369,6 +388,7 @@ function clearInvites() {
   loadingInvites.value = false;
 }
 
+// 按页加载当前群组的邀请码列表（仅具备管理权限的活跃成员触发），并校验所有返回项均归属当前 groupId
 async function loadInvites(page = 1): Promise<void> {
   const groupId = props.group?.id;
   clearInvites();
@@ -394,10 +414,12 @@ async function loadInvites(page = 1): Promise<void> {
   }
 }
 
+// 并行刷新成员与邀请两类管理数据
 async function reloadManagementData(): Promise<void> {
   await Promise.all([loadMembers(), loadInvites()]);
 }
 
+// 监听弹窗开关、群组 ID 及成员身份变化：关闭时清理请求；同群组权限变更时保留未保存表单仅刷新数据；切换群组或新打开时全量复位
 watch(
   () => [props.open, props.group?.id, props.group?.membershipRole, props.group?.membershipStatus] as const,
   async ([isOpen, groupId], previous) => {
@@ -415,11 +437,13 @@ watch(
   },
   { immediate: true }
 );
+// 登录身份切换时立即中止并清空成员与邀请缓存，避免展示旧账号的管理数据
 const stopManagementSessionListener = auth.subscribe(() => {
   clearMembers();
   clearInvites();
 });
 
+// 下拉选择器写回守卫：仅接受白名单枚举值，防止非法字符串写入表单状态
 function updatePrivacy(value: unknown): void {
   const next = String(value);
   if (
@@ -458,6 +482,7 @@ function updateCategory(value: unknown): void {
   }
 }
 
+// 规范化用户输入的标签字符串：按中英文逗号/空白拆分、剥离前导 #、单标签截断 50 字符、大小写无关去重，最多保留 8 个
 function normalizeTags(value: string): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
@@ -472,6 +497,7 @@ function normalizeTags(value: string): string[] {
   return result;
 }
 
+// 清空 file input 的 value，确保用户重复选择同名文件时仍能触发 change 事件
 function resetAvatarInput(): void {
   if (avatarInputRef.value) {
     avatarInputRef.value.value = '';
@@ -512,6 +538,7 @@ function clearCover(): void {
   resetCoverInput();
 }
 
+// 校验上传文件的 MIME 类型必须为图片且体积未超出阈值（头像 5MB / 封面 8MB）
 function isValidImageFile(file: File, maxSizeInMB: number): boolean {
   if (!file.type.startsWith('image/')) {
     toast.error(t('avatar.validation.imageOnly'));
@@ -528,6 +555,7 @@ function isValidImageFile(file: File, maxSizeInMB: number): boolean {
   return true;
 }
 
+// 将群头像或封面图上传至媒体服务并返回公开访问 URL
 async function uploadGroupImage(
   file: File,
   altText: string
@@ -539,18 +567,21 @@ async function uploadGroupImage(
   return media.public_url;
 }
 
+// 释放浏览器为本地预览生成的临时 Blob URL，避免内存泄漏
 function revokeObjectUrl(url: string | null): void {
   if (url) {
     URL.revokeObjectURL(url);
   }
 }
 
+// 关闭头像裁剪弹窗并回收当前临时预览 URL
 function closeAvatarCropDialog(): void {
   avatarCropDialogOpen.value = false;
   revokeObjectUrl(avatarCropSourceUrl.value);
   avatarCropSourceUrl.value = null;
 }
 
+// 为选中的头像文件创建本地预览 URL 并打开方形裁剪弹窗
 function openAvatarCropDialog(file: File): void {
   closeAvatarCropDialog();
   avatarCropFileName.value = file.name || 'avatar.jpg';
@@ -558,6 +589,7 @@ function openAvatarCropDialog(file: File): void {
   avatarCropDialogOpen.value = true;
 }
 
+// 头像文件选择回调：校验通过后进入裁剪步骤，不直接上传原图
 async function handleAvatarSelected(event: Event): Promise<void> {
   const target = event.target as HTMLInputElement | null;
   const file = target?.files?.[0];
@@ -568,6 +600,7 @@ async function handleAvatarSelected(event: Event): Promise<void> {
   openAvatarCropDialog(file);
 }
 
+// 头像裁剪确认回调：上传裁剪后的图片并写回表单 form.avatar
 async function handleAvatarCropApply(file: File): Promise<void> {
   closeAvatarCropDialog();
   uploadingAvatar.value = true;
@@ -586,6 +619,7 @@ async function handleAvatarCropApply(file: File): Promise<void> {
   }
 }
 
+// 封面图选择回调：校验大小上限（8MB）后直接上传并回填 form.coverImage
 async function handleCoverSelected(event: Event): Promise<void> {
   const target = event.target as HTMLInputElement | null;
   const file = target?.files?.[0];
@@ -609,6 +643,7 @@ async function handleCoverSelected(event: Event): Promise<void> {
   }
 }
 
+// 变更指定成员的角色（仅允许在 admin / moderator / member 间切换）
 function updateMemberRole(
   member: GroupMember,
   value: unknown
@@ -660,6 +695,7 @@ function statusLabel(status: string): string {
   return t(keys[status] ?? 'groups.manage.status.unknown');
 }
 
+// 将数值收敛为 >= 1 的正整数，非法输入回退默认值（用于校验邀请上限与有效小时数）
 function positiveInteger(
   value: unknown,
   fallback: number
@@ -675,6 +711,7 @@ function muteActionLabel(member: GroupMember): string {
     : t('groups.member.actions.mute');
 }
 
+// 构造完整可分享的群邀请绝对链接；SSR 环境下返回站内相对路径
 function inviteUrl(invite: V2GroupInvite): string | null {
   if (!invite.invite_code) return null;
   const path = `/groups/invite/${invite.invite_code}`;
@@ -692,6 +729,7 @@ async function copyText(value: string): Promise<boolean> {
   return true;
 }
 
+// 保存群组基础设置（校验群名非空、裁剪首尾空白并规范化标签），成功后派发 updated 同步外层
 async function saveSettings(): Promise<void> {
   if (!props.group) return;
   if (!form.name.trim()) {
@@ -722,6 +760,7 @@ async function saveSettings(): Promise<void> {
   }
 }
 
+// 成员管理操作统一执行器：通过 actionKey 串行互斥，完成后重载成员列表，并在影响群汇总信息时同步刷新群对象
 async function runMemberAction(
   key: string,
   action: () => Promise<void>,
@@ -745,6 +784,7 @@ async function runMemberAction(
   }
 }
 
+// 审核待入群申请；仅审批通过时才需要刷新群成员总数（refreshGroupAfter = approved）
 async function approveMember(
   member: GroupMember,
   approved: boolean
@@ -767,6 +807,7 @@ async function approveMember(
   );
 }
 
+// 切换成员禁言状态：未禁言时默认执行 24 小时禁言
 async function toggleMute(member: GroupMember): Promise<void> {
   await runMemberAction(
     `mute-${member.userId}`,
@@ -792,6 +833,7 @@ async function toggleMute(member: GroupMember): Promise<void> {
   );
 }
 
+// 移出指定群成员并刷新群组人数统计
 async function removeMember(
   member: GroupMember
 ): Promise<void> {
@@ -808,6 +850,7 @@ async function removeMember(
   );
 }
 
+// 将群主身份转让给目标活跃成员并刷新群组权限信息
 async function transferOwnership(
   member: GroupMember
 ): Promise<void> {
@@ -826,6 +869,7 @@ async function transferOwnership(
   );
 }
 
+// 创建新的公开群邀请链接，自动将生成的完整链接写入剪贴板并刷新邀请列表
 async function createInvite(): Promise<void> {
   if (!props.group || creatingInvite.value) return;
   creatingInvite.value = true;
@@ -865,6 +909,7 @@ async function createInvite(): Promise<void> {
   }
 }
 
+// 复制有效且非定向私邀的群邀请链接，并触发短暂的已复制图标反馈
 async function copyInvite(invite: V2GroupInvite): Promise<void> {
   if (!invite.is_valid || invite.invitee) return;
   const url = inviteUrl(invite);
@@ -875,6 +920,7 @@ async function copyInvite(invite: V2GroupInvite): Promise<void> {
   toast.success(t('groups.feedback.inviteCopied'));
 }
 
+// 解散当前群组：强校验用户完整输入群名以防误删，成功后通知父组件移除并关闭弹窗
 async function deleteCurrentGroup(): Promise<void> {
   if (!props.group || deleteConfirm.value !== props.group.name) {
     toast.error(t('groups.manage.validation.deleteConfirm'));
@@ -896,6 +942,7 @@ async function deleteCurrentGroup(): Promise<void> {
   }
 }
 
+// 组件卸载时取消身份监听、中止在途请求并回收裁剪预览 ObjectURL
 onBeforeUnmount(() => {
   stopManagementSessionListener();
   clearMembers();
@@ -988,6 +1035,7 @@ onBeforeUnmount(() => {
 
           <ScrollArea class="flex-1 min-h-0">
             <div class="px-4 py-4 sm:px-5 sm:py-5">
+              <!-- 页签 1：群组基础资料、头像/封面上传与入群/发帖权限配置 -->
               <TabsContent value="settings" class="mt-0 grid gap-5">
                 <section
                   class="grid gap-4 rounded-xl border border-border/60 bg-card p-5 shadow-none"
@@ -1323,6 +1371,7 @@ onBeforeUnmount(() => {
                 </section>
               </TabsContent>
 
+              <!-- 页签 2：待审核入群队列、成员搜索分页与角色/禁言/转让/移出操作 -->
               <TabsContent value="members" class="mt-0 grid gap-5">
                 <section
                   v-if="pendingMembers.length > 0"
@@ -1555,6 +1604,7 @@ onBeforeUnmount(() => {
                 </div>
               </TabsContent>
 
+              <!-- 页签 3：群邀请链接创建、使用计数查看与一键复制 -->
               <TabsContent value="invites" class="mt-0 grid gap-5">
                 <section
                   class="grid gap-4 rounded-xl border border-border/60 bg-card p-5 shadow-none"
@@ -1693,6 +1743,7 @@ onBeforeUnmount(() => {
                 </div>
               </TabsContent>
 
+              <!-- 延迟挂载子面板（AI 草稿 / 群知识库 / 审计日志）：仅在弹窗打开且激活对应页签时实例化 -->
               <TabsContent v-if="canOpenGroupDrafts" value="ai" class="mt-0">
                 <GroupDraftPanel v-if="open && activeTab === 'ai' && canOpenGroupDrafts" :key="group.id" :group-id="group.id" />
               </TabsContent>
@@ -1703,6 +1754,7 @@ onBeforeUnmount(() => {
                 <GroupAuditLogPanel v-if="open && activeTab === 'audit'" :key="group.id" :group-id="group.id" />
               </TabsContent>
 
+              <!-- 危险操作页签：仅限群主在完整输入群名称后执行不可逆解散 -->
               <TabsContent value="danger" class="mt-0 grid gap-4">
                 <section
                   class="grid gap-4 rounded-xl border border-rose-500/30 bg-rose-50/40 p-5 shadow-none dark:bg-rose-950/20"
@@ -1798,6 +1850,7 @@ onBeforeUnmount(() => {
     </DialogContent>
   </Dialog>
 
+  <!-- 群头像方形裁剪子弹窗，应用后回调 handleAvatarCropApply 执行上传 -->
   <GroupAvatarCropDialog
     v-model:open="avatarCropDialogOpen"
     :source-url="avatarCropSourceUrl"

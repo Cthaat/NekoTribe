@@ -1,3 +1,9 @@
+<!--
+  群组概览统计卡片组组件（GroupStats）
+  职责：将群组总览聚合指标（全部群组、我的群组、待处理邀请、今日发帖、活跃成员、新增成员）渲染为 6 卡片响应式网格。
+  上游/下游：接收父页面传入的 GroupStatsData，缺省时通过 withDefaults 回退为全 0 指标。
+  关键不变量：指标值统一采用 tabular-nums 等宽字体与本地化千分位格式化，防止异步数据刷新时卡片数字抖动错位。
+-->
 <script setup lang="ts">
 import { computed } from 'vue';
 import {
@@ -30,6 +36,7 @@ const props = withDefaults(
 
 const { t } = useAppLocale();
 
+// 将原始统计对象映射为带图标与语义配色的卡片渲染描述符列表
 const statsCards = computed(() => [
   {
     title: t('groups.stats.totalGroups'),
