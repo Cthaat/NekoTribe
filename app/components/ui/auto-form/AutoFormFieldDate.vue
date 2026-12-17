@@ -1,3 +1,8 @@
+<!--
+  日期类型自动表单字段组件（AutoFormFieldDate）：组合 Popover 与 Calendar 实现弹出式日期选择。
+  关键细节：依赖 @internationalized/date 的 DateValue 对象，通过 toDate(getLocalTimeZone()) 转为本地 Date 后
+  以 DateFormatter 格式化展示；底层 Calendar 直接 v-bind 接收 vee-validate 的 componentField 同步值。
+-->
 <script setup lang="ts">
 import type { FieldProps } from './interface'
 import { cn } from '@/lib/utils'
@@ -11,8 +16,10 @@ import { CalendarIcon } from 'lucide-vue-next'
 import AutoFormLabel from './AutoFormLabel.vue'
 import { beautifyObjectName, maybeBooleanishToBoolean } from './utils'
 
+// 接收通用字段元数据与禁用/文案配置
 defineProps<FieldProps>()
 
+// 按钮触发器展示用长格式日期格式化器（en-US）
 const df = new DateFormatter('en-US', {
   dateStyle: 'long',
 })

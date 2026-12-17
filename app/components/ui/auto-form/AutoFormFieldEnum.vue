@@ -1,3 +1,8 @@
+<!--
+  枚举类型自动表单字段组件（AutoFormFieldEnum）：支持下拉选择（Select，默认）与单选组（RadioGroup）两种形态。
+  渲染规则：当 config.component === 'radio' 时渲染纵向 RadioGroup，否则渲染 Select；选项文本经 beautifyObjectName 格式化，
+  并支持通过 useDependencies 的 SETS_OPTIONS 动态覆盖 options 数组。
+-->
 <script setup lang="ts">
 import type { FieldProps } from './interface'
 import { FormControl, FormDescription, FormField, FormItem, FormMessage } from '@/components/ui/form'
@@ -7,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import AutoFormLabel from './AutoFormLabel.vue'
 import { beautifyObjectName, maybeBooleanishToBoolean } from './utils'
 
+// 在通用 FieldProps 基础上扩展枚举候选值列表 options
 defineProps<FieldProps & {
   options?: string[]
 }>()

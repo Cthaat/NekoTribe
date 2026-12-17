@@ -1,3 +1,4 @@
+// AutoForm 自动表单组件族统一出口：汇聚根表单、各数据类型字段组件、标签、核心类型与 Zod 解包工具函数
 export { default as AutoForm } from './AutoForm.vue'
 export { default as AutoFormField } from './AutoFormField.vue'
 
