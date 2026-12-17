@@ -9,10 +9,8 @@ use serde_json::{json, Value};
 use crate::{
     auth::{
         readiness,
-        session_repository::{
-            nullable_text, profile_date, query, row_number, row_text, session_pagination,
-            SessionPage,
-        },
+        session_list::{session_pagination, SessionPage},
+        session_repository::{nullable_text, profile_date, row_number, row_text},
         sessions::NativeState,
         storage_urls::StorageUrlPolicy,
     },
@@ -21,6 +19,7 @@ use crate::{
         tx::{OracleTx, Transaction},
         value::DbValue,
     },
+    direct_history::query,
     group_content::{self, parse_post_id},
     group_post_write::{self, number},
     httpx::{errors::ApiError, response::V2Response},

@@ -2,7 +2,8 @@ use crate::{
     auth::{
         login::{js_trim, scalar},
         readiness,
-        session_repository::{query, row_number, row_text, session_pagination, SessionPage},
+        session_list::{session_pagination, SessionPage},
+        session_repository::{row_number, row_text},
         sessions::NativeState,
     },
     db::{
@@ -11,6 +12,7 @@ use crate::{
         tx::OracleTx,
         value::DbValue,
     },
+    direct_history::query,
     httpx::{errors::ApiError, response::V2Response},
 };
 use axum::{

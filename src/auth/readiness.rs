@@ -34,6 +34,7 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
                     digest.as_str(),
                     "1b90dbb99f7e57b4a9c0baad20841750ad73927ea212ea2a1a54c8840868005a"
                         | "9fffb0e7430b1e16fb8d95eda47e314f0a0e81004dc97075f96f913c20821fa4"
+                        | "cb2d5583235bc3764644fe7ae6be5aad92519b18895b224873362f8700029777"
                 ) {
                     return Err(SessionStoreError);
                 }
@@ -118,6 +119,7 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
                     "eb37893546e3764d20a1ccc29c653ced45e8670e8a1ee5bdc545b900c241c9cc"
                         | "0b10df70aff9054a179a32d675776377d4a5570ab10c4df07cbf144a582be525"
                         | "9e70aa25e12f513e1bcd4151dcf40eb16c7f15918ff6c3c28d425e78b69083c1"
+                        | "76bc6488887d699a1838a79ca3c160abfa6b28e8ec1623f3fbba428a7f335bbc"
                 ) {
                     return Err(SessionStoreError);
                 }
@@ -143,6 +145,7 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
                     digest.as_str(),
                     "70c02725476b667e0e8232cbf5966fc40c4657442ddde5486ddef2e433f3e3ad"
                         | "8ac0b2c6b1b004f6028369a37b4b8a3c55660d24bc9a8717d610e7e8dec161f0"
+                        | "38e279269231852eb5a60bedfab93442551f435adbfa9c7dd1130341bf47ff6d"
                 ) {
                     return Err(SessionStoreError);
                 }
@@ -989,5 +992,9 @@ mod unified_catalog_tests {
         assert!(catalog("post-revisions").is_ok());
         assert!(crate::chat_thread::load_catalog().is_some());
         assert!(crate::webrtc::history::load_catalog().is_some());
+        assert!(catalog("ui-preferences").is_ok());
+        assert!(catalog("group-post-bookmarks").is_ok());
+        assert!(catalog("user-feedback").is_ok());
+        assert!(catalog("b31-persistence").is_ok());
     }
 }

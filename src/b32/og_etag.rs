@@ -299,6 +299,7 @@ async fn resolve_public_from_oracle(
     }
 }
 
+#[cfg(test)]
 pub fn evaluate_og_request(query: &OgQuery, headers: &HeaderMap) -> Response {
     let kind = query.kind.as_deref().unwrap_or("");
     let id = query.id.as_deref().unwrap_or("").trim();

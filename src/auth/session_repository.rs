@@ -1,5 +1,6 @@
 use crate::{
     auth::{
+        session_list::SessionPage,
         sessions::{
             SessionCredential, SessionRepository, SessionRotation, SessionStoreError, StoreFuture,
         },

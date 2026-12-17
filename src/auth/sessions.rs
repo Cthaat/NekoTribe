@@ -626,7 +626,7 @@ pub trait SessionRepository: Send + Sync {
     fn list_my_group_bookmarks<'a>(
         &'a self,
         _viewer: u64,
-        _page: crate::auth::session_repository::SessionPage,
+        _page: crate::auth::session_list::SessionPage,
         _storage: &'a crate::auth::storage_urls::StorageUrlPolicy,
     ) -> StoreFuture<'a, crate::group_post_bookmarks::ListOutcome> {
         Box::pin(async { Err(SessionStoreError) })
@@ -641,7 +641,7 @@ pub trait SessionRepository: Send + Sync {
     fn list_my_user_feedback(
         &self,
         _user: u64,
-        _page: crate::auth::session_repository::SessionPage,
+        _page: crate::auth::session_list::SessionPage,
     ) -> StoreFuture<'_, crate::users::feedback::FeedbackListOutcome> {
         Box::pin(async { Err(SessionStoreError) })
     }
