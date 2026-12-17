@@ -1,3 +1,8 @@
+<!--
+  核心帖子卡片组件：同时承载信息流卡片态（focused=false）与详情页主帖聚焦态（focused=true）。
+  整合回复/引用/转发原帖上下文异步加载、纯文本折叠与 Markdown 渲染、链接预览、投票面板、公有媒体九宫格/灯箱与私密附件下载，
+  并提供点赞/收藏乐观交互、主页置顶、编辑/删除确认、推荐负反馈（不感兴趣/减少推荐）及内容举报弹窗。
+-->
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
@@ -76,12 +81,14 @@ import { useCopyFeedback } from '@/composables/useCopyFeedback';
 const preferenceStore = usePreferenceStore();
 const tweetStore = useTweetStore(); // 2. 获取 store 实例
 const { t, locale } = useAppLocale();
+// 根据运行时配置决定是否启用 B13 多规格渐进式图片预览与 BlurHash 占位
 const b13MediaEnabled = computed(
   () => useRuntimeConfig().public?.b13MediaMultipartEnabled === true
 );
 
 const localePath = useLocalePath();
 
+// 向上派发的帖子交互事件：删除、回复、转发、点赞、收藏与个人主页置顶切换
 const emit = defineEmits([
   'delete-tweet',
   'reply-tweet',
@@ -91,6 +98,7 @@ const emit = defineEmits([
   'toggle-profile-pin'
 ]);
 
+// focused 切换信息流紧凑布局与详情页全宽统计布局；keyboardNavigation 透出快捷键定位标记
 const props = withDefaults(
   defineProps<{
     tweet: PostVM;
@@ -112,6 +120,7 @@ const isOwnTweet = computed(
   () => preferenceStore.isLoggedIn && props.tweet.author.id === preferenceStore.preferences.user.id
 );
 
+// 将帖子媒体拆分为公开可预览媒体（供网格与 Lightbox 使用）和需鉴权下载的私密附件
 const mediaItems = computed(() => {
   return props.tweet.media.filter(media => media.privateFileName === undefined).map(media => {
     return {
@@ -127,6 +136,7 @@ const mediaItems = computed(() => {
 });
 const privateAttachments = computed(() => props.tweet.media.filter(media => media.privateFileName !== undefined));
 
+// 去除话题前缀 # 与空白字符，用于渲染可点击标签胶囊
 const visibleTags = computed(() =>
   props.tweet.tags
     .map(tag => tag.trim().replace(/^#/, ''))
@@ -147,6 +157,7 @@ const hasPostLabels = computed(
 const formattedDate = computed(() => formatFullTime(props.tweet.createdAt, locale.value));
 const relativeDate = computed(() => formatRelativeTime(props.tweet.createdAt, locale.value));
 
+// 信息流中超过 320 字或 8 行的纯文本折叠展示（Markdown 长文不在此处做截断）
 const isLongPlainText = computed(() => {
   if (props.tweet.markdown) return false;
   const content = props.tweet.content || '';
@@ -154,6 +165,7 @@ const isLongPlainText = computed(() => {
 });
 const isTextExpanded = ref(false);
 
+// 本地乐观点赞状态与计数，通过 watch 与外部 props 同步以承接父级回滚或刷新
 const localLiked = ref(
   props.tweet.viewer.hasLiked
 );
@@ -174,6 +186,7 @@ watch(
   }
 );
 
+// 收藏操作乐观意图锁：undefined 表示空闲，布尔值表示请求在途的目标态，回调落定后复位
 const bookmarkIntent = ref<boolean>();
 const localIsBookmarked = computed(() => bookmarkIntent.value ?? props.tweet.viewer.hasBookmarked);
 const isDeleteDialogOpen = ref(false);
@@ -182,6 +195,7 @@ const isSubmittingReport = ref(false);
 const reportReason = ref<V2ModerationReportReason>('spam');
 const reportDescription = ref('');
 
+// 举报原因枚举顺序，与 moderation.filters.reasons.* 国际化键一一对应
 const reportReasons: V2ModerationReportReason[] = [
   'spam',
   'harassment',
@@ -214,12 +228,14 @@ function handleLike() {
   );
 }
 
+/** 打开删除二次确认弹窗（仅本人帖子可触发）。 */
 function handleDelete() {
   if (isOwnTweet.value) {
     isDeleteDialogOpen.value = true;
   }
 }
 
+/** 打开举报弹窗并重置原因与补充说明（本人帖子不可举报）。 */
 function handleReport() {
   if (isOwnTweet.value) return;
   reportReason.value = 'spam';
@@ -227,11 +243,13 @@ function handleReport() {
   isReportDialogOpen.value = true;
 }
 
+/** 确认删除并派发事件交由父级列表或详情页执行实际删除接口。 */
 function confirmDelete() {
   isDeleteDialogOpen.value = false;
   emit('delete-tweet', props.tweet.id);
 }
 
+/** 复制帖子详情绝对链接到剪贴板；若浏览器拒绝剪贴板权限则以 info toast 展示链接兜底。 */
 async function handleShare(): Promise<void> {
   const path = localePath(`/tweet/${props.tweet.id}`);
   const url = import.meta.client ? new URL(path, window.location.origin).href : path;
@@ -246,6 +264,7 @@ async function handleShare(): Promise<void> {
 
 const { isCopied: isShareCopied, markCopied: markShareCopied } = useCopyFeedback();
 
+/** 乐观切换收藏状态并锁定按钮，待父级异步持久化完成且 props 更新（nextTick）后再释放锁。 */
 function handleBookmark() {
   if (bookmarkIntent.value !== undefined) return;
   bookmarkIntent.value = !localIsBookmarked.value;
@@ -256,6 +275,7 @@ function handleBookmark() {
   });
 }
 
+/** 提交帖子违规举报至审核接口，成功后关闭弹窗并重置表单。 */
 async function submitReport() {
   if (isSubmittingReport.value) return;
   isSubmittingReport.value = true;
@@ -285,6 +305,7 @@ async function submitReport() {
 }
 
 const feedbackBusy = ref(false);
+/** 上报推荐系统负反馈（不感兴趣 / 减少类似内容），加锁防止重复提交。 */
 async function sendRecommendationFeedback(action: RecommendationAction) {
   if (feedbackBusy.value) return;
   feedbackBusy.value = true;
@@ -303,6 +324,7 @@ async function sendRecommendationFeedback(action: RecommendationAction) {
 
 const gallery = useMediaGallery();
 
+/** 跳转帖子详情页，并预填充 tweetStore.selectedTweet 减少详情首屏等待。 */
 function toTweetDetail(
   tweetId: string,
   selectedTweet: PostVM = props.tweet
@@ -312,6 +334,7 @@ function toTweetDetail(
   navigateTo(detailPath);
 }
 
+/** 根据标签/地点点击路由到对应页面：以 # 开头跳转标签聚合页，否则跳转关键词搜索页。 */
 function searchPosts(query: string) {
   const normalized = query.trim();
   if (!normalized) return;
@@ -328,6 +351,7 @@ function searchPosts(query: string) {
   );
 }
 
+/** 关联原帖的关系类型，按 reply > quote > repost 优先级判定展示语境。 */
 type RelatedTweetKind = 'reply' | 'quote' | 'repost';
 
 const relatedTweetKind = computed<RelatedTweetKind | null>(() => {
@@ -374,6 +398,7 @@ const relatedTweet = ref<PostVM | null>(null);
 const relatedLoading = ref(false);
 const relatedError = ref<string | null>(null);
 
+/** 异步拉取被回复/引用/转发的原帖摘要，并通过比对当前 relatedTweetId 避免列表复用时的请求竞态。 */
 async function fetchRelatedTweet() {
   const postId = relatedTweetId.value;
   if (!postId) {
@@ -404,6 +429,7 @@ async function fetchRelatedTweet() {
   }
 }
 
+// 帖子关联 ID 变化时立即重新拉取原帖预览上下文
 watch(
   () => [
     props.tweet.postType,
@@ -421,6 +447,7 @@ const relatedAuthorHandle = computed(() => {
     : '';
 });
 
+// 压缩换行并截断至 120 字符，作为关联原帖卡片内的紧凑摘要
 const relatedExcerpt = computed(() => {
   const text: string = relatedTweet.value?.content || '';
   const compact = text.replace(/\n+/g, ' ').trim();
@@ -989,12 +1016,14 @@ const relatedExcerpt = computed(() => {
       </div>
     </div>
   </article>
+  <!-- 全屏媒体灯箱预览（支持从点击缩略图的 bounding rect 展开过渡） -->
   <Lightbox
     v-if="mediaItems.length > 0"
     v-model:open="gallery.open" :start-index="gallery.startIndex" :origin-rect="gallery.originRect"
     :items="mediaItems"
   />
 
+  <!-- 删除帖子二次确认弹窗 -->
   <Dialog v-model:open="isDeleteDialogOpen">
     <DialogContent
       class="overflow-hidden p-0 sm:max-w-md"
@@ -1038,6 +1067,7 @@ const relatedExcerpt = computed(() => {
     </DialogContent>
   </Dialog>
 
+  <!-- 举报他人帖子弹窗：选择违规分类并附带可选详细说明 -->
   <Dialog v-model:open="isReportDialogOpen">
     <DialogContent
       class="overflow-hidden p-0 sm:max-w-md"
@@ -1149,6 +1179,7 @@ const relatedExcerpt = computed(() => {
 </template>
 
 <style scoped>
+/* 四图及以上网格强制两行等分，避免不同纵横比图片撑开单行高度 */
 .grid-rows-2 {
   grid-template-rows: repeat(2, minmax(0, 1fr));
 }

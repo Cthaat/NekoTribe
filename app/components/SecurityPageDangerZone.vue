@@ -1,3 +1,8 @@
+<!--
+  账号注销危险区组件：要求用户输入当前密码与二次确认口令以永久删除账号。
+  通过 ownerRevision 校验防止身份切换后误操作，卸载时清空敏感输入，
+  删除确认后校验响应字段、重置本地用户偏好与会话状态并跳转至登录页。
+-->
 <script setup lang="ts">
 import { ref, onUnmounted } from 'vue';
 import { AlertTriangle, Trash2 } from 'lucide-vue-next';
@@ -15,11 +20,15 @@ const preferenceStore = usePreferenceStore();
 const password = ref('');
 const confirmation = ref('');
 const pending = ref(false);
+// 锁定挂载时的认证版本号，避免会话切换后触发错误账号注销
 const ownerRevision = preferenceStore.authRevision();
 let disposed = false;
+/** 判断当前组件仍存活且归属于挂载时的登录态。 */
 function isCurrent(): boolean { return !disposed && preferenceStore.isAuthCurrent(ownerRevision); }
+// 组件销毁时主动擦除内存中的密码与确认文本
 onUnmounted(() => { disposed = true; password.value = ''; confirmation.value = ''; });
 
+/** 提交永久删除账号请求：校验必填项、核验服务端删除回执、重置本地状态并跳转登录页。 */
 async function deleteAccount(): Promise<void> {
   if (pending.value || !isCurrent()) return;
   if (!password.value.trim() || !confirmation.value.trim()) {
@@ -34,6 +43,7 @@ async function deleteAccount(): Promise<void> {
       confirmation: confirmation.value.trim()
     });
     if (!isCurrent()) return;
+    // 防御性核验：确保后端明确确认 deleted=true 且返回合法正整数 userId 才清理本地登录态
     if (result.deleted !== true || !Number.isSafeInteger(result.userId) || result.userId <= 0) throw new Error('Invalid account deletion response');
     preferenceStore.resetToDefaults();
     toast.success(t('account.security.danger.feedback.deleted'));

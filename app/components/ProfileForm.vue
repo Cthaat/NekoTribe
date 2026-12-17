@@ -1,3 +1,8 @@
+<!--
+  个人资料编辑表单组件：负责加载并修改当前用户的昵称、简介、所在地、多条个人网站、生日及手机号。
+  基于 vee-validate 与 zod 完成字段校验，通过 authQueueFor 版本号隔离避免账号切换后跨身份回填或提交，
+  保存成功后在客户端刷新页面以同步全站用户资料缓存。
+-->
 <script setup lang="ts">
 import { toTypedSchema } from '@vee-validate/zod';
 import { FieldArray, useForm } from 'vee-validate';
@@ -35,18 +40,22 @@ const { t, locale } = useAppLocale();
 
 const userInfo = ref<CurrentUserVM | null>(null);
 const saving = ref(false);
+// 捕获组件创建时的认证版本号，后续异步拉取与提交均需确认仍归属同一登录身份
 const queue = authQueueFor(useNuxtApp());
 const ownerRevision = queue.revision;
 let disposed = false;
 onUnmounted(() => { disposed = true; });
+/** 校验组件未卸载且未发生登录身份切换，防止跨账号写入表单或弹出误导提示。 */
 function ownsForm() {
   return !disposed && ownerRevision === queue.revision && !queue.isIdentityChanging;
 }
 
+/** 个人网站动态列表单项结构（供 FieldArray 绑定）。 */
 interface ProfileUrlItem {
   value: string;
 }
 
+/** 个人资料表单值类型。 */
 interface ProfileFormValues {
   displayName: string;
   bio: string;
@@ -56,6 +65,7 @@ interface ProfileFormValues {
   phone: string;
 }
 
+/** 将后端逗号分隔的 website 字段拆分为 FieldArray 数组，空值时保留一项空输入以便用户填写。 */
 function mapWebsiteToUrls(
   website: string
 ): ProfileUrlItem[] {
@@ -69,6 +79,7 @@ function mapWebsiteToUrls(
     .filter(item => item.value.length > 0);
 }
 
+/** 从 ISO 日期时间字符串截取 YYYY-MM-DD 并解析为日历组件所需的 DateValue。 */
 function parseBirthDate(
   birthDate: string | null
 ): DateValue | undefined {
@@ -80,6 +91,7 @@ function parseBirthDate(
   return date ? parseDate(date) : undefined;
 }
 
+/** 根据用户视图模型生成表单初始值。 */
 function buildInitialProfileValues(
   user: CurrentUserVM | null
 ): ProfileFormValues {
@@ -93,6 +105,7 @@ function buildInitialProfileValues(
   };
 }
 
+// 挂载后拉取最新当前用户资料并初始化表单；校验返回的用户 ID 合法性以防御异常响应
 onMounted(async () => {
   try {
     const me = await v2GetMe();
@@ -114,6 +127,7 @@ onMounted(async () => {
   }
 });
 
+// 个人资料校验规则：昵称 2-30 字，简介可留空或 4-160 字，所在地最多 30 字
 const profileFormSchema = z.object({
   displayName: z
     .string()
@@ -157,10 +171,12 @@ const { handleSubmit, resetForm } =
     initialValues: buildInitialProfileValues(userInfo.value)
   });
 
+/** 提交资料更新：合并非空网站链接并校验后端返回的 updated.id 与原账号一致，成功后刷新页面。 */
 const onSubmit = handleSubmit(
   async (values: ProfileFormValues): Promise<void> => {
     const owner = userInfo.value;
     if (!owner || saving.value || !ownsForm()) return;
+    // 去除空白项并以逗号重新拼接为后端存储格式
     const website = values.urls
       .map(urlObject => urlObject.value.trim())
       .filter(url => url.length > 0)
@@ -179,6 +195,7 @@ const onSubmit = handleSubmit(
     try {
       const updated = await v2PatchMe(payload);
       if (!ownsForm()) return;
+      // 防止会话错位导致的跨账号写响应被误判为成功
       if (updated.id !== owner.id) throw new Error('Invalid profile update response');
       toast.success(t('account.profile.profilePage.successMessage'));
       if (import.meta.client) window.location.reload();
@@ -190,6 +207,7 @@ const onSubmit = handleSubmit(
   }
 );
 
+// 生日展示用的本地化长日期格式化器
 const df = new DateFormatter(
   locale.value === 'zh' ? 'zh-CN' : 'en-US',
   { dateStyle: 'long' }
@@ -280,6 +298,7 @@ const df = new DateFormatter(
       </FormItem>
     </FormField>
 
+    <!-- 动态多条个人网站列表：至少保留 1 条输入框 -->
     <FieldArray v-slot="{ fields, push, remove }" name="urls">
       <div class="grid gap-2">
         <div class="flex items-center gap-2">
@@ -338,6 +357,7 @@ const df = new DateFormatter(
       </div>
     </FieldArray>
 
+    <!-- 生日选择器：使用 Popover + Calendar 选取并支持清除已选日期 -->
     <FormField
       v-slot="{ componentField, value, handleChange }"
       name="birthDate"

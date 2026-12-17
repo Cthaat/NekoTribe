@@ -1,3 +1,7 @@
+<!--
+  转发/引用帖子弹窗组件：展示被转发原帖摘要并提供可选引用附言输入。
+  通过 v-model:open 与父组件同步显隐，关闭时自动清空输入内容，确认时派发 submit-retweet 事件交由父级提交。
+-->
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { PropType } from 'vue';
@@ -36,19 +40,23 @@ const props = defineProps({
 const emit = defineEmits(['update:open', 'submit-retweet']);
 const { t } = useAppLocale();
 
+// 用户输入的引用转发附言（可留空表示纯转发）
 const quoteContent = ref('');
 
+// 桥接外部受控 open prop 与内部 Dialog v-model
 const internalOpen = computed({
   get: () => props.open,
   set: value => emit('update:open', value)
 });
 
+// 头像加载失败时的回退文字：取作者用户名首两位大写，缺省使用 NT
 const authorInitials = computed(() =>
   (props.tweet.author.username ?? 'NT')
     .substring(0, 2)
     .toUpperCase()
 );
 
+/** 提交转发事件；父级提交中（isSubmitting）时忽略重复点击。 */
 function handleRetweet(): void {
   if (props.isSubmitting) return;
   emit('submit-retweet', {
@@ -57,6 +65,7 @@ function handleRetweet(): void {
   });
 }
 
+// 弹窗关闭后重置附言草稿，避免下次打开残留下一次的输入
 watch(internalOpen, isOpen => {
   if (!isOpen) {
     quoteContent.value = '';
@@ -84,6 +93,7 @@ watch(internalOpen, isOpen => {
         </DialogTitle>
       </DialogHeader>
 
+      <!-- 附言输入框与原帖引用预览卡片 -->
       <div class="grid gap-4 px-5 py-4">
         <Textarea
           v-model="quoteContent"

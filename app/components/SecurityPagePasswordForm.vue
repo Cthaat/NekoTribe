@@ -1,3 +1,8 @@
+<!--
+  安全中心密码重置表单组件：向当前账号绑定邮箱发送 6 位 OTP 验证码并提交新密码。
+  通过 otpRequestVersion、绑定邮箱及 authRevision 校验防止过期验证码或跨身份误提交，支持限流冷却恢复，
+  改密成功后主动登出当前会话并通过 onSessionCleared（或 2 秒后跳转登录页）要求重新登录。
+-->
 <script setup lang="ts">
 import { toTypedSchema } from '@vee-validate/zod';
 import { useForm } from 'vee-validate';
@@ -28,15 +33,18 @@ import {
 import { usePreferenceStore } from '~/stores/user';
 
 const preferenceStore = usePreferenceStore();
+// 父容器 SecurityPage 可传入会话清理回调，统一处理登出后的页面跳转
 const props = defineProps<{onSessionCleared?: (result: {revision: number; ok: boolean}) => void}>();
 const ownerRevision = preferenceStore.authRevision();
 const { t } = useAppLocale();
 const localePath = useLocalePath();
 
+// OTP 验证码及绑定的校验凭据上下文
 const value = ref<string[]>([]);
 const verificationId = ref('');
 const verificationAccount = ref('');
 const verificationAuthRevision = ref<number | null>(null);
+// 单调递增版本号，用于作废过期的 OTP 请求与倒计时
 let otpRequestVersion = 0;
 let otpDisposed = false;
 
@@ -48,9 +56,11 @@ const isCaptchaSending = ref(false);
 const isOtpRequestBusy = ref(false);
 const countdown = ref(60);
 const otpError = ref('');
+// 递增驱动 PinInputGroup 错误抖动动效
 const otpShakeKey = ref(0);
 let timer: ReturnType<typeof setInterval> | null = null;
 
+// 包装 toast.error：同步将错误文案反馈到内联 otpError 并触发 6 位验证码框抖动提示
 const toast = Object.assign(
   (...args: Parameters<typeof rawToast>) => rawToast(...args),
   {
@@ -66,6 +76,7 @@ const toast = Object.assign(
   }
 );
 
+/** 发送验证码按钮点击包装：控制按钮 loading 态并清空上一次错误提示。 */
 const handleSendCaptcha = async () => {
   otpError.value = '';
   isOtpRequestBusy.value = true;
@@ -76,6 +87,7 @@ const handleSendCaptcha = async () => {
   }
 };
 
+/** 递增请求版本号以作废在途验证上下文，同时清空已填验证码与倒计时定时器。 */
 function resetVerification(): void {
   otpRequestVersion++;
   verificationId.value = '';
@@ -87,14 +99,17 @@ function resetVerification(): void {
   timer = null;
 }
 
+/** 核验当前异步回调是否仍对应存活组件、同一认证版本、最新 OTP 版本以及当前账号邮箱。 */
 function isOtpCurrent(version: number, account: string, authRevision: number): boolean {
   return !otpDisposed && preferenceStore.isAuthCurrent(ownerRevision) && version === otpRequestVersion &&
     preferenceStore.preferences.user.email.trim() === account && preferenceStore.isAuthCurrent(authRevision);
 }
 
+// 账号绑定邮箱变更时同步清空旧验证码；组件卸载时擦除表单内的明文密码与 OTP
 watch(() => preferenceStore.preferences.user.email, resetVerification, { flush: 'sync' });
 onUnmounted(() => { otpDisposed = true; resetVerification(); resetForm({values: {newPassword: '', confirmPassword: '', captcha: ''}}); });
 
+/** 基于目标截止时间计算剩余冷却秒数，避免标签页切后台后 setInterval 漂移。 */
 function beginOtpCooldown(seconds: number, version: number, account: string, authRevision: number): void {
   const endsAt = Date.now() + seconds * 1000;
   countdown.value = seconds;
@@ -112,6 +127,10 @@ function beginOtpCooldown(seconds: number, version: number, account: string, aut
   }, 1000);
 }
 
+/**
+ * 向当前登录账号邮箱发送改密 OTP：
+ * 若触发后端频率限制（Retry-After），恢复同账号同邮箱下的上一条有效 verificationId 并按限流秒数倒计时。
+ */
 async function sendCaptcha(): Promise<void> {
   if (isCaptchaSending.value || isLoading.value || otpDisposed || !preferenceStore.isAuthCurrent(ownerRevision)) return;
   const account = preferenceStore.preferences.user.email.trim();
@@ -148,6 +167,7 @@ async function sendCaptcha(): Promise<void> {
     beginOtpCooldown(60, version, account, authRevision);
   } catch (error) {
     if (!isOtpCurrent(version, account, authRevision)) return;
+    // 命中限流时恢复上一轮未失效的 OTP 凭据，并按服务端要求进入冷却
     const retry = otpRetryDelay(error);
     if (retry !== null) {
       if (previous.id && previous.account === account && previous.revision === authRevision) {
@@ -171,6 +191,7 @@ async function sendCaptcha(): Promise<void> {
   }
 }
 
+// 密码表单校验：新密码与确认密码至少 6 位且必须一致
 const passwordChangeFormSchema = z
   .object({
     newPassword: z.string().trim().min(6, {
@@ -204,6 +225,7 @@ const { handleSubmit, resetForm } = useForm<PasswordChangeFormValues>({
   }
 });
 
+/** 提交密码重置：核验 OTP 绑定上下文一致后更新密码，成功后注销当前会话并触发跳登录。 */
 const onSubmit = handleSubmit(
   async (values: PasswordChangeFormValues): Promise<void> => {
     if (isLoading.value || otpDisposed || !preferenceStore.isAuthCurrent(ownerRevision)) return;
@@ -212,6 +234,7 @@ const onSubmit = handleSubmit(
     isLoading.value = true;
     let mutationSucceeded = false;
     try {
+      // 提交前二次校验 OTP 凭据与当前邮箱、认证版本完全匹配
       if (!isOtpCurrent(otpVersion, account, authRevision) || !verificationId.value ||
           verificationAccount.value !== account || verificationAuthRevision.value !== authRevision) {
         throw new Error(
@@ -254,6 +277,7 @@ const onSubmit = handleSubmit(
       );
     } finally {
       try {
+        // 密码修改成功后强制登出旧会话，避免旧令牌继续有效
         if (!mutationSucceeded || !isOtpCurrent(otpVersion, account, authRevision)) return;
         const finish = props.onSessionCleared;
         const result = await preferenceStore.logoutCurrentSession(authRevision);
@@ -373,6 +397,7 @@ const onSubmit = handleSubmit(
       </FormItem>
     </FormField>
 
+    <!-- 6 位邮箱验证码与发送冷却控制 -->
     <FormField name="captcha">
       <FormItem class="grid gap-2">
         <FormLabel class="text-xs font-medium">
