@@ -1,3 +1,6 @@
+﻿# SentimentFlow 遗留服务栈远程镜像分层检查与拉取辅助脚本（Windows PowerShell）。
+# 核心流程：解析 Compose 配置（启用 `sentimentflow-legacy` profile）收集目标服务镜像 ->
+# 查询远端 Manifest 并打印各层体积估算 -> 可选提前退出（`-InspectOnly`）、以明文进度强制拉取，或无重建直接启动（`-Up`）。
 param(
   [string]$ComposeFile = 'docker-compose.yml',
   [string[]]$Services = @('app', 'sentimentflow', 'sentimentflow-frontend'),
@@ -15,6 +18,7 @@ if (-not (Test-Path $ComposePath)) {
   throw "Compose file not found: $ComposePath"
 }
 
+# 统一封装 Docker CLI 调用，在子进程返回非零退出码时立即中断脚本。
 function Invoke-Docker {
   param([string[]]$DockerArgs)
 
@@ -24,6 +28,7 @@ function Invoke-Docker {
   }
 }
 
+# 从 `docker compose config --format json` 解析出的对象中定位指定服务配置，不存在时报错。
 function Get-ServiceConfig {
   param(
     [object]$Config,
@@ -38,6 +43,7 @@ function Get-ServiceConfig {
   return $property.Value
 }
 
+# 展示单个远端镜像的层数、总下载体积（MB）及各层摘要；若为多架构索引则优先挑选 `linux/amd64` 清单。
 function Show-ImageLayers {
   param([string]$Image)
 
@@ -46,6 +52,7 @@ function Show-ImageLayers {
 
   $manifest = Get-RemoteManifest -Image $Image
 
+  # 处理 OCI Image Index / Docker Manifest List：优先匹配 linux/amd64，缺失时回退到首项。
   if ($manifest.manifests) {
     $platformManifest = @($manifest.manifests) |
       Where-Object { $_.platform.os -eq 'linux' -and $_.platform.architecture -eq 'amd64' } |
@@ -71,12 +78,16 @@ function Show-ImageLayers {
   }
 }
 
+# 获取远端镜像 Manifest：
+# - 对 `ghcr.io` 镜像直接走 Registry HTTP v2 接口并匿名申请 pull Token，绕开本地 Docker 客户端兼容性差异；
+# - 对其他镜像仓库回退调用 `docker manifest inspect`。
 function Get-RemoteManifest {
   param(
     [string]$Image,
     [string]$Reference
   )
 
+  # 非 GHCR 镜像回退至本地 Docker CLI 检视。
   if ($Image -notmatch '^ghcr\.io/(.+?)(?::([^:@]+))?(?:@(.+))?$') {
     $manifestJson = docker manifest inspect $Image
     if ($LASTEXITCODE -ne 0) {
@@ -89,6 +100,7 @@ function Get-RemoteManifest {
   $tag = $Matches[2]
   $digest = $Matches[3]
 
+  # 未显式传入 Reference（如二阶段查子 manifest digest）时，按 digest > tag > latest 优先级确定引用。
   if (-not $Reference) {
     if ($digest) {
       $Reference = $digest
@@ -115,6 +127,7 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
   throw 'Docker CLI was not found in PATH.'
 }
 
+# 渲染最终生效的 Compose 配置 JSON 并提取目标服务的去重镜像列表。
 $configJson = docker compose -f $ComposePath --profile sentimentflow-legacy config --format json
 if ($LASTEXITCODE -ne 0) {
   throw "docker compose config failed for $ComposeFile"
@@ -144,6 +157,7 @@ foreach ($image in $images) {
   Show-ImageLayers -Image $image
 }
 
+# 仅检查模式下打印完远端分层信息即退出，不执行拉取或启动。
 if ($InspectOnly) {
   return
 }
@@ -152,10 +166,12 @@ Write-Host ""
 Write-Host 'Starting pull with plain progress.'
 Write-Host 'If another terminal is already running docker compose up/pull for the same backend image, stop it first; Docker may wait on the existing pull without printing layer progress.'
 
+# 强制开启明文进度输出并按 `always` 策略拉取最新远程镜像。
 $env:COMPOSE_PROGRESS = 'plain'
 $pullArgs = @('compose', '--progress', 'plain', '-f', $ComposePath, '--profile', 'sentimentflow-legacy', 'pull', '--policy', 'always') + $Services
 Invoke-Docker -DockerArgs $pullArgs
 
+# 显式指定 `-Up` 时在拉取后直接以 `--pull never --no-build` 后台启动，避免重复访问远端或触发本地构建。
 if ($Up) {
   Write-Host ""
   Write-Host 'Starting stack without pulling again.'

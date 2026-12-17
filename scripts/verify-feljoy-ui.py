@@ -1,3 +1,6 @@
+# NekoTribe UI 工艺实时 Chromium 验收脚本（Order 4 `@Feljoy_ix x Liquid Glass v3.2`）。
+# 通过 Playwright 拦截并 Mock `/api/v2/**` 响应，自动化校验注册页 6 位 OTP 槽几何/错误联动/发送按钮零位移/减动效行为，
+# 以及审核工作台多选触发的底部悬浮 Liquid Glass HUD 样式与顶栏零抖动，并输出截图证据与 JSON 指标报告。
 """Live Chromium UI Craft verification for NekoTribe Order 4 (@Feljoy_ix x Liquid Glass v3.2)."""
 import asyncio
 import json
@@ -10,6 +13,7 @@ BASE = sys.argv[1].rstrip('/') if len(sys.argv) > 1 else 'http://127.0.0.1:34768
 OUT = Path(sys.argv[2]) if len(sys.argv) > 2 else Path('ui-craft-evidence')
 OUT.mkdir(parents=True, exist_ok=True)
 
+# 模拟审核员账号与待审帖子夹具数据，供拦截的认证与审核接口返回。
 MOD_USER = {
     'user_id': 7,
     'username': 'mod_qa',
@@ -109,10 +113,12 @@ MOD_ITEMS = [
 ]
 
 
+# 构造符合 v2 API 响应信封结构的 JSON 字符串。
 def ok(data, meta=None):
     return json.dumps({'code': 200, 'message': 'ok', 'data': data, 'meta': meta})
 
 
+# 判断 CSS `transition-duration`（可能含多段逗号分隔值）是否已按 `prefers-reduced-motion` 收敛为近乎瞬时（<= 1ms）。
 def _is_effectively_instant(duration_str: str | None) -> bool:
     if not duration_str:
         return False
@@ -129,6 +135,9 @@ def _is_effectively_instant(duration_str: str | None) -> bool:
     return True
 
 
+# 为页面挂载 `/api/v2/**` 路由拦截器：
+# - `POST /api/v2/auth/otp` 可注入延时 `otp_delay`，用于精确采样按钮 loading 态几何尺寸；
+# - OTP 校验接口固定返回 400，用于稳定触发注册页 6 格验证码错误态联动断言。
 async def install_mocks(page, otp_delay=0.35):
     async def handle_api(route):
         req = route.request
@@ -215,6 +224,9 @@ async def install_mocks(page, otp_delay=0.35):
     await page.route('**/api/v2/**', handle_api)
 
 
+# 验收注册页交互工艺（覆盖亮/暗主题、桌面/移动视口与减动效）：
+# 校验 6 槽圆角/间距与聚焦态反馈、发送验证码按钮在加载与冷却态宽高偏移 <= 0.5px、
+# 错误提交后全 6 槽同步标红与内联提示，以及退格编辑可立即清除错误状态。
 async def check_sign_up(browser, theme='light', mobile=False, reduced_motion=False):
     ctx = await browser.new_context(
         viewport={'width': 390, 'height': 844} if mobile else {'width': 1365, 'height': 900},
@@ -256,6 +268,7 @@ async def check_sign_up(browser, theme='light', mobile=False, reduced_motion=Fal
     box_before = await send_btn.bounding_box()
     assert box_before is not None
 
+    # 并发发起点击并在 `otp_delay` 窗口内抓取 loading 态包围盒，请求结束后再测冷却态包围盒，确保按钮零布局抖动。
     click_task = asyncio.create_task(send_btn.click())
     await page.wait_for_timeout(120)
     box_loading = await send_btn.bounding_box()
@@ -303,6 +316,7 @@ async def check_sign_up(browser, theme='light', mobile=False, reduced_motion=Fal
     tag = f"signup-{theme}-{'mobile' if mobile else 'desktop'}{'-reduced' if reduced_motion else ''}"
     await page.screenshot(path=str(OUT / f'{tag}.png'), full_page=False)
 
+    # 退格修改任一字符后，6 个槽位的 `data-invalid` 标记应被立即打断并清空。
     await slots.nth(5).focus()
     await page.keyboard.press('Backspace')
     await page.wait_for_timeout(150)
@@ -321,6 +335,8 @@ async def check_sign_up(browser, theme='light', mobile=False, reduced_motion=Fal
     }
 
 
+# 验收内容审核页悬浮操作 HUD（亮/暗主题）：
+# 勾选两条待审项后断言出现 `position: fixed`、带 `backdrop-filter` 与胶囊圆角的悬浮操作栏，且页头高度偏移 <= 0.5px。
 async def check_moderation_hud(browser, theme='light'):
     ctx = await browser.new_context(viewport={'width': 1365, 'height': 900}, color_scheme=theme)
     page = await ctx.new_page()
@@ -375,6 +391,7 @@ async def check_moderation_hud(browser, theme='light'):
     return {'page': f'moderation-{theme}', 'hudStyles': hud_styles, 'headerHeightDelta': header_delta}
 
 
+# 按矩阵依次运行 4 组注册页场景与 2 组审核 HUD 场景，最后将汇总指标打印为 JSON。
 async def main():
     results = []
     async with async_playwright() as p:

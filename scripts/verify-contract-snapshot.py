@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# 纯离线跨端契约快照验证器（仅读取本地 Git 对象库，不访问网络且禁用懒拉取与对象替换）。
+# 根据指定提交中的 `scripts/fixtures/b11-offline-snapshots.json`，校验四栈源码契约包、可选暂存提交与 OpenAPI 摘要，
+# 再在临时目录物化四栈源码并调用冻结版本的 `scripts/contracts.mjs` 和 `scripts/parity.mjs` 执行离线门禁，输出 JSON 回执。
 """Verify a pinned NekoTribe contract snapshot using only local Git objects."""
 import argparse
 from dataclasses import dataclass
@@ -21,44 +24,53 @@ DOCS = ("v2.openapi.json", "runtime-addresses.md")
 GATES = ("scripts/contracts.mjs", "scripts/parity.mjs")
 # Local imports of the two gates at both frozen verifier commits (other imports are node: builtins).
 GATE_MODULES = (*GATES, "scripts/lib/parity.mjs", "scripts/lib/ai-public-terms-catalog.mjs")
+# 各栈契约目录中允许在物化时保留的非共享原生文件白名单（如 `.gitattributes` 与 Go 侧契约封装）。
 RETAINED = {"nuxt": (), "go": ("contracts/.gitattributes", "contracts/public_terms.go",
                                "contracts/schema_catalog.go"),
             "rust": ("contracts/.gitattributes",), "flutter": ("contracts/.gitattributes",)}
+# 强制关闭 Git 懒拉取、replace refs 与终端交互提示，确保校验完全基于本地不可变对象。
 ENV = {**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1",
        "GIT_TERMINAL_PROMPT": "0"}
 
 
+# 断言辅助函数：不满足条件时抛出统一的 ValueError 以便顶层入口收敛退出码。
 def require(condition, message):
     if not condition:
         raise ValueError(message)
 
 
+# 计算字节串的 SHA-256 十六进制摘要。
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+# 在指定仓库目录以严格离线环境变量执行 git 子命令并返回原始字节输出。
 def git(repo, *args, data=None):
     return subprocess.check_output(["git", "-C", str(repo), *args], input=data, env=ENV)
 
 
+# 校验给定引用必须是 40 位小写十六进制 SHA 且在本地对象库中确为 commit 对象。
 def commit(repo, ref):
     require(isinstance(ref, str) and re.fullmatch("[0-9a-f]{40}", ref), f"expected full commit: {ref}")
     require(git(repo, "cat-file", "-t", ref).strip() == b"commit", f"expected commit object: {ref}")
     return ref
 
 
+# Git 树条目不可变值对象：记录文件权限模式（如 `100644`）及对应 blob 对象 ID。
 @dataclass(frozen=True)
 class Entry:
     mode: str
     blob: str
 
 
+# 路径安全护栏：禁止空段、`.`、`..`、`.git` 段落以及反斜杠/冒号/控制字符，防止归档与落盘路径穿越。
 def safe_path(path):
     parts = path.split("/")
     require(all(part not in ("", ".", "..") and part.casefold() != ".git" for part in parts)
             and not any(c in path for c in "\\:\x00\r\n\t"), f"unsafe path: {path!r}")
 
 
+# 递归枚举 Git 树对象下的全部条目：校验路径安全、NFC+大小写折叠防跨平台重名冲突，并拒绝空目录树（空树 OID）。
 def listing(repo, tree):
     files = {}
     spellings = {}
@@ -73,12 +85,14 @@ def listing(repo, tree):
         require(key not in spellings, f"path collision: {path}")
         spellings[key] = path
         if kind == "tree":
+            # `4b825dc6...` 为 Git 固定空树哈希，若树中包含空目录则判定结构异常。
             require(oid != "4b825dc642cb6eb9a060e54bf8d69288fbee4904", f"extra empty directory: {path}")
         else:
             files[path] = Entry(mode, oid)
     return files
 
 
+# 通过单次 `git cat-file --batch` 批量读取去重后的全部 blob 内容，校验每个对象的类型、长度与尾随换行符。
 def blobs(repo, entries):
     ids = sorted({entry.blob for entry in entries})
     stream = io.BytesIO(git(repo, "cat-file", "--batch", data=("\n".join(ids) + "\n").encode()))
@@ -91,16 +105,19 @@ def blobs(repo, entries):
     return result
 
 
+# 严格比对实际路径集合与期望路径集合，报告首个缺失或多余路径。
 def exact_paths(actual, expected, label):
     for diff, name in ((expected - actual, "missing"), (actual - expected, "extra")):
         require(not diff, f"{label}: {name} path: {min(diff) if diff else ''}")
 
 
+# 计算有序条目清单（路径、模式、Git blob OID、内容 SHA-256）的规范 JSON 摘要，用于校验快照防篡改。
 def manifest(files, contents):
     rows = [[p, e.mode, e.blob, digest(contents[e.blob])] for p, e in sorted(files.items())]
     return digest(json.dumps(rows, separators=(",", ":"), ensure_ascii=False).encode() + b"\n")
 
 
+# 从权威 `specifications/parity.json` 账本解析指定栈的共享契约路径到期望 SHA-256 的映射，并校验命名空间边界。
 def mapping(ledger, stack):
     paths = {}
     sources = set()
@@ -121,6 +138,7 @@ def mapping(ledger, stack):
     return paths
 
 
+# 从锁定源码提交中提取指定栈的契约文件包并逐一核对共享账本摘要（统一 CRLF->LF 后比对 SHA-256）。
 def source_pack(repo, stack, pin, ledger):
     source = commit(repo, pin["source"])
     location = "specifications" if stack == "nuxt" else "contracts"
@@ -156,6 +174,7 @@ def source_pack(repo, stack, pin, ledger):
     return entries, contents
 
 
+# 校验暂存提交 `contract-releases/<openapi>` 子树与源码包在路径、权限和 blob OID 上完全一致，并重新读取原始字节。
 def verify_stage(repo, stack, stage, openapi, expected):
     subtree = commit(repo, stage) + ":contract-releases/" + openapi
     raw = listing(repo, subtree)
@@ -167,10 +186,12 @@ def verify_stage(repo, stack, stage, openapi, expected):
     return raw, blobs(repo, raw.values())
 
 
+# 返回各栈由本校验器接管并净空重建的顶层契约目录名。
 def domains(stack):
     return ("specifications", "doc") if stack == "nuxt" else ("contracts",)
 
 
+# 通过 `git archive` 导出锁定源码树至临时目录，跳过契约域目录（仅保留 `RETAINED` 白名单文件），确保后续物化无历史残留。
 def export_source(repo, source, target, stack):
     # Start with empty data roots. Historical doc archives are not verifier inputs.
     # Only the exact non-data paths above may survive in these namespaces.
@@ -188,6 +209,7 @@ def export_source(repo, source, target, stack):
                 tar.extract(member, target, filter="data")
 
 
+# 复核磁盘落盘文件的类型（普通文件）、POSIX 权限位以及逐字节内容是否与 Git 对象完全匹配。
 def check_disk_file(root, path, entry, contents, label):
     dest = root / path
     mode = dest.lstat().st_mode
@@ -196,6 +218,7 @@ def check_disk_file(root, path, entry, contents, label):
     require(dest.read_bytes() == contents[entry.blob], f"{label}: bytes: {path}")
 
 
+# 遍历已物化的契约目录树，确保不存在预期之外的多余子目录、缺失/多余文件或字节偏差。
 def verify_materialized(root, stack, entries, contents):
     label = stack + " materialized"
     expected_dirs = {str(parent) for path in entries for parent in Path(path).parents if parent != Path(".")}
@@ -214,6 +237,7 @@ def verify_materialized(root, stack, entries, contents):
         check_disk_file(root, path, entry, contents, label)
 
 
+# 从指定提交精确读取一组固定路径的普通文件条目与原始字节，用于校验保留文件与冻结门禁脚本。
 def pinned_files(repo, source, paths):
     if not paths:
         return {}, {}
@@ -228,6 +252,10 @@ def pinned_files(repo, source, paths):
     return entries, blobs(repo, entries.values())
 
 
+# 端到端校验流程：
+# 1. 读取离线快照记录，逐栈校验源码包、可选暂存区与 OpenAPI 摘要；
+# 2. 在临时目录物化四栈并复核落盘完整性与冻结门禁脚本树一致性；
+# 3. 在剥离 `NODE_OPTIONS`/`NODE_PATH` 的洁净环境中运行 `contracts.mjs` 和 `parity.mjs`，返回结构化回执。
 def validate(repo, record_commit, version, stages):
     record = json.loads(git(repo, "show", commit(repo, record_commit) + ":" + RECORD))
     require(record["schema"] == 1 and record["default"] == "225", "invalid offline fixture record")
@@ -244,6 +272,7 @@ def validate(repo, record_commit, version, stages):
     packs = {}
     receipt = {"record": record_commit, "version": version, "openapiSha256": openapi,
                "verifier": verifier, "stacks": {}}
+    # 阶段一：仅在内存中基于本地 Git 对象校验四栈源码包与暂存包清单哈希及 OpenAPI 摘要。
     for stack in STACKS:
         pin = pins[stack]
         entries, contents = source_pack(repo, stack, pin, ledger)
@@ -259,6 +288,7 @@ def validate(repo, record_commit, version, stages):
         receipt["stacks"][stack] = {"source": pin["source"], "sourceTree": source_tree, "stage": stages.get(stack),
                                     "manifestSha256": expected_hash, "shared": pin["shared"],
                                     "files": len(entries)}
+    # 阶段二：在临时工作区独占物化四栈源码，核验门禁脚本未被篡改后执行 Node 契约与一致性门禁。
     with tempfile.TemporaryDirectory(prefix="b11-contracts-") as tmp:
         root = Path(tmp)
         for stack, (entries, contents) in packs.items():
@@ -273,11 +303,13 @@ def validate(repo, record_commit, version, stages):
                 dest.chmod(int(entry.mode[-3:], 8))
             retained, retained_bytes = pinned_files(repo, source, RETAINED[stack])
             verify_materialized(target, stack, entries | retained, contents | retained_bytes)
+        # 确保物化后的 `nuxt/scripts` 树与记录中冻结的 `verifier` 提交完全一致，防止门禁脚本被替换。
         require(git(repo, "rev-parse", verifier + ":scripts") == git(repo, "rev-parse", authority + ":scripts"),
                 "verifier scripts tree differs from materialized source")
         modules, module_bytes = pinned_files(repo, verifier, GATE_MODULES)
         for path, entry in modules.items():
             check_disk_file(root / "nuxt", path, entry, module_bytes, "exported verifier")
+        # 剔除 `NODE_OPTIONS` 与 `NODE_PATH`，防止外部预加载钩子或模块路径劫持 Node 门禁执行。
         node_env = {k: v for k, v in os.environ.items() if k not in ("NODE_OPTIONS", "NODE_PATH")}
         for script in GATES:
             run = subprocess.run(["node", script, "check", "--workspace-root", ".."], cwd=root / "nuxt",
@@ -289,6 +321,7 @@ def validate(repo, record_commit, version, stages):
     return receipt
 
 
+# CLI 入口：校验运行环境（POSIX 且 Python >= 3.12，依赖 tar `filter="data"` 与权限位语义）并输出回执 JSON。
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, required=True)

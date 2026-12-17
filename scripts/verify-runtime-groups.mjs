@@ -1,3 +1,6 @@
+// 一次性测试栈群组与频道聊天端到端验收脚本（真实 HTTP + WebSocket）。
+// 仅在显式授权 `NEKO_RUNTIME_TEST_DISPOSABLE=true` 时运行：覆盖建群/建频道、非成员 HTTP/WS 越权拒绝、
+// 成员入群与普通成员建频道 403 拦截、实时频道消息广播、非作者改消息 403 与作者编辑广播，并在退出时吊销测试会话。
 // Writes only fixture groups/messages; explicitly authorize a disposable stack.
 import assert from 'node:assert/strict';
 
@@ -10,6 +13,7 @@ assert(['http:', 'https:'].includes(base.protocol) && base.pathname === '/' && !
 assert(['ws:', 'wss:'].includes(wsBase.protocol) && !wsBase.username && !wsBase.password);
 assert(password && peerPassword, 'Both disposable fixture passwords are required');
 
+// 封装带 20s 超时及 HTTP/业务码校验的 v2 API 请求函数。
 async function request(path, token, method = 'GET', body, status = 200) {
   const response = await fetch(new URL(path, base), {
     method, signal: AbortSignal.timeout(20000),
@@ -49,6 +53,7 @@ try {
     events.push(parsed);
     for (const listener of listeners) listener();
   });
+  // 缓存所有合法 JSON 帧并在新帧到达时通知等待者，避免订阅前消息遗漏导致超时。
   function waitFor(predicate) {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { listeners.delete(check); reject(new Error('Expected group realtime event timed out')); }, 15000);
@@ -61,12 +66,14 @@ try {
   }
   const join = () => socket.send(JSON.stringify({ type: 'chat_join_channel', data: { channel_id: channel.channel_id } }));
   await waitFor(event => event.type === 'system_notification' && event.data?.message === 'WebSocket connected');
+  // 权限验证阶段一：未入群前尝试通过 WebSocket 加入频道应收到 error 帧；入群后普通成员仍不可创建频道（403）。
   join();
   await waitFor(event => event.type === 'error' && event.data?.channel_id === channel.channel_id);
   await request(`/api/v2/groups/${group.group_id}/members/current`, peer, 'POST', {});
   const members = await request(`/api/v2/chat/groups/${group.group_id}/members`, owner);
   assert(members.some(member => member.user_id === sessions[1].user.user_id));
   await request(`/api/v2/chat/groups/${group.group_id}/channels`, peer, 'POST', { name: 'forbidden' }, 403);
+  // 权限验证阶段二：入群后重新订阅频道，核对群主发消息、HTTP 历史查询、非作者禁改及作者编辑实时广播。
   join();
   await waitFor(event => event.type === 'system_notification' && event.data?.message === 'chat channel joined' && event.data.channel_id === channel.channel_id);
   const content = `T16 group message ${Date.now()}`;

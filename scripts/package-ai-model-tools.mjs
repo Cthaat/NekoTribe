@@ -1,8 +1,12 @@
+// AI 模型配置维护工具打包脚本。
+// 将 `ai-model-config.mjs` 及其依赖的 AI 推理传输/引用校验 TypeScript 模块、规范文件与示例配置复制到全新目录，
+// 生成脱离主仓库也可运行的独立运维工具包（配合 Node 22 `--experimental-strip-types` 使用）。
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+// 需原样按相对路径打入工具包的脚本、服务端 AI 模块及合成探测规范清单。
 const files = [
   'scripts/ai-model-config.mjs',
   'scripts/knowledge-index/http.mjs',
@@ -43,6 +47,11 @@ probe 使用固定合成资料检查知识引用、群运营带检索词的工�
 带探测的回退在四个用途均通过验证后发布。rollback-last-checked 恢复最近的归档，rollback-checked 可指定任意一份较旧的配置文件。离线回退使用 rollback-last 或 rollback。
 `;
 
+/**
+ * 在全新的目标目录中组装 AI 模型维护工具包。
+ * - `mkdir(output)` 不带 `recursive`，确保目标目录不存在，防止覆盖已有发布目录。
+ * - 按原有相对层级复制脚本与依赖，再写入 `model.example.json` 和带 `wx` 独占标志的 `README.md`。
+ */
 export async function packageAiModelTools(output) {
   await mkdir(output);
   for (const path of files) {
@@ -54,6 +63,7 @@ export async function packageAiModelTools(output) {
   await writeFile(join(output, 'README.md'), readme, { flag: 'wx' });
 }
 
+// 仅在直接以 CLI 运行时解析 `--out NEW_DIRECTORY`，避免模块导入时触发文件操作。
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const [flag, output, ...rest] = process.argv.slice(2);

@@ -1,3 +1,5 @@
+// 一次性测试栈核心 HTTP API、认证轮换、WebSocket 心跳、帖子/媒体流程与 CORS 预检端到端验收脚本。
+// 安全护栏：强制要求 `NEKO_RUNTIME_TEST_DISPOSABLE=true` 且目标 URL 不含内嵌凭据、路径为根路径，防止误打生产或非测试环境。
 // Writes fixture posts/media. Run only against the explicitly disposable test stack.
 import assert from 'node:assert/strict';
 const base = process.env.NEKO_RUNTIME_TEST_BASE;
@@ -10,6 +12,7 @@ assert(['http:', 'https:'].includes(endpoint.protocol));
 assert(!endpoint.username && !endpoint.password && endpoint.pathname === '/');
 const observations = [];
 let access; let refresh;
+// 封装带 30s 超时、JSON/FormData 自适应与状态码断言的请求助手，同时记录观测轨迹。
 async function request(path, { method = 'GET', body, status = 200, authenticated = true } = {}) {
   const multipart = body instanceof FormData;
   const response = await fetch(new URL(path, endpoint), {
@@ -25,6 +28,7 @@ async function request(path, { method = 'GET', body, status = 200, authenticated
   observations.push(`${method} ${path} -> ${status}`);
   return { response, value };
 }
+// 阶段一：健康检查、未认证 401/40101 业务码断言，以及登录签发 access/refresh 令牌与 HttpOnly Cookie。
 await request('/api/health', { authenticated: false });
 const unauthorized = await request('/api/v2/users/me', { status: 401, authenticated: false });
 assert.equal(unauthorized.value.data.code, 40101);
@@ -42,6 +46,7 @@ assert(!wsUrl.username && !wsUrl.password);
 assert(['http:', 'https:', 'ws:', 'wss:'].includes(wsUrl.protocol));
 wsUrl.protocol = ['https:', 'wss:'].includes(wsUrl.protocol) ? 'wss:' : 'ws:';
 wsUrl.searchParams.set('token', access);
+// 阶段二：建立带令牌参数的 WebSocket 连接，验证欢迎通知到达后再发送 `ping` 并收到 `pong`。
 await new Promise((resolve, reject) => {
   const socket = new WebSocket(wsUrl);
   let connected = false;
@@ -65,6 +70,7 @@ await new Promise((resolve, reject) => {
   });
 });
 observations.push('authenticated WebSocket welcome and ping/pong');
+// 阶段三：校验核心只读接口与帖子全生命周期（创建、部分 PATCH、空 PATCH 幂等、PUT 清空标签、匿名读取）。
 await request('/api/v2/users/me/settings');
 await request('/api/v2/notifications');
 await request('/api/v2/groups');
@@ -82,6 +88,7 @@ const cleared = await request(`/api/v2/posts/${postId}`, { method: 'PUT', body: 
 assert.equal(cleared.value.data.tags.length, 0);
 assert.equal(cleared.value.data.content, `${marker} updated`);
 await request(`/api/v2/posts/${postId}`, { authenticated: false });
+// 阶段四：上传 1x1 透明 PNG 验证媒体持久化与公网直链读取，并将其挂载到前述测试帖子。
 const upload = new FormData();
 upload.set('file', new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZ8sAAAAASUVORK5CYII=', 'base64')], { type: 'image/png' }), 't16.png');
 const media = await request('/api/v2/media', { method: 'POST', body: upload });
@@ -92,6 +99,7 @@ assert((await file.arrayBuffer()).byteLength > 0);
 observations.push('uploaded image publicly readable');
 const attached = await request(`/api/v2/posts/${postId}`, { method: 'PATCH', body: { media_ids: [media.value.data.media_id] } });
 assert(attached.value.data.media.some(item => item.media_id === media.value.data.media_id));
+// 阶段五：校验刷新令牌轮换、登出吊销后旧令牌立即返回 401，以及带凭据 CORS 预检精确回显允许来源。
 const refreshed = await request('/api/v2/auth/tokens/current', { method: 'PATCH', authenticated: false, body: { refresh_token: refresh } });
 access = refreshed.value.data.access_token; refresh = refreshed.value.data.refresh_token;
 assert(access && refresh);

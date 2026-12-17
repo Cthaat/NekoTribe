@@ -1,3 +1,6 @@
+﻿# NekoTribe Oracle V2 数据库全量重置脚本（Windows PowerShell）。
+# 负责删除 `neko_readonly`/`neko_admin`/`neko_app` 用户与 `neko_index`/`neko_data`/`neko_temp` 表空间并清空 DBA 回收站，
+# 优先通过运行中的本地 Oracle Docker 容器以 SYSDBA 执行，未检测到容器时回退至宿主机 `sqlplus`（凭据经 stdin 传入且脱敏输出）。
 param(
   [switch]$Force,
   [string]$OracleContainerName,
@@ -10,6 +13,7 @@ $ErrorActionPreference = 'Stop'
 $RootDir = Resolve-Path (Join-Path $PSScriptRoot '..')
 Set-Location $RootDir
 
+# 加载 `.env` 文件中尚未在当前进程设置的环境变量，已有外部环境变量保持更高优先级。
 function Import-DotEnv {
   param([string]$Path)
 
@@ -39,6 +43,7 @@ function Import-DotEnv {
   }
 }
 
+# 校验 Oracle 标识符（SID / PDB 名称）仅包含安全字符，防止拼入 `ALTER SESSION` 或连接串引发注入。
 function Assert-OracleIdentifier {
   param(
     [string]$Value,
@@ -50,6 +55,7 @@ function Assert-OracleIdentifier {
   }
 }
 
+# 检查指定名称的 Oracle Docker 容器当前是否处于运行状态；若 Docker 命令执行异常则中止重置。
 function Test-DockerContainerRunning {
   param([string]$Name)
 
@@ -62,6 +68,7 @@ function Test-DockerContainerRunning {
   return ($Names | Select-String -Pattern "^$([regex]::Escape($Name))$" -Quiet)
 }
 
+# 轮询容器内 Oracle 监听状态（最多 60 次、每次间隔 10 秒），确保数据库可接受 SYSDBA 连接。
 function Wait-OracleContainer {
   param([string]$Name)
 
@@ -77,6 +84,7 @@ function Wait-OracleContainer {
   throw 'Oracle listener did not become ready in time.'
 }
 
+# 生成目标 PDB 的幂等重置 SQL 脚本：先切入目标 PDB，再按容忍缺失错误码（ORA-01918 / ORA-00959）的策略依次删除用户与表空间。
 function New-ResetSql {
   param([string]$PdbName)
 
@@ -163,6 +171,7 @@ EXIT;
 "@
 }
 
+# 在运行中的 Oracle Docker 容器内复制并执行临时重置脚本；检测到 ORA/SP2/TNS 错误码时屏蔽原始输出报错，完成后删除容器内临时文件。
 function Invoke-DockerOracleReset {
   param(
     [string]$Name,
@@ -186,6 +195,7 @@ function Invoke-DockerOracleReset {
   if ($LASTEXITCODE -ne 0) { throw 'Failed to remove temporary reset SQL.' }
 }
 
+# 宿主机直连重置分支：校验主机/端口/口令格式后，通过标准输入向 `sqlplus /nolog` 注入 SYSDBA 登录与执行命令。
 function Invoke-LocalSqlplusReset {
   param([string]$SqlFile)
 
@@ -209,6 +219,7 @@ function Invoke-LocalSqlplusReset {
   if (($SqlOutput -join "`n") -match '(ORA-|SP2-|TNS-)\d{4,5}') { throw 'Oracle reset failed; SQL output suppressed.' }
 }
 
+# 读取本地 `.env` 并回填容器名、CDB 服务名及 PDB 名称的默认值，随后执行标识符安全校验。
 Import-DotEnv -Path '.env'
 
 if (-not $OracleContainerName) {
@@ -227,6 +238,7 @@ Assert-OracleIdentifier -Value $OraclePdbName -Name 'OraclePdbName'
 Write-Warning 'This will DROP NekoTribe V2 users and tablespaces: neko_app, neko_admin, neko_readonly, neko_data, neko_index, neko_temp.'
 Write-Warning 'All V2 schema objects, seed data, materialized views, grants, and stored code created by data/neko_tribe-oracle-v2.sql will be removed.'
 
+# 非 `-Force` 模式下强制要求操作者显式输入 `RESET`，防止误删全库对象。
 if (-not $Force) {
   $Answer = Read-Host 'Type RESET to continue'
   if ($Answer -ne 'RESET') {
@@ -235,6 +247,7 @@ if (-not $Force) {
   }
 }
 
+# 将生成的重置 SQL 写入临时文件，优先走 Docker 容器通路，否则回退到本地 `sqlplus`，最终无条件清理本地临时文件。
 $TempSql = Join-Path $env:TEMP "neko_tribe-oracle-v2-reset-$PID.sql"
 New-ResetSql -PdbName $OraclePdbName | Set-Content -Path $TempSql -Encoding UTF8
 

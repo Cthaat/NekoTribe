@@ -1,3 +1,6 @@
+// 公开知识索引与规则/Skill 维护工具打包脚本。
+// 将知识索引 CLI、数据库迁移脚本、规则目录规范、`oracledb` 依赖及规则维护 CJS 产物打入独立目录，
+// 生成不依赖主仓库源码即可独立部署的更新/检索与运维工具包。
 import { copyFile, cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
@@ -5,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { buildTermsMaintenanceBundle } from './lib/ai-public-terms-build.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+// 打包进独立运行包的核心维护脚本、Oracle Schema 定义与公开规则目录清单。
 const runtimeFiles = [
   'scripts/ai-public-terms-maintenance.mjs',
   'scripts/ai-skill-config-maintenance.mjs',
@@ -70,14 +74,21 @@ watch 在失败后从 60 秒开始重试，连续失败时逐步增至正常同�
 Skill 维护无需启动业务后端、Redis、Qdrant 或模型服务。索引更新账号的只读凭据不能用于发布。
 `;
 
+/**
+ * 在全新目标目录生成知识索引独立运行包。
+ * 流程：解析本地 `oracledb` 依赖 -> 创建目标目录并复制脚本与 `knowledge-index` 子目录 ->
+ * 构建公开规则维护 CJS 产物 -> 生成面向独立部署的 `.env.*.example`、入口 `index.mjs` 与 `README.md`。
+ */
 export async function packageKnowledgeIndex(output) {
   const oracle = dirname(createRequire(join(root, 'package.json')).resolve('oracledb'));
+  // 不使用 `recursive` 创建目录，确保目标为全新目录避免覆盖旧包。
   await mkdir(output);
   for (const path of runtimeFiles) {
     const destination = join(output, path);
     await mkdir(dirname(destination), {recursive:true});
     await copyFile(join(root, path), destination);
   }
+  // 写入仅含业务库 Oracle 连接项的维护环境示例，供公开规则与 Skill 配置维护使用。
   await writeFile(join(output, '.env.maintenance.example'), [
     'NEKO_TERMS_PACKAGED=1',
     'ORACLE_HOST=127.0.0.1',
@@ -89,7 +100,9 @@ export async function packageKnowledgeIndex(output) {
   ].join('\n'), {flag:'wx'});
   await cp(join(root, 'scripts/knowledge-index'), join(output, 'scripts/knowledge-index'), {recursive:true});
   await cp(oracle, join(output, 'node_modules/oracledb'), {recursive:true});
+  // 预构建公开规则维护单文件产物，使打包目录在不带 TS 工具链时也可直接运行维护命令。
   await buildTermsMaintenanceBundle({outfile:join(output, '.output/server/ai-terms-maintenance.cjs')});
+  // 基于仓库环境示例生成检索/更新环境模板：去掉首行仓库注释、将容器内宿主机地址改为本机回环，并固定激活配置路径与打包标识。
   for (const [name, source] of [
     ['retrieval', '.env.knowledge-index.example'],
     ['updater', '.env.knowledge-index-updater.example'],
@@ -100,10 +113,12 @@ export async function packageKnowledgeIndex(output) {
       `AI_INDEX_ACTIVE_PROFILE=profiles/active.json\nNEKO_TERMS_PACKAGED=1\n${packaged}`, {flag:'wx'});
   }
   await copyFile(join(root, 'specifications/requirements/ai-knowledge-index.md'), join(output, 'index-requirements.md'));
+  // 顶层入口脚本在导入 CLI 前强制设置 `NEKO_TERMS_PACKAGED=1`，让运行期定位打包后的规则维护产物。
   await writeFile(join(output, 'index.mjs'), "process.env.NEKO_TERMS_PACKAGED = '1';\nawait import('./scripts/knowledge-index/cli.mjs');\n", {flag:'wx'});
   await writeFile(join(output, 'README.md'), readme, {flag:'wx'});
 }
 
+// 仅作为 CLI 直接调用时执行打包并输出友好错误提示。
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const [flag, output, ...rest] = process.argv.slice(2);

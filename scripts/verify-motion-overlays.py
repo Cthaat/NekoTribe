@@ -1,3 +1,6 @@
+# W2 动效、Liquid Glass 材质、音视频悬浮窗（PiP）与抽屉（Sheet）Chromium 自动化验收脚本。
+# 包含 `matrix`（32 组主题/强度/视口/无障碍媒体矩阵）、`pip`（双端真实假设备 WebRTC 呼叫与路由切换不断流）
+# 和 `sheets`（桌面右侧抽屉与移动端触摸拖拽阈值）三个套件，并输出截图与 JSON 验收证据。
 """Exercise a running W2 preview with Chromium and synthetic accounts/media.
 
 On a Linux server with Python Playwright (>=1.48) and its Chromium installed:
@@ -24,17 +27,21 @@ ROOT = args.output or Path(tempfile.mkdtemp(prefix='nekotribe-w2-'))
 ROOT.mkdir(parents=True, exist_ok=True)
 print(f'Browser evidence: {ROOT.resolve()}', flush=True)
 
+# 返回双人通话演练中指定测试账号（42 / 43）的对端用户 ID。
 def peer(account):
     return 43 if account == 42 else 42
 
+# 构造轻量级合成用户对象，用于 Mock 会话与用户资料接口。
 def user(id):
     return {'user_id': id, 'username': 'member' + str(id), 'display_name': 'Member ' + str(id), 'online_status': 'online', 'avatar_url': None}
 
 
+# 构造预置认证与界面偏好 Cookie 载荷，免去登录流程并锁定主题与玻璃强度。
 def pref(id, theme, glass):
     return {'theme_mode': theme, 'glass_intensity': glass, 'language': 'en', 'font_size': 'normal', 'user': {'id': id, 'username': 'member' + str(id), 'name': 'Member ' + str(id), 'relationship': {}}, 'mute_keywords': [], 'blocked_users': []}
 
 
+# 创建带预置偏好 Cookie、媒体权限及 `/api/**` 路由拦截的隔离浏览器上下文。
 async def context(browser, id, theme='light', intensity='standard', mobile=False):
     ctx = await browser.new_context(viewport={'width': 390 if mobile else 1365, 'height': 844 if mobile else 900}, has_touch=mobile, is_mobile=mobile, locale='en-US', color_scheme=theme, permissions=['camera', 'microphone'])
     await ctx.add_cookies([{'name': 'user-preferences-and-auth', 'url': BASE, 'value': quote(json.dumps(pref(id, theme, intensity)), safe='')}])
@@ -61,6 +68,9 @@ async def context(browser, id, theme='light', intensity='standard', mobile=False
     return ctx
 
 
+# 套件一（`matrix`）：遍历 亮/暗 × standard/subtle × 桌面/移动 × 4 种无障碍媒体模拟（共 32 组）。
+# 校验 Command 面板模糊/动画/光晕开关、键盘选中项与 `::before` 滑轨位置误差 < 0.5px、内容卡片无误用 backdrop-filter、
+# 滚动时 Dock 滤镜自动降级与恢复，以及桌面侧栏激活滑轨对齐。
 async def matrix(browser):
     rows = []
     for (theme, intensity, mobile) in itertools.product(['light', 'dark'], ['standard', 'subtle'], [False, True]):
@@ -133,6 +143,7 @@ async def matrix(browser):
                 assert (r['menuAnimation'] == 'none') == motion, (key, r)
                 await page.keyboard.press('Escape')
                 await menu.wait_for(state='detached')
+            # 模拟滚动事件触发 Liquid Glass Dock 滚动降级（移除 SVG `url(...)` 折射滤镜），静置后应恢复原状。
             await page.wait_for_timeout(200)
             r['idleDockFilter'] = await dock.evaluate('e=>getComputedStyle(e).backdropFilter')
             r['scrollDockFilter']=await dock.evaluate("""e=>{document.dispatchEvent(new Event('scroll'));return getComputedStyle(e).backdropFilter}""")
@@ -155,6 +166,11 @@ async def matrix(browser):
         await ctx.close()
 
 
+# 套件二（`pip`）：双端实时 WebRTC 音视频通话与悬浮窗跨路由保活验收。
+# 通过本地拦截 `/_ws` 中继 `call_*` 信令并注入 `RTCPeerConnection` 探针，验证：
+# 1. `Permissions-Policy` 仅在聊天路由放行音视频权限，API/静态资源/非聊天页均严格拒绝；
+# 2. 拒绝摄像头权限时阻止外呼信令；被叫在非聊天页仅允许“拒接并跳至聊天页回拨”；
+# 3. 接通后历经最小化、跳转 `/en/discover`、还原与挂断，期间单一 `<audio>` 节点不重建、RTP 包持续递增，挂断后双端关闭连接。
 async def pip(browser):
     sockets = {}
     devices = {}
@@ -166,6 +182,7 @@ async def pip(browser):
     deny = 'camera=(), microphone=(), geolocation=()'
     allow = 'camera=(self), microphone=(self), geolocation=()'
 
+    # 本地信令中继：响应 `ping` 上报实时连接就绪，并将双方 `call_*` 信令帧互转给对端 WebSocket。
     def wire(id, ws):
         sockets[id] = ws
         devices.pop(id, None)
@@ -248,6 +265,8 @@ async def pip(browser):
     for p in [a, b]:
         await p.wait_for_function("callPeers[0]?.connectionState==='connected' && document.querySelector('audio')?.srcObject?.active && document.querySelector('video')?.videoWidth>0")
 
+    # 采样当前通话阶段（connected/minimized/route-change/restored）的 WebRTC 统计与媒体 DOM 状态，
+    # 断言轨 ID 不变、音频播放进度与音视频入站 RTP 包数量相对上一阶段单调增长。
     async def snapshot(stage):
         await a.wait_for_timeout(600)
         r = await a.evaluate("""async () => {
@@ -290,6 +309,7 @@ async def pip(browser):
         await p.context.close()
 
 
+# 套件三（`sheets`）：验收桌面端右侧抽屉（Esc 关闭）与移动端底部抽屉（贴底对齐、30px 轻滑回弹不关、80px 下滑关闭）。
 async def sheets(browser):
     result = []
     for mobile in [False, True]:
@@ -330,6 +350,7 @@ async def sheets(browser):
     (ROOT / 'sheets.json').write_text(json.dumps(result, indent=2))
 
 
+# 启动带假媒体设备与免手势自动播放参数的无头 Chromium，按参数运行指定或全部套件；失败时抓取各页文本与调试截图。
 async def main():
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_EXECUTABLE'), headless=True, args=['--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'])

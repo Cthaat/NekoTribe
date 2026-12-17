@@ -1,3 +1,5 @@
+// Nuxt 服务端运行时环境变量规范化与会话令牌有效期校验模块。
+// 被 `scripts/run-nuxt.mjs` 在启动前调用，确保无前缀旧配置与 `NUXT_*` 规范变量双向互通，并在服务监听前拦截非法 TTL 配置。
 // Keep legacy .env names usable when a previously built server is moved.
 export const runtimeAliases = {
   ACCESS_SECRET: 'NUXT_ACCESS_SECRET',
@@ -26,10 +28,14 @@ export const runtimeAliases = {
   NLS_LANG: 'NUXT_NLS_LANG'
 };
 
+// 解析并校验访问令牌（access）与刷新令牌（refresh）的有效期（单位：秒）。
+// 读取优先级：`NITRO_*` > `NUXT_*` > 无前缀旧键 > `runtime` 兜底值 > 内置默认（900s / 30d）。
+// 约束：必须为 1..2147483647 范围内的正整数，且刷新令牌有效期必须严格大于访问令牌。
 /** @param {NodeJS.ProcessEnv} env
  * @param {{ accessExpiresIn?: unknown, refreshExpiresIn?: unknown }} [runtime]
  */
 export function sessionLifetimes(env, runtime = {}) {
+  // 受限为 32 位有符号整型最大值（INT32_MAX），与定时器/Cookie Max-Age 上限对齐。
   const maxSeconds = 2147483647;
   const read = (/** @type {unknown} */ value) => {
     const raw = typeof value === 'string'
@@ -53,6 +59,9 @@ export function sessionLifetimes(env, runtime = {}) {
   return {accessSeconds,refreshSeconds};
 }
 
+/**
+ * 克隆输入环境变量，完成旧键与 `NUXT_*` 规范键的双向对齐，并依据运行模式强制设定 `NODE_ENV` 与 `NUXT_NODE_ENV`。
+ */
 export function resolveRuntimeEnvironment(input, mode) {
   const env = { ...input };
   for (const [legacy, canonical] of Object.entries(runtimeAliases)) {
