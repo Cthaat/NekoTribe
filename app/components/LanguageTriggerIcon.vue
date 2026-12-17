@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import { Icon } from '@iconify/vue';
-import LiquidGlassIconButton from '@/components/glass/LiquidGlassIconButton.vue';
+import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu';
-import { Check } from 'lucide-vue-next';
+import { Check, Languages } from 'lucide-vue-next';
 
 const { t, locale, localeOptions, setAppLocale } =
   useAppLocale();
@@ -16,15 +15,12 @@ const { t, locale, localeOptions, setAppLocale } =
 <template>
   <DropdownMenu>
     <DropdownMenuTrigger as-child>
-      <LiquidGlassIconButton :aria-label="t('preferences.language.toggle')">
-        <Icon
-          icon="lucide:languages"
-          class="h-[1.15rem] w-[1.15rem]"
-        />
+      <Button variant="ghost" size="icon" :aria-label="t('preferences.language.toggle')">
+        <Languages class="size-4" aria-hidden="true" />
         <span class="sr-only">{{
           t('preferences.language.toggle')
         }}</span>
-      </LiquidGlassIconButton>
+      </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" class="w-40">
       <DropdownMenuItem
@@ -32,7 +28,7 @@ const { t, locale, localeOptions, setAppLocale } =
         :key="option.code"
         :data-active="option.code === locale"
         class="flex items-center justify-between"
-        @select="() => setAppLocale(option.code)"
+        @click="setAppLocale(option.code)"
       >
         <span>{{ option.name }}</span>
         <Check

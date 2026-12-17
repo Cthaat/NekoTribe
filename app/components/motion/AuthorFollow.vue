@@ -45,7 +45,9 @@ const width = computed(() => (following.value ? on.width.value : off.width.value
 </script>
 
 <template>
-  <button v-if="allowed" type="button" class="w3-follow relative inline-flex items-center rounded-full bg-secondary px-3 py-1 text-xs font-medium"
+  <button v-if="allowed" type="button"
+    class="w3-follow relative inline-flex h-7 items-center rounded-md border px-2.5 text-xs font-medium transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50"
+    :class="following ? 'border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80' : 'border-input bg-background text-foreground shadow-xs hover:bg-accent hover:text-accent-foreground'"
     :aria-label="t(following ? 'discover.following' : 'discover.follow')" :aria-pressed="following" :disabled="pending[key]" @click.stop="toggle">
     <span :style="{ width: width && width + 'px' }" class="w3-follow-width relative inline-flex items-center">
       <span ref="offLabel" aria-hidden="true" class="w-max whitespace-nowrap" :class="{ 'absolute invisible': following }">{{ t('discover.follow') }}</span>

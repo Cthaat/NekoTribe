@@ -2,8 +2,8 @@
 import { ref } from 'vue';
 import { Inbox, RefreshCw } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
+import AppEmptyState from '@/components/app/AppEmptyState.vue';
 import ModerationCard from './ModerationCard.vue';
 import type { ModerationTweet } from './ModerationCard.vue';
 
@@ -46,9 +46,9 @@ const handleViewDetail = (tweet: ModerationTweet) =>
 </script>
 
 <template>
-  <div class="rounded-xl border border-border/60 bg-card shadow-none">
+  <div class="rounded-xl border border-border bg-card shadow-xs">
     <div
-      class="flex flex-col items-start justify-between gap-3 border-b border-border/60 bg-muted/20 px-4 py-3 sm:flex-row sm:items-center"
+      class="flex flex-col items-start justify-between gap-3 border-b border-border/60 bg-muted/20 px-4 py-2.5 sm:flex-row sm:items-center"
     >
       <div class="min-w-0">
         <p class="text-sm font-semibold tracking-tight">
@@ -64,9 +64,9 @@ const handleViewDetail = (tweet: ModerationTweet) =>
       </div>
       <slot name="selection-actions" />
       <Button
-        variant="ghost"
+        variant="outline"
         size="icon"
-        class="size-9 bg-secondary/70"
+        class="size-8 shrink-0"
         :aria-label="t('moderation.actions.refresh')"
         :title="t('moderation.actions.refresh')"
         :disabled="isRefreshing"
@@ -89,35 +89,24 @@ const handleViewDetail = (tweet: ModerationTweet) =>
       />
     </div>
 
-    <div
+    <AppEmptyState
       v-else-if="tweets.length === 0"
-      class="flex flex-col items-center justify-center px-6 py-16 text-center"
+      compact
+      :icon="Inbox"
+      :title="t('moderation.list.emptyTitle')"
+      :description="t('moderation.list.emptyDescription')"
+      class="py-10"
     >
-      <div
-        class="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-muted/60 ring-1 ring-border/60"
-      >
-        <Inbox class="h-6 w-6 text-muted-foreground" />
-      </div>
-      <h3 class="text-base font-semibold tracking-tight">
-        {{ t('moderation.list.emptyTitle') }}
-      </h3>
-      <p class="mt-1 max-w-sm text-sm text-muted-foreground">
-        {{ t('moderation.list.emptyDescription') }}
-      </p>
       <Button
         variant="outline"
         size="sm"
-        class="mt-4 rounded-full"
         @click="handleRefresh"
       >
         {{ t('moderation.actions.refreshList') }}
       </Button>
-    </div>
+    </AppEmptyState>
 
-    <ScrollArea
-      v-else
-      class="h-[max(420px,calc(100dvh-24rem))] max-h-[46rem] w-full max-sm:h-[calc(100dvh-18rem)] max-sm:min-h-[360px]"
-    >
+    <div v-else class="pb-4">
       <TransitionGroup name="w3-list" tag="div" class="relative mx-4 space-y-3 py-4 [overflow-anchor:none]">
         <div v-for="tweet in tweets" :key="tweet.id" :data-moderation-id="tweet.id" class="grid gap-1">
           <label v-if="selectedIds" class="flex items-center gap-2 text-sm">
@@ -151,6 +140,6 @@ const handleViewDetail = (tweet: ModerationTweet) =>
             {{ t('moderation.actions.loadMore') }}
           </Button>
         </div>
-    </ScrollArea>
+    </div>
   </div>
 </template>

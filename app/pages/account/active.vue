@@ -15,6 +15,7 @@ import {
   type SessionVM
 } from '@/services';
 import { Button } from '@/components/ui/button';
+import AppEmptyState from '@/components/app/AppEmptyState.vue';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   Table,
@@ -138,7 +139,7 @@ onBeforeUnmount(() => { mounted = false; unsubscribe?.(); });
       >
         <div class="flex items-start gap-3">
           <span
-            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-sky-500/10 text-sky-600 dark:text-sky-400"
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-muted/60 text-foreground"
           >
             <Monitor class="h-4 w-4" />
           </span>
@@ -187,23 +188,17 @@ onBeforeUnmount(() => { mounted = false; unsubscribe?.(); });
       </DialogContent>
     </Dialog>
 
-    <div
+    <AppEmptyState
       v-if="!sessions.length"
-      class="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border/60 bg-muted/10 py-12 text-center"
-    >
-      <span
-        class="flex h-12 w-12 items-center justify-center rounded-full bg-muted/60 ring-1 ring-border/60"
-      >
-        <Inbox class="h-5 w-5 text-muted-foreground" />
-      </span>
-      <p class="text-sm text-muted-foreground">
-        {{ t('common.empty') }}
-      </p>
-    </div>
+      compact
+      :icon="Inbox"
+      :title="t('common.empty')"
+      class="rounded-xl border bg-card shadow-[var(--card-surface-shadow)]"
+    />
 
     <section
       v-else
-      class="mobile-scroll-safe rounded-xl border border-border/60 bg-card shadow-none"
+      class="mobile-scroll-safe rounded-xl border bg-card shadow-[var(--card-surface-shadow)]"
     >
       <Table class="min-w-[760px]">
         <TableHeader>

@@ -104,7 +104,7 @@ function readMessages(rows: MessageRow[]): MessageEvidence[] {
 
 async function selectChannelDigest(
   connection: oracledb.Connection, userId: number, channelId: number, input: ChannelDigestInput,
-  approvedGroups: ReadonlySet<number> | undefined, signal: AbortSignal, previous: ChannelEvidence | undefined
+  approvedGroups: ReadonlySet<number> | null | undefined, signal: AbortSignal, previous: ChannelEvidence | undefined
 ): Promise<ChannelEvidence> {
   const audience = await connection.execute<{ GROUP_ID: number; IS_PRIVATE: number; JOINED_AT: string }>(
     currentAudience, { user_id: userId, channel_id: channelId }, oracleRows);
@@ -116,7 +116,7 @@ async function selectChannelDigest(
   if (!clock || typeof row.JOINED_AT !== 'string' || row.JOINED_AT.length !== 26) v2ServiceUnavailable();
   checkedUtc(row.JOINED_AT.replace(' ', 'T') + 'Z');
   const grantedAt = row.JOINED_AT;
-  if (!approvedGroups?.has(groupId)) v2ServiceUnavailable();
+  if (approvedGroups !== null && !approvedGroups?.has(groupId)) v2ServiceUnavailable();
   signal.throwIfAborted();
 
   // The same strict B2.2 catalog is a deployment input, never applied by a request.
@@ -167,7 +167,7 @@ async function selectChannelDigest(
 
 export async function readChannelDigestEvidence(
   event: H3Event, claims: AccessSessionClaims, channelId: number, input: ChannelDigestInput,
-  groups: ReadonlySet<number> | undefined, signal: AbortSignal, previous?: ChannelEvidence
+  groups: ReadonlySet<number> | null | undefined, signal: AbortSignal, previous?: ChannelEvidence
 ): Promise<ChannelEvidence> {
   signal.throwIfAborted();
   const connection = await v2Connection(event).catch(() => v2ServiceUnavailable());

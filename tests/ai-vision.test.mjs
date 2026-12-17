@@ -26,6 +26,7 @@ const stubs = {
   './model-source': `export const configuredModelRouter=async()=>({select(role,caps){
     if(role!=='writing'||caps[0]!=='vision')throw Error('incorrect model');return {configurationRevision:2};
   }});`,
+  './user-provider': `export const personalWritingKeyReference='PERSONAL_WRITING_CREDENTIAL'; export const personalAiProvider=async()=>null;`,
   './inference-transport': `export class AiInferenceTransport{async infer(_,input){
     if(globalThis.__visionFixture.outage)throw Error('private upstream detail');
     globalThis.__visionFixture.input=input;

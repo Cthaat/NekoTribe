@@ -414,7 +414,7 @@ watch(
           />
           <button
             type="button"
-            class="absolute -right-1.5 -top-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-sm transition-all hover:bg-destructive hover:text-destructive-foreground"
+            class="absolute -right-1.5 -top-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-sm transition-colors duration-[var(--dur-fast)] hover:bg-destructive hover:text-destructive-foreground"
             :aria-label="t('common.cancel')"
             :disabled="disabled || isSubmitting"
             @click="removeAttachment(index)"
@@ -440,7 +440,7 @@ watch(
           </div>
           <button
             type="button"
-            class="absolute -right-1.5 -top-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-sm transition-all hover:bg-destructive hover:text-destructive-foreground"
+            class="absolute -right-1.5 -top-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-sm transition-colors duration-[var(--dur-fast)] hover:bg-destructive hover:text-destructive-foreground"
             :aria-label="t('common.cancel')"
             :disabled="disabled || isSubmitting"
             @click="removeAttachment(index)"
@@ -453,7 +453,7 @@ watch(
 
     <!-- 输入卡片 -->
     <div
-      class="liquid-glass-island flex flex-col rounded-[26px] px-3 py-2 transition-all focus-within:ring-2 focus-within:ring-ring/30"
+      class="flex flex-col rounded-xl border bg-background px-3 py-2 shadow-xs transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50"
       :class="{ 'opacity-60': disabled }"
     >
       <!-- 文本区 -->

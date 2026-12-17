@@ -161,9 +161,10 @@ export function evaluateOgRequest(input: {
   query: Record<string, unknown>;
   headers: { authorization?: string; cookie?: string; ifNoneMatch?: string };
   catalog?: ReturnType<typeof createOgMetaCatalog>;
+  resolvedPayload?: OgMetaPayload | null;
 }) {
   const { type, id } = parseOgQuery(input.query);
-  const payload = (input.catalog ?? defaultOgMetaCatalog).resolvePublic(type, id);
+  const payload = input.resolvedPayload ?? (input.catalog ?? defaultOgMetaCatalog).resolvePublic(type, id);
   const etag = computeBackendEtag(payload, 'nuxt');
   const authenticated = hasRequestCredentials(input.headers);
   const cacheControl = authenticated ? B32_PRIVATE_CACHE_CONTROL : B32_PUBLIC_CACHE_CONTROL;
@@ -182,7 +183,7 @@ export function evaluateOgRequest(input: {
   };
 }
 
-export function handleOgMetaEvent(event: H3Event) {
+export function handleOgMetaEvent(event: H3Event, resolvedPayload?: OgMetaPayload | null) {
   if (!b32Enabled()) throw b32NotFound('未启用 B3.2');
   const result = evaluateOgRequest({
     query: getQuery(event) as Record<string, unknown>,
@@ -190,7 +191,8 @@ export function handleOgMetaEvent(event: H3Event) {
       authorization: getHeader(event, 'authorization'),
       cookie: getHeader(event, 'cookie'),
       ifNoneMatch: getHeader(event, 'if-none-match')
-    }
+    },
+    resolvedPayload
   });
   for (const [k, v] of Object.entries(result.headers)) setResponseHeader(event, k, v);
   if (result.status === 304) {

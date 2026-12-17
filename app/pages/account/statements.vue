@@ -18,6 +18,7 @@ import {
   type AccountStatementVM
 } from '@/services';
 import { Button } from '@/components/ui/button';
+import AppEmptyState from '@/components/app/AppEmptyState.vue';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -280,7 +281,7 @@ onUnmounted(() => { disposed = true; stop(); });
     >
       <header class="flex items-start gap-3">
         <span
-          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400"
+          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-muted/60 text-foreground"
         >
           <FileWarning class="h-4 w-4" />
         </span>
@@ -382,25 +383,19 @@ onUnmounted(() => { disposed = true; stop(); });
       </div>
     </div>
 
-    <div
+    <AppEmptyState
       v-else-if="items.length === 0"
-      class="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border/60 bg-muted/10 py-12 text-center"
-    >
-      <span
-        class="flex h-12 w-12 items-center justify-center rounded-full bg-muted/60 ring-1 ring-border/60"
-      >
-        <Inbox class="h-5 w-5 text-muted-foreground" />
-      </span>
-      <p class="text-sm text-muted-foreground">
-        {{ t('common.empty') }}
-      </p>
-    </div>
+      compact
+      :icon="Inbox"
+      :title="t('common.empty')"
+      class="rounded-xl border bg-card shadow-[var(--card-surface-shadow)]"
+    />
 
     <template v-else>
       <article
         v-for="it in items"
         :key="it.id"
-        class="grid gap-3 rounded-xl border border-border/60 bg-card p-5 shadow-none transition-all hover:border-border hover:shadow-md"
+        class="grid gap-3 rounded-xl border bg-card p-5 shadow-[var(--card-surface-shadow)] transition-colors hover:border-border"
       >
         <header class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div class="flex min-w-0 items-start gap-3">

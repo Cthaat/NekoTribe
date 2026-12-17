@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { ArrowUp } from 'lucide-vue-next';
-import LiquidGlassButton from '@/components/glass/LiquidGlassButton.vue';
+import { Button } from '@/components/ui/button';
 
 const props = withDefaults(
   defineProps<{
@@ -32,19 +32,17 @@ const displayText = computed(() => {
   <Transition name="pill-spring">
     <div
       v-if="visible"
-      class="pointer-events-none fixed inset-x-0 top-[68px] z-30 flex justify-center md:top-4 md:pl-[72px] lg:pl-[220px]"
+      class="pointer-events-none fixed inset-x-0 top-16 z-30 flex justify-center md:pl-16"
     >
-      <LiquidGlassButton
-        material="tinted"
+      <Button
+        type="button"
         size="sm"
-        class="pointer-events-auto bg-primary text-primary-foreground shadow-lg"
+        class="pointer-events-auto rounded-full shadow-md"
         @click="emit('click')"
       >
-        <span class="relative z-10 inline-flex items-center gap-1.5">
-          <ArrowUp class="size-3.5 shrink-0" />
-          <span>{{ displayText }}</span>
-        </span>
-      </LiquidGlassButton>
+        <ArrowUp class="size-3.5 shrink-0" />
+        <span>{{ displayText }}</span>
+      </Button>
     </div>
   </Transition>
 </template>

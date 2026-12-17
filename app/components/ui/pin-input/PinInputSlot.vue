@@ -24,8 +24,8 @@ const isInvalid = computed(() => Boolean(props.invalid) || groupInvalid.value ||
     :aria-invalid="isInvalid || undefined"
     :data-invalid="isInvalid ? 'true' : undefined"
     :class="cn(
-      'relative flex h-11 w-10 sm:w-11 items-center justify-center rounded-[10px] border border-border bg-card dark:bg-input/30 font-mono text-base font-semibold tabular-nums shadow-xs transition-[border-color,background-color,box-shadow,color] duration-150 outline-none text-center focus:z-10 focus:border-primary focus:ring-2 focus:ring-primary/20',
-      isInvalid && 'border-destructive bg-destructive/[0.08] text-destructive dark:bg-destructive/15 focus:border-destructive focus:ring-destructive/25',
+      'relative flex h-10 w-10 items-center justify-center rounded-[10px] border border-input bg-background dark:bg-input/30 font-mono text-base font-semibold tabular-nums shadow-xs transition-[border-color,background-color,box-shadow,color] duration-150 outline-none text-center focus:z-10 focus:border-ring focus:ring-[3px] focus:ring-ring/50',
+      isInvalid && 'border-destructive bg-destructive/10 text-destructive dark:bg-destructive/15 focus:border-destructive focus:ring-destructive/25',
       props.class
     )"
   />

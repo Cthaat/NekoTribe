@@ -26,8 +26,9 @@ const saving = ref(false);
 let previous = new Map<string, string>();
 
 function replaceSettings(items: ModerationSettingVM[]) {
-  settings.value = items;
-  previous = new Map(items.map(item => [item.key, item.value]));
+  const list = Array.isArray(items) ? items : [];
+  settings.value = list;
+  previous = new Map(list.map(item => [item.key, item.value]));
 }
 
 function boolValue(value: string): boolean {
@@ -145,7 +146,7 @@ onUnmounted(() => {
       <article
         v-for="setting in settings"
         :key="setting.key"
-        class="grid gap-3 rounded-xl border border-border/60 bg-card p-5 shadow-none transition-all hover:border-border hover:shadow-md"
+        class="grid gap-3 rounded-xl border border-border/60 bg-card p-5 shadow-none transition-colors duration-[var(--dur-fast)] hover:border-border"
       >
         <header class="grid gap-1">
           <h3 class="text-sm font-semibold tracking-tight">

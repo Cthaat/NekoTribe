@@ -3,7 +3,6 @@ import { onBeforeUnmount, ref, watch } from 'vue';
 import { AlertCircle, Loader2, Sparkles } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
 import { v2AiDigestChannel } from '@/api/v2/b23-ai-reading';
-import LiquidGlassSurface from '@/components/glass/LiquidGlassSurface.vue';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -29,6 +28,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useAppLocale();
+const localePath = useLocalePath();
 
 const LIMIT_OPTIONS = [10, 20, 30, 50] as const;
 
@@ -117,12 +117,12 @@ function selectLimit(nextLimit: number): void {
       </DialogHeader>
 
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 px-5 py-3">
-        <div class="inline-flex rounded-full bg-secondary/70 p-0.5">
+        <div class="inline-flex rounded-lg bg-muted p-0.5">
           <button
             v-for="option in LIMIT_OPTIONS"
             :key="option"
             type="button"
-            class="rounded-full px-2.5 py-1 text-xs font-medium tabular-nums transition-colors"
+            class="cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium tabular-nums transition-colors"
             :class="
               limit === option
                 ? 'bg-background text-foreground shadow-xs'
@@ -149,12 +149,17 @@ function selectLimit(nextLimit: number): void {
 
         <div
           v-else-if="errorMessage"
-          class="flex items-start gap-2 rounded-xl border border-border/60 bg-muted/40 p-3.5 text-sm"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 p-3.5 text-sm"
           :class="unavailable ? 'text-muted-foreground' : 'text-destructive'"
           role="alert"
         >
-          <AlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{{ errorMessage }}</span>
+          <div class="flex items-start gap-2">
+            <AlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{{ errorMessage }}</span>
+          </div>
+          <Button v-if="unavailable" variant="outline" size="sm" as-child>
+            <NuxtLink :to="localePath('/account/ai-provider')">{{ t('aiUserProvider.title') }}</NuxtLink>
+          </Button>
         </div>
 
         <div
@@ -164,10 +169,9 @@ function selectLimit(nextLimit: number): void {
           {{ t('b23.channelDigest.empty') }}
         </div>
 
-        <LiquidGlassSurface
+        <div
           v-else-if="digest?.text"
-          preset="island"
-          class="space-y-3 rounded-2xl p-4"
+          class="space-y-3 rounded-lg border bg-card p-4 text-card-foreground shadow-xs"
         >
           <p class="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
             {{ digest.text }}
@@ -176,12 +180,12 @@ function selectLimit(nextLimit: number): void {
             <span
               v-for="src in digest.sources"
               :key="src.id"
-              class="rounded-full bg-secondary px-2 py-0.5 text-[11px] tabular-nums text-muted-foreground"
+              class="rounded-md border bg-muted px-2 py-0.5 text-[11px] tabular-nums text-muted-foreground"
             >
               #{{ src.id }}
             </span>
           </div>
-        </LiquidGlassSurface>
+        </div>
       </ScrollArea>
     </DialogContent>
   </Dialog>

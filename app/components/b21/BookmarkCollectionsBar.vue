@@ -16,6 +16,8 @@ import {
 import { toast } from 'vue-sonner';
 import LiquidGlassSurface from '@/components/glass/LiquidGlassSurface.vue';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import AnimatedNumber from '@/components/motion/AnimatedNumber.vue';
 import {
   Dialog,
   DialogContent,
@@ -316,46 +318,43 @@ defineExpose({
       </Button>
     </div>
 
-    <div class="flex flex-wrap items-center gap-1.5" role="tablist" :aria-label="t('b21.collections.title')">
-      <button
-        type="button"
-        role="tab"
-        :aria-selected="modelValue === 'all'"
-        class="pressable inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors"
-        :class="modelValue === 'all' ? 'bg-primary text-primary-foreground' : 'bg-background/65 text-muted-foreground hover:text-foreground'"
-        @click="modelValue = 'all'"
+    <Tabs
+      :model-value="String(modelValue)"
+      class="w-full"
+      @update:model-value="v => { const s = String(v); modelValue = s === 'all' || s === 'unassigned' ? s : Number(s); }"
+    >
+      <TabsList
+        :aria-label="t('b21.collections.title')"
+        class="inline-flex h-auto max-w-full flex-wrap justify-start gap-1 p-1"
       >
-        <span>{{ t('b21.collections.all') }}</span>
-      </button>
+        <TabsTrigger
+          value="all"
+          class="flex-none gap-1.5 px-3 py-1 text-xs font-medium"
+        >
+          <span>{{ t('b21.collections.all') }}</span>
+        </TabsTrigger>
 
-      <button
-        type="button"
-        role="tab"
-        :aria-selected="modelValue === 'unassigned'"
-        class="pressable inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors"
-        :class="modelValue === 'unassigned' ? 'bg-primary text-primary-foreground' : 'bg-background/65 text-muted-foreground hover:text-foreground'"
-        @click="modelValue = 'unassigned'"
-      >
-        <span>{{ t('b21.collections.unassigned') }}</span>
-      </button>
+        <TabsTrigger
+          value="unassigned"
+          class="flex-none gap-1.5 px-3 py-1 text-xs font-medium"
+        >
+          <span>{{ t('b21.collections.unassigned') }}</span>
+        </TabsTrigger>
 
-      <button
-        v-for="item in collections"
-        :key="item.collection_id"
-        type="button"
-        role="tab"
-        :aria-selected="modelValue === item.collection_id"
-        class="pressable inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors"
-        :class="modelValue === item.collection_id ? 'bg-primary text-primary-foreground' : 'bg-background/65 text-muted-foreground hover:text-foreground'"
-        @click="modelValue = item.collection_id"
-      >
-        <component :is="iconFor(item.icon_key)" class="size-3.5 shrink-0" />
-        <span class="max-w-[140px] truncate">{{ item.name }}</span>
-        <span class="rounded-full bg-background/25 px-1.5 text-[10px] tabular-nums">
-          {{ item.item_count }}
-        </span>
-      </button>
-    </div>
+        <TabsTrigger
+          v-for="item in collections"
+          :key="item.collection_id"
+          :value="String(item.collection_id)"
+          class="flex-none gap-1.5 px-3 py-1 text-xs font-medium"
+        >
+          <component :is="iconFor(item.icon_key)" class="size-3.5 shrink-0" />
+          <span class="max-w-[140px] truncate">{{ item.name }}</span>
+          <span class="rounded-full bg-background/40 px-1.5 text-[10px] tabular-nums">
+            <AnimatedNumber :value="item.item_count" />
+          </span>
+        </TabsTrigger>
+      </TabsList>
+    </Tabs>
 
     <div
       v-if="selectedCollection"

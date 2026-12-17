@@ -133,18 +133,19 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-[640px] space-y-4 px-3 py-4 pb-10 sm:px-0">
+  <div class="mx-auto w-full max-w-3xl space-y-4 px-3 py-5 pb-10 sm:px-6">
     <!-- Topic Header Card -->
     <section class="bento-card grid gap-4 p-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex min-w-0 items-center gap-3">
-          <NuxtLink
-            :to="localePath('/discover')"
-            class="pressable inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground transition-colors hover:bg-accent"
-            :aria-label="t('tags.backToDiscover')"
-          >
-            <ArrowLeft class="size-4" />
-          </NuxtLink>
+          <Button variant="outline" size="icon" as-child class="shrink-0">
+            <NuxtLink
+              :to="localePath('/discover')"
+              :aria-label="t('tags.backToDiscover')"
+            >
+              <ArrowLeft class="size-4" />
+            </NuxtLink>
+          </Button>
           <div class="min-w-0">
             <h1 class="flex items-center gap-1 truncate text-xl font-semibold tracking-tight text-foreground">
               <Hash class="size-5 shrink-0 text-primary" />
@@ -157,13 +158,13 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="flex items-center gap-2">
-          <Button variant="secondary" size="sm" as-child class="pressable rounded-full px-3.5">
+          <Button variant="outline" size="sm" as-child>
             <NuxtLink :to="localePath('/discover')">
               <Compass class="size-3.5" />
               <span>{{ t('tags.backToDiscover') }}</span>
             </NuxtLink>
           </Button>
-          <Button size="sm" as-child class="pressable rounded-full px-3.5">
+          <Button size="sm" as-child>
             <NuxtLink :to="localePath(`/meow?tag=${encodeURIComponent(rawTag)}`)">
               <Feather class="size-3.5" />
               <span>{{ t('tags.composeWithTag') }}</span>
@@ -212,7 +213,7 @@ onBeforeUnmount(() => {
         </span>
         <p class="text-sm font-medium">{{ t('post.feed.loadProblem') }}</p>
         <p class="max-w-md px-4 text-xs text-muted-foreground">{{ feed.error }}</p>
-        <Button variant="secondary" size="sm" class="rounded-full" @click="feed.refresh()">
+        <Button variant="outline" size="sm" @click="feed.refresh()">
           {{ t('common.retry') }}
         </Button>
       </div>

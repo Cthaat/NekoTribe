@@ -457,7 +457,7 @@
     ],
     "openapi": {
       "path": "doc/v2.openapi.json",
-      "sha256": "d3e1be141b83ad625c3a7938df10ee1cb51a3f189828c73d02114c019ad283d6"
+      "sha256": "a178815c91854d74e7db2adf5e6a06dd3d8906d8fb853b96a9b1a5ad3009e55e"
     },
     "sources": [
       {
@@ -474,7 +474,7 @@
       },
       {
         "path": "server/api/v2/ai/availability.get.ts",
-        "sha256": "e4040e8b5b0fa6429f317b50004fce7bdc5895ea5bdba6511bb0970546ae7733"
+        "sha256": "b198acaec95c90226d55cec5bdfd75be1f5424cb51a5deac82c9c50965c1191a"
       },
       {
         "path": "server/api/v2/ai/conversations/[id].delete.ts",
@@ -801,6 +801,14 @@
         "sha256": "7165325e66926ddeca08c5457f05cb91d6baa0ce2d6041be5fe70f3a72f85c6f"
       },
       {
+        "path": "server/api/v2/groups/[id]/posts/[post_id]/bookmarks.delete.ts",
+        "sha256": "6ccbe49447ea3194325909f1959aaf247fe1247858f0f3a06af9b2bc00d3b610"
+      },
+      {
+        "path": "server/api/v2/groups/[id]/posts/[post_id]/bookmarks.post.ts",
+        "sha256": "e018298b3468a09de9f0c4f26cea5b57fd869ad659b1a5197412d4b6622b3ca2"
+      },
+      {
         "path": "server/api/v2/groups/[id]/posts/[post_id]/comments/[comment_id].delete.ts",
         "sha256": "2567bdc027a84b04c64d4d8f84245b7a38a99ea46264428a0ad4501dc5427c57"
       },
@@ -1038,7 +1046,7 @@
       },
       {
         "path": "server/api/v2/posts/[id].patch.ts",
-        "sha256": "054cb2de657e69a75a413832cf608cff4c797aa5d72d68d5104e4a980544f803"
+        "sha256": "e89363e588c1060283130693a53c4c341f1ee11903658e0acee5e6980601b4c3"
       },
       {
         "path": "server/api/v2/posts/[id].put.ts",
@@ -1273,6 +1281,10 @@
         "sha256": "468c33b391d68346d1d0c154b7b883916ee682163443febcd0eaf72bb617c490"
       },
       {
+        "path": "server/api/v2/users/me/group-bookmarks.get.ts",
+        "sha256": "96bc00b287ef74c2a33a701fcd5c61bca33bbbfa4afcc226899014dc1f1f9c3a"
+      },
+      {
         "path": "server/api/v2/users/me/group-invites.get.ts",
         "sha256": "9527f5fe107c7fac93a53a9bcd9f5ac857e0d617d00c7f524399b22dcc8f7d04"
       },
@@ -1353,12 +1365,28 @@
         "sha256": "033a47cde755b7acb5e8c0647f05fa56044d08219be74edfd4fe8e3deaf8a83c"
       },
       {
+        "path": "server/api/v2/users/me/ui-preferences.get.ts",
+        "sha256": "705bd34f92674d75461c2cda33c70692e6c6493c49efae4e321020999510c047"
+      },
+      {
+        "path": "server/api/v2/users/me/ui-preferences.patch.ts",
+        "sha256": "e40b9406c9e2f641ba88be79af4dde2a2ebf0b85669b6f824b1c5ba35edf7124"
+      },
+      {
         "path": "server/api/v2/users/me/usage.get.ts",
         "sha256": "b656d5355d967568723c08318778937c59787b14a3fcb7e5e05a929ea105aad0"
       },
       {
         "path": "server/api/v2/users/recommendations.get.ts",
         "sha256": "c20c26760eea84ae166aba42b4f926439cec79b320761f73742bad41525a92b2"
+      },
+      {
+        "path": "server/database/b23-authority.d.mts",
+        "sha256": "c4c0f7763b360c21a85192f5d7844509b9b11e9ce94ab8ed9285c7adca1ff450"
+      },
+      {
+        "path": "server/database/b23-authority.mjs",
+        "sha256": "cb5541fd338a61c85f5d69b8101677296037bb29b9880087e37cc666ff6d5e0b"
       },
       {
         "path": "server/database/post-revision-markdown.d.mts",
@@ -1370,7 +1398,7 @@
       },
       {
         "path": "server/database/readiness.ts",
-        "sha256": "beb6bc11469fdaeeacf22b1b76d55d19e44d927f8b2d8883e28c3e5063d8505d"
+        "sha256": "4f1c0550efdfac9be6f069d6629b38bc74d5f969277274cae40ccb3e3fde204f"
       },
       {
         "path": "server/database/schema-definition.d.mts",
@@ -1378,15 +1406,19 @@
       },
       {
         "path": "server/database/schema-definition.mjs",
-        "sha256": "5becb9b3d08d3322dfd1b56eb36429f7962c7dd949bd05dc534de4f83d653d0b"
+        "sha256": "2d57c232df1d80f8bfe74ed646477af2d78ba6d2e3e308ce618fc44cbcc6d7ac"
       },
       {
         "path": "server/database/schema.d.mts",
-        "sha256": "c1e447abd3f1dd6289000a158167fc2e3b79e90780755b1b98704482d61786d1"
+        "sha256": "d601a69c76be23654b285cf2aa429c2b90be40e73eee2a9b9f528a9caacd2f92"
       },
       {
         "path": "server/database/schema.mjs",
         "sha256": "5d5339e77aabf1f90de8b7e7a11c5752496665ba38ba0a6bf9ff121faf119161"
+      },
+      {
+        "path": "server/handlers/ai-channel-digest/digest.post.ts",
+        "sha256": "e1e9b4052a618d4f3d5a747c320bf048acbb4e203fbf95c0c419261f950d06d5"
       },
       {
         "path": "server/handlers/ai-post-summary/summarize.post.ts",
@@ -1398,79 +1430,79 @@
       },
       {
         "path": "server/handlers/b31/account-export-download.get.ts",
-        "sha256": "81537842109af5db714caadb1cea711f45f9ec1dce3324208bd023583ffceed5"
+        "sha256": "c12befb387a23c1a54b43acfec7f3d5cce950c7ff78f674c846036a42b71366c"
       },
       {
         "path": "server/handlers/b31/account-export.get.ts",
-        "sha256": "e1287935e6e8ac856ccd655269e7bea47b72f0e34a2e308d147eee246ad0a273"
+        "sha256": "ec25ac2a195511a763aea82ecb5efd0ea588d2a43cddb58cab0b43d4eaa46441"
       },
       {
         "path": "server/handlers/b31/account-exports.post.ts",
-        "sha256": "49e576483878e01fda0861aa6e5d68e6e5b22adbb36ac9a0d5cf32688411031d"
+        "sha256": "87dbd4c3fc5b69b28bac239172b1138d32b6ac7dd5a517c807fd5b6140dd73cd"
       },
       {
         "path": "server/handlers/b31/list-member.delete.ts",
-        "sha256": "b79203f593e6293b3dc3d2e5dc95da047a88a16574d96cc82dce1664f3e5823b"
+        "sha256": "56e45774afa10aa0deb1fb946ab01d39be086819217daa1617f459254d61fa5d"
       },
       {
         "path": "server/handlers/b31/list-member.post.ts",
-        "sha256": "28a2ae1781dcd65a569f3f8b5b9edcdcf785de28303996bda86c62fa2dffc68e"
+        "sha256": "fa95f7185ff14d6b6327c1458e6339b91222a5ffc59ab3e02aff84968afcb1bd"
       },
       {
         "path": "server/handlers/b31/list-timeline.get.ts",
-        "sha256": "14a890e5c3258469b899efa1b97b65b09a704d248db6d0ddbeee689b00071c2f"
+        "sha256": "b4e66df53f696efbf9cd6502715261de4e1368a0cb6e9df959bdf5ed2dc13e74"
       },
       {
         "path": "server/handlers/b31/list.delete.ts",
-        "sha256": "43b13bf26817ef758b1690e6e1fdfdb879104e1aadf09d136d230a17371ba785"
+        "sha256": "54a7132e1bfcf4761420da75b253d18992c3253b761dc1a18838a00c5f491ad5"
       },
       {
         "path": "server/handlers/b31/list.get.ts",
-        "sha256": "712381be599cf5068dc696277c58670dcd87935e1c6d08de1ab7845ff43e7616"
+        "sha256": "6b639d2162f0871622a05d37479cc20aa1e9548ab5e5925204cdbdbf3646e96e"
       },
       {
         "path": "server/handlers/b31/list.patch.ts",
-        "sha256": "8104edb114d90ad3d12c4a83304a0665d63e36d52495b0258392ce83c61d1596"
+        "sha256": "92309c454059405420b3224b6ddf829e5e914e8adad9322c43b839b1dd5666d3"
       },
       {
         "path": "server/handlers/b31/lists.get.ts",
-        "sha256": "a564955f67ba37921322647a56d3bd8ab346f9bba28edcbd44365d9dc5783e99"
+        "sha256": "a01ab79adb95800380cfeeef893a199f26af191d5520ac52b69335cbcb881e23"
       },
       {
         "path": "server/handlers/b31/lists.post.ts",
-        "sha256": "f53eab47a90af2db39bf9bfd4094499d6706aa1864b6f62f44d6a428f23143e6"
+        "sha256": "03d24e4c9bb568f4e7c87b7673fb4ac211a96de7265840ea1b8ae137a107df48"
       },
       {
         "path": "server/handlers/b31/notification-preferences.get.ts",
-        "sha256": "7e0233c41b6c91242d6c27e4e60a331fbe2ae61b285ac238dcc0a549e25f1fdb"
+        "sha256": "224481ced611450c61f6d74770e4ce17f0940ec7d2201ace8f478bc1b807a351"
       },
       {
         "path": "server/handlers/b31/notification-preferences.patch.ts",
-        "sha256": "90fd7af1744a9ebbe90639b30ba18832ba7fc9313cdda7bb91d311b2dded95ab"
+        "sha256": "b980b5de4e1e330f5c782224078ecbe4cbc4d52c52eeaeca7263547e4c267b20"
       },
       {
         "path": "server/handlers/b31/post-thread.get.ts",
-        "sha256": "f9de9b28dea9912b96f5b5b3c59209f33884956ec7f9c3b15712d35cf3b623c7"
+        "sha256": "cc9e3dc993cf67a75ab8dd73bafdeae101c75b8c25cf54f3b3866921c38e0175"
       },
       {
         "path": "server/handlers/b31/posts-threads.post.ts",
-        "sha256": "0d93f36903f672fe4ed3b78a40c3bb7f9162c4bfc7a96386e6b32aa43f62128a"
+        "sha256": "80fa07ffb2bd2509ce0522a775edea47387cef8fc9aa085c785c6bfd0c24d735"
       },
       {
         "path": "server/handlers/b31/push-subscription.delete.ts",
-        "sha256": "aa6c44d7fd9a3d8a28ba4af34b3c2209e6719996e210a340738cbe89f2e2ef83"
+        "sha256": "77a0dcd32198da263c3a983f596e62c11ccb39c20ea39cc3ef36c32e2601aae9"
       },
       {
         "path": "server/handlers/b31/push-subscriptions.get.ts",
-        "sha256": "30e33d10b3a5a388d38888cad8e4f060953884db86ba7ec6d10ac916d31616b3"
+        "sha256": "6a560a17ce7d5e56821a9e74b4688a5b8bb65ff2646c9713f68d26f8379ae128"
       },
       {
         "path": "server/handlers/b31/push-subscriptions.post.ts",
-        "sha256": "d1125ef7092cfccfd0f30953a26757505d0f9defb517130ac49df49106dad6be"
+        "sha256": "a4c2dfae7b923086811f1ed1eb4459b1ec5af5b10e27ab1d02c713e8a9e7a41b"
       },
       {
         "path": "server/handlers/b32/og-meta.get.ts",
-        "sha256": "5631bb73ac30bba8e29fc1737ea6ee89a28a2884a4778f347817dd9759e2000a"
+        "sha256": "af819927a13a29a4392da9c2fbcec14382df14c17a63eacd77b357f4957f1074"
       },
       {
         "path": "server/handlers/bookmark-collections/create.post.ts",
@@ -1531,6 +1563,26 @@
       {
         "path": "server/handlers/global-search/trending.ts",
         "sha256": "af4b4b3c8e59e6533253fc1d7763341d7300b40e2ba87f1dd1335cb039df9ad2"
+      },
+      {
+        "path": "server/handlers/group-knowledge-docs/collection.get.ts",
+        "sha256": "f68dd4cb82169f78b6497c85e1984a48340518db64ae15d7554d63dd7c0659e4"
+      },
+      {
+        "path": "server/handlers/group-knowledge-docs/collection.post.ts",
+        "sha256": "5f81a611b54e49874102dc9e5a6c6f860a4d7e212ec09bcdfbd97db2f7071ecd"
+      },
+      {
+        "path": "server/handlers/group-knowledge-docs/document.delete.ts",
+        "sha256": "1e5ae0c5bc717f6670ac84e3b49b50a39f6c516527ab27b8c6d04b5b87f5b718"
+      },
+      {
+        "path": "server/handlers/group-knowledge-docs/document.get.ts",
+        "sha256": "6b0b1ae488f031d640d245c6e6cb2864011f3ce161e63701e27bad245e5cb767"
+      },
+      {
+        "path": "server/handlers/group-knowledge-docs/document.patch.ts",
+        "sha256": "985c5e58c4f56f4438f24cd2c7c98b14bb42ef06b8ebf4e25805fcf9198a9098"
       },
       {
         "path": "server/handlers/media-complete.post.ts",
@@ -1637,6 +1689,18 @@
         "sha256": "33a0f8d009eb0959ab7e9be1352f9f14595c2c616bfb63c4d87ff89c26c0a98b"
       },
       {
+        "path": "server/services/ai/channel-digest-evidence.ts",
+        "sha256": "c36d1b82081bc9ee343b410317061e56d6ce68c100bae2696d752516bdc3cbd0"
+      },
+      {
+        "path": "server/services/ai/channel-digest-output.ts",
+        "sha256": "b652464ad7ef4287de2bb0baaad2b957eb069936ca083cb32dcb948041ee1f13"
+      },
+      {
+        "path": "server/services/ai/channel-digest.ts",
+        "sha256": "4658687e82975dbc018e0889bb58e409c2b62c9173a3ce4b2523e8044756c3c4"
+      },
+      {
         "path": "server/services/ai/conversation-access.ts",
         "sha256": "bca682dbc6930e64b465db105e0c324358c3d71711d55247af1f109cde51cb15"
       },
@@ -1654,7 +1718,7 @@
       },
       {
         "path": "server/services/ai/group-draft.ts",
-        "sha256": "d676baa819e258915f8cd8467c62311e1ea2f1abe81a4f5d6824bbafd99ad563"
+        "sha256": "5a7a9632ce45bcd1ec33ec844a69ea7e116c18bb38f70804acd3e9cefbded75a"
       },
       {
         "path": "server/services/ai/group-evidence.ts",
@@ -1677,6 +1741,14 @@
         "sha256": "5aa363902b6087e40628265eab22b8090f9a3f33ef3acdc207ec0df8936df025"
       },
       {
+        "path": "server/services/ai/knowledge-doc-approval.ts",
+        "sha256": "dfbfcdaeb7b1540dc58cc2e03c0d017423048ae88a828cf3a4c30d72ca337139"
+      },
+      {
+        "path": "server/services/ai/knowledge-document-source.ts",
+        "sha256": "b9de9f3f35711f8d42c091301ea6e08a2564ac6b353d7dddf1d203f61013ff15"
+      },
+      {
         "path": "server/services/ai/knowledge-history.ts",
         "sha256": "64976f315497a2a2872cf6b9c24fb12527335136f7f6d8235bd73ada2e4037d2"
       },
@@ -1694,7 +1766,7 @@
       },
       {
         "path": "server/services/ai/knowledge-service.ts",
-        "sha256": "f0a3e0fefe434c0a4b84c375d2d9244e685a3d64f30df60e8b1f4441a7973e98"
+        "sha256": "5ab3aacf450d60cab36148184d4dc69d6b788f28f5a3cef55bc6fb25fed2ad48"
       },
       {
         "path": "server/services/ai/knowledge-source.ts",
@@ -1718,7 +1790,7 @@
       },
       {
         "path": "server/services/ai/moderation-advice.ts",
-        "sha256": "ea9adde23262752f0fcd0bedd888a1432931e5ff334887f4d6770a1404a54fb5"
+        "sha256": "5fd2567505f7327b530acc580f3d2b136ce3dc45a1e18534a2de9464507743ac"
       },
       {
         "path": "server/services/ai/moderation-feedback.ts",
@@ -1738,7 +1810,7 @@
       },
       {
         "path": "server/services/ai/post-summary.ts",
-        "sha256": "dfc9840ed841ea3b424400a6103ab001e82340afc3a103f5f20b73394398fbd1"
+        "sha256": "d9ad40656eedcced08b3406726409ec0d5c6993745c4a27f45cc765fd1efb1a7"
       },
       {
         "path": "server/services/ai/private-http.ts",
@@ -1802,15 +1874,15 @@
       },
       {
         "path": "server/services/ai/translation.ts",
-        "sha256": "bbe8ca1950b63a4c72d79cc35c718300658b31f8ab95851fce0ba214e1d6be62"
+        "sha256": "2eca49649b23a62c6511e57da7d0f26ebb304ba556065f3578bd25bf2206f6c0"
       },
       {
         "path": "server/services/ai/user-provider-crypto.ts",
-        "sha256": "a35ac178d43c52f2d0e58793306815a1d7bd455c0d1e434b84ae1adcdbdbe0e8"
+        "sha256": "168788fd357ea5ca172e76b9c44613d70e852f38d78101d4109f278269275f32"
       },
       {
         "path": "server/services/ai/user-provider.ts",
-        "sha256": "3cda864169144f5ba1560370109d73423bdc33e2b6d4576d059017b9d564a0fc"
+        "sha256": "f9867befa22999fc8abac0ab2b5d346c1927a99d5b5c455bda677a7435d66585"
       },
       {
         "path": "server/services/ai/vision-image-record.ts",
@@ -1822,7 +1894,7 @@
       },
       {
         "path": "server/services/ai/vision-media.ts",
-        "sha256": "2f62401576ed6836281c2ebdf1a2bc0cdc3c2b2a9a817df77efa4fe2ed58e934"
+        "sha256": "f305b5cdba8bfa1a6a78265c6df52973892bdde153a4315c8f45819888085e93"
       },
       {
         "path": "server/services/ai/writing-service.ts",
@@ -1834,7 +1906,7 @@
       },
       {
         "path": "server/services/b31/async-exports.ts",
-        "sha256": "0e5fd37e2920add410db9f661dd0c5c0f489c5c6dd907911333ba94c1fe040cf"
+        "sha256": "b23fce709368dd3deb9cbe3d6b70a15ac06afb3db78d37f5bcf1e14787138583"
       },
       {
         "path": "server/services/b31/errors.ts",
@@ -1858,11 +1930,11 @@
       },
       {
         "path": "server/services/b32/og-etag.ts",
-        "sha256": "4bbb219b15f769f52a31cb93e51c4c155f8becb74f177f0419ee4077cdfabbc1"
+        "sha256": "53745765778bb8327faf2918e162a2ae59cc78506dbce3f85355a5b53852926f"
       },
       {
         "path": "server/services/v2/account-resources.ts",
-        "sha256": "5d406b5087d33a275071f8f6ba3b565b448b4e3af5ac4a6432bace1f966ef830"
+        "sha256": "89f81832818d8ffe35023d5405c207ebfd6ff5894452798f17652a483a66ef50"
       },
       {
         "path": "server/services/v2/account-statements.ts",
@@ -1882,15 +1954,15 @@
       },
       {
         "path": "server/services/v2/bookmark-collections.ts",
-        "sha256": "3904694ce3afa44bb69204fa1c9816c3ed92314cb5be11c3c3e6f2e0f9a05e76"
+        "sha256": "affa7071093ea02ba75cb2fa0b0e0c185b741950fd9aa2dc94ce5780f0f34b50"
       },
       {
         "path": "server/services/v2/call-history-persistence.ts",
-        "sha256": "9809d5912c34a0660887a86e67e010cc84bdd93ec26a5743f57dc578ea53a4e0"
+        "sha256": "773a6a4baf4aef4427e3789c3cfd2687192847470d7363191e5ca79e19c43cee"
       },
       {
         "path": "server/services/v2/call-history-read.ts",
-        "sha256": "e9b88df51a6c2a821f2e58811cfc8f94a496fbae711c76f847470f5582f782f5"
+        "sha256": "314752535bdb0264ca159401e6ac0c6c45f5db4007f7e1539b8ba986ebbfbea5"
       },
       {
         "path": "server/services/v2/call-history-schema.ts",
@@ -1986,15 +2058,27 @@
       },
       {
         "path": "server/services/v2/global-search/sources.ts",
-        "sha256": "a1de19c36bef0cfe4992680b2052ea9c9df253576b4f5887ebc4352a265b2e49"
+        "sha256": "7dc00df97397a791702b726375bdcf806f2815a1f1b50ea320e99fa8866f3806"
       },
       {
         "path": "server/services/v2/global-search/trending.ts",
         "sha256": "0805f2432f037acb070282d93399f22eedfa37290621a2465305d924fc177d5d"
       },
       {
+        "path": "server/services/v2/group-knowledge-docs.ts",
+        "sha256": "a893828defa0c5bd1da1ba380acc8a02ba73c94784cba0a8e17789b0be460b24"
+      },
+      {
+        "path": "server/services/v2/group-membership-lock.ts",
+        "sha256": "0104ecd32ccaeb3af8d3bdaab9753c0619d4b0b1a0498d0c8135245db4bdee5d"
+      },
+      {
+        "path": "server/services/v2/group-post-bookmarks.ts",
+        "sha256": "3a0e1f5637c50077b3c71e1db0db24bf455e1163044790bb902bb03ab37d2434"
+      },
+      {
         "path": "server/services/v2/groups.ts",
-        "sha256": "f2d82c87d3eb86acfe182a01ca6913060ebcc24f672e1da4197b55b86c56e112"
+        "sha256": "8ec9893e80d3298a6380f7e1c75dd6aa1405d9ece8e28c003eb7a1db740cd4d7"
       },
       {
         "path": "server/services/v2/link-preview.ts",
@@ -2125,6 +2209,10 @@
         "sha256": "155ebdfa11edea94ffbaa0e52bde8f19f29942487312c87beaa4da58dbdff592"
       },
       {
+        "path": "server/services/v2/ui-preferences.ts",
+        "sha256": "482cf80a34032b1730001e9b6e8384f2c4c21f25152bd253fa7716381756471e"
+      },
+      {
         "path": "server/services/v2/unread-cache.ts",
         "sha256": "da0d409a2d5077163d724640ff05ff879d9ce25bf4024e380d8773810383b97d"
       },
@@ -2134,7 +2222,7 @@
       },
       {
         "path": "server/services/v2/unread-policy.ts",
-        "sha256": "c1d95df1c8cbb0f0f71d8aabb16732a6835a675af2f7116fdacbe50024d03755"
+        "sha256": "ed4a9922203387b8752d977fa6d6b6ffc1d5f17a6f75e0a2567fda90538de47f"
       },
       {
         "path": "server/services/v2/unread-summary.ts",
@@ -2238,7 +2326,7 @@
       },
       {
         "path": "server/types/v2.d.ts",
-        "sha256": "6ef8635e7b402a2df721805365e0c44abbe5fe1027130ec0c2c10c6b8e4a8b79"
+        "sha256": "3069bdcdd70497724df495fc9b1129465b8e682d8b5a16e57d20f6837e3c107e"
       },
       {
         "path": "server/utils/ai-model-quota.ts",
@@ -2250,7 +2338,7 @@
       },
       {
         "path": "server/utils/auth-entry-errors.ts",
-        "sha256": "c513d7e0909e662fc8feb86af5c3064073addbda7eb17eae99f3dedd5c81f7c4"
+        "sha256": "39628b1bc15c82d2c301bb61997672291b560b0913f61fb37df144fb9159bc9f"
       },
       {
         "path": "server/utils/auth-refresh-request.ts",
@@ -2429,6 +2517,10 @@
         "sha256": "92673b4f5640c3326a6f79207beb840fcee7f602a8e41e1b0f6a8e7e6ff24e77"
       },
       {
+        "path": "server/utils/v2-service-unavailable.ts",
+        "sha256": "3830747217d0314eca050c67e595cf85a8f408b03180ba72319bb3a1ca68eb20"
+      },
+      {
         "path": "server/utils/v2.ts",
         "sha256": "786b70bcc1815ea13b85eabc8d620e56fdd076362b6e7627b376229f2497890d"
       },
@@ -2441,68 +2533,20 @@
         "sha256": "4ce30e37ebb8516f231cfdef8deae37d000349bc0f28cfb9bc2650cf0964f759"
       },
       {
-        "path": "server/handlers/ai-channel-digest/digest.post.ts",
-        "sha256": "e1e9b4052a618d4f3d5a747c320bf048acbb4e203fbf95c0c419261f950d06d5"
+        "path": "server/api/v2/feedback.post.ts",
+        "sha256": "5da006dbb29baef8105a85d25a638f77d8c89e1cf48ccf8bd66e59b2d769cf43"
       },
       {
-        "path": "server/services/ai/channel-digest-evidence.ts",
-        "sha256": "3d76d287670a74290cae70300235f3ee192a98b3dc8d4415e2401a5aa893802f"
+        "path": "server/api/v2/users/me/feedback.get.ts",
+        "sha256": "2247b49c67a18661ca612f73f32d393b5e0de70fa48e16aced351145e86df149"
       },
       {
-        "path": "server/services/ai/channel-digest.ts",
-        "sha256": "c989693f9e3f78d1dcb2510730cf7e12e0594aa4c7a167b35e213a6a58a088ca"
+        "path": "server/services/v2/user-feedback.ts",
+        "sha256": "184d9780612f1891159b41e9681edea279f79f4c8e8731f91b1c4e12e4e4653e"
       },
       {
-        "path": "server/database/b23-authority.d.mts",
-        "sha256": "c4c0f7763b360c21a85192f5d7844509b9b11e9ce94ab8ed9285c7adca1ff450"
-      },
-      {
-        "path": "server/database/b23-authority.mjs",
-        "sha256": "cb5541fd338a61c85f5d69b8101677296037bb29b9880087e37cc666ff6d5e0b"
-      },
-      {
-        "path": "server/handlers/group-knowledge-docs/collection.get.ts",
-        "sha256": "f68dd4cb82169f78b6497c85e1984a48340518db64ae15d7554d63dd7c0659e4"
-      },
-      {
-        "path": "server/handlers/group-knowledge-docs/collection.post.ts",
-        "sha256": "5f81a611b54e49874102dc9e5a6c6f860a4d7e212ec09bcdfbd97db2f7071ecd"
-      },
-      {
-        "path": "server/handlers/group-knowledge-docs/document.delete.ts",
-        "sha256": "1e5ae0c5bc717f6670ac84e3b49b50a39f6c516527ab27b8c6d04b5b87f5b718"
-      },
-      {
-        "path": "server/handlers/group-knowledge-docs/document.get.ts",
-        "sha256": "6b0b1ae488f031d640d245c6e6cb2864011f3ce161e63701e27bad245e5cb767"
-      },
-      {
-        "path": "server/handlers/group-knowledge-docs/document.patch.ts",
-        "sha256": "985c5e58c4f56f4438f24cd2c7c98b14bb42ef06b8ebf4e25805fcf9198a9098"
-      },
-      {
-        "path": "server/services/v2/group-knowledge-docs.ts",
-        "sha256": "a893828defa0c5bd1da1ba380acc8a02ba73c94784cba0a8e17789b0be460b24"
-      },
-      {
-        "path": "server/services/v2/group-membership-lock.ts",
-        "sha256": "0104ecd32ccaeb3af8d3bdaab9753c0619d4b0b1a0498d0c8135245db4bdee5d"
-      },
-      {
-        "path": "server/services/ai/channel-digest-output.ts",
-        "sha256": "b652464ad7ef4287de2bb0baaad2b957eb069936ca083cb32dcb948041ee1f13"
-      },
-      {
-        "path": "server/services/ai/knowledge-doc-approval.ts",
-        "sha256": "dfbfcdaeb7b1540dc58cc2e03c0d017423048ae88a828cf3a4c30d72ca337139"
-      },
-      {
-        "path": "server/services/ai/knowledge-document-source.ts",
-        "sha256": "b9de9f3f35711f8d42c091301ea6e08a2564ac6b353d7dddf1d203f61013ff15"
-      },
-      {
-        "path": "server/utils/v2-service-unavailable.ts",
-        "sha256": "3830747217d0314eca050c67e595cf85a8f408b03180ba72319bb3a1ca68eb20"
+        "path": "server/services/b31/oracle-store.ts",
+        "sha256": "0665866169946bd3a11e99350d121bd1a2d77bb22a74216bb10d7b02623754eb"
       }
     ]
   },
@@ -21534,6 +21578,300 @@
           "testFiles": []
         }
       }
+    },
+    {
+      "id": "ui-preferences",
+      "revision": 1,
+      "review": "unreviewed",
+      "operations": [
+        "GET /api/v2/users/me/ui-preferences",
+        "PATCH /api/v2/users/me/ui-preferences"
+      ],
+      "scenarios": [],
+      "sharedDependencies": [
+        "specifications/requirements/ui-preferences-schema-catalog.json"
+      ],
+      "sourceFiles": [
+        "server/api/v2/users/me/ui-preferences.get.ts",
+        "server/api/v2/users/me/ui-preferences.patch.ts",
+        "server/services/v2/ui-preferences.ts"
+      ],
+      "implementations": {
+        "nuxt": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Implement GET/PATCH /api/v2/users/me/ui-preferences with N_USER_UI_PREFERENCES DDL"
+          ],
+          "evidence": []
+        },
+        "rust": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Implement native Rust ui_preferences routes and schema readiness"
+          ],
+          "evidence": []
+        },
+        "go": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Implement native Go ui_preferences routes and schema readiness"
+          ],
+          "evidence": []
+        }
+      },
+      "clientScope": {
+        "state": "required",
+        "reason": "Cross-device appearance and global motion_feel curve sync across Nuxt Web and Flutter."
+      },
+      "clients": {
+        "nuxtWeb": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Hydrate and debounce-sync ui-preferences in ui-preferences.client.ts"
+          ],
+          "sourceFiles": [
+            "app/api/v2/ui-preferences.ts",
+            "app/plugins/ui-preferences.client.ts"
+          ],
+          "testFiles": [
+            "tests/wave4-ui-prefs-and-group-bookmarks.test.mjs"
+          ],
+          "evidence": []
+        },
+        "flutter": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Hydrate and debounce-sync ui-preferences in ThemeController"
+          ],
+          "sourceFiles": [
+            "lib/features/users/data/ui_preferences_api.dart",
+            "lib/shared/theme/app_theme.dart",
+            "lib/shared/providers/providers.dart",
+            "lib/main.dart"
+          ],
+          "testFiles": [
+            "test/features/ui_preferences_and_group_bookmarks_test.dart"
+          ],
+          "evidence": []
+        }
+      }
+    },
+    {
+      "id": "group-post-bookmarks",
+      "revision": 1,
+      "review": "unreviewed",
+      "operations": [
+        "POST /api/v2/groups/{id}/posts/{post_id}/bookmarks",
+        "DELETE /api/v2/groups/{id}/posts/{post_id}/bookmarks",
+        "GET /api/v2/users/me/group-bookmarks"
+      ],
+      "scenarios": [],
+      "sharedDependencies": [
+        "specifications/requirements/group-post-bookmarks-schema-catalog.json"
+      ],
+      "sourceFiles": [
+        "server/api/v2/groups/[id]/posts/[post_id]/bookmarks.post.ts",
+        "server/api/v2/groups/[id]/posts/[post_id]/bookmarks.delete.ts",
+        "server/api/v2/users/me/group-bookmarks.get.ts",
+        "server/services/v2/group-post-bookmarks.ts"
+      ],
+      "implementations": {
+        "nuxt": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Implement group post bookmark toggle, list, and hydration with N_GROUP_POST_BOOKMARKS DDL"
+          ],
+          "evidence": []
+        },
+        "rust": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Implement native Rust group_post_bookmarks routes, hydration, and schema readiness"
+          ],
+          "evidence": []
+        },
+        "go": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Implement native Go group_post_bookmarks routes, hydration, and schema readiness"
+          ],
+          "evidence": []
+        }
+      },
+      "clientScope": {
+        "state": "required",
+        "reason": "Server-backed group post bookmarks across Nuxt Web and Flutter."
+      },
+      "clients": {
+        "nuxtWeb": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Replace localStorage-only group bookmarking with server API and group bookmarks tab"
+          ],
+          "sourceFiles": [
+            "app/api/v2/groups.ts",
+            "app/services/groups.ts",
+            "app/components/motion/GroupPostActions.vue",
+            "app/components/GroupPostCard.vue",
+            "app/pages/account/bookmarks.vue"
+          ],
+          "testFiles": [
+            "tests/wave4-ui-prefs-and-group-bookmarks.test.mjs"
+          ],
+          "evidence": []
+        },
+        "flutter": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Add group post bookmark API and toggle UI on GroupPostCard, FeedScreen, GroupPostsScreen, GroupPostDetailScreen"
+          ],
+          "sourceFiles": [
+            "lib/features/groups/data/groups_api.dart",
+            "lib/features/groups/domain/group_models.dart",
+            "lib/features/groups/presentation/group_post_card.dart",
+            "lib/features/groups/presentation/group_posts_screen.dart",
+            "lib/features/groups/presentation/group_post_detail_screen.dart",
+            "lib/features/posts/presentation/feed_screen.dart"
+          ],
+          "testFiles": [
+            "test/features/ui_preferences_and_group_bookmarks_test.dart"
+          ],
+          "evidence": []
+        }
+      }
+    },
+    {
+      "id": "user-feedback",
+      "revision": 1,
+      "review": "unreviewed",
+      "operations": [
+        "POST /api/v2/feedback",
+        "GET /api/v2/users/me/feedback"
+      ],
+      "scenarios": [],
+      "sharedDependencies": [
+        "specifications/requirements/user-feedback-schema-catalog.json"
+      ],
+      "sourceFiles": [
+        "server/api/v2/feedback.post.ts",
+        "server/api/v2/users/me/feedback.get.ts",
+        "server/services/v2/user-feedback.ts"
+      ],
+      "implementations": {
+        "nuxt": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Implement POST /api/v2/feedback and GET /api/v2/users/me/feedback backed by N_USER_FEEDBACK"
+          ],
+          "evidence": []
+        },
+        "rust": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Implement POST /api/v2/feedback and GET /api/v2/users/me/feedback backed by N_USER_FEEDBACK"
+          ],
+          "evidence": []
+        },
+        "go": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Implement POST /api/v2/feedback and GET /api/v2/users/me/feedback backed by N_USER_FEEDBACK"
+          ],
+          "evidence": []
+        }
+      },
+      "clients": {
+        "nuxtWeb": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Wire in-app Feedback submission form & history ledger on About page"
+          ],
+          "sourceFiles": [
+            "app/api/v2/feedback.ts",
+            "app/pages/about.vue"
+          ],
+          "evidence": [],
+          "testFiles": [
+            "tests/wave4-feedback-and-b31-oracle.test.mjs"
+          ]
+        },
+        "flutter": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Wire in-app Feedback API & submission sheet/ledger on AboutScreen"
+          ],
+          "sourceFiles": [
+            "lib/features/users/data/feedback_api.dart",
+            "lib/features/users/presentation/about_screen.dart"
+          ],
+          "evidence": [],
+          "testFiles": [
+            "test/features/feedback_screen_test.dart"
+          ]
+        }
+      },
+      "clientScope": {
+        "state": "required",
+        "reason": "Both Nuxt Web and Flutter About/Support UI submit in-app feedback and display user submission history."
+      }
+    },
+    {
+      "id": "b31-persistence",
+      "revision": 1,
+      "review": "unreviewed",
+      "operations": [],
+      "scenarios": [],
+      "sharedDependencies": [
+        "specifications/requirements/b31-persistence-schema-catalog.json"
+      ],
+      "sourceFiles": [
+        "server/services/b31/oracle-store.ts"
+      ],
+      "implementations": {
+        "nuxt": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Persist B3.1 lists, list members, post threads, notification prefs, push subscriptions, and async export jobs in Oracle"
+          ],
+          "evidence": []
+        },
+        "rust": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Persist B3.1 lists, list members, post threads, notification prefs, push subscriptions, and async export jobs in Oracle"
+          ],
+          "evidence": []
+        },
+        "go": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Persist B3.1 lists, list members, post threads, notification prefs, push subscriptions, and async export jobs in Oracle"
+          ],
+          "evidence": []
+        }
+      },
+      "clientScope": {
+        "state": "not-required",
+        "reason": "Transparent server-side Oracle storage upgrade preserving existing B3.1 HTTP wire contract for Nuxt and Flutter clients."
+      }
     }
   ],
   "sourceAudits": [
@@ -25412,7 +25750,7 @@
     {
       "source": {
         "path": "specifications/requirements/two-factor-schema-catalog.json",
-        "sha256": "7741d179f71f2bef123b6d5aa3f27d2f79097bde949a1d8a0f7c8e38a3539108"
+        "sha256": "3255401f96fbeca861b32d3681dc4f37603e035f710a714a451fcad245aebb38"
       },
       "copies": {
         "rust": "contracts/requirements/two-factor-schema-catalog.json",
@@ -25681,7 +26019,7 @@
     {
       "source": {
         "path": "specifications/requirements/media-schema-catalog.json",
-        "sha256": "377ff159bca02f9c7baa46561650ba9d37401ed3f5e731d655c117fdef34d8e3"
+        "sha256": "3ca6b125173380f76273f570fd6a1b491d61fa70e8f1526ed7b84652d65fe671"
       },
       "copies": {
         "rust": "contracts/requirements/media-schema-catalog.json",
@@ -25691,7 +26029,7 @@
     {
       "source": {
         "path": "specifications/requirements/user-settings-schema-catalog.json",
-        "sha256": "8e45e2c2e55b2dbc3adb8392d9350e67f3ae33ec08142f681c6a498f3de6a2d8"
+        "sha256": "533d70efba7f21945a1436d3ac697b29555765b6c7191fa0351a7b6a3eefcf66"
       },
       "copies": {
         "rust": "contracts/requirements/user-settings-schema-catalog.json",
@@ -25712,7 +26050,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-conversation-schema-catalog.json",
-        "sha256": "f29a057565ed5fa212640811c2ba28485dbfa9a9d34cb1ca65060f45c43c5fc3"
+        "sha256": "7db0d91916918f1e923ab3012c0c376608b741ab6649873b918d4a9cb94d83f1"
       },
       "copies": {
         "rust": "contracts/requirements/ai-conversation-schema-catalog.json",
@@ -26405,7 +26743,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-skill-schema-catalog.json",
-        "sha256": "dcf505c103c44d6a35a4b0874a8b6f0b6f63264b448f135ce1c3c74a5354ad44"
+        "sha256": "986033367995e7b130f2ba593adf76294501a12cbd4f15b862ffac5a637269f7"
       },
       "copies": {
         "rust": "contracts/requirements/ai-skill-schema-catalog.json",
@@ -28921,7 +29259,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-user-provider-schema-catalog.json",
-        "sha256": "6fe94bc0c4cd6cbe38a4da5d9f76d0a472cb25818d6e31684ae61655561cc52f"
+        "sha256": "95187a0d3e0b925914b2537096b61623bab5879c9015e7381a9f1fd233b7428b"
       },
       "copies": {
         "go": "contracts/requirements/ai-user-provider-schema-catalog.json",
@@ -28965,7 +29303,7 @@
     {
       "source": {
         "path": "specifications/requirements/direct-message-extras-schema-catalog.json",
-        "sha256": "f25f6ae434cfdaf8882ea3269e2739b86cc2132b7293f90cf8c338727444ebe9"
+        "sha256": "3b7929d617af834bc0a6326803618840223940bc9c4ec21f2dd12df48bce8129"
       },
       "copies": {
         "go": "contracts/requirements/direct-message-extras-schema-catalog.json",
@@ -29119,7 +29457,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-polls-schema-catalog.json",
-        "sha256": "eb66706750d7f7d1d58076949de27f3f8ccf05af114b7a3d130eb3379183f8df"
+        "sha256": "8596c33c2c53142387b578b8c99ddfe26aa7dea5709cdde8725d35c7ea647cbf"
       },
       "copies": {
         "go": "contracts/requirements/post-polls-schema-catalog.json",
@@ -29163,7 +29501,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-drafts-schema-catalog.json",
-        "sha256": "b4b9d99586d3c25cf947873dbbcc9b9e9ad627b27dacce4b578ab5a9bffcd8e3"
+        "sha256": "eb49f11d7cde96782f53b13b49d7cb5c3d11bceeda326ee68b9640170408ff8f"
       },
       "copies": {
         "go": "contracts/requirements/post-drafts-schema-catalog.json",
@@ -29207,7 +29545,7 @@
     {
       "source": {
         "path": "specifications/requirements/profile-pinned-post-schema-catalog.json",
-        "sha256": "975820ff64e537c6a19a13c1d77f7e066a3cb05790398b4edddb408a7531283f"
+        "sha256": "3bdca4415fb9cc9cf01bbb4fc819c77842f77d4d23594ccb5b35861453e063d3"
       },
       "copies": {
         "go": "contracts/requirements/profile-pinned-post-schema-catalog.json",
@@ -29251,7 +29589,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-markdown-schema-catalog.json",
-        "sha256": "08d43c1d2e0067c5775a33b77c612d63983debd12c426e0ad6bee0fa461741f6"
+        "sha256": "d4d5d7d30cf2d7fe0997b004b4297ac1372d56c2bfbd6263c9322b85277c14a0"
       },
       "copies": {
         "go": "contracts/requirements/post-markdown-schema-catalog.json",
@@ -29383,7 +29721,7 @@
     {
       "source": {
         "path": "specifications/requirements/passkey-auth-schema-catalog.json",
-        "sha256": "9bd2d587d795251e54e959164c4d96c5c29cc121b02ffacba4b574d89cdd14ab"
+        "sha256": "1a817d7f8f78abadc608e89137077138e4bd011d885eb256790e30d652e25bc7"
       },
       "copies": {
         "go": "contracts/requirements/passkey-auth-schema-catalog.json",
@@ -29427,7 +29765,7 @@
     {
       "source": {
         "path": "specifications/requirements/github-oauth-schema-catalog.json",
-        "sha256": "0e78d31100b76cd605c6d690b35f30ae772bafbf5e93cd2217c419b84c5d5d4f"
+        "sha256": "943c39ecc3f447b6fae83a8953bc9f059034e6c464a606c7ba64bf23c042eac1"
       },
       "copies": {
         "go": "contracts/requirements/github-oauth-schema-catalog.json",
@@ -29548,7 +29886,7 @@
     {
       "source": {
         "path": "specifications/requirements/global-search-schema-catalog.json",
-        "sha256": "0c14396e9c9f7f2a0201e315e0f3ab6c39123c2975d67568ab979f20f56ce79d"
+        "sha256": "3432ae03f585d1fbeff51ab3bcc0672cca75a56b4b47d6b8428c04d9f3a18793"
       },
       "copies": {
         "go": "contracts/requirements/global-search-schema-catalog.json",
@@ -29581,7 +29919,7 @@
     {
       "source": {
         "path": "specifications/requirements/media-multipart-schema-catalog.json",
-        "sha256": "9fffb0e7430b1e16fb8d95eda47e314f0a0e81004dc97075f96f913c20821fa4"
+        "sha256": "cb2d5583235bc3764644fe7ae6be5aad92519b18895b224873362f8700029777"
       },
       "copies": {
         "go": "contracts/requirements/media-multipart-schema-catalog.json",
@@ -29636,7 +29974,7 @@
     {
       "source": {
         "path": "specifications/requirements/bookmark-collections-schema-catalog.json",
-        "sha256": "9e70aa25e12f513e1bcd4151dcf40eb16c7f15918ff6c3c28d425e78b69083c1"
+        "sha256": "76bc6488887d699a1838a79ca3c160abfa6b28e8ec1623f3fbba428a7f335bbc"
       },
       "copies": {
         "go": "contracts/requirements/bookmark-collections-schema-catalog.json",
@@ -29669,7 +30007,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-revisions-schema-catalog.json",
-        "sha256": "8ac0b2c6b1b004f6028369a37b4b8a3c55660d24bc9a8717d610e7e8dec161f0"
+        "sha256": "38e279269231852eb5a60bedfab93442551f435adbfa9c7dd1130341bf47ff6d"
       },
       "copies": {
         "go": "contracts/requirements/post-revisions-schema-catalog.json",
@@ -29702,7 +30040,7 @@
     {
       "source": {
         "path": "specifications/requirements/chat-threads-schema-catalog.json",
-        "sha256": "afe77163ff3829ca1a4f625df472b600cb29f49c35a0a9d8d94e27a9917afd5b"
+        "sha256": "8cfb7415e33b90b42247f6a1bcd16fe95fd4cd68c76aa49db30b6e8b9567adf9"
       },
       "copies": {
         "go": "contracts/requirements/chat-threads-schema-catalog.json",
@@ -29713,7 +30051,7 @@
     {
       "source": {
         "path": "specifications/requirements/call-history-schema-catalog.json",
-        "sha256": "2a144d183c64f6e540688dc775fc33dab21902ca7715966ba9e76c7669f1f214"
+        "sha256": "6baaa83a2ab87ae2baaa8ac4a35ede2bf960ae53f97a297737888cca4b7b7b86"
       },
       "copies": {
         "go": "contracts/requirements/call-history-schema-catalog.json",
@@ -29741,6 +30079,50 @@
         "go": "contracts/requirements/b22-call-redis-wire.md",
         "rust": "contracts/requirements/b22-call-redis-wire.md",
         "flutter": "contracts/requirements/b22-call-redis-wire.md"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/ui-preferences-schema-catalog.json",
+        "sha256": "7d8d5fc66036b6b20c7ea97c40193d400a3ed43a9866f6f2862eac639ebba933"
+      },
+      "copies": {
+        "go": "contracts/requirements/ui-preferences-schema-catalog.json",
+        "rust": "contracts/requirements/ui-preferences-schema-catalog.json",
+        "flutter": "contracts/requirements/ui-preferences-schema-catalog.json"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/group-post-bookmarks-schema-catalog.json",
+        "sha256": "1bc4a91192af3f5a96a19c5b43631dc1759f1fecbd804506f348f0fe20a8eb1a"
+      },
+      "copies": {
+        "go": "contracts/requirements/group-post-bookmarks-schema-catalog.json",
+        "rust": "contracts/requirements/group-post-bookmarks-schema-catalog.json",
+        "flutter": "contracts/requirements/group-post-bookmarks-schema-catalog.json"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/user-feedback-schema-catalog.json",
+        "sha256": "a09e232673fa4436f6e5558f54f89e2089025d0aec2a464141e8f37f58f5d514"
+      },
+      "copies": {
+        "go": "contracts/requirements/user-feedback-schema-catalog.json",
+        "rust": "contracts/requirements/user-feedback-schema-catalog.json",
+        "flutter": "contracts/requirements/user-feedback-schema-catalog.json"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/b31-persistence-schema-catalog.json",
+        "sha256": "c87113cb8cc96cb80bd25fd92ac4bf7600ba10d79560768691664ad1e6e133a4"
+      },
+      "copies": {
+        "go": "contracts/requirements/b31-persistence-schema-catalog.json",
+        "rust": "contracts/requirements/b31-persistence-schema-catalog.json",
+        "flutter": "contracts/requirements/b31-persistence-schema-catalog.json"
       }
     }
   ],

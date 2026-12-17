@@ -18,31 +18,10 @@ const resolvedTheme = computed<'light' | 'dark'>(() => {
     class="toaster group"
     v-bind="props"
     :theme="resolvedTheme"
-    :toast-options="{
-      class: 'liquid-glass-popover glass-toast',
-      style: {
-        borderRadius: '16px',
-        boxShadow: 'var(--glass-shadow)',
-      },
-      ...props.toastOptions,
-    }"
     :style="{
-      '--normal-bg': 'var(--glass-popover-bg)',
-      '--normal-text': 'var(--foreground)',
-      '--normal-border': 'var(--divider)',
-      '--info-bg': 'var(--glass-popover-bg)',
-      '--info-text': 'var(--foreground)',
-      '--info-border': 'var(--divider)',
-      '--success-bg': 'var(--glass-popover-bg)',
-      '--success-text': 'var(--foreground)',
-      '--success-border': 'var(--divider)',
-      '--warning-bg': 'var(--glass-popover-bg)',
-      '--warning-text': 'var(--foreground)',
-      '--warning-border': 'var(--divider)',
-      '--error-bg': 'var(--glass-popover-bg)',
-      '--error-text': 'var(--destructive)',
-      '--error-border': 'var(--divider)',
-      '--border-radius': '16px',
+      '--normal-bg': 'var(--popover)',
+      '--normal-text': 'var(--popover-foreground)',
+      '--normal-border': 'var(--border)',
     }"
   />
 </template>

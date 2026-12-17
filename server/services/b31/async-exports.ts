@@ -85,6 +85,74 @@ export function buildDeterministicZip(entries: Array<{ name: string; data: Buffe
   return Buffer.concat([...locals, centralDir, eocd]);
 }
 
+export interface AccountExportDataInput {
+  posts?: Array<{ post_id: number; content: string | null; created_at: string }>;
+  bookmarks?: Array<{ post_id: number; created_at: string }>;
+}
+
+export function buildAccountExportPayload(
+  userId: number,
+  format: ExportFormat,
+  createdAt: string,
+  data?: AccountExportDataInput
+): { contentType: string; payload: Buffer } {
+  const posts = data?.posts ?? [];
+  const bookmarks = data?.bookmarks ?? [];
+  const manifest = {
+    userId,
+    format,
+    exportedAt: createdAt,
+    version: 'b31-export-v1',
+    postsCount: posts.length,
+    bookmarksCount: bookmarks.length
+  };
+  const profile = { userId };
+  if (format === 'json') {
+    return {
+      contentType: 'application/json; charset=utf-8',
+      payload: Buffer.from(JSON.stringify({ manifest, profile, posts, bookmarks }, null, 2), 'utf8')
+    };
+  }
+  if (format === 'markdown') {
+    const lines = [
+      '# NekoTribe Export',
+      '',
+      `- User ID: ${userId}`,
+      `- Exported At: ${createdAt}`,
+      `- Posts: ${posts.length}`,
+      `- Bookmarks: ${bookmarks.length}`,
+      ''
+    ];
+    if (posts.length > 0) {
+      lines.push('## Posts', '');
+      for (const post of posts) {
+        lines.push(`### Post ${post.post_id}`, '', post.created_at, '');
+        if (post.content) lines.push(post.content, '');
+      }
+    }
+    if (bookmarks.length > 0) {
+      lines.push('## Bookmarks', '');
+      for (const bm of bookmarks) {
+        lines.push(`- Post ${bm.post_id} · ${bm.created_at}`);
+      }
+      lines.push('');
+    }
+    return {
+      contentType: 'text/markdown; charset=utf-8',
+      payload: Buffer.from(lines.join('\n'), 'utf8')
+    };
+  }
+  return {
+    contentType: 'application/zip',
+    payload: buildDeterministicZip([
+      { name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2), 'utf8') },
+      { name: 'profile.json', data: Buffer.from(JSON.stringify(profile, null, 2), 'utf8') },
+      { name: 'posts.json', data: Buffer.from(`${JSON.stringify(posts, null, 2)}\n`, 'utf8') },
+      { name: 'bookmarks.json', data: Buffer.from(`${JSON.stringify(bookmarks, null, 2)}\n`, 'utf8') }
+    ])
+  };
+}
+
 export function createAccountExportStore() {
   const jobs = new Map<string, StoredExportJob>();
 
@@ -108,35 +176,26 @@ export function createAccountExportStore() {
     }
   }
 
-  function buildPayload(userId: number, format: ExportFormat, createdAt: string): { contentType: string; payload: Buffer } {
-    const manifest = { userId, format, exportedAt: createdAt, version: 'b31-export-v1' };
-    const profile = { userId };
-    if (format === 'json') {
-      return {
-        contentType: 'application/json; charset=utf-8',
-        payload: Buffer.from(JSON.stringify({ manifest, profile, posts: [] }, null, 2), 'utf8')
-      };
-    }
-    if (format === 'markdown') {
-      return {
-        contentType: 'text/markdown; charset=utf-8',
-        payload: Buffer.from(`# NekoTribe Export\n\n- User ID: ${userId}\n- Exported At: ${createdAt}\n`, 'utf8')
-      };
-    }
-    return {
-      contentType: 'application/zip',
-      payload: buildDeterministicZip([
-        { name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2), 'utf8') },
-        { name: 'profile.json', data: Buffer.from(JSON.stringify(profile, null, 2), 'utf8') },
-        { name: 'posts.json', data: Buffer.from('[]\n', 'utf8') }
-      ])
-    };
+  function buildPayload(
+    userId: number,
+    format: ExportFormat,
+    createdAt: string,
+    data?: AccountExportDataInput
+  ): { contentType: string; payload: Buffer } {
+    return buildAccountExportPayload(userId, format, createdAt, data);
   }
 
   function createJob(
     userId: number,
     rawFormat: unknown,
-    options: { deferReady?: boolean; now?: Date } = {}
+    options: {
+      deferReady?: boolean;
+      now?: Date;
+      data?: {
+        posts?: Array<{ post_id: number; content: string | null; created_at: string }>;
+        bookmarks?: Array<{ post_id: number; created_at: string }>;
+      };
+    } = {}
   ): ExportJobRecord {
     if (rawFormat !== 'json' && rawFormat !== 'markdown' && rawFormat !== 'zip') {
       b31Unprocessable('导出格式仅支持 json、markdown 或 zip');
@@ -153,7 +212,7 @@ export function createAccountExportStore() {
     const createdAt = now.toISOString();
     const expiresAtMs = nowMs + EXPORT_TTL_SECONDS * 1000;
     const ready = !options.deferReady;
-    const built = ready ? buildPayload(userId, rawFormat, createdAt) : null;
+    const built = ready ? buildPayload(userId, rawFormat, createdAt, options.data) : null;
     const job: StoredExportJob = {
       id: randomUUID().replaceAll('-', ''),
       userId,

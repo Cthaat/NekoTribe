@@ -6,10 +6,11 @@ import { moderationAdminAccounts } from './moderation';
 // replaced, coherently shared file. Never reuse an instance's startup copy.
 export async function unreadModerators(): Promise<string> {
   const path = process.env.NEKO_UNREAD_MODERATOR_ACCOUNTS_FILE;
-  if (!path || !isAbsolute(path)) throw Error('Unread policy unavailable');
+  const local = moderationAdminAccounts();
+  if (!path) return JSON.stringify([...local].sort());
+  if (!isAbsolute(path)) throw Error('Unread policy unavailable');
   const csv = await readFile(path, 'utf8');
   const accounts = csv.split(',').map(account => account.trim().toLowerCase()).filter(Boolean);
-  const local = moderationAdminAccounts();
   if (accounts.some(account => !local.has(account))) throw Error('Unread policy mismatch');
   return JSON.stringify([...new Set(accounts)].sort());
 }

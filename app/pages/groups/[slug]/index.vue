@@ -16,6 +16,7 @@ import GroupPostCard from '@/components/GroupPostCard.vue';
 import UserAvatar from '@/components/UserAvatar.vue';
 import AppEmptyState from '@/components/app/AppEmptyState.vue';
 import { Button } from '@/components/ui/button';
+import SpringSegmentedControl from '@/components/motion/SpringSegmentedControl.vue';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { authQueueFor } from '@/services/auth-request-queue';
@@ -303,9 +304,8 @@ onBeforeUnmount(() => {
     <!-- Top bar -->
     <div class="flex items-center justify-between gap-3">
       <Button
-        variant="secondary"
+        variant="outline"
         size="sm"
-        class="pressable rounded-full"
         @click="router.push(localePath('/groups/discover'))"
       >
         <ArrowLeft class="size-4" />
@@ -314,9 +314,8 @@ onBeforeUnmount(() => {
 
       <Button
         v-if="group"
-        variant="secondary"
+        variant="outline"
         size="sm"
-        class="pressable rounded-full"
         @click="copyShareLink"
       >
         <Share2 class="size-3.5" />
@@ -325,8 +324,8 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-if="loading" class="space-y-4">
-      <Skeleton class="h-52 w-full rounded-[20px]" />
-      <Skeleton class="h-36 w-full rounded-[20px]" />
+      <Skeleton class="h-52 w-full rounded-xl" />
+      <Skeleton class="h-36 w-full rounded-xl" />
     </div>
 
     <AppEmptyState
@@ -335,7 +334,7 @@ onBeforeUnmount(() => {
       :title="t('groups.detailPage.notFound')"
       :description="error || undefined"
     >
-      <Button variant="secondary" as-child class="rounded-full">
+      <Button variant="outline" as-child>
         <NuxtLink :to="localePath('/groups/discover')">
           {{ t('groups.detailPage.backToGroups') }}
         </NuxtLink>
@@ -345,7 +344,7 @@ onBeforeUnmount(() => {
     <template v-else>
       <!-- Group Hero Bento Card -->
       <section class="bento-card overflow-hidden">
-        <div class="h-32 bg-gradient-to-br from-primary/20 via-primary/10 to-secondary sm:h-40">
+        <div class="h-32 border-b border-border/60 bg-muted/50 sm:h-40">
           <img
             v-if="group.coverImage"
             :src="group.coverImage"
@@ -384,7 +383,7 @@ onBeforeUnmount(() => {
                 v-if="membershipAction"
                 :variant="membershipAction.event === 'leave' ? 'secondary' : 'default'"
                 size="sm"
-                class="pressable rounded-full px-4"
+                class="pressable"
                 :disabled="membershipPending"
                 @click="handleJoinOrLeave"
               >
@@ -393,7 +392,7 @@ onBeforeUnmount(() => {
               <Button
                 v-if="canPost"
                 size="sm"
-                class="pressable rounded-full px-4"
+                class="pressable"
                 @click="composerOpen = !composerOpen"
               >
                 <MessageSquarePlus class="size-3.5" />
@@ -417,10 +416,10 @@ onBeforeUnmount(() => {
           :disabled="publishing"
         />
         <div class="flex justify-end gap-2">
-          <Button variant="ghost" size="sm" class="rounded-full" :disabled="publishing" @click="composerOpen = false">
+          <Button variant="ghost" size="sm" :disabled="publishing" @click="composerOpen = false">
             {{ t('common.cancel') }}
           </Button>
-          <Button size="sm" class="rounded-full px-4" :disabled="publishing || !composeContent.trim()" @click="submitPost">
+          <Button size="sm" :disabled="publishing || !composeContent.trim()" @click="submitPost">
             <Loader2 v-if="publishing" class="size-3.5 animate-spin" />
             <span>{{ t('groups.posts.manualPublish') }}</span>
           </Button>
@@ -429,18 +428,12 @@ onBeforeUnmount(() => {
 
       <!-- Filter pills -->
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="inline-flex rounded-full bg-secondary p-1">
-          <button
-            v-for="opt in postTypeOptions"
-            :key="opt.value"
-            type="button"
-            class="rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors"
-            :class="postType === opt.value ? 'bg-card font-semibold text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-            @click="postType = opt.value"
-          >
-            {{ t(opt.labelKey) }}
-          </button>
-        </div>
+        <SpringSegmentedControl
+          :model-value="postType"
+          :options="postTypeOptions.map(opt => ({ value: opt.value, label: t(opt.labelKey) }))"
+          :aria-label="t('common.filter')"
+          @update:model-value="v => (postType = v as typeof postType)"
+        />
         <span class="text-xs tabular-nums text-muted-foreground">
           {{ t('groups.posts.total', { count: total }) }}
         </span>
@@ -448,7 +441,7 @@ onBeforeUnmount(() => {
 
       <!-- Group Posts -->
       <div v-if="postsLoading" class="space-y-3">
-        <Skeleton v-for="i in 3" :key="i" class="h-36 w-full rounded-[20px]" />
+        <Skeleton v-for="i in 3" :key="i" class="h-36 w-full rounded-xl" />
       </div>
       <AppEmptyState
         v-else-if="posts.length === 0"
@@ -476,9 +469,8 @@ onBeforeUnmount(() => {
 
         <div v-if="hasNext" class="flex justify-center pt-2">
           <Button
-            variant="secondary"
+            variant="outline"
             size="sm"
-            class="rounded-full"
             :disabled="loadingMore"
             @click="fetchPosts(group, page + 1, true)"
           >

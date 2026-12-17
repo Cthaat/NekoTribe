@@ -1,5 +1,47 @@
 import type { useRouter } from '#app';
 
+const MODERATION_TABS = [
+  '/moderation/content',
+  '/moderation/users',
+  '/moderation/reports',
+  '/moderation/settings',
+  '/moderation/ai',
+];
+
+const GROUPS_TABS = [
+  '/groups/discover',
+  '/groups/my',
+  '/groups/posts',
+  '/groups/invites',
+];
+
+const ACCOUNT_TABS = [
+  '/account/overview',
+  '/account/profile',
+  '/account/settings',
+  '/account/ai-provider',
+  '/account/posts',
+  '/account/likes',
+  '/account/bookmarks',
+  '/account/appearance',
+  '/account/security',
+  '/account/active',
+  '/account/billing',
+  '/account/pro',
+  '/account/statements',
+];
+
+function normalizeRoute(path: string): string {
+  return path.replace(/^\/(?:en|zh)(?=\/|$)/, '').replace(/\/$/, '') || '/';
+}
+
+function listDirection(list: readonly string[], from: string, to: string): 'forward' | 'back' | null {
+  const a = list.findIndex(prefix => from === prefix || from.startsWith(`${prefix}/`));
+  const b = list.findIndex(prefix => to === prefix || to.startsWith(`${prefix}/`));
+  if (a < 0 || b < 0 || a === b) return null;
+  return b > a ? 'forward' : 'back';
+}
+
 function tabIndex(path: string) {
   const local = path.replace(/^\/(?:en|zh)(?=\/|$)/, '').replace(/\/$/, '');
   if (!local) return 0;
@@ -11,6 +53,14 @@ function tabIndex(path: string) {
 }
 
 export function tabDirection(from: string, to: string) {
+  const normFrom = normalizeRoute(from);
+  const normTo = normalizeRoute(to);
+  const modDir = listDirection(MODERATION_TABS, normFrom, normTo);
+  if (modDir) return modDir;
+  const grpDir = listDirection(GROUPS_TABS, normFrom, normTo);
+  if (grpDir) return grpDir;
+  const acctDir = listDirection(ACCOUNT_TABS, normFrom, normTo);
+  if (acctDir) return acctDir;
   const a = tabIndex(from), b = tabIndex(to);
   return a < 0 || b < 0 || a === b ? 'fade' : b > a ? 'forward' : 'back';
 }

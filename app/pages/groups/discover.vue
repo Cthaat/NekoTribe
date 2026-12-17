@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
-import { SlidersHorizontal } from 'lucide-vue-next';
+import { Plus, RefreshCw, SlidersHorizontal } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
 import GroupFilters from '@/components/GroupFilters.vue';
 import GroupList from '@/components/GroupList.vue';
@@ -8,6 +8,7 @@ import GroupDetailModal from '@/components/GroupDetailModal.vue';
 import CreateGroupModal from '@/components/CreateGroupModal.vue';
 import GroupManageModal from '@/components/GroupManageModal.vue';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { authQueueFor } from '@/services/auth-request-queue';
 import type {
   CreateGroupData,
@@ -23,6 +24,14 @@ const linkedSlug = computed(() =>
     ? route.query.slug : null
 );
 const mode = ref<'discover' | 'popular'>('discover');
+const modeTransition = ref<'tab-slide-forward' | 'tab-slide-back'>('tab-slide-forward');
+
+function onModeChange(value: string | number) {
+  const next = String(value) === 'popular' ? 'popular' : 'discover';
+  if (next === mode.value) return;
+  modeTransition.value = next === 'popular' ? 'tab-slide-forward' : 'tab-slide-back';
+  mode.value = next;
+}
 
 const linkedQuery = computed(() => typeof route.query.q === 'string' ? route.query.q.trim().slice(0, 100) : '');
 const filters = ref<GroupFiltersData>({
@@ -227,48 +236,67 @@ async function handleGroupDeleted(groupId: number): Promise<void> {
 <template>
   <div class="space-y-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <div class="inline-flex rounded-full bg-secondary p-1">
-        <button
-          type="button"
-          class="rounded-full px-4 py-1.5 text-sm transition-colors"
-          :class="mode === 'discover' ? 'bg-card font-semibold text-foreground shadow-xs' : 'font-medium text-muted-foreground hover:text-foreground'"
-          :aria-pressed="mode === 'discover'"
-          @click="mode = 'discover'"
+      <div class="flex flex-wrap items-center gap-3">
+        <Tabs
+          :model-value="mode"
+          @update:model-value="onModeChange"
         >
-          {{ t('groups.tabs.discover') }}
-        </button>
-        <button
-          type="button"
-          class="rounded-full px-4 py-1.5 text-sm transition-colors"
-          :class="mode === 'popular' ? 'bg-card font-semibold text-foreground shadow-xs' : 'font-medium text-muted-foreground hover:text-foreground'"
-          :aria-pressed="mode === 'popular'"
-          @click="mode = 'popular'"
-        >
-          {{ t('groups.tabs.popular') }}
-        </button>
+          <TabsList class="h-8">
+            <TabsTrigger value="discover" class="flex-none px-3 text-xs font-medium">
+              {{ t('groups.tabs.discover') }}
+            </TabsTrigger>
+            <TabsTrigger value="popular" class="flex-none px-3 text-xs font-medium">
+              {{ t('groups.tabs.popular') }}
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <span class="text-xs font-medium tabular-nums text-muted-foreground">
+          {{ t('groups.list.count', { count: groups.length }) }}
+        </span>
       </div>
 
-      <Button
-        v-if="mode === 'discover'"
-        variant="ghost"
-        size="sm"
-        class="pressable relative h-9 rounded-full bg-card px-4 font-medium shadow-[0_1px_3px_rgba(15,23,42,0.03)] hover:bg-secondary dark:shadow-none"
-        :class="filtersOpen || hasActiveFilters ? 'bg-[var(--primary-soft)] text-primary' : ''"
-        @click="filtersOpen = !filtersOpen"
-      >
-        <SlidersHorizontal class="h-3.5 w-3.5" />
-        <span>{{ t('groups.filters.toggle') }}</span>
-        <span
-          v-if="hasActiveFilters"
-          class="size-2 rounded-full bg-primary"
-        />
-      </Button>
+      <div class="flex flex-wrap items-center gap-2">
+        <Button
+          v-if="mode === 'discover'"
+          variant="outline"
+          size="sm"
+          class="relative h-8 gap-1.5 text-xs"
+          :class="filtersOpen || hasActiveFilters ? 'border-foreground/30 bg-accent text-foreground' : ''"
+          @click="filtersOpen = !filtersOpen"
+        >
+          <SlidersHorizontal class="size-3.5" />
+          <span>{{ t('groups.filters.toggle') }}</span>
+          <span
+            v-if="hasActiveFilters"
+            class="size-1.5 rounded-full bg-primary"
+          />
+        </Button>
+        <Button
+          variant="outline"
+          size="icon"
+          class="size-8"
+          :aria-label="t('common.refresh')"
+          :title="t('common.refresh')"
+          :disabled="loading"
+          @click="handleRefresh"
+        >
+          <RefreshCw :class="['size-3.5', { 'animate-spin': loading }]" />
+        </Button>
+        <Button
+          size="sm"
+          class="h-8 gap-1.5 px-3.5 text-xs"
+          @click="handleCreate"
+        >
+          <Plus class="size-3.5" />
+          <span>{{ t('groups.actions.create') }}</span>
+        </Button>
+      </div>
     </div>
 
     <!-- 过滤器（可收起） -->
     <div
       v-if="mode === 'discover' && filtersOpen"
-      class="rounded-[20px] bg-card p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] transition-all dark:shadow-none"
+      class="rounded-xl border border-border bg-card p-4 shadow-xs transition-colors duration-[var(--dur-fast)]"
     >
       <GroupFilters
         v-model="filters"
@@ -277,19 +305,23 @@ async function handleGroupDeleted(groupId: number): Promise<void> {
     </div>
 
     <!-- 群组列表 -->
-    <GroupList
-      :groups="groups"
-      :loading="loading"
-      :has-next="mode === 'discover' && groupList.hasNext.value"
-      :show-create-button="true"
-      @join="handleJoin"
-      @leave="handleLeave"
-      @view-detail="handleViewDetail"
-      @settings="handleSettings"
-      @refresh="handleRefresh"
-      @load-more="handleLoadMore"
-      @create="handleCreate"
-    />
+    <Transition :name="modeTransition" mode="out-in">
+      <GroupList
+        :key="mode"
+        :groups="groups"
+        :loading="loading"
+        :has-next="mode === 'discover' && groupList.hasNext.value"
+        :show-create-button="true"
+        :hide-header-toolbar="true"
+        @join="handleJoin"
+        @leave="handleLeave"
+        @view-detail="handleViewDetail"
+        @settings="handleSettings"
+        @refresh="handleRefresh"
+        @load-more="handleLoadMore"
+        @create="handleCreate"
+      />
+    </Transition>
 
     <!-- 群组详情弹窗 -->
     <GroupDetailModal

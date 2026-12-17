@@ -7,8 +7,8 @@ import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import AppButton from '@/components/app/AppButton.vue';
 import ColorModeIcon from '@/components/ColorModeIcon.vue';
 import LanguageTriggerIcon from '@/components/LanguageTriggerIcon.vue';
-import LiquidGlassBadge from '@/components/glass/LiquidGlassBadge.vue';
-import LiquidGlassCard from '@/components/glass/LiquidGlassCard.vue';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import {
   Card,
   CardContent,
@@ -278,7 +278,7 @@ const onSubmit = form.handleSubmit(onValidSubmit);
 
       <div class="flex min-w-0 flex-1 items-center justify-center">
         <div class="w-full max-w-md">
-          <Card class="bento-card p-6 sm:p-8">
+          <Card class="p-6 sm:p-8">
             <CardHeader class="space-y-1 px-0 text-center">
               <CardTitle
                 class="text-2xl font-semibold tracking-tight"
@@ -311,7 +311,7 @@ const onSubmit = form.handleSubmit(onValidSubmit);
                         :placeholder="
                           t('auth.login.accountPlaceholder')
                         "
-                        class="h-11 rounded-[14px] border-0 bg-secondary shadow-none dark:bg-secondary"
+                        class="h-10"
                         v-bind="componentField"
                       />
                     </FormControl>
@@ -344,14 +344,14 @@ const onSubmit = form.handleSubmit(onValidSubmit);
                           :placeholder="
                             t('auth.login.passwordPlaceholder')
                           "
-                          class="h-11 rounded-[14px] border-0 bg-secondary pr-10 shadow-none dark:bg-secondary"
+                          class="h-10 pr-10"
                           v-bind="componentField"
                         />
                         <button
                           type="button"
                           :aria-label="t('common.togglePasswordVisibility')"
                           :aria-pressed="showPassword"
-                          class="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                          class="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                           @click="showPassword = !showPassword"
                         >
                           <component
@@ -390,7 +390,7 @@ const onSubmit = form.handleSubmit(onValidSubmit);
                 >
                   <div
                     v-if="twoFactorChallenge"
-                    class="bento-tile grid gap-2 p-4"
+                    class="grid gap-2 rounded-lg border bg-muted/50 p-4"
                   >
                     <div class="flex items-center gap-2 text-sm font-medium">
                       <ShieldCheck class="h-4 w-4 text-primary" />
@@ -403,7 +403,7 @@ const onSubmit = form.handleSubmit(onValidSubmit);
                       inputmode="numeric"
                       autocomplete="one-time-code"
                       :placeholder="t('auth.login.twoFactorCodePlaceholder')"
-                      class="h-11 rounded-[14px] border-0 bg-card text-center font-mono tracking-widest shadow-none dark:bg-card"
+                      class="h-10 text-center font-mono tracking-widest"
                       @keydown.enter.prevent="handleTwoFactorSubmit"
                     />
                     <p class="text-xs text-muted-foreground">
@@ -415,7 +415,7 @@ const onSubmit = form.handleSubmit(onValidSubmit);
                 <AppButton
                   v-if="!twoFactorChallenge"
                   type="submit"
-                  class="h-11 w-full rounded-full font-semibold"
+                  class="h-10 w-full font-medium"
                   :loading="isLoading"
                   :loading-label="t('auth.login.loginButton')"
                 >
@@ -424,7 +424,7 @@ const onSubmit = form.handleSubmit(onValidSubmit);
                 <AppButton
                   v-else
                   type="button"
-                  class="h-11 w-full rounded-full font-semibold"
+                  class="h-10 w-full font-medium"
                   :loading="isLoading"
                   :loading-label="t('auth.login.twoFactorVerify')"
                   @click="handleTwoFactorSubmit"
@@ -432,12 +432,12 @@ const onSubmit = form.handleSubmit(onValidSubmit);
                   {{ t('auth.login.twoFactorVerify') }}
                 </AppButton>
 
-                <AppButton v-if="passkeyAvailable && !twoFactorChallenge" type="button" variant="secondary"
-                  class="h-11 w-full rounded-full font-medium" :disabled="isLoading" @click="loginWithPasskey">
+                <AppButton v-if="passkeyAvailable && !twoFactorChallenge" type="button" variant="outline"
+                  class="h-10 w-full font-medium" :disabled="isLoading" @click="loginWithPasskey">
                   {{ t('passkeys.signIn') }}
                 </AppButton>
 
-                <AppButton v-if="!twoFactorChallenge" type="button" variant="secondary" class="h-11 w-full rounded-full font-medium"
+                <AppButton v-if="!twoFactorChallenge" type="button" variant="outline" class="h-10 w-full font-medium"
                   :disabled="isLoading" @click="loginWithGitHub">
                   {{ t('githubOAuth.signIn') }}
                 </AppButton>
@@ -454,12 +454,11 @@ const onSubmit = form.handleSubmit(onValidSubmit);
                   </span>
                 </div>
 
-                <NuxtLink
-                  :to="localePath('/auth/sign-up')"
-                  class="pressable inline-flex h-11 w-full items-center justify-center rounded-full bg-secondary px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                >
-                  {{ t('auth.login.signUp') }}
-                </NuxtLink>
+                <Button variant="secondary" class="h-10 w-full" as-child>
+                  <NuxtLink :to="localePath('/auth/sign-up')">
+                    {{ t('auth.login.signUp') }}
+                  </NuxtLink>
+                </Button>
               </form>
             </CardContent>
           </Card>
@@ -467,32 +466,31 @@ const onSubmit = form.handleSubmit(onValidSubmit);
       </div>
     </div>
 
-    <!-- Right: Atmospheric tonal Glass showcase column -->
+    <!-- Right: Clean shadcn Zinc showcase panel -->
     <div
-      class="liquid-glass-stage relative hidden overflow-hidden bg-secondary/70 bg-subtle-grid p-10 lg:flex lg:items-center lg:justify-center"
+      class="relative hidden overflow-hidden border-l bg-muted/40 bg-subtle-grid p-10 lg:flex lg:items-center lg:justify-center"
     >
       <div class="relative">
-        <LiquidGlassCard :blur="8" :tint="0.76" class="flex size-44 items-center justify-center">
+        <Card class="flex size-44 items-center justify-center p-0">
           <div
-            class="flex size-24 items-center justify-center rounded-[22px] bg-[var(--primary-soft)] shadow-inner"
+            class="flex size-20 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm"
           >
-            <Cat class="size-12 text-primary" />
+            <Cat class="size-10" />
           </div>
-        </LiquidGlassCard>
-        <LiquidGlassBadge label="Neko" class="absolute -top-2.5 -right-2.5" />
+        </Card>
+        <Badge variant="secondary" class="absolute -top-2.5 -right-2.5 border shadow-xs">Neko</Badge>
       </div>
-      <!-- Brand mark in corner -->
       <div class="absolute bottom-8 left-8 right-8 z-10">
-        <LiquidGlassCard :blur="10" :tint="0.82" class="rounded-[26px] p-6">
+        <Card class="p-6">
           <blockquote class="space-y-2">
-            <p class="text-[17px] font-medium leading-[1.62] text-foreground/90">
+            <p class="text-base font-medium leading-relaxed text-foreground">
               &ldquo;{{ t('app.brand.tagline') }}&rdquo;
             </p>
-            <footer class="text-sm text-[var(--ink-tertiary)]">
+            <footer class="text-sm text-muted-foreground">
               — {{ t('app.brand.name') }}
             </footer>
           </blockquote>
-        </LiquidGlassCard>
+        </Card>
       </div>
     </div>
   </div>

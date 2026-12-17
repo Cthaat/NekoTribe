@@ -5,9 +5,13 @@ import { usePreferenceStore } from '@/stores/user';
 import { authQueueFor } from '@/services/auth-request-queue';
 import { setUserVisibility } from '@/api/v2/user-visibility';
 import { v2ClearProfilePin, v2GetProfilePin, v2SetProfilePin } from '@/api/v2/profile-pinned-post';
+import { v2ListMutualFollowing } from '@/api/v2/users';
+import type { V2PublicUser } from '@/types/v2';
+import UserAvatar from '@/components/UserAvatar.vue';
 import { mapPost } from '@/services/posts';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import TweetList from '@/components/TweetList.vue';
 import TweetCardSkeleton from '@/components/TweetCardSkeleton.vue';
 import {
@@ -95,14 +99,17 @@ const localizedAccountTabs = computed(() => {
 const activeTab = ref('Overview');
 const profilePostTab = ref<'posts' | 'replies' | 'media'>('posts');
 const profileTabOrder: Array<'posts' | 'replies' | 'media'> = ['posts', 'replies', 'media'];
-const profileTabPillStyle = computed(() => {
-  const index = Math.max(0, profileTabOrder.indexOf(profilePostTab.value));
-  const widthPct = 100 / profileTabOrder.length;
-  return {
-    left: `calc(${index * widthPct}% + 3px)`,
-    width: `calc(${widthPct}% - 6px)`
-  };
-});
+const profileTabTransition = ref<'tab-slide-forward' | 'tab-slide-back'>('tab-slide-forward');
+function selectProfilePostTab(value: string | number): void {
+  if (value === 'posts' || value === 'replies' || value === 'media') {
+    const prevIdx = profileTabOrder.indexOf(profilePostTab.value);
+    const nextIdx = profileTabOrder.indexOf(value);
+    if (prevIdx >= 0 && nextIdx >= 0 && prevIdx !== nextIdx) {
+      profileTabTransition.value = nextIdx > prevIdx ? 'tab-slide-forward' : 'tab-slide-back';
+    }
+    profilePostTab.value = value;
+  }
+}
 
 const userId = computed(() => {
   const raw = route.params.id;
@@ -122,6 +129,9 @@ const visibilityEnabled = computed(() => !changingIdentity.value && user.value.i
 const blockDialogOpen = ref(false);
 let blockIntent: { id: number; name: string; revision: number } | null = null;
 const blockName = ref('');
+const mutualFollowing = ref<V2PublicUser[]>([]);
+const mutualFollowingTotal = ref(0);
+let mutualLoad = 0;
 let disposed = false;
 let profileLoad = 0;
 let tweetsLoad = 0;
@@ -148,6 +158,9 @@ function resetRelationship(): void {
   profileError.value = false;
   tweetsLoad++;
   pinLoad++;
+  mutualLoad++;
+  mutualFollowing.value = [];
+  mutualFollowingTotal.value = 0;
   pinnedTweet.value = null;
   profilePinPending.value = false;
   tweetsLoading.value = false;
@@ -241,6 +254,7 @@ async function loadUserProfile(): Promise<boolean> {
       : 'unfollow';
     blockedByViewer.value = publicUser.relationship.isBlocking;
     blockedByTarget.value = publicUser.relationship.isBlocked;
+    void loadMutualFollowing(id, revision);
     return true;
   } catch {
     if (isCurrent(id, revision) && load === profileLoad) {
@@ -250,6 +264,31 @@ async function loadUserProfile(): Promise<boolean> {
     return false;
   } finally {
     if (isCurrent(id, revision) && load === profileLoad) profileLoading.value = false;
+  }
+}
+
+async function loadMutualFollowing(id: number, revision: number): Promise<void> {
+  if (
+    !preferenceStore.isLoggedIn ||
+    preferenceStore.preferences.user.id === id ||
+    blockedByViewer.value ||
+    blockedByTarget.value
+  ) {
+    mutualFollowing.value = [];
+    mutualFollowingTotal.value = 0;
+    return;
+  }
+  const load = ++mutualLoad;
+  try {
+    const res = await app.runWithContext(() => v2ListMutualFollowing(id, { page: 1, page_size: 3 }));
+    if (!isCurrent(id, revision) || load !== mutualLoad) return;
+    mutualFollowing.value = res.items;
+    mutualFollowingTotal.value = res.meta?.total ?? res.items.length;
+  } catch {
+    if (isCurrent(id, revision) && load === mutualLoad) {
+      mutualFollowing.value = [];
+      mutualFollowingTotal.value = 0;
+    }
   }
 }
 
@@ -418,7 +457,8 @@ function goToPage(newPage: number) {
   if (newPage >= 1 && newPage <= totalPages.value) {
     page.value = newPage;
     if (import.meta.client) {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
     }
   }
 }
@@ -501,20 +541,20 @@ async function applyVisibility(target: { id: number; revision: number }, action:
 </script>
 
 <template>
-  <div class="min-w-0">
-    <header
-      class="sticky top-0 z-20 flex h-14 items-center gap-3 bg-background/90 px-3 backdrop-blur-xl sm:px-0"
-    >
-      <button
+  <div class="mx-auto w-full max-w-3xl min-w-0 px-3 py-4 sm:px-6 sm:py-5">
+    <header class="mb-3 flex items-center gap-2.5">
+      <Button
         type="button"
-        class="pressable inline-flex size-9 shrink-0 items-center justify-center rounded-full text-foreground transition-colors hover:bg-accent"
+        variant="ghost"
+        size="icon"
+        class="size-8 shrink-0"
         :aria-label="t('common.back')"
         @click="router.back()"
       >
-        <ArrowLeft class="size-5" />
-      </button>
+        <ArrowLeft class="size-4" />
+      </Button>
       <div class="min-w-0">
-        <h1 class="truncate text-[18px] font-semibold tracking-tight text-foreground">
+        <h1 class="truncate text-lg font-semibold tracking-tight text-foreground">
           {{ profileReady ? (user.name || `@${user.title}`) : t('nav.main.profile') }}
         </h1>
         <p v-if="profileReady" class="truncate text-xs text-[var(--ink-tertiary)]">
@@ -524,8 +564,8 @@ async function applyVisibility(target: { id: number; revision: number }, action:
     </header>
 
     <MotionSkeletonSwap>
-    <div aria-busy="true" v-if="profileLoading && !profileReady" class="space-y-3 px-3 pt-2 sm:px-0">
-      <div class="overflow-hidden rounded-[20px] bg-card">
+    <div aria-busy="true" v-if="profileLoading && !profileReady" class="space-y-3 pt-1">
+      <div class="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
         <div class="h-[116px] w3-shimmer bg-secondary" />
         <div class="space-y-3 px-4 pb-5">
           <div class="-mt-10 size-20 w3-shimmer rounded-full bg-secondary ring-4 ring-card" />
@@ -538,15 +578,15 @@ async function applyVisibility(target: { id: number; revision: number }, action:
       </div>
     </div>
 
-    <div v-else-if="profileError" class="px-3 pt-2 sm:px-0">
-      <div class="grid justify-items-start gap-3 rounded-[20px] bg-card p-6">
+    <div v-else-if="profileError" class="pt-1">
+      <div class="grid justify-items-start gap-3 rounded-xl border border-border bg-card p-6 shadow-xs">
         <p role="alert" class="text-sm text-destructive">{{ t('account.errors.loadUser') }}</p>
-        <Button variant="secondary" size="sm" class="rounded-full" @click="refreshProfilePage">{{ t('common.retry') }}</Button>
+        <Button variant="outline" size="sm" @click="refreshProfilePage">{{ t('common.retry') }}</Button>
       </div>
     </div>
 
     <div v-else-if="profileReady">
-      <div class="px-3 pt-1 sm:px-0">
+      <div class="pt-1">
         <AccountHeaderCard
           social-mode
           :user="user"
@@ -561,6 +601,36 @@ async function applyVisibility(target: { id: number; revision: number }, action:
           @visibility="startVisibility"
           @refresh="refreshProfilePage"
         />
+        <div
+          v-if="mutualFollowing.length > 0"
+          class="mt-2.5 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3.5 py-2 text-xs text-muted-foreground"
+        >
+          <div class="flex -space-x-1.5">
+            <NuxtLink
+              v-for="peer in mutualFollowing"
+              :key="peer.user_id"
+              :to="localePath(`/user/${peer.user_id}/profile`)"
+              class="rounded-full ring-2 ring-card"
+            >
+              <UserAvatar
+                :src="peer.avatar_url"
+                :name="peer.display_name || peer.username"
+                :username="peer.username"
+                :seed="peer.user_id"
+                size="xs"
+              />
+            </NuxtLink>
+          </div>
+          <span class="tabular-nums">
+            {{ t('account.profile.mutualFollowing', { count: mutualFollowingTotal }) }}：
+            <template v-for="(peer, idx) in mutualFollowing" :key="peer.user_id">
+              <NuxtLink
+                :to="localePath(`/user/${peer.user_id}/profile`)"
+                class="font-medium text-foreground hover:underline"
+              >{{ peer.display_name || peer.username }}</NuxtLink><span v-if="idx < mutualFollowing.length - 1">、</span>
+            </template>
+          </span>
+        </div>
       </div>
 
       <Dialog v-model:open="blockDialogOpen">
@@ -570,50 +640,44 @@ async function applyVisibility(target: { id: number; revision: number }, action:
             <DialogDescription>{{ t('visibility.confirmBlock', { name: blockName }) }}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="secondary" class="rounded-full" @click="blockDialogOpen = false">{{ t('common.cancel') }}</Button>
-            <Button variant="destructive" class="rounded-full" @click="confirmBlock">{{ t('visibility.block') }}</Button>
+            <Button variant="outline" size="sm" @click="blockDialogOpen = false">{{ t('common.cancel') }}</Button>
+            <Button variant="destructive" size="sm" @click="confirmBlock">{{ t('visibility.block') }}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <!-- Capsule Segmented Tabs (Posts / Replies / Media) -->
-      <div
-        class="sticky top-14 z-10 bg-background/75 px-3 py-2.5 backdrop-blur-xl sm:px-0"
-        role="tablist"
+      <!-- Underline Tabs (Posts / Replies / Media) -->
+      <Tabs
+        :model-value="profilePostTab"
+        class="sticky top-14 z-10 mt-3 w-full bg-background/95 backdrop-blur-sm"
+        @update:model-value="selectProfilePostTab"
       >
-        <div class="relative flex h-10 items-center rounded-full bg-secondary p-[3px]">
-          <span
-            aria-hidden="true"
-            class="pointer-events-none absolute top-[3px] bottom-[3px] rounded-full bg-primary shadow-[0_2px_8px_rgba(0,122,255,0.28)] transition-[left,width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] dark:shadow-none"
-            :style="profileTabPillStyle"
-          />
-          <button
+        <TabsList variant="underline" class="gap-6">
+          <TabsTrigger
             v-for="tabKey in profileTabOrder"
             :key="tabKey"
-            type="button"
-            role="tab"
-            :aria-selected="profilePostTab === tabKey"
-            class="relative z-10 flex h-full flex-1 items-center justify-center rounded-full text-[13.5px] transition-colors"
-            :class="profilePostTab === tabKey ? 'font-semibold text-primary-foreground' : 'font-medium text-muted-foreground hover:text-foreground'"
-            @click="profilePostTab = tabKey"
+            :value="tabKey"
+            class="flex-none rounded-none px-1 py-2.5 text-sm"
           >
             {{ t(`account.profileTabs.${tabKey}`) }}
-          </button>
-        </div>
-      </div>
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
 
       <section class="pb-10">
-        <div v-if="tweetsLoading" class="space-y-3 px-3 py-2 sm:px-0">
+        <Transition :name="profileTabTransition" mode="out-in">
+        <div :key="profilePostTab">
+        <div v-if="tweetsLoading" class="space-y-3 py-2">
           <TweetCardSkeleton v-for="i in 4" :key="i" />
         </div>
 
-        <div v-else-if="tweetsError" class="px-3 py-2 sm:px-0">
-          <div class="flex flex-col items-center justify-center gap-2 rounded-[20px] bg-card py-12 text-center">
+        <div v-else-if="tweetsError" class="py-2">
+          <div class="flex flex-col items-center justify-center gap-2 rounded-xl border border-border bg-card py-12 text-center shadow-xs">
             <span class="flex size-12 items-center justify-center rounded-full bg-rose-500/10">
               <AlertTriangle class="size-5 text-rose-500" />
             </span>
             <p class="text-sm text-rose-600 dark:text-rose-400">{{ tweetsError }}</p>
-            <Button variant="secondary" size="sm" class="rounded-full" @click="loadTweets">{{ t('common.retry') }}</Button>
+            <Button variant="outline" size="sm" @click="loadTweets">{{ t('common.retry') }}</Button>
           </div>
         </div>
 
@@ -631,8 +695,8 @@ async function applyVisibility(target: { id: number; revision: number }, action:
           @toggle-profile-pin="handleToggleProfilePin"
         />
 
-        <div v-else class="px-3 py-2 sm:px-0">
-          <div class="flex flex-col items-center justify-center gap-2 rounded-[20px] bg-card px-4 py-14 text-center">
+        <div v-else class="py-2">
+          <div class="flex flex-col items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 py-14 text-center shadow-xs">
             <span class="flex size-12 items-center justify-center rounded-full bg-secondary">
               <Inbox class="size-5 text-muted-foreground" />
             </span>
@@ -642,7 +706,7 @@ async function applyVisibility(target: { id: number; revision: number }, action:
           </div>
         </div>
 
-        <div v-if="totalPages > 1" class="px-3 py-4 sm:px-0">
+        <div v-if="totalPages > 1" class="py-4">
           <Pagination
             v-model:page="page"
             :items-per-page="pageSize"
@@ -664,6 +728,8 @@ async function applyVisibility(target: { id: number; revision: number }, action:
             </PaginationContent>
           </Pagination>
         </div>
+        </div>
+        </Transition>
       </section>
     </div>
     </MotionSkeletonSwap>

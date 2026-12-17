@@ -5,6 +5,7 @@ import type {
   CommentVM,
   NestedCommentVM
 } from '@/types/posts';
+import { MessageSquare } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
 import CommentCard from './CommentCard.vue';
 import AppEmptyState from '@/components/app/AppEmptyState.vue';
@@ -176,55 +177,69 @@ function handleCommentInputBlur() {
 </script>
 
 <template>
-  <div class="w-full min-w-0 space-y-3">
+  <div class="w-full min-w-0 space-y-4">
     <div
       v-if="allowComment"
-      class="flex items-start gap-3 rounded-[20px] bg-card p-3.5 shadow-[0_1px_3px_rgba(15,23,42,0.03)] transition-all duration-200 dark:shadow-none"
-      :class="{ 'ring-1 ring-primary/25': isCommentInputFocused }"
+      class="rounded-xl border border-border/80 bg-card/80 p-3.5 transition-[border-color,box-shadow] focus-within:border-ring/70 focus-within:ring-2 focus-within:ring-ring/15"
     >
-      <UserAvatar
-        :src="viewerAvatar"
-        :name="viewerName"
-        :seed="viewerSeed"
-        size="md"
-      />
-      <div class="min-w-0 flex-1">
-        <Textarea
-          v-model="newCommentContent"
-          :placeholder="t('comment.placeholder')"
-          :maxlength="commentByteLimit === undefined ? MAX_LENGTH : undefined"
-          :disabled="isSubmitting"
-          :rows="isCommentInputFocused || newCommentContent.length > 0 ? 3 : 1"
-          class="min-h-[40px] resize-none border-none bg-transparent px-0 py-1.5 text-[15px] leading-[1.6] shadow-none transition-all focus-visible:ring-0"
-          @focus="isCommentInputFocused = true"
-          @blur="handleCommentInputBlur"
+      <div class="flex items-start gap-3">
+        <UserAvatar
+          :src="viewerAvatar"
+          :name="viewerName"
+          :seed="viewerSeed"
+          size="md"
         />
-        <div
-          v-if="isCommentInputFocused || newCommentContent.length > 0"
-          class="mt-2 flex items-center justify-between gap-2 border-t border-[var(--divider)] pt-2.5"
-        >
-          <span class="text-xs tabular-nums text-[var(--ink-tertiary)]">
-            {{ commentLength }} / {{ commentLimit }}
-          </span>
+        <div class="min-w-0 flex-1">
           <div class="flex items-center gap-2">
-            <Button
-              v-if="newCommentContent.length > 0"
-              variant="ghost"
-              size="sm"
-              class="h-8 rounded-full"
+            <Textarea
+              v-model="newCommentContent"
+              :placeholder="t('comment.placeholder')"
+              :maxlength="commentByteLimit === undefined ? MAX_LENGTH : undefined"
               :disabled="isSubmitting"
-              @click="newCommentContent = ''"
-            >
-              {{ t('common.cancel') }}
-            </Button>
+              :rows="isCommentInputFocused || newCommentContent.length > 0 ? 3 : 1"
+              class="flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[15px] leading-[1.6] shadow-none focus-visible:ring-0 dark:bg-transparent"
+              :class="isCommentInputFocused || newCommentContent.length > 0 ? 'min-h-[76px]' : 'min-h-[36px]'"
+              @focus="isCommentInputFocused = true"
+              @blur="handleCommentInputBlur"
+              @keydown.meta.enter.prevent="handleSubmitTweetReply"
+              @keydown.ctrl.enter.prevent="handleSubmitTweetReply"
+            />
             <AppSendButton
+              v-if="!(isCommentInputFocused || newCommentContent.length > 0)"
               size="sm"
-              class="h-8 rounded-full px-4 font-semibold"
-              :disabled="isSubmitting || !newCommentContent.trim() || commentLength > commentLimit"
-              @click="handleSubmitTweetReply"
+              class="h-8 shrink-0 px-3.5 font-medium"
+              disabled
             >
-              {{ isSubmitting ? t('comment.submitting') : t('comment.submit') }}
+              {{ t('comment.submit') }}
             </AppSendButton>
+          </div>
+          <div
+            v-if="isCommentInputFocused || newCommentContent.length > 0"
+            class="mt-2.5 flex items-center justify-between gap-2 border-t border-border/70 pt-2.5"
+          >
+            <span class="text-xs tabular-nums text-[var(--ink-tertiary)]">
+              {{ commentLength }} / {{ commentLimit }}
+            </span>
+            <div class="flex items-center gap-2">
+              <Button
+                v-if="newCommentContent.length > 0"
+                variant="ghost"
+                size="sm"
+                class="h-8"
+                :disabled="isSubmitting"
+                @click="newCommentContent = ''"
+              >
+                {{ t('common.cancel') }}
+              </Button>
+              <AppSendButton
+                size="sm"
+                class="h-8 px-4 font-medium"
+                :disabled="isSubmitting || !newCommentContent.trim() || commentLength > commentLimit"
+                @click="handleSubmitTweetReply"
+              >
+                {{ isSubmitting ? t('comment.submitting') : t('comment.submit') }}
+              </AppSendButton>
+            </div>
           </div>
         </div>
       </div>
@@ -252,6 +267,7 @@ function handleCommentInputBlur() {
     </div>
     <AppEmptyState
       v-else
+      :icon="MessageSquare"
       :title="t('comment.emptyTitle')"
       :description="t('comment.emptyDescription')"
       compact

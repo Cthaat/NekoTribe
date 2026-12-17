@@ -12,7 +12,7 @@ const { t } = useAppLocale();
     >
       <header class="flex items-start gap-3">
         <span
-          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-muted/60 text-foreground"
         >
           <ShieldCheck class="h-4 w-4" />
         </span>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reactive, watch } from 'vue';
 import { ChevronRight, type LucideIcon } from 'lucide-vue-next';
 import { useRoute } from 'vue-router';
 import {
@@ -18,7 +19,7 @@ import {
   SidebarMenuSubItem
 } from '@/components/ui/sidebar';
 
-defineProps<{
+const props = defineProps<{
   items: {
     title: string;
     url: string;
@@ -27,12 +28,24 @@ defineProps<{
     items?: {
       title: string;
       url: string;
+      isActive?: boolean;
     }[];
   }[];
 }>();
 
 const { t } = useAppLocale();
 const route = useRoute();
+const openMap = reactive<Record<string, boolean>>({});
+
+watch(
+  () => [route.path, route.query.feed, ...props.items.map(item => `${item.title}:${Boolean(item.isActive)}`)] as const,
+  () => {
+    for (const item of props.items) {
+      openMap[item.title] = Boolean(item.isActive);
+    }
+  },
+  { immediate: true }
+);
 </script>
 
 <template>
@@ -43,7 +56,8 @@ const route = useRoute();
         v-for="item in items"
         :key="item.title"
         as-child
-        :default-open="item.isActive"
+        :open="Boolean(openMap[item.title])"
+        @update:open="(val: boolean) => { openMap[item.title] = val; }"
       >
         <SidebarMenuItem>
           <SidebarMenuButton
@@ -71,7 +85,7 @@ const route = useRoute();
                 >
                   <SidebarMenuSubButton
                     as-child
-                    :is-active="route.path === subItem.url"
+                    :is-active="subItem.isActive ?? (route.path === subItem.url)"
                   >
                     <NuxtLink :to="subItem.url">
                       <span>{{ subItem.title }}</span>

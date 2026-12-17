@@ -22,6 +22,7 @@ import {
 import UserAvatar from '@/components/UserAvatar.vue';
 import { ref } from 'vue';
 import { Button } from '@/components/ui/button';
+import AppEmptyState from '@/components/app/AppEmptyState.vue';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -451,18 +452,12 @@ const showDeviceDetails = ref(false);
       v-else
       class="flex flex-1 items-center justify-center p-8"
     >
-      <div
-        class="flex max-w-[18rem] flex-col items-center gap-3 rounded-[20px] bg-secondary/45 px-4 py-8 text-center"
-      >
-        <div
-          class="flex h-12 w-12 items-center justify-center rounded-full bg-muted/60 ring-1 ring-border/60"
-        >
-          <MailOpen class="h-5 w-5 text-muted-foreground" />
-        </div>
-        <p class="text-sm text-muted-foreground">
-          {{ t('mail.display.noSelection') }}
-        </p>
-      </div>
+      <AppEmptyState
+        compact
+        :icon="MailOpen"
+        :title="t('mail.display.noSelection')"
+        class="max-w-[18rem] rounded-xl border bg-card shadow-[var(--card-surface-shadow)]"
+      />
     </div>
   </div>
 </template>

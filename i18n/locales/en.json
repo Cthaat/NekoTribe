@@ -71,6 +71,9 @@
     "viewMedia": "View media item {index}",
     "cancel": "Cancel",
     "delete": "Delete",
+    "remove": "Remove",
+    "save": "Save",
+    "back": "Back",
     "copy": "Copy",
     "copied": "Copied",
     "submit": "Submit",
@@ -277,6 +280,34 @@
       "groups": {
         "title": "Discover Groups",
         "description": "Open the in-app groups page and explore community features."
+      }
+    },
+    "feedbackForm": {
+      "title": "In-App Feedback",
+      "description": "Submit bug reports, feature requests, or interaction issues directly to the server and track your submissions.",
+      "categoryLabel": "Category",
+      "categories": {
+        "bug": "Bug",
+        "feature": "Feature",
+        "ux": "UX",
+        "other": "Other"
+      },
+      "subjectLabel": "Subject",
+      "subjectPlaceholder": "Summarize the issue or idea in one line",
+      "messageLabel": "Details",
+      "messagePlaceholder": "Share reproduction steps, page context, or expected behavior (at least 5 characters)",
+      "submit": "Submit feedback",
+      "submitting": "Submitting…",
+      "submitted": "Submitted",
+      "submitSuccess": "Feedback saved to server",
+      "submitFailed": "Failed to submit feedback. Please try again.",
+      "signInPrompt": "Sign in to submit in-app feedback and view your submission history.",
+      "historyTitle": "My submissions",
+      "historyEmpty": "No in-app feedback submitted yet.",
+      "statuses": {
+        "open": "Open",
+        "acknowledged": "Acknowledged",
+        "resolved": "Resolved"
       }
     },
     "versions": {
@@ -952,6 +983,7 @@
         "report": "Report"
       },
       "feedback": {
+        "created": "Post published",
         "pinned": "Post pinned",
         "unpinned": "Post unpinned",
         "deleted": "Post deleted",
@@ -2204,13 +2236,15 @@
       "compactMode": "Compact mode",
       "compactOn": "On",
       "compactOff": "Off",
+      "glassIntensity": "Glass intensity",
+      "glassIntensityDesc": "Adjust blur and translucency for floating surfaces; syncs across devices.",
+      "glassStandard": "Standard",
+      "glassSubtle": "Subtle",
       "previewTitle": "Live preview",
       "previewSampleName": "Mikan",
       "previewSampleMsg": "Theme mode, font size, and density apply right away ✨",
       "glass": "Liquid glass",
       "glassDescription": "Adjust refraction and translucency on floating bars and overlays.",
-      "glassStandard": "Lively & clear",
-      "glassSubtle": "Soft & subtle",
       "studioEngineWebgl": "WebGL2 Refraction Engine",
       "studioEngineFallback": "CSS Fallback",
       "studioBadge": "Glass",
@@ -2220,7 +2254,234 @@
       "studioTintedAction": "Tinted",
       "studioSlideLabel": "Slide to test refraction",
       "studioSlidePending": "Triggering",
-      "studioSlideSuccess": "Triggered"
+      "studioSlideSuccess": "Triggered",
+      "motionFeel": "Motion feel curve",
+      "motionFeelDesc": "Globally tune spring physics across sliding controls, rolling counters, table guidance, and disclosures.",
+      "motionFeelCrisp": "Crisp & direct",
+      "motionFeelCrispTag": "High damping",
+      "motionFeelCrispDesc": "Fast launch with zero settle tail — tuned like Linear and Vercel tools.",
+      "motionFeelSilky": "Silky & fluid",
+      "motionFeelSilkyTag": "Default",
+      "motionFeelSilkyDesc": "Immediate response with a smooth, unhurried deceleration — inspired by Family and Apple.",
+      "motionFeelSpringy": "Lively tactile",
+      "motionFeelSpringyTag": "Subtle bounce",
+      "motionFeelSpringyDesc": "Restrained ~3% tactile settle that feels responsive during rapid mid-flight reversals.",
+      "motionFeelTryHint": "Live check: click tabs on the right to feel the active global curve",
+      "motionFeelSample1": "Writing",
+      "motionFeelSample2": "Own Key",
+      "motionFeelSample3": "Self-host"
+    },
+    "proPricing": {
+      "title": "Plans for AI writing & resources",
+      "subtitle": "Core writing and community tools are free to use. Connect your own API key for higher volume with zero platform markup.",
+      "modeAriaLabel": "Select usage mode",
+      "modes": {
+        "personal": "Personal",
+        "selfHost": "Self-hosted"
+      },
+      "motionLink": "Adjust global motion feel",
+      "personal": {
+        "free": {
+          "name": "Free",
+          "tagline": "For daily posts, community reading, and light writing.",
+          "price": "$0",
+          "priceNote": "Includes shared AI quota window, ready right away",
+          "cta": "Open AI Writing",
+          "features": [
+            "Shared AI writing quota (draft, polish, tag suggestions, discussion summary)",
+            "AI knowledge Q&A with streaming multi-turn draft history",
+            "Full community posts, groups, and direct messaging",
+            "Standard media uploads and paginated conversation history",
+            "Export your posts and bookmarks anytime (JSON / Markdown)"
+          ]
+        },
+        "byok": {
+          "name": "Own Key",
+          "badge": "Recommended",
+          "tagline": "For regular writers connecting their own model provider.",
+          "price": "$0",
+          "priceUnit": "platform fee",
+          "priceNote": "Pay your provider directly, zero markup",
+          "cta": "Configure AI Provider",
+          "inheritPrefix": "Everything in Free, plus:",
+          "features": [
+            "Quota and rate limits depend on your own provider, not the shared window",
+            "Built-in presets for DeepSeek, SiliconFlow, OpenRouter, Gemini, Ollama, OpenAI",
+            "Works with any custom OpenAI-compatible endpoint and model name",
+            "API key encrypted on the server; verify connection or remove anytime",
+            "Drafts remain private for your review and are never auto-published"
+          ]
+        },
+        "pro": {
+          "name": "Pro Managed",
+          "badge": "Planned",
+          "tagline": "For long-term writers who prefer managed quota without API keys.",
+          "price": "Coming soon",
+          "priceNote": "Online billing is not live yet — no charges apply",
+          "cta": "View live usage below",
+          "inheritPrefix": "Everything in Free, plus:",
+          "features": [
+            "Higher managed AI writing and sentiment analysis quota window",
+            "No API key setup — use site-managed inference nodes directly",
+            "Higher media upload allowance and extended history retention",
+            "Detailed resource statements and historical quota logs",
+            "Use Bring Your Own Key today with zero waiting while Pro is prepared"
+          ]
+        }
+      },
+      "selfHost": {
+        "solo": {
+          "name": "Personal Self-Host",
+          "badge": "Open source",
+          "tagline": "Keep your writing, database, and local models on your own hardware.",
+          "price": "$0",
+          "priceNote": "Run via Docker Compose or source directly from the repository",
+          "cta": "View repository & docs",
+          "features": [
+            "Connect local Ollama models or any OpenAI-compatible endpoint out of the box",
+            "Hot-swap writing, knowledge, and moderation models via AI_MODEL_CONFIG_FILE",
+            "Supports SQLite, Oracle, and local storage paths",
+            "Zero third-party tracking; full ownership of posts and drafts"
+          ]
+        },
+        "community": {
+          "name": "Group / Community Instance",
+          "badge": "Multi-backend",
+          "tagline": "For independent communities, classes, or small teams hosting their own space.",
+          "price": "Free & open",
+          "priceNote": "Choose from Nuxt, Go, or Rust contract-aligned backends",
+          "cta": "Open account settings",
+          "inheritPrefix": "Everything in Personal Self-Host, plus:",
+          "features": [
+            "Three backends share one OpenAPI v2 contract for smooth migration",
+            "Configure custom shared AI quota windows and rate limits per instance",
+            "Controlled AI skill publishing and community moderation console",
+            "Works with Web, Android, and Windows desktop clients"
+          ]
+        }
+      },
+      "usage": {
+        "title": "Live account usage",
+        "subtitle": "Read directly from your account usage endpoint so you can decide based on real numbers.",
+        "refresh": "Refresh usage",
+        "refreshing": "Syncing…",
+        "refreshed": "Up to date",
+        "exportTitle": "Export personal data",
+        "exportDesc": "Download your posts and visible bookmark references anytime — no paid plan required.",
+        "exportJson": "Export JSON",
+        "exportMd": "Export Markdown",
+        "exporting": "Preparing…",
+        "exported": "Download started",
+        "quotaUnit": "units",
+        "quotaWindow": "Resets every {seconds} s",
+        "mediaFiles": "{files} files",
+        "conversationsUnit": "threads",
+        "loginHint": "Sign in to view your live AI quota window and export personal data here."
+      },
+      "compare": {
+        "title": "Full capability comparison",
+        "subtitle": "Click any plan column header to lock focus across rows. Every entry reflects current live behavior.",
+        "featureCol": "Capability",
+        "colFree": "Free",
+        "colByok": "Own Key (BYOK)",
+        "colPro": "Pro (Planned)",
+        "groups": {
+          "writing": {
+            "label": "AI writing & knowledge",
+            "rows": [
+              {
+                "label": "Writing modes (draft / polish / tags / summary)",
+                "free": "Included",
+                "byok": "Included",
+                "pro": "Included"
+              },
+              {
+                "label": "Streaming generation & multi-turn draft recovery",
+                "free": "Included",
+                "byok": "Included",
+                "pro": "Included"
+              },
+              {
+                "label": "AI knowledge Q&A",
+                "free": "Included",
+                "byok": "Included",
+                "pro": "Included"
+              }
+            ]
+          },
+          "quota": {
+            "label": "Quota & model providers",
+            "rows": [
+              {
+                "label": "Available request allowance",
+                "free": "Shared rolling window",
+                "byok": "Set by your provider",
+                "pro": "Higher managed window (planned)"
+              },
+              {
+                "label": "Custom endpoints & local Ollama",
+                "free": "—",
+                "byok": "7 presets + custom URL",
+                "pro": "Managed + custom"
+              },
+              {
+                "label": "Platform fee",
+                "free": "$0",
+                "byok": "$0 (zero markup)",
+                "pro": "Not yet open for billing"
+              }
+            ]
+          },
+          "privacy": {
+            "label": "Data ownership & privacy",
+            "rows": [
+              {
+                "label": "Export personal data (JSON / Markdown)",
+                "free": "Anytime",
+                "byok": "Anytime",
+                "pro": "Anytime"
+              },
+              {
+                "label": "Server-side encrypted personal API key",
+                "free": "—",
+                "byok": "Encrypted, removable anytime",
+                "pro": "Encrypted, removable anytime"
+              },
+              {
+                "label": "Auto-publishing writing drafts",
+                "free": "Never (private review only)",
+                "byok": "Never (private review only)",
+                "pro": "Never (private review only)"
+              }
+            ]
+          }
+        }
+      },
+      "faq": {
+        "title": "Common questions",
+        "items": [
+          {
+            "q": "Does connecting my own API key incur platform markup or plaintext storage?",
+            "a": "No markup and zero cut. Keys added in AI Provider settings are encrypted on the server, used solely to forward your own writing and Q&A requests, and can be tested or removed at any time."
+          },
+          {
+            "q": "What happens when the shared Free quota window runs out?",
+            "a": "The shared quota resets automatically on its rolling window shown in the live usage ledger above. For continuous writing sessions, switch to Bring Your Own Key with zero waiting."
+          },
+          {
+            "q": "Can I pay for Pro Managed right now?",
+            "a": "Not yet. Online payment and subscription billing are not enabled, so this page never charges you. Use the shared Free quota or connect your own model provider in the meantime."
+          },
+          {
+            "q": "Are my writing drafts private, and can I export my data?",
+            "a": "Yes. Drafts stay inside your private writing history unless you explicitly choose Use as post. You can export your posts and visible bookmark references as JSON or Markdown anytime without paying."
+          },
+          {
+            "q": "How does Personal Self-Host differ from using this hosted site?",
+            "a": "Both share the same core features. Using this site requires zero setup; self-hosting via Docker lets you keep the database, uploaded media, and local Ollama models entirely on your own hardware."
+          }
+        ]
+      }
     },
     "pro": {
       "badge": "Membership",
@@ -2580,6 +2841,7 @@
       "displayNamePlaceholder": "Enter your display name",
       "bio": "Bio",
       "bioPlaceholder": "Introduce yourself in one sentence",
+      "mutualFollowing": "{count} mutual following",
       "location": "Location",
       "locationPlaceholder": "City/Region",
       "website": "Website",
@@ -2924,30 +3186,45 @@
   },
   "aiUserProvider": {
     "title": "Personal AI connection",
-    "description": "Use your own API key for AI writing. Your account's writing permissions and usage limits still apply.",
+    "description": "Connect your own OpenAI-compatible API (OpenAI, DeepSeek, SiliconFlow, OpenRouter, Gemini, local Ollama, etc.) for AI writing, knowledge Q&A, translation, and summaries.",
     "loading": "Loading connection settings…",
-    "unavailable": "Personal AI connections are unavailable on this backend.",
+    "unavailable": "Personal AI connections are unavailable on this backend (missing AI_USER_PROVIDER_SECRET_B64).",
     "endpoint": "Service address",
+    "quickPresets": "Quick presets",
+    "customBaseUrl": "API Base URL (OpenAI-compatible, incl. /v1)",
+    "customBaseUrlPlaceholder": "https://api.deepseek.com/v1",
+    "customBaseUrlHint": "Enter a base URL starting with http:// or https:// without /chat/completions.",
+    "invalidBaseUrl": "Enter a valid http:// or https:// base URL.",
     "preset": {
-      "default": "Default service address",
-      "provided": "System-provided address"
+      "default": "OpenAI Official",
+      "provided": "System-provided address",
+      "custom": "Custom OpenAI-compatible endpoint"
     },
     "model": "Model ID",
     "key": "API key",
     "keyRequired": "Enter the key for this connection.",
     "keepKey": "Leave blank to keep the saved key.",
-    "enable": "Use for my AI writing",
-    "save": "Save",
-    "test": "Test saved connection",
+    "enable": "Enable across AI features",
+    "save": "Save settings",
+    "test": "Test connection",
+    "testing": "Testing connection…",
     "remove": "Remove connection",
-    "removePrompt": "Writing will return to the platform model.",
+    "removePrompt": "AI features will fall back to platform configuration.",
     "cancel": "Cancel",
     "retry": "Retry",
     "saved": "Connection settings saved.",
-    "verified": "Connected. The selected model is available.",
+    "verified": "Connected. Endpoint and model responded cleanly.",
     "removed": "Personal connection removed.",
-    "failed": "The operation could not be completed. Check the settings and try again.",
-    "changed": "The connection needs updating. Enter the API key again."
+    "failed": "Operation failed. Check base URL, model ID, and API key.",
+    "changed": "The connection needs updating. Enter the API key again.",
+    "status": {
+      "active": "Connected & active",
+      "disabled": "Saved (disabled)",
+      "reconnect": "Key update required",
+      "unconfigured": "Not configured"
+    },
+    "goWriting": "Open AI Writing",
+    "goKnowledge": "Open AI Knowledge"
   },
   "aiVision": {
     "suggest": "AI image description and topics",
@@ -3123,6 +3400,9 @@
       "p256dhPlaceholder": "P-256DH key (87 chars Base64URL)",
       "authPlaceholder": "Auth key (22 chars Base64URL)",
       "registerButton": "Register endpoint",
+      "subscribeBrowser": "Subscribe this browser",
+      "vapidMissing": "NUXT_PUBLIC_VAPID_PUBLIC_KEY is not configured yet. Configure VAPID or register an endpoint manually.",
+      "permissionDenied": "Browser notification permission was denied.",
       "registered": "Push subscription registered",
       "deleted": "Push subscription removed",
       "saved": "Notification preferences updated",

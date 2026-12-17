@@ -2,13 +2,16 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
   AlertCircle,
+  Check,
   ListChecks,
   Loader2,
+  Pencil,
   Plus,
   RefreshCw,
   Trash2,
   UserMinus,
-  UserPlus
+  UserPlus,
+  X
 } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
 import {
@@ -17,9 +20,11 @@ import {
   v2B31DeleteUserList,
   v2B31GetUserListTimeline,
   v2B31ListUserLists,
-  v2B31RemoveUserListMember
+  v2B31RemoveUserListMember,
+  v2B31UpdateUserList
 } from '@/api/v2/b31-client';
 import LiquidGlassSurface from '@/components/glass/LiquidGlassSurface.vue';
+import SpringSegmentedControl from '@/components/motion/SpringSegmentedControl.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -49,6 +54,8 @@ const nameInput = ref('');
 const descInput = ref('');
 const visInput = ref<B31ListVisibility>('private');
 const memberUserIdInput = ref('');
+const editingListId = ref<number | null>(null);
+const editNameInput = ref('');
 
 let controller: AbortController | null = null;
 
@@ -153,6 +160,33 @@ async function handleDeleteList(listId: number): Promise<void> {
   }
 }
 
+async function handleRenameList(item: B31UserListRecord): Promise<void> {
+  if (mutating.value) return;
+  const nextName = editNameInput.value.trim();
+  if (!nextName || Array.from(nextName).length > B31_MAX_LIST_NAME_CHARS) {
+    toast.error(t('b31.lists.validationError'));
+    return;
+  }
+  if (nextName === item.name) {
+    editingListId.value = null;
+    return;
+  }
+  mutating.value = true;
+  try {
+    const updated = await v2B31UpdateUserList(item.id, { name: nextName });
+    lists.value = lists.value.map(entry =>
+      entry.id === updated.id ? updated : entry
+    );
+    if (selectedList.value?.id === updated.id) selectedList.value = updated;
+    editingListId.value = null;
+    toast.success(t('common.save'));
+  } catch {
+    toast.error(t('b31.lists.saveFailed'));
+  } finally {
+    mutating.value = false;
+  }
+}
+
 async function handleMemberAction(add: boolean): Promise<void> {
   if (!selectedList.value || mutating.value) return;
   const uid = Number(memberUserIdInput.value.trim());
@@ -186,11 +220,11 @@ async function handleMemberAction(add: boolean): Promise<void> {
 </script>
 
 <template>
-  <LiquidGlassSurface preset="island" class="grid gap-4 rounded-2xl p-5">
+  <LiquidGlassSurface preset="island" class="grid gap-4 rounded-xl p-5">
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <ListChecks class="h-4 w-4 text-primary" />
-        <h3 class="text-sm font-semibold">
+        <h3 class="text-sm font-semibold tabular-nums">
           {{ t('b31.lists.title') }} ({{ lists.length }}/{{ B31_MAX_LISTS_PER_USER }})
         </h3>
       </div>
@@ -222,18 +256,12 @@ async function handleMemberAction(add: boolean): Promise<void> {
           class="h-8 text-xs"
           :placeholder="t('b31.lists.descriptionPlaceholder')"
         />
-        <div class="inline-flex rounded-lg bg-secondary/70 p-0.5">
-          <button
-            v-for="vis in B31_LIST_VISIBILITIES"
-            :key="vis"
-            type="button"
-            class="rounded-md px-2.5 py-1 text-xs font-medium"
-            :class="visInput === vis ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground'"
-            @click="visInput = vis"
-          >
-            {{ t(`b31.lists.visibility.${vis}`) }}
-          </button>
-        </div>
+        <SpringSegmentedControl
+          :model-value="visInput"
+          :options="B31_LIST_VISIBILITIES.map(vis => ({ value: vis, label: t(`b31.lists.visibility.${vis}`) }))"
+          :aria-label="t('b31.lists.title')"
+          @update:model-value="v => (visInput = v as B31ListVisibility)"
+        />
         <Button type="submit" size="sm" :disabled="!canCreate">
           <Plus class="mr-1 h-3.5 w-3.5" />
           {{ t('b31.lists.create') }}
@@ -255,14 +283,46 @@ async function handleMemberAction(add: boolean): Promise<void> {
           class="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-card/70 px-3 py-2"
           :class="{ 'border-primary bg-accent/40': selectedList?.id === item.id }"
         >
+          <form
+            v-if="editingListId === item.id"
+            class="flex min-w-0 flex-1 items-center gap-1.5"
+            @submit.prevent="handleRenameList(item)"
+          >
+            <Input
+              v-model="editNameInput"
+              class="h-7 flex-1 text-xs"
+              :placeholder="t('b31.lists.namePlaceholder')"
+            />
+            <Button
+              type="submit"
+              size="icon"
+              variant="ghost"
+              class="size-7"
+              :disabled="mutating"
+              :aria-label="t('common.save')"
+            >
+              <Check class="h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              class="size-7"
+              :aria-label="t('common.cancel')"
+              @click="editingListId = null"
+            >
+              <X class="h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
+          </form>
           <button
+            v-else
             type="button"
             class="min-w-0 flex-1 text-left"
             @click="selectList(item)"
           >
             <div class="truncate text-sm font-medium">
               {{ item.name }}
-              <span class="ml-1.5 text-[11px] font-normal text-muted-foreground">
+              <span class="ml-1.5 text-[11px] font-normal tabular-nums text-muted-foreground">
                 {{ t(`b31.lists.visibility.${item.visibility}`) }} · {{ item.memberCount }}
               </span>
             </div>
@@ -270,25 +330,38 @@ async function handleMemberAction(add: boolean): Promise<void> {
               {{ item.description }}
             </p>
           </button>
-          <Button
-            size="icon"
-            variant="ghost"
-            :disabled="mutating"
-            :aria-label="t('common.delete')"
-            @click="handleDeleteList(item.id)"
-          >
-            <Trash2 class="h-3.5 w-3.5 text-destructive" />
-          </Button>
+          <div class="flex shrink-0 items-center gap-0.5">
+            <Button
+              v-if="editingListId !== item.id"
+              size="icon"
+              variant="ghost"
+              class="size-8"
+              :disabled="mutating"
+              :aria-label="t('common.save')"
+              @click="editingListId = item.id; editNameInput = item.name"
+            >
+              <Pencil class="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+            </Button>
+            <Button
+              size="icon"
+              variant="ghost"
+              class="size-8"
+              :disabled="mutating"
+              :aria-label="t('common.delete')"
+              @click="handleDeleteList(item.id)"
+            >
+              <Trash2 class="h-3.5 w-3.5 text-destructive" aria-hidden="true" />
+            </Button>
+          </div>
         </div>
       </div>
 
-      <LiquidGlassSurface
+      <div
         v-if="selectedList"
-        preset="popover"
-        class="space-y-3 rounded-xl p-4"
+        class="space-y-3 rounded-lg border border-border bg-background p-4"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs font-semibold">
+          <span class="text-xs font-semibold tabular-nums">
             {{ selectedList.name }} — {{ t('b31.lists.membersLabel', { count: selectedList.memberCount }) }}
           </span>
           <div class="flex items-center gap-1.5">
@@ -302,8 +375,15 @@ async function handleMemberAction(add: boolean): Promise<void> {
               <UserPlus class="mr-1 h-3.5 w-3.5" />
               {{ t('b31.lists.addMember') }}
             </Button>
-            <Button size="sm" variant="ghost" :disabled="mutating" @click="handleMemberAction(false)">
-              <UserMinus class="h-3.5 w-3.5" />
+            <Button
+              size="sm"
+              variant="ghost"
+              :disabled="mutating"
+              :aria-label="t('common.remove')"
+              :title="t('common.remove')"
+              @click="handleMemberAction(false)"
+            >
+              <UserMinus class="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
           </div>
         </div>
@@ -326,7 +406,7 @@ async function handleMemberAction(add: boolean): Promise<void> {
             <p class="whitespace-pre-wrap">{{ post.content }}</p>
           </div>
         </div>
-      </LiquidGlassSurface>
+      </div>
     </template>
   </LiquidGlassSurface>
 </template>

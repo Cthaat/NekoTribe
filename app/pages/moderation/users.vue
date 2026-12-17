@@ -22,6 +22,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import AppEmptyState from '@/components/app/AppEmptyState.vue';
 import {
   Select,
   SelectContent,
@@ -205,25 +206,19 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div
+    <AppEmptyState
       v-else-if="users.length === 0"
-      class="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border/60 bg-muted/10 py-12 text-center"
-    >
-      <span
-        class="flex h-12 w-12 items-center justify-center rounded-full bg-muted/60 ring-1 ring-border/60"
-      >
-        <Inbox class="h-5 w-5 text-muted-foreground" />
-      </span>
-      <p class="text-sm text-muted-foreground">
-        {{ t('moderation.users.empty') }}
-      </p>
-    </div>
+      compact
+      :icon="Inbox"
+      :title="t('moderation.users.empty')"
+      class="rounded-xl border border-border bg-card py-10 shadow-xs"
+    />
 
     <template v-else>
       <article
         v-for="user in users"
         :key="user.id"
-        class="grid gap-4 rounded-xl border border-border/60 bg-card p-5 shadow-none transition-all hover:border-border hover:shadow-md"
+        class="grid gap-4 rounded-xl border border-border/60 bg-card p-5 shadow-none transition-colors duration-[var(--dur-fast)] hover:border-border"
       >
         <header class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div class="flex min-w-0 items-center gap-3">

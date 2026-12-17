@@ -14,6 +14,7 @@ import { v2ServiceUnavailable } from '~/server/utils/auth-entry-errors';
 import type { AiModelRouter } from './model-configuration.ts';
 import { configuredModelRouter } from './model-source.ts';
 import { AiInferenceTransport } from './inference-transport.ts';
+import { personalAiProvider, personalWritingKeyReference } from './user-provider';
 import { selectKnowledgeContext, KnowledgeContextError, type HistoryMessage } from './knowledge-context';
 import { encodeKnowledgeMessage, restoreKnowledgeMessage } from './knowledge-history';
 import type { IndexedSource, KnowledgeSource } from './knowledge-source';
@@ -74,15 +75,31 @@ export async function generateKnowledgeReply(event:H3Event,query:string,configur
   } : undefined;
   if (binding) scope = {...scope,categories:binding.categories};
   let selection:ReturnType<AiModelRouter['select']>;
+  let personalCredential:string|undefined;
   try {
-    selection = binding?.selection ?? (await configuredModelRouter(configuration)).select('knowledge');
+    if (binding) {
+      selection = binding.selection;
+    } else {
+      try {
+        selection = (await configuredModelRouter(configuration)).select('knowledge');
+      } catch {
+        const personal = await personalAiProvider(event, actor.userId, 'knowledge', []);
+        if (personal?.kind !== 'personal') throw new Error();
+        selection = personal.selection;
+        personalCredential = personal.credential;
+      }
+    }
     if(selection.configurationRevision>999999999999999) throw new Error();
   } catch {throw new KnowledgeServiceError('PROVIDER_FAILED');}
   if(audit) {
     audit.configRevision=selection.configurationRevision;
     audit.stage='evidence';
   }
-  const transport=new AiInferenceTransport(reference=>binding ? binding.credential : process.env[reference]);
+  const transport=new AiInferenceTransport(reference=>
+    binding ? binding.credential
+      : personalCredential !== undefined && reference === personalWritingKeyReference
+        ? personalCredential
+        : process.env[reference]);
   const numbered=selection.capabilities.includes('structured-output');
   const system=systemPrefix+(numbered
     ? '每项引用为资料中已有的 ref 整数编号。至少引用一项，优先只引用直接支持答案的最相关资料，编号不得重复。'

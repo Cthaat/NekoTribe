@@ -14,6 +14,7 @@ import {
 import { toast } from 'vue-sonner';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import AppEmptyState from '@/components/app/AppEmptyState.vue';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import ModerationAdvicePanel from '@/components/ModerationAdvicePanel.vue';
@@ -327,7 +328,7 @@ onMounted(() => {
           <SelectValue :placeholder="t('moderation.reports.targetType')" />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="all">{{ t('common.more') }}</SelectItem>
+          <SelectItem value="all">{{ t('mail.tabs.all') }}</SelectItem>
           <SelectItem value="post">{{ t('moderation.reports.targetPost') }}</SelectItem>
           <SelectItem value="comment">{{ t('moderation.reports.targetComment') }}</SelectItem>
           <SelectItem value="user">{{ t('moderation.reports.targetUser') }}</SelectItem>
@@ -353,25 +354,19 @@ onMounted(() => {
       </div>
     </div>
 
-    <div
+    <AppEmptyState
       v-else-if="reports.length === 0"
-      class="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border/60 bg-muted/10 py-12 text-center"
-    >
-      <span
-        class="flex h-12 w-12 items-center justify-center rounded-full bg-muted/60 ring-1 ring-border/60"
-      >
-        <Inbox class="h-5 w-5 text-muted-foreground" />
-      </span>
-      <p class="text-sm text-muted-foreground">
-        {{ t('moderation.reports.empty') }}
-      </p>
-    </div>
+      compact
+      :icon="Inbox"
+      :title="t('moderation.reports.empty')"
+      class="rounded-xl border border-border bg-card py-10 shadow-xs"
+    />
 
     <template v-else>
       <article
         v-for="report in reports"
         :key="report.id"
-        class="grid min-w-0 gap-3 overflow-hidden rounded-xl border border-border/60 bg-card p-5 shadow-none transition-all hover:border-border hover:shadow-md"
+        class="grid min-w-0 gap-3 overflow-hidden rounded-xl border border-border/60 bg-card p-5 shadow-none transition-colors duration-[var(--dur-fast)] hover:border-border"
       >
         <header class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div class="flex min-w-0 items-start gap-3">
@@ -504,19 +499,13 @@ onMounted(() => {
         {{ t('moderation.feedback.loadFailed') }}
         <Button variant="outline" size="sm" @click="loadAppeals()">{{ t('common.retry') }}</Button>
       </div>
-      <div
+      <AppEmptyState
         v-else-if="appeals.length === 0"
-        class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border/60 bg-muted/10 py-10 text-center"
-      >
-        <span
-          class="flex h-12 w-12 items-center justify-center rounded-full bg-muted/60 ring-1 ring-border/60"
-        >
-          <Inbox class="h-5 w-5 text-muted-foreground" />
-        </span>
-        <p class="text-sm text-muted-foreground">
-          {{ t('moderation.appeals.empty') }}
-        </p>
-      </div>
+        compact
+        :icon="Inbox"
+        :title="t('moderation.appeals.empty')"
+        class="py-8"
+      />
 
       <div v-else class="grid gap-3">
         <div

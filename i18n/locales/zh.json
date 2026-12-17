@@ -71,6 +71,9 @@
     "viewMedia": "查看第 {index} 项媒体",
     "cancel": "取消",
     "delete": "删除",
+    "remove": "移除",
+    "save": "保存",
+    "back": "返回",
     "copy": "复制",
     "copied": "已复制",
     "submit": "提交",
@@ -277,6 +280,34 @@
       "groups": {
         "title": "发现群组",
         "description": "进入应用内群组发现页，查看社区功能。"
+      }
+    },
+    "feedbackForm": {
+      "title": "站内反馈",
+      "description": "直接向服务端提交缺陷报告、功能建议或交互体验问题，并随时查看处理进度。",
+      "categoryLabel": "反馈类别",
+      "categories": {
+        "bug": "问题缺陷",
+        "feature": "功能建议",
+        "ux": "交互体验",
+        "other": "其他"
+      },
+      "subjectLabel": "主题",
+      "subjectPlaceholder": "用一句话概括你遇到的问题或想法",
+      "messageLabel": "详细说明",
+      "messagePlaceholder": "描述复现步骤、所在页面或期望行为（至少 5 个字符）",
+      "submit": "提交反馈",
+      "submitting": "提交中…",
+      "submitted": "已提交",
+      "submitSuccess": "反馈已保存至服务端",
+      "submitFailed": "反馈提交失败，请稍后重试",
+      "signInPrompt": "登录后可直接提交站内反馈并追踪历史记录。",
+      "historyTitle": "我的提交记录",
+      "historyEmpty": "暂无站内反馈记录。",
+      "statuses": {
+        "open": "待处理",
+        "acknowledged": "已确认",
+        "resolved": "已解决"
       }
     },
     "versions": {
@@ -952,6 +983,7 @@
         "report": "举报"
       },
       "feedback": {
+        "created": "帖子已发布",
         "pinned": "已置顶",
         "unpinned": "已取消置顶",
         "deleted": "帖子已删除",
@@ -2204,13 +2236,15 @@
       "compactMode": "紧凑模式",
       "compactOn": "开启",
       "compactOff": "关闭",
+      "glassIntensity": "浮层通透度",
+      "glassIntensityDesc": "控制导航栏与弹窗的液态玻璃模糊强度，自动跨设备同步。",
+      "glassStandard": "标准通透",
+      "glassSubtle": "柔和克制",
       "previewTitle": "实时预览",
       "previewSampleName": "小橘猫",
       "previewSampleMsg": "明暗模式、字号与紧凑布局会即时应用 ✨",
       "glass": "液态玻璃",
       "glassDescription": "调节悬浮底栏与浮层的折射和通透质感。",
-      "glassStandard": "灵动通透",
-      "glassSubtle": "柔和内敛",
       "studioEngineWebgl": "WebGL2 物理折射引擎",
       "studioEngineFallback": "CSS 降级渲染",
       "studioBadge": "Glass",
@@ -2220,7 +2254,234 @@
       "studioTintedAction": "高亮着色",
       "studioSlideLabel": "右滑触发反馈预览",
       "studioSlidePending": "触发中",
-      "studioSlideSuccess": "已触发"
+      "studioSlideSuccess": "已触发",
+      "motionFeel": "交互手感曲线",
+      "motionFeelDesc": "全局调节选项卡滑动、数字滚动、表格追踪与展开收起的弹簧物理节奏。",
+      "motionFeelCrisp": "干脆利落",
+      "motionFeelCrispTag": "高阻尼",
+      "motionFeelCrispDesc": "启动快、收尾干净无多余余震，偏向 Linear / Vercel 工具效率感。",
+      "motionFeelSilky": "丝滑润泽",
+      "motionFeelSilkyTag": "默认推荐",
+      "motionFeelSilkyDesc": "初段跟手、尾段绵长柔顺，接近 Family / Apple 的流畅阻尼。",
+      "motionFeelSpringy": "轻弹微韧",
+      "motionFeelSpringyTag": "微过冲",
+      "motionFeelSpringyDesc": "落位带克制的物理微弹，连点切换中途掉头时更具灵动反馈。",
+      "motionFeelTryHint": "实时试滑：点击右侧切换感受当前全局弹簧曲线",
+      "motionFeelSample1": "个人写作",
+      "motionFeelSample2": "自接模型",
+      "motionFeelSample3": "自托管"
+    },
+    "proPricing": {
+      "title": "AI 写作与资源方案",
+      "subtitle": "基础写作与社区功能免费开放；高频创作者可直连个人 API，免平台加价。",
+      "modeAriaLabel": "选择使用场景",
+      "modes": {
+        "personal": "个人使用",
+        "selfHost": "自托管部署"
+      },
+      "motionLink": "调整全局手感曲线",
+      "personal": {
+        "free": {
+          "name": "Free",
+          "tagline": "适合日常发帖、社区交流与轻量写作。",
+          "price": "¥0",
+          "priceNote": "内置共享 AI 配额窗口，注册即用",
+          "cta": "前往 AI 写作",
+          "features": [
+            "共享 AI 写作配额（起草、润色、标签建议与讨论总结）",
+            "AI 知识问答与流式多轮草稿恢复",
+            "完整推文、群组协作与实时私信",
+            "标准媒体上传与历史写作会话保存",
+            "随时导出全部帖子与收藏（JSON / Markdown）"
+          ]
+        },
+        "byok": {
+          "name": "自接模型 BYOK",
+          "badge": "推荐",
+          "tagline": "适合高频独立创作者，直接调用个人模型服务商。",
+          "price": "¥0",
+          "priceUnit": "平台费",
+          "priceNote": "直接向所选服务商结算，NekoTribe 零抽成",
+          "cta": "配置个人 AI 服务",
+          "inheritPrefix": "包含 Free 全部能力，此外：",
+          "features": [
+            "额度与速率由个人服务商决定，不受站点共享窗口限制",
+            "内置 DeepSeek、SiliconFlow、OpenRouter、Gemini、Ollama、OpenAI 预设",
+            "支持任意自定义 OpenAI-compatible 端点与模型名",
+            "密钥由服务端加密保存，可随时测试连通性或彻底移除",
+            "写作草稿仅归本人审阅，不会自动公开发布"
+          ]
+        },
+        "pro": {
+          "name": "Pro 托管版",
+          "badge": "规划中",
+          "tagline": "面向不想自行维护 API Key 的长期创作者。",
+          "price": "即将推出",
+          "priceNote": "尚未接入在线支付，本页不收取任何费用",
+          "cta": "查看当前实时用量",
+          "inheritPrefix": "包含 Free 全部能力，此外：",
+          "features": [
+            "更高平台托管 AI 写作与情感分析配额窗口",
+            "免配置 API Key，直接使用站点托管推理节点",
+            "更高媒体上传容量与长会话保留上限",
+            "更完整的资源账单与历史配额明细",
+            "开放前可先用「自接模型 BYOK」零等待写作"
+          ]
+        }
+      },
+      "selfHost": {
+        "solo": {
+          "name": "单人自托管",
+          "badge": "开源免费",
+          "tagline": "数据与推理模型完全运行在你自己的机器上。",
+          "price": "¥0",
+          "priceNote": "基于仓库 Docker Compose 或本地源码启动",
+          "cta": "查看开源仓库与文档",
+          "features": [
+            "开箱支持本机 Ollama 离线模型或 OpenAI-compatible 端点",
+            "通过 AI_MODEL_CONFIG_FILE 热切换写作、知识问答与审核模型",
+            "支持 SQLite、Oracle 与独立对象存储路径",
+            "无第三方追踪，所有帖子与草稿完全归属本地"
+          ]
+        },
+        "community": {
+          "name": "小组 / 社区实例",
+          "badge": "多后端可选",
+          "tagline": "面向独立社区、课堂项目或小型团队自建。",
+          "price": "开源免费",
+          "priceNote": "Nuxt / Go / Rust 三套同契约后端按需部署",
+          "cta": "查看账户与站点设置",
+          "inheritPrefix": "包含单人自托管全部能力，此外：",
+          "features": [
+            "三套后端遵循同一份 OpenAPI v2 契约，可平滑迁移",
+            "可为成员自定义共享 AI 配额窗口与速率策略",
+            "受控 Skill 发布机制与社区内容审核工作台",
+            "同时支持 Web、Android 与 Windows 桌面客户端"
+          ]
+        }
+      },
+      "usage": {
+        "title": "当前账户实时用量",
+        "subtitle": "数据来自账号实时接口，便于结合自身频率决定是否配置个人提供方。",
+        "refresh": "刷新用量",
+        "refreshing": "同步中…",
+        "refreshed": "已同步最新",
+        "exportTitle": "导出个人数据",
+        "exportDesc": "无论是否升级，你都可以随时带走本人帖子与当前可见收藏引用。",
+        "exportJson": "导出 JSON",
+        "exportMd": "导出 Markdown",
+        "exporting": "正在打包…",
+        "exported": "已开始下载",
+        "quotaUnit": "单位",
+        "quotaWindow": "每 {seconds} 秒重置",
+        "mediaFiles": "{files} 个文件",
+        "conversationsUnit": "条会话",
+        "loginHint": "登录后即可在此查看实时 AI 配额窗口并导出个人数据。"
+      },
+      "compare": {
+        "title": "完整能力对比",
+        "subtitle": "点击任意方案列标题可锁定整列高亮对照，数据全部对应当前真实能力。",
+        "featureCol": "能力项",
+        "colFree": "Free",
+        "colByok": "自接模型 BYOK",
+        "colPro": "Pro（规划中）",
+        "groups": {
+          "writing": {
+            "label": "AI 写作与知识库",
+            "rows": [
+              {
+                "label": "写作模式（起草 / 润色 / 标签 / 总结）",
+                "free": "支持",
+                "byok": "支持",
+                "pro": "支持"
+              },
+              {
+                "label": "流式增量生成与多轮历史恢复",
+                "free": "支持",
+                "byok": "支持",
+                "pro": "支持"
+              },
+              {
+                "label": "AI 知识问答",
+                "free": "支持",
+                "byok": "支持",
+                "pro": "支持"
+              }
+            ]
+          },
+          "quota": {
+            "label": "配额与模型接入",
+            "rows": [
+              {
+                "label": "可用请求额度",
+                "free": "共享时间窗口",
+                "byok": "由个人服务商决定",
+                "pro": "更高托管窗口（规划）"
+              },
+              {
+                "label": "自定义模型与本地 Ollama",
+                "free": "—",
+                "byok": "7 预设 + 自定义端点",
+                "pro": "托管节点 + 自选"
+              },
+              {
+                "label": "平台额外费用",
+                "free": "¥0",
+                "byok": "¥0（零抽成）",
+                "pro": "暂未开放收费"
+              }
+            ]
+          },
+          "privacy": {
+            "label": "数据主权与隐私",
+            "rows": [
+              {
+                "label": "导出个人数据（JSON / Markdown）",
+                "free": "随时导出",
+                "byok": "随时导出",
+                "pro": "随时导出"
+              },
+              {
+                "label": "个人 API Key 服务端加密保存",
+                "free": "—",
+                "byok": "加密存储，可随时移除",
+                "pro": "加密存储，可随时移除"
+              },
+              {
+                "label": "写作草稿自动公开发布",
+                "free": "不会（仅本人可见）",
+                "byok": "不会（仅本人可见）",
+                "pro": "不会（仅本人可见）"
+              }
+            ]
+          }
+        }
+      },
+      "faq": {
+        "title": "常见问题",
+        "items": [
+          {
+            "q": "自己填 API Key 会被平台加价，或者明文保存吗？",
+            "a": "不会加价、零抽成。你在「个人 AI 服务」页面配置的密钥会由服务端加密保存，仅用于代理你自己的写作与问答请求，你可以随时一键测试连通性或彻底删除。"
+          },
+          {
+            "q": "免费共享额度用完了怎么办？",
+            "a": "站点共享配额按固定秒数窗口自动重置，页面上方会实时显示当前已用额度与重置周期；如果你需要连续高强度写作，随时切到「自接模型 BYOK」即可免等待继续写。"
+          },
+          {
+            "q": "Pro 托管版现在可以付费开通吗？",
+            "a": "目前尚未接入在线支付与自动扣费，本页不会向你收取任何费用。现阶段建议直接使用免费共享配额，或通过 BYOK 连接你常用的模型服务商。"
+          },
+          {
+            "q": "写作助手里的内容和社区帖子能否导出带走？",
+            "a": "可以。本页及「账单与资源」页均直接提供 JSON 与 Markdown 一键导出，不设付费门槛；写作草稿也仅保存在你个人会话中，除非你主动点「用作帖子」，否则不会公开发布。"
+          },
+          {
+            "q": "单人自托管和直接在当前站点使用有什么区别？",
+            "a": "两者功能一致。直接在本站使用免部署、适合立刻上手；如果你希望把数据库、上传媒体与本地 Ollama 模型完全留在自己电脑或服务器上，可按开源文档用 Docker 独立部署。"
+          }
+        ]
+      }
     },
     "pro": {
       "badge": "会员中心",
@@ -2584,6 +2845,7 @@
       "locationPlaceholder": "城市/地区",
       "website": "个人网站",
       "websitePlaceholder": "请输入您的个人网站链接",
+      "mutualFollowing": "共同关注 {count} 人",
       "profilePicture": "头像",
       "profilePictureUpload": "上传头像",
       "coverPhoto": "封面照片",
@@ -2924,30 +3186,45 @@
   },
   "aiUserProvider": {
     "title": "个人 AI 服务连接",
-    "description": "使用自己的 API 密钥接入 AI 写作。设定后仍使用账号的写作权限和配额。",
+    "description": "接入你自己的 OpenAI 兼容 API（OpenAI、DeepSeek、硅基流动、OpenRouter、Gemini、本地 Ollama 等），用于 AI 写作、知识问答、翻译与摘要。",
     "loading": "正在读取连接设置…",
-    "unavailable": "此后端尚未开放个人 AI 连接。",
+    "unavailable": "此后端尚未开放个人 AI 连接（需配置 AI_USER_PROVIDER_SECRET_B64）。",
     "endpoint": "服务地址",
+    "quickPresets": "常用服务预设",
+    "customBaseUrl": "API Base URL（OpenAI 兼容，含 /v1）",
+    "customBaseUrlPlaceholder": "https://api.deepseek.com/v1",
+    "customBaseUrlHint": "填写以 http:// 或 https:// 开头的基础路径（无需附加 /chat/completions），可留空或按预设填充。",
+    "invalidBaseUrl": "请输入有效的 http:// 或 https:// 服务地址。",
     "preset": {
-      "default": "默认服务地址",
-      "provided": "系统提供的地址"
+      "default": "OpenAI 官方",
+      "provided": "系统提供地址",
+      "custom": "自定义 OpenAI 兼容端点"
     },
     "model": "模型 ID",
     "key": "API 密钥",
     "keyRequired": "设置此连接需要填写密钥。",
     "keepKey": "留空可保留已保存的密钥。",
-    "enable": "启用为我的写作模型",
-    "save": "保存",
-    "test": "测试已保存的连接",
+    "enable": "在全部个人 AI 功能中启用此连接",
+    "save": "保存配置",
+    "test": "测试连通性",
+    "testing": "正在测试连接…",
     "remove": "移除连接",
-    "removePrompt": "移除后将恢复平台写作模型。",
+    "removePrompt": "移除后将恢复为平台默认配置（若平台未配置全局密钥，AI 功能将暂停）。",
     "cancel": "取消",
     "retry": "重试",
     "saved": "连接设置已保存。",
-    "verified": "连接正常，所选模型可用。",
+    "verified": "连接正常，所选模型与端点可用。",
     "removed": "个人连接已移除。",
-    "failed": "未能完成操作，请核对设置后重试。",
-    "changed": "连接需要更新，请重新填写密钥。"
+    "failed": "未能完成操作，请核对端点地址、模型 ID 与 API Key。",
+    "changed": "连接需要更新，请重新填写密钥。",
+    "status": {
+      "active": "已连接并启用",
+      "disabled": "已保存（未启用）",
+      "reconnect": "需要更新密钥",
+      "unconfigured": "尚未配置"
+    },
+    "goWriting": "前往 AI 写作",
+    "goKnowledge": "前往 AI 知识库"
   },
   "aiVision": {
     "suggest": "AI 图片描述和话题",
@@ -3123,6 +3400,9 @@
       "p256dhPlaceholder": "P-256DH 公钥 (87 字符 Base64URL)",
       "authPlaceholder": "Auth 密钥 (22 字符 Base64URL)",
       "registerButton": "添加订阅",
+      "subscribeBrowser": "一键订阅当前浏览器",
+      "vapidMissing": "尚未配置 NUXT_PUBLIC_VAPID_PUBLIC_KEY，请先配置 VAPID 公钥或手动填写订阅端点。",
+      "permissionDenied": "浏览器通知权限未授予，无法开启推送订阅。",
       "registered": "推送订阅已保存",
       "deleted": "推送订阅已删除",
       "saved": "通知偏好已更新",

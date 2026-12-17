@@ -1,6 +1,6 @@
 import { defineEventHandler, getRouterParam } from 'h3';
 import { b31Unprocessable } from '../../services/b31/errors';
-import { defaultUserListStore } from '../../services/b31/user-lists';
+import { b31PatchList } from '../../services/b31/oracle-store';
 import { b31HandlerGate } from '../../utils/b31-draft';
 import { v2Auth, v2Body, v2Ok } from '../../utils/v2';
 
@@ -10,5 +10,5 @@ export default defineEventHandler(async event => {
   const id = Number(getRouterParam(event, 'id'));
   if (!Number.isInteger(id) || id <= 0) b31Unprocessable('无效列表 ID');
   const body = await v2Body(event);
-  return v2Ok(defaultUserListStore.patch(id, auth.userId, body));
+  return v2Ok(await b31PatchList(event, id, auth.userId, body));
 });

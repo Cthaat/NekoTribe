@@ -436,11 +436,11 @@ const relatedExcerpt = computed(() => {
     @click.stop="!focused && toTweetDetail(String(tweet.id))"
     :data-timeline-post="keyboardNavigation ? '' : undefined"
     :tabindex="keyboardNavigation ? -1 : undefined"
-    class="bento-card group relative transition-colors duration-200"
+    class="bento-card group relative transition-[border-color,background-color,box-shadow] duration-150"
     :class="
       focused
         ? 'p-5 cursor-default'
-        : 'px-4 pt-4 pb-3 hover:shadow-[0_4px_16px_rgba(15,23,42,0.06)] dark:hover:bg-[#191C22] cursor-pointer focus-visible:outline-2 focus-visible:outline-ring'
+        : 'px-4 pt-4 pb-3 hover:border-foreground/15 hover:shadow-sm dark:hover:bg-accent/25 cursor-pointer focus-visible:outline-2 focus-visible:outline-ring'
     "
   >
     <p
@@ -533,14 +533,14 @@ const relatedExcerpt = computed(() => {
               <Button
                 variant="ghost"
                 size="icon"
-                class="-mr-2 -mt-1 size-8 shrink-0 rounded-full text-muted-foreground opacity-70 transition-opacity hover:bg-primary/10 hover:text-primary hover:opacity-100"
+                class="-mr-2 -mt-1 size-8 shrink-0 rounded-md text-muted-foreground opacity-75 transition-opacity hover:bg-accent hover:text-foreground hover:opacity-100"
                 :aria-label="t('common.more')"
                 @click.stop
               >
                 <MoreHorizontal class="size-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" class="w-52 rounded-2xl p-1.5">
+            <DropdownMenuContent align="end" class="w-52 rounded-lg p-1">
               <DropdownMenuItem
                 v-if="!localIsBookmarked"
                 :disabled="bookmarkIntent !== undefined"
@@ -757,7 +757,7 @@ const relatedExcerpt = computed(() => {
         </div>
         <div
           v-if="mediaItems.length > 0"
-          class="mt-3 overflow-hidden rounded-[18px]"
+          class="mt-3 overflow-hidden rounded-lg border border-border/70 bg-muted/30"
         >
           <div
             class="grid gap-[3px] bg-background"
@@ -771,9 +771,9 @@ const relatedExcerpt = computed(() => {
             <button type="button"
               v-for="(item, index) in mediaItems.slice(0, 4)"
               :key="item.originalUrl"
-              class="group/media relative cursor-pointer overflow-hidden bg-muted"
+              class="group/media relative cursor-pointer overflow-hidden bg-muted/30"
               :class="{
-                'max-h-[420px]': mediaItems.length === 1,
+                'flex w-full items-center justify-center': mediaItems.length === 1,
                 'row-span-2': mediaItems.length === 3 && index === 0
               }"
               :data-media-url="item.originalUrl"
@@ -784,12 +784,16 @@ const relatedExcerpt = computed(() => {
                 :src="selectB13MediaPreviewUrl(item, mediaItems.length === 1 ? 'medium' : 'thumb', true)"
                 :blurhash="item.blurhash"
                 :alt="item.altText || t('post.media.thumbnailAlt')"
-                img-class="h-full w-full object-cover transition-transform duration-300 ease-out group-hover/media:scale-[1.03]"
+                :img-class="mediaItems.length === 1
+                  ? 'block max-h-[540px] w-full object-contain transition-transform duration-300 ease-out group-hover/media:scale-[1.01]'
+                  : 'h-full w-full object-cover transition-transform duration-300 ease-out group-hover/media:scale-[1.03]'"
               />
               <img
                 v-else
                 :src="item.thumbnailUrl"
-                class="h-full w-full object-cover transition-transform duration-300 ease-out group-hover/media:scale-[1.03]"
+                :class="mediaItems.length === 1
+                  ? 'block max-h-[540px] w-full object-contain transition-transform duration-300 ease-out group-hover/media:scale-[1.01]'
+                  : 'h-full w-full object-cover transition-transform duration-300 ease-out group-hover/media:scale-[1.03]'"
                 :alt="item.altText || t('post.media.thumbnailAlt')"
               />
 
@@ -843,10 +847,10 @@ const relatedExcerpt = computed(() => {
             </slot>
           </div>
 
-          <div class="mt-1 flex items-center justify-around pt-1">
+          <div class="mt-1.5 flex max-w-lg items-center justify-between pt-1">
             <button
               type="button"
-              class="group/btn pressable inline-flex size-10 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              class="group/btn pressable inline-flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               :aria-label="t('comment.reply')"
               @click.stop="handleReply"
             >
@@ -855,7 +859,7 @@ const relatedExcerpt = computed(() => {
 
             <button
               type="button"
-              class="group/btn pressable inline-flex size-10 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-[var(--repost)]/10 hover:text-[var(--repost)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              class="group/btn pressable inline-flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-[var(--repost)]/10 hover:text-[var(--repost)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               :aria-label="t('post.retweet.submit')"
               @click.stop="handleRetweet"
             >
@@ -875,7 +879,7 @@ const relatedExcerpt = computed(() => {
 
             <button
               type="button"
-              class="group/btn pressable inline-flex size-10 items-center justify-center rounded-full transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              class="group/btn pressable inline-flex size-9 items-center justify-center rounded-md transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               :class="localIsBookmarked ? 'text-primary' : 'text-muted-foreground hover:text-primary'"
               :aria-label="t(localIsBookmarked ? 'post.actions.removeBookmark' : 'post.actions.addBookmark')"
               :disabled="bookmarkIntent !== undefined"
@@ -891,7 +895,7 @@ const relatedExcerpt = computed(() => {
 
             <button
               type="button"
-              class="group/btn pressable inline-flex size-10 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              class="group/btn pressable inline-flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               :aria-label="t('post.actionsExtra.share')"
               @click.stop="handleShare"
             >
@@ -1069,7 +1073,7 @@ const relatedExcerpt = computed(() => {
           <Select v-model="reportReason">
             <SelectTrigger
               id="post-report-reason"
-              class="h-10 w-full rounded-[14px] border-0 bg-secondary dark:bg-secondary shadow-none"
+              class="h-10 w-full rounded-lg border bg-background shadow-xs"
             >
               <SelectValue
                 :placeholder="t('post.report.reasonPlaceholder')"
@@ -1100,7 +1104,7 @@ const relatedExcerpt = computed(() => {
             id="post-report-description"
             v-model="reportDescription"
             :placeholder="t('post.report.descriptionPlaceholder')"
-            class="min-h-24 resize-none rounded-[14px] border-0 bg-secondary dark:bg-secondary shadow-none"
+            class="min-h-24 resize-none rounded-lg border bg-background shadow-xs"
             maxlength="1000"
           />
           <p class="text-[11px] text-muted-foreground">

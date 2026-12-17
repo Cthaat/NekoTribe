@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { v2ListMyGroups } from '@/api/v2/groups';
 import type { KnowledgeScope } from '@/api/v2/ai-knowledge';
 import type { V2Group } from '@/types/v2';
@@ -48,7 +50,15 @@ async function loadGroups() {
   } catch { /* Empty selection is retained when membership is unavailable. */ }
 }
 
+const scopeOrder: readonly KnowledgeScope[] = ['public', 'group', 'personal'];
+const scopeTransition = ref<'tab-slide-forward' | 'tab-slide-back'>('tab-slide-forward');
+
 function changeScope(next: KnowledgeScope, group?: number) {
+  const prevIdx = scopeOrder.indexOf(scope.value);
+  const nextIdx = scopeOrder.indexOf(next);
+  if (prevIdx >= 0 && nextIdx >= 0 && prevIdx !== nextIdx) {
+    scopeTransition.value = nextIdx > prevIdx ? 'tab-slide-forward' : 'tab-slide-back';
+  }
   const query = { ...route.query };
   delete query.conversation;
   delete query.group_id;
@@ -70,40 +80,36 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="space-y-3">
-    <div class="mx-auto flex max-w-[760px] flex-wrap items-center justify-between gap-3 px-3 pt-4 sm:px-6">
-      <div
-        role="tablist"
-        :aria-label="t('aiKnowledge.scope.label')"
-        class="inline-flex items-center gap-1 rounded-full bg-secondary p-1"
+  <div class="space-y-0">
+    <div class="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-3 pt-4 pb-0 sm:px-6 sm:pt-6">
+      <Tabs
+        :model-value="scope"
+        @update:model-value="v => changeScope(String(v) as KnowledgeScope)"
       >
-        <button
-          v-for="item in (['public', 'group', 'personal'] as const)"
-          :key="item"
-          type="button"
-          role="tab"
-          :aria-selected="scope === item"
-          class="rounded-full px-3.5 py-1.5 text-[13px] transition-all duration-200"
-          :class="scope === item ? 'bg-card font-semibold text-foreground shadow-xs dark:shadow-none' : 'font-medium text-muted-foreground hover:text-foreground'"
-          @click="changeScope(item)"
-        >
-          {{ t(`aiKnowledge.scope.${item}`) }}
-        </button>
-      </div>
+        <TabsList :aria-label="t('aiKnowledge.scope.label')">
+          <TabsTrigger
+            v-for="item in scopeOrder"
+            :key="item"
+            :value="item"
+            class="flex-none px-3 text-sm font-medium"
+          >
+            {{ t(`aiKnowledge.scope.${item}`) }}
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
       <div v-if="scope === 'group'" class="min-w-[180px]">
         <Select
           :model-value="groupId ? String(groupId) : undefined"
           @update:model-value="v => changeScope('group', Number(v) || undefined)"
         >
-          <SelectTrigger class="h-9 w-full rounded-full border-0 bg-secondary px-3.5 text-sm shadow-none">
+          <SelectTrigger class="h-9 w-full">
             <SelectValue :placeholder="t('aiKnowledge.scope.chooseGroup')" />
           </SelectTrigger>
-          <SelectContent class="rounded-2xl">
+          <SelectContent>
             <SelectItem
               v-for="group in groups"
               :key="group.group_id"
               :value="String(group.group_id)"
-              class="rounded-xl"
             >
               {{ group.name }}
             </SelectItem>
@@ -111,8 +117,12 @@ onBeforeUnmount(() => {
         </Select>
       </div>
     </div>
-    <AiConversation v-if="groupReady" :key="`${scope}:${groupId ?? ''}`" purpose="knowledge"
-      :knowledge-scope="scope" :knowledge-group-id="groupId" />
-    <p v-else class="mx-auto max-w-[760px] px-4 text-sm text-muted-foreground sm:px-6">{{ t('aiKnowledge.scope.groupRequired') }}</p>
+    <Transition :name="scopeTransition" mode="out-in">
+      <div :key="`${scope}:${groupId ?? ''}`">
+        <AiConversation v-if="groupReady" purpose="knowledge"
+          :knowledge-scope="scope" :knowledge-group-id="groupId" />
+        <p v-else class="mx-auto max-w-4xl px-4 text-sm text-muted-foreground sm:px-6">{{ t('aiKnowledge.scope.groupRequired') }}</p>
+      </div>
+    </Transition>
   </div>
 </template>

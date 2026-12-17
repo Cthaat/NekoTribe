@@ -92,7 +92,7 @@ export async function v2AddPostToBookmarkCollection(
   postId: number
 ): Promise<V2BookmarkCollectionItemState> {
   const state = await v2RequestData<V2BookmarkCollectionItemState>(
-    `/api/v2/users/me/bookmark-collections/${collectionId}/items/${postId}`,
+    `/api/v2/posts/${postId}/bookmark-collections/${collectionId}`,
     { method: 'PUT' }
   );
   if (
@@ -111,7 +111,7 @@ export async function v2RemovePostFromBookmarkCollection(
   postId: number
 ): Promise<V2BookmarkCollectionItemState> {
   const state = await v2RequestData<V2BookmarkCollectionItemState>(
-    `/api/v2/users/me/bookmark-collections/${collectionId}/items/${postId}`,
+    `/api/v2/posts/${postId}/bookmark-collections/${collectionId}`,
     { method: 'DELETE' }
   );
   if (

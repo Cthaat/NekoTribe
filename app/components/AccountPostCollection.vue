@@ -17,6 +17,7 @@ import {
   SelectTrigger,
   SelectValue
 } from '@/components/ui/select';
+import AppEmptyState from '@/components/app/AppEmptyState.vue';
 import TweetCardSkeleton from '@/components/TweetCardSkeleton.vue';
 import TweetList from '@/components/TweetList.vue';
 import RetweetModal from '@/components/RetweetModal.vue';
@@ -341,17 +342,13 @@ async function handleBookmarkTweet(
       <TweetCardSkeleton v-for="item in 3" :key="item" />
     </div>
 
-    <div
+    <AppEmptyState
       v-else-if="feed.error"
-      class="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border/60 bg-muted/10 py-12 text-center"
-    >
-      <span
-        class="flex h-12 w-12 items-center justify-center rounded-full bg-rose-500/10 ring-1 ring-rose-200/60 dark:ring-rose-900/40"
-      >
-        <AlertTriangle class="h-5 w-5 text-rose-600 dark:text-rose-400" />
-      </span>
-      <p class="text-sm text-muted-foreground">{{ feed.error }}</p>
-    </div>
+      compact
+      :icon="AlertTriangle"
+      :title="feed.error"
+      class="rounded-xl border bg-card shadow-[var(--card-surface-shadow)]"
+    />
 
     <TweetList
       v-else-if="feed.posts.length > 0"
@@ -363,22 +360,13 @@ async function handleBookmarkTweet(
       @bookmark-tweet="handleBookmarkTweet"
     />
 
-    <div
+    <AppEmptyState
       v-else
-      class="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border/60 bg-muted/10 py-12 text-center"
-    >
-      <span
-        class="flex h-12 w-12 items-center justify-center rounded-full bg-muted/60 ring-1 ring-border/60"
-      >
-        <component :is="icon" class="h-5 w-5 text-muted-foreground" />
-      </span>
-      <p class="text-sm font-medium">
-        {{ t(`${label}.emptyTitle`) }}
-      </p>
-      <p class="max-w-sm text-xs text-muted-foreground">
-        {{ t(`${label}.emptyDescription`) }}
-      </p>
-    </div>
+      :icon="icon"
+      :title="t(`${label}.emptyTitle`)"
+      :description="t(`${label}.emptyDescription`)"
+      class="rounded-xl border bg-card shadow-[var(--card-surface-shadow)]"
+    />
     <div v-if="feed.totalPages > 1" class="flex items-center justify-between gap-3">
       <Button variant="outline" :disabled="feed.loading || feed.page <= 1" @click="changePage(feed.page - 1)">
         {{ t('common.prev') }}

@@ -832,6 +832,10 @@ export interface V2GroupPost {
   comments_count: number;
   views_count: number;
   is_liked_by_me: boolean;
+  is_bookmarked_by_me?: boolean;
+  group_name?: string;
+  group_slug?: string;
+  bookmarked_at?: string;
   created_at: string;
   updated_at: string;
 }

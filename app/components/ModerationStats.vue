@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import AnimatedNumber from '@/components/motion/AnimatedNumber.vue';
 
 export interface ModerationStatsData {
   pending: number;
@@ -71,17 +72,18 @@ const statsCards = computed(() => [
 </script>
 
 <template>
-  <dl class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+  <dl class="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">
     <div
       v-for="stat in statsCards"
       :key="stat.title"
-      class="min-w-0 rounded-2xl bg-card px-3.5 py-2.5"
+      class="min-w-0 rounded-xl border border-border bg-card px-3 py-2.5 shadow-[var(--card-surface-shadow)] transition-[border-color,box-shadow] duration-150 hover:border-foreground/15"
     >
-      <dt class="text-[11px] font-medium leading-tight text-muted-foreground">
+      <dt class="truncate text-[11px] font-medium leading-tight text-muted-foreground">
         {{ stat.title }}
       </dt>
-      <dd class="mt-0.5 min-w-0 wrap-anywhere text-lg leading-tight font-semibold tabular-nums">
-        {{ typeof stat.value === 'number' ? stat.value.toLocaleString() : stat.value }}
+      <dd class="mt-1 min-w-0 truncate text-base leading-tight font-semibold tabular-nums text-foreground">
+        <AnimatedNumber v-if="typeof stat.value === 'number'" :value="stat.value" />
+        <span v-else>{{ stat.value }}</span>
       </dd>
     </div>
   </dl>

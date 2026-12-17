@@ -443,12 +443,12 @@ onBeforeUnmount(() => {
       :src="displayAvatarUrl"
       :name="user.name"
       :seed="user.name"
-      class="h-24 w-24 text-2xl ring-2 ring-border ring-offset-2 ring-offset-background"
+      class="size-18 text-xl ring-1 ring-border shadow-xs sm:size-20"
     />
 
     <div
       v-if="!isUploading"
-      class="pointer-events-none absolute inset-0 flex items-center justify-center rounded-full bg-black/0 opacity-0 transition-all group-hover/avatar:bg-black/40 group-hover/avatar:opacity-100"
+      class="pointer-events-none absolute inset-0 flex items-center justify-center rounded-full bg-black/0 opacity-0 transition-[background-color,opacity] duration-[var(--dur-fast)] group-hover/avatar:bg-black/40 group-hover/avatar:opacity-100"
     >
       <Camera class="h-6 w-6 text-white" />
     </div>

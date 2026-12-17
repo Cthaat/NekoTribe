@@ -1119,14 +1119,14 @@ call_id VARCHAR2(36) PRIMARY KEY,
 conversation_id NUMBER(19) NOT NULL,
 caller_id NUMBER(10) NOT NULL,
 callee_id NUMBER(10) NOT NULL,
-mode VARCHAR2(5) NOT NULL,
+call_mode VARCHAR2(5) NOT NULL,
 outcome VARCHAR2(12) NOT NULL,
 invited_at TIMESTAMP NOT NULL,
 answered_at TIMESTAMP,
 ended_at TIMESTAMP NOT NULL,
 CONSTRAINT fk_b22_call_conversation FOREIGN KEY (conversation_id) REFERENCES n_direct_conversations(conversation_id) ON DELETE CASCADE,
 CONSTRAINT ck_b22_call_pair CHECK (caller_id <> callee_id),
-CONSTRAINT ck_b22_call_mode CHECK (mode IN ('voice','video')),
+CONSTRAINT ck_b22_call_mode CHECK (call_mode IN ('voice','video')),
 CONSTRAINT ck_b22_call_outcome CHECK (outcome IN ('completed','declined','canceled','missed','disconnected')),
 CONSTRAINT ck_b22_call_times CHECK (ended_at >= invited_at AND (answered_at IS NULL OR (answered_at >= invited_at AND answered_at <= ended_at)))
 )`
@@ -1163,6 +1163,312 @@ reject_until TIMESTAMP NOT NULL
         "kind": "index",
         "name": "IDX_B22_CALL_REPLAY_EXPIRY",
         "sql": `CREATE INDEX idx_b22_call_replay_expiry ON n_call_replay_suppression (reject_until, call_id)`
+      }
+    ]
+  },
+  {
+    "id": "group-knowledge-docs",
+    "steps": [
+      {
+        "id": "b23-group-knowledge-doc-table-v1",
+        "kind": "table",
+        "name": "N_GROUP_KNOWLEDGE_DOCS",
+        "sql": `CREATE TABLE n_group_knowledge_docs (
+doc_id NUMBER(15) NOT NULL,
+group_id NUMBER(19) NOT NULL,
+title VARCHAR2(256) NOT NULL,
+content CLOB NOT NULL,
+revision NUMBER(15) DEFAULT 1 NOT NULL,
+created_at TIMESTAMP NOT NULL,
+updated_at TIMESTAMP NOT NULL,
+CONSTRAINT pk_group_knowledge_docs PRIMARY KEY (doc_id),
+CONSTRAINT fk_group_knowledge_docs_group FOREIGN KEY (group_id) REFERENCES n_groups(group_id) ON DELETE CASCADE,
+CONSTRAINT ck_group_knowledge_doc_id CHECK (doc_id BETWEEN 1 AND 999999999999999),
+CONSTRAINT ck_group_knowledge_doc_rev CHECK (revision BETWEEN 1 AND 999999999999999)
+)`
+      },
+      {
+        "id": "b23-group-knowledge-doc-sequence-v1",
+        "kind": "sequence",
+        "name": "SEQ_GROUP_KNOWLEDGE_DOCS",
+        "targetTable": "N_GROUP_KNOWLEDGE_DOCS",
+        "targetColumn": "DOC_ID",
+        "sql": `CREATE SEQUENCE seq_group_knowledge_docs START WITH 1 INCREMENT BY 1 MAXVALUE 999999999999999 NOCYCLE CACHE 20`
+      },
+      {
+        "id": "b23-group-knowledge-doc-list-v1",
+        "kind": "index",
+        "name": "IX_GROUP_KNOWLEDGE_DOC_LIST",
+        "sql": `CREATE INDEX ix_group_knowledge_doc_list ON n_group_knowledge_docs (group_id ASC, doc_id DESC)`
+      }
+    ]
+  },
+  {
+    "id": "ui-preferences",
+    "steps": [
+      {
+        "id": "w4-ui-preferences-table-v1",
+        "kind": "table",
+        "name": "N_USER_UI_PREFERENCES",
+        "sql": `CREATE TABLE n_user_ui_preferences (
+user_id NUMBER(10) NOT NULL,
+theme_mode VARCHAR2(16) DEFAULT 'system' NOT NULL,
+font_size VARCHAR2(16) DEFAULT 'normal' NOT NULL,
+compact_mode NUMBER(1) DEFAULT 0 NOT NULL,
+motion_feel VARCHAR2(16) DEFAULT 'silky' NOT NULL,
+glass_intensity VARCHAR2(16) DEFAULT 'standard' NOT NULL,
+updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+CONSTRAINT pk_user_ui_preferences PRIMARY KEY (user_id),
+CONSTRAINT fk_user_ui_preferences_user FOREIGN KEY (user_id) REFERENCES n_users(user_id) ON DELETE CASCADE,
+CONSTRAINT ck_ui_pref_theme CHECK (theme_mode IN ('light','dark','system')),
+CONSTRAINT ck_ui_pref_font CHECK (font_size IN ('small','normal','large')),
+CONSTRAINT ck_ui_pref_compact CHECK (compact_mode IN (0,1)),
+CONSTRAINT ck_ui_pref_motion CHECK (motion_feel IN ('crisp','silky','springy')),
+CONSTRAINT ck_ui_pref_glass CHECK (glass_intensity IN ('standard','subtle'))
+)`
+      }
+    ]
+  },
+  {
+    "id": "group-post-bookmarks",
+    "steps": [
+      {
+        "id": "w4-group-post-bookmarks-table-v1",
+        "kind": "table",
+        "name": "N_GROUP_POST_BOOKMARKS",
+        "sql": `CREATE TABLE n_group_post_bookmarks (
+user_id NUMBER(10) NOT NULL,
+group_id NUMBER(19) NOT NULL,
+post_id NUMBER(19) NOT NULL,
+created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+CONSTRAINT pk_group_post_bookmarks PRIMARY KEY (user_id, post_id),
+CONSTRAINT fk_group_post_bookmarks_user FOREIGN KEY (user_id) REFERENCES n_users(user_id) ON DELETE CASCADE,
+CONSTRAINT fk_group_post_bookmarks_group FOREIGN KEY (group_id) REFERENCES n_groups(group_id) ON DELETE CASCADE,
+CONSTRAINT fk_group_post_bookmarks_post FOREIGN KEY (post_id) REFERENCES n_group_posts(post_id) ON DELETE CASCADE
+)`
+      },
+      {
+        "id": "w4-group-post-bookmarks-user-idx-v1",
+        "kind": "index",
+        "name": "IDX_GROUP_POST_BOOKMARKS_USER",
+        "sql": `CREATE INDEX idx_group_post_bookmarks_user ON n_group_post_bookmarks (user_id ASC, created_at DESC, post_id DESC)`
+      },
+      {
+        "id": "w4-group-post-bookmarks-group-idx-v1",
+        "kind": "index",
+        "name": "IDX_GROUP_POST_BOOKMARKS_GROUP",
+        "sql": `CREATE INDEX idx_group_post_bookmarks_group ON n_group_post_bookmarks (group_id ASC, post_id ASC)`
+      }
+    ]
+  },
+  {
+    "id": "user-feedback",
+    "steps": [
+      {
+        "id": "w4-user-feedback-table-v1",
+        "kind": "table",
+        "name": "N_USER_FEEDBACK",
+        "sql": `CREATE TABLE n_user_feedback (
+feedback_id NUMBER(19) NOT NULL,
+user_id NUMBER(10) NOT NULL,
+category VARCHAR2(24) DEFAULT 'other' NOT NULL,
+subject VARCHAR2(120 CHAR) NOT NULL,
+message CLOB NOT NULL,
+page_path VARCHAR2(255),
+client_platform VARCHAR2(24) DEFAULT 'web' NOT NULL,
+status VARCHAR2(24) DEFAULT 'open' NOT NULL,
+created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+CONSTRAINT pk_user_feedback PRIMARY KEY (feedback_id),
+CONSTRAINT fk_user_feedback_user FOREIGN KEY (user_id) REFERENCES n_users(user_id) ON DELETE CASCADE,
+CONSTRAINT ck_user_feedback_category CHECK (category IN ('bug','feature','ux','other')),
+CONSTRAINT ck_user_feedback_platform CHECK (client_platform IN ('web','flutter','api')),
+CONSTRAINT ck_user_feedback_status CHECK (status IN ('open','acknowledged','resolved'))
+)`
+      },
+      {
+        "id": "w4-user-feedback-seq-v1",
+        "kind": "sequence",
+        "name": "SEQ_USER_FEEDBACK",
+        "targetTable": "N_USER_FEEDBACK",
+        "targetColumn": "FEEDBACK_ID",
+        "sql": `CREATE SEQUENCE seq_user_feedback START WITH 1 INCREMENT BY 1 MAXVALUE 999999999999999 NOCYCLE CACHE 20`
+      },
+      {
+        "id": "w4-user-feedback-user-idx-v1",
+        "kind": "index",
+        "name": "IDX_USER_FEEDBACK_USER",
+        "sql": `CREATE INDEX idx_user_feedback_user ON n_user_feedback (user_id ASC, created_at DESC, feedback_id DESC)`
+      }
+    ]
+  },
+  {
+    "id": "b31-persistence",
+    "steps": [
+      {
+        "id": "w4-b31-user-lists-table-v1",
+        "kind": "table",
+        "name": "N_USER_LISTS",
+        "sql": `CREATE TABLE n_user_lists (
+list_id NUMBER(19) NOT NULL,
+owner_id NUMBER(10) NOT NULL,
+name VARCHAR2(64 CHAR) NOT NULL,
+description VARCHAR2(256 CHAR),
+visibility VARCHAR2(16) DEFAULT 'private' NOT NULL,
+created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+CONSTRAINT pk_user_lists PRIMARY KEY (list_id),
+CONSTRAINT fk_user_lists_owner FOREIGN KEY (owner_id) REFERENCES n_users(user_id) ON DELETE CASCADE,
+CONSTRAINT ck_user_lists_visibility CHECK (visibility IN ('public','private'))
+)`
+      },
+      {
+        "id": "w4-b31-user-lists-seq-v1",
+        "kind": "sequence",
+        "name": "SEQ_USER_LISTS",
+        "targetTable": "N_USER_LISTS",
+        "targetColumn": "LIST_ID",
+        "sql": `CREATE SEQUENCE seq_user_lists START WITH 1 INCREMENT BY 1 MAXVALUE 999999999999999 NOCYCLE CACHE 20`
+      },
+      {
+        "id": "w4-b31-user-lists-owner-idx-v1",
+        "kind": "index",
+        "name": "IDX_USER_LISTS_OWNER",
+        "sql": `CREATE INDEX idx_user_lists_owner ON n_user_lists (owner_id ASC, list_id ASC)`
+      },
+      {
+        "id": "w4-b31-user-list-members-table-v1",
+        "kind": "table",
+        "name": "N_USER_LIST_MEMBERS",
+        "sql": `CREATE TABLE n_user_list_members (
+list_id NUMBER(19) NOT NULL,
+member_user_id NUMBER(10) NOT NULL,
+added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+CONSTRAINT pk_user_list_members PRIMARY KEY (list_id, member_user_id),
+CONSTRAINT fk_user_list_members_list FOREIGN KEY (list_id) REFERENCES n_user_lists(list_id) ON DELETE CASCADE,
+CONSTRAINT fk_user_list_members_user FOREIGN KEY (member_user_id) REFERENCES n_users(user_id) ON DELETE CASCADE
+)`
+      },
+      {
+        "id": "w4-b31-post-threads-table-v1",
+        "kind": "table",
+        "name": "N_POST_THREADS",
+        "sql": `CREATE TABLE n_post_threads (
+post_id NUMBER(19) NOT NULL,
+thread_id NUMBER(19) NOT NULL,
+thread_position NUMBER(10) NOT NULL,
+author_id NUMBER(10) NOT NULL,
+content CLOB NOT NULL,
+visibility VARCHAR2(16) DEFAULT 'public' NOT NULL,
+is_deleted NUMBER(1) DEFAULT 0 NOT NULL,
+created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+CONSTRAINT pk_post_threads PRIMARY KEY (post_id),
+CONSTRAINT fk_post_threads_author FOREIGN KEY (author_id) REFERENCES n_users(user_id) ON DELETE CASCADE,
+CONSTRAINT uq_post_threads_pos UNIQUE (thread_id, thread_position),
+CONSTRAINT ck_post_threads_visibility CHECK (visibility IN ('public','followers','private')),
+CONSTRAINT ck_post_threads_deleted CHECK (is_deleted IN (0,1))
+)`
+      },
+      {
+        "id": "w4-b31-post-threads-post-seq-v1",
+        "kind": "sequence",
+        "name": "SEQ_POST_THREADS_POST",
+        "targetTable": "N_POST_THREADS",
+        "targetColumn": "POST_ID",
+        "sql": `CREATE SEQUENCE seq_post_threads_post START WITH 1 INCREMENT BY 1 MAXVALUE 999999999999999 NOCYCLE CACHE 20`
+      },
+      {
+        "id": "w4-b31-post-threads-group-seq-v1",
+        "kind": "sequence",
+        "name": "SEQ_POST_THREADS_GROUP",
+        "targetTable": "N_POST_THREADS",
+        "targetColumn": "THREAD_ID",
+        "sql": `CREATE SEQUENCE seq_post_threads_group START WITH 1 INCREMENT BY 1 MAXVALUE 999999999999999 NOCYCLE CACHE 20`
+      },
+      {
+        "id": "w4-b31-post-threads-author-idx-v1",
+        "kind": "index",
+        "name": "IDX_POST_THREADS_AUTHOR",
+        "sql": `CREATE INDEX idx_post_threads_author ON n_post_threads (author_id ASC, post_id DESC)`
+      },
+      {
+        "id": "w4-b31-user-notif-prefs-table-v1",
+        "kind": "table",
+        "name": "N_USER_NOTIF_PREFS",
+        "sql": `CREATE TABLE n_user_notif_prefs (
+user_id NUMBER(10) NOT NULL,
+mentions NUMBER(1) DEFAULT 1 NOT NULL,
+replies NUMBER(1) DEFAULT 1 NOT NULL,
+likes NUMBER(1) DEFAULT 1 NOT NULL,
+follows NUMBER(1) DEFAULT 1 NOT NULL,
+direct_messages NUMBER(1) DEFAULT 1 NOT NULL,
+group_events NUMBER(1) DEFAULT 1 NOT NULL,
+push_enabled NUMBER(1) DEFAULT 1 NOT NULL,
+quiet_hours_enabled NUMBER(1) DEFAULT 0 NOT NULL,
+quiet_start VARCHAR2(5) DEFAULT '22:00' NOT NULL,
+quiet_end VARCHAR2(5) DEFAULT '07:00' NOT NULL,
+timezone VARCHAR2(64) DEFAULT 'UTC' NOT NULL,
+updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+CONSTRAINT pk_user_notif_prefs PRIMARY KEY (user_id),
+CONSTRAINT fk_user_notif_prefs_user FOREIGN KEY (user_id) REFERENCES n_users(user_id) ON DELETE CASCADE,
+CONSTRAINT ck_user_notif_mentions CHECK (mentions IN (0,1)),
+CONSTRAINT ck_user_notif_replies CHECK (replies IN (0,1)),
+CONSTRAINT ck_user_notif_likes CHECK (likes IN (0,1)),
+CONSTRAINT ck_user_notif_follows CHECK (follows IN (0,1)),
+CONSTRAINT ck_user_notif_dm CHECK (direct_messages IN (0,1)),
+CONSTRAINT ck_user_notif_group CHECK (group_events IN (0,1)),
+CONSTRAINT ck_user_notif_push CHECK (push_enabled IN (0,1)),
+CONSTRAINT ck_user_notif_quiet CHECK (quiet_hours_enabled IN (0,1))
+)`
+      },
+      {
+        "id": "w4-b31-push-subscriptions-table-v1",
+        "kind": "table",
+        "name": "N_PUSH_SUBSCRIPTIONS",
+        "sql": `CREATE TABLE n_push_subscriptions (
+subscription_id VARCHAR2(64) NOT NULL,
+user_id NUMBER(10) NOT NULL,
+endpoint VARCHAR2(2048) NOT NULL,
+p256dh VARCHAR2(256) NOT NULL,
+auth_secret VARCHAR2(128) NOT NULL,
+user_agent VARCHAR2(256),
+created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+CONSTRAINT pk_push_subscriptions PRIMARY KEY (subscription_id),
+CONSTRAINT fk_push_subscriptions_user FOREIGN KEY (user_id) REFERENCES n_users(user_id) ON DELETE CASCADE,
+CONSTRAINT uq_push_sub_user_ep UNIQUE (user_id, endpoint)
+)`
+      },
+      {
+        "id": "w4-b31-push-subscriptions-user-idx-v1",
+        "kind": "index",
+        "name": "IDX_PUSH_SUBSCRIPTIONS_USER",
+        "sql": `CREATE INDEX idx_push_subscriptions_user ON n_push_subscriptions (user_id ASC, created_at ASC)`
+      },
+      {
+        "id": "w4-b31-account-export-jobs-table-v1",
+        "kind": "table",
+        "name": "N_ACCOUNT_EXPORT_JOBS",
+        "sql": `CREATE TABLE n_account_export_jobs (
+job_id VARCHAR2(64) NOT NULL,
+user_id NUMBER(10) NOT NULL,
+export_format VARCHAR2(16) NOT NULL,
+status VARCHAR2(16) NOT NULL,
+content_type VARCHAR2(128) DEFAULT 'application/octet-stream' NOT NULL,
+artifact_bytes NUMBER(19),
+payload_base64 CLOB,
+created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+expires_at TIMESTAMP NOT NULL,
+CONSTRAINT pk_account_export_jobs PRIMARY KEY (job_id),
+CONSTRAINT fk_account_export_jobs_user FOREIGN KEY (user_id) REFERENCES n_users(user_id) ON DELETE CASCADE,
+CONSTRAINT ck_export_jobs_format CHECK (export_format IN ('json','markdown','zip')),
+CONSTRAINT ck_export_jobs_status CHECK (status IN ('pending','running','ready','expired'))
+)`
+      },
+      {
+        "id": "w4-b31-account-export-jobs-user-idx-v1",
+        "kind": "index",
+        "name": "IDX_ACCOUNT_EXPORT_JOBS_USER",
+        "sql": `CREATE INDEX idx_account_export_jobs_user ON n_account_export_jobs (user_id ASC, created_at DESC)`
       }
     ]
   }

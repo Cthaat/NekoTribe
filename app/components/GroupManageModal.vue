@@ -41,6 +41,7 @@ import {
   TabsList,
   TabsTrigger
 } from '@/components/ui/tabs';
+import AppEmptyState from '@/components/app/AppEmptyState.vue';
 import {
   Select,
   SelectContent,
@@ -120,17 +121,6 @@ watch(canOpenAuditLogs, allowed => {
 const canOpenGroupDrafts = computed(() => canUseGroupDrafts(props.group));
 watch(canOpenGroupDrafts, allowed => {
   if (!allowed && activeTab.value === 'ai') activeTab.value = 'settings';
-});
-const b23AiReadingEnabled = computed(() =>
-  isB23AiReadingEnabled(useRuntimeConfig().public)
-);
-const canOpenKnowledgeDocs = computed(
-  () => b23AiReadingEnabled.value && canTransferOwnership.value
-);
-watch(canOpenKnowledgeDocs, allowed => {
-  if (!allowed && activeTab.value === 'knowledge') {
-    activeTab.value = 'settings';
-  }
 });
 const members = shallowRef<GroupMember[]>([]);
 const memberPage = ref(0);
@@ -235,6 +225,17 @@ const canModerateMembers = computed(
 const canTransferOwnership = computed(
   () => props.group?.isOwner === true && props.group.membershipStatus === 'active'
 );
+const b23AiReadingEnabled = computed(() =>
+  isB23AiReadingEnabled(useRuntimeConfig().public)
+);
+const canOpenKnowledgeDocs = computed(
+  () => b23AiReadingEnabled.value && canTransferOwnership.value
+);
+watch(canOpenKnowledgeDocs, allowed => {
+  if (!allowed && activeTab.value === 'knowledge') {
+    activeTab.value = 'settings';
+  }
+});
 
 const pendingMembers = computed(() =>
   members.value.filter(member => member.status === 'pending')
@@ -988,9 +989,9 @@ onBeforeUnmount(() => {
 
           <ScrollArea class="flex-1 min-h-0">
             <div class="px-4 py-4 sm:px-5 sm:py-5">
-              <TabsContent value="settings" class="mt-0 grid gap-5">
+              <TabsContent value="settings" class="mt-0 grid gap-5 data-[state=active]:animate-in data-[state=active]:fade-in-0 data-[state=active]:slide-in-from-bottom-1 data-[state=active]:duration-200 motion-reduce:animate-none">
                 <section
-                  class="grid gap-4 rounded-xl border border-border/60 bg-card p-5 shadow-none"
+                  class="grid gap-4 rounded-xl border bg-card p-5 shadow-[var(--card-surface-shadow)]"
                 >
                   <div class="flex items-center gap-2">
                     <span
@@ -1323,7 +1324,7 @@ onBeforeUnmount(() => {
                 </section>
               </TabsContent>
 
-              <TabsContent value="members" class="mt-0 grid gap-5">
+              <TabsContent value="members" class="mt-0 grid gap-5 data-[state=active]:animate-in data-[state=active]:fade-in-0 data-[state=active]:slide-in-from-bottom-1 data-[state=active]:duration-200 motion-reduce:animate-none">
                 <section
                   v-if="pendingMembers.length > 0"
                   class="grid gap-3 rounded-xl border border-amber-500/30 bg-amber-50/40 p-4 dark:bg-amber-950/20"
@@ -1537,17 +1538,12 @@ onBeforeUnmount(() => {
                     </div>
                   </div>
 
-                  <div
+                  <AppEmptyState
                     v-if="!loadingMembers && managedMembers.length === 0"
-                    class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border/60 bg-muted/10 py-10 text-sm text-muted-foreground"
-                  >
-                    <span
-                      class="flex h-12 w-12 items-center justify-center rounded-full bg-muted/60 ring-1 ring-border/60"
-                    >
-                      <Users class="h-5 w-5" />
-                    </span>
-                    {{ t('groups.manage.emptyMembers') }}
-                  </div>
+                    compact
+                    :icon="Users"
+                    :title="t('groups.manage.emptyMembers')"
+                  />
                   <Button v-if="hasMoreMembers" variant="outline" class="w-full"
                     :disabled="loadingMembers || !!actionKey" @click="loadMembers(true)">
                     {{ t('common.loadMore') }}
@@ -1555,9 +1551,9 @@ onBeforeUnmount(() => {
                 </div>
               </TabsContent>
 
-              <TabsContent value="invites" class="mt-0 grid gap-5">
+              <TabsContent value="invites" class="mt-0 grid gap-5 data-[state=active]:animate-in data-[state=active]:fade-in-0 data-[state=active]:slide-in-from-bottom-1 data-[state=active]:duration-200 motion-reduce:animate-none">
                 <section
-                  class="grid gap-4 rounded-xl border border-border/60 bg-card p-5 shadow-none"
+                  class="grid gap-4 rounded-xl border bg-card p-5 shadow-[var(--card-surface-shadow)]"
                 >
                   <div class="flex items-center gap-2">
                     <span
@@ -1672,17 +1668,12 @@ onBeforeUnmount(() => {
                     </div>
                   </div>
 
-                  <div
+                  <AppEmptyState
                     v-if="!loadingInvites && !inviteLoadFailed && invites.length === 0"
-                    class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border/60 bg-muted/10 py-10 text-sm text-muted-foreground"
-                  >
-                    <span
-                      class="flex h-12 w-12 items-center justify-center rounded-full bg-muted/60 ring-1 ring-border/60"
-                    >
-                      <Link class="h-5 w-5" />
-                    </span>
-                    {{ t('groups.manage.invites.empty') }}
-                  </div>
+                    compact
+                    :icon="Link"
+                    :title="t('groups.manage.invites.empty')"
+                  />
                   <p v-if="loadingInvites" role="status" class="text-sm text-muted-foreground">{{ t('common.loading') }}</p>
                   <p v-else-if="inviteLoadFailed" role="alert" class="text-sm text-destructive">{{ t('groups.manage.feedback.loadInvitesFailed') }}</p>
                   <div v-if="!loadingInvites" class="flex flex-wrap gap-2">
@@ -1693,17 +1684,17 @@ onBeforeUnmount(() => {
                 </div>
               </TabsContent>
 
-              <TabsContent v-if="canOpenGroupDrafts" value="ai" class="mt-0">
+              <TabsContent v-if="canOpenGroupDrafts" value="ai" class="mt-0 data-[state=active]:animate-in data-[state=active]:fade-in-0 data-[state=active]:slide-in-from-bottom-1 data-[state=active]:duration-200 motion-reduce:animate-none">
                 <GroupDraftPanel v-if="open && activeTab === 'ai' && canOpenGroupDrafts" :key="group.id" :group-id="group.id" />
               </TabsContent>
-              <TabsContent v-if="canOpenKnowledgeDocs" value="knowledge" class="mt-0">
+              <TabsContent v-if="canOpenKnowledgeDocs" value="knowledge" class="mt-0 data-[state=active]:animate-in data-[state=active]:fade-in-0 data-[state=active]:slide-in-from-bottom-1 data-[state=active]:duration-200 motion-reduce:animate-none">
                 <GroupKnowledgeDocsPanel v-if="open && activeTab === 'knowledge' && canOpenKnowledgeDocs" :key="group.id" :group-id="group.id" />
               </TabsContent>
-              <TabsContent v-if="canOpenAuditLogs" value="audit" class="mt-0">
+              <TabsContent v-if="canOpenAuditLogs" value="audit" class="mt-0 data-[state=active]:animate-in data-[state=active]:fade-in-0 data-[state=active]:slide-in-from-bottom-1 data-[state=active]:duration-200 motion-reduce:animate-none">
                 <GroupAuditLogPanel v-if="open && activeTab === 'audit'" :key="group.id" :group-id="group.id" />
               </TabsContent>
 
-              <TabsContent value="danger" class="mt-0 grid gap-4">
+              <TabsContent value="danger" class="mt-0 grid gap-4 data-[state=active]:animate-in data-[state=active]:fade-in-0 data-[state=active]:slide-in-from-bottom-1 data-[state=active]:duration-200 motion-reduce:animate-none">
                 <section
                   class="grid gap-4 rounded-xl border border-rose-500/30 bg-rose-50/40 p-5 shadow-none dark:bg-rose-950/20"
                 >

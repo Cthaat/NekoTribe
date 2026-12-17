@@ -15,6 +15,7 @@ import {
   AvatarFallback,
   AvatarImage
 } from '@/components/ui/avatar';
+import { ArrowLeft } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -28,11 +29,16 @@ import {
 import TweetComposer from '@/components/TweetComposer.vue';
 import { authQueueFor } from '@/services/auth-request-queue';
 import { takeAiPostDraft } from '@/utils/ai-post-draft';
+const route = useRoute();
 const localePath = useLocalePath();
 const { t } = useAppLocale();
 const app = useNuxtApp();
 const auth = authQueueFor(app);
-const initialDraft = takeAiPostDraft(app, auth.revision);
+const rawTagParam = Array.isArray(route.query.tag) ? route.query.tag[0] : route.query.tag;
+const tagDraft = typeof rawTagParam === 'string' && rawTagParam.trim()
+  ? `#${rawTagParam.trim().replace(/^#+/, '')} `
+  : '';
+const initialDraft = takeAiPostDraft(app, auth.revision) || tagDraft;
 
 function getInitials(name: string): string {
   return name.trim().slice(0, 2).toUpperCase() || '?';
@@ -166,12 +172,19 @@ async function finishPublication() {
 </script>
 
 <template>
-  <div class="relative min-h-screen overflow-x-clip">
-    <!-- 
-    我们将移除外层的 `hidden md:block`，让页面在所有设备上都可见。
-    并调整一些间距，让布局更和谐。
-  -->
-    <div class="mx-auto max-w-[640px] px-3 py-5 sm:px-6 sm:py-8">
+  <div class="relative overflow-x-clip">
+    <div class="mx-auto max-w-2xl space-y-4 px-3 py-5 sm:px-6 sm:py-6">
+      <div class="flex items-center justify-between gap-2">
+        <h1 class="text-xl font-semibold tracking-tight text-foreground">
+          {{ t('nav.main.meow') }}
+        </h1>
+        <Button variant="ghost" size="sm" as-child>
+          <NuxtLink :to="localePath('/')">
+            <ArrowLeft class="size-3.5" aria-hidden="true" />
+            <span>{{ t('nav.main.home') }}</span>
+          </NuxtLink>
+        </Button>
+      </div>
       <div>
         <TweetComposer
           @open-quote-dialog="isQuoteDialogOpen = true"

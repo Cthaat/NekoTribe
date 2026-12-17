@@ -11,6 +11,7 @@ defineProps<{
   groups: Group[];
   loading?: boolean;
   showCreateButton?: boolean;
+  hideHeaderToolbar?: boolean;
   hasNext?: boolean;
 }>();
 
@@ -43,7 +44,10 @@ const handleSettings = (id: number) => emit('settings', id);
 
 <template>
   <div class="space-y-4">
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div
+      v-if="!hideHeaderToolbar"
+      class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+    >
       <div class="text-sm text-muted-foreground">
         <span class="tabular-nums font-medium text-foreground">
           {{ t('groups.list.count', { count: groups.length }) }}
@@ -51,7 +55,7 @@ const handleSettings = (id: number) => emit('settings', id);
       </div>
       <div class="flex items-center gap-2">
         <Button
-          variant="secondary"
+          variant="outline"
           size="icon"
           class="size-9"
           :aria-label="t('common.refresh')"
@@ -65,7 +69,8 @@ const handleSettings = (id: number) => emit('settings', id);
         </Button>
         <Button
           v-if="showCreateButton"
-            class="rounded-full px-4 font-semibold"
+          size="sm"
+          class="h-9 px-4"
           @click="emit('create')"
         >
           {{ t('groups.actions.create') }}
@@ -79,10 +84,10 @@ const handleSettings = (id: number) => emit('settings', id);
       class="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3"
     >
       <div v-for="i in 6" :key="i" class="bento-card space-y-3 p-4">
-        <Skeleton class="ml-auto h-5 w-16 rounded-full" />
-        <div class="flex items-center gap-3"><Skeleton class="size-12 rounded-xl" /><Skeleton class="h-4 w-1/2" /></div>
+        <Skeleton class="ml-auto h-5 w-16 rounded-md" />
+        <div class="flex items-center gap-3"><Skeleton class="size-12 rounded-lg" /><Skeleton class="h-4 w-1/2" /></div>
         <Skeleton class="h-3 w-4/5" /><Skeleton class="h-3 w-2/3" />
-        <Skeleton class="mt-4 h-8 w-full rounded-full" />
+        <Skeleton class="mt-4 h-8 w-full rounded-md" />
       </div>
     </div>
 
@@ -90,21 +95,22 @@ const handleSettings = (id: number) => emit('settings', id);
       v-else-if="groups.length === 0"
       :title="t('groups.empty.title')"
       :description="t('groups.empty.description')"
-      class="max-w-none py-16"
     >
-      <div class="flex flex-col gap-2 sm:flex-row">
-        <Button variant="ghost" size="sm" class="rounded-full bg-secondary" @click="handleRefresh">
-          {{ t('groups.actions.refreshList') }}
-        </Button>
-        <Button
-          v-if="showCreateButton"
-          size="sm"
-          class="rounded-full font-semibold"
-          @click="emit('create')"
-        >
-          {{ t('groups.actions.create') }}
-        </Button>
-      </div>
+      <Button
+        v-if="showCreateButton"
+        size="sm"
+        @click="emit('create')"
+      >
+        {{ t('groups.actions.create') }}
+      </Button>
+      <Button
+        v-else
+        variant="outline"
+        size="sm"
+        @click="handleRefresh"
+      >
+        {{ t('groups.actions.refreshList') }}
+      </Button>
     </AppEmptyState>
 
     <div
@@ -127,7 +133,7 @@ const handleSettings = (id: number) => emit('settings', id);
       v-if="groups.length > 0 && hasNext !== false"
       class="flex justify-center pt-2"
     >
-      <Button variant="ghost" size="sm" class="rounded-full bg-card px-5 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:shadow-none" @click="emit('load-more')">
+      <Button variant="outline" size="sm" class="px-5" @click="emit('load-more')">
         {{ t('common.loadMore') }}
       </Button>
     </div>

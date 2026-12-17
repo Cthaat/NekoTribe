@@ -36,7 +36,7 @@ export async function v2AiTranslateText(
   options: B23RequestOptions = {}
 ): Promise<B23TranslateResult> {
   const body = validateB23TranslatePayload(payload);
-  const envelope = await v2Request<unknown, typeof body>('/ai/translate', {
+  const envelope = await v2Request<unknown, typeof body>('/api/v2/ai/translate', {
     method: 'POST',
     body,
     signal: options.signal
@@ -51,7 +51,7 @@ export async function v2AiSummarizePost(
 ): Promise<B23PostSummaryResult> {
   const body = validateB23PostSummaryPayload(postId, payload);
   const envelope = await v2Request<unknown, typeof body>(
-    `/ai/posts/${postId}/summarize`,
+    `/api/v2/ai/posts/${postId}/summarize`,
     {
       method: 'POST',
       body,
@@ -68,7 +68,7 @@ export async function v2AiDigestChannel(
 ): Promise<B23ChannelDigestResult> {
   const body = validateB23ChannelDigestPayload(channelId, payload);
   const envelope = await v2Request<unknown, typeof body>(
-    `/ai/chat/channels/${channelId}/digest`,
+    `/api/v2/ai/chat/channels/${channelId}/digest`,
     {
       method: 'POST',
       body,
@@ -85,7 +85,7 @@ export async function v2ListGroupKnowledgeDocs(
 ): Promise<B23KnowledgeDocListResult> {
   const validated = validateB23KnowledgeDocListQuery(groupId, query);
   const envelope = await v2Request<unknown, never, typeof validated>(
-    `/groups/${groupId}/knowledge-docs`,
+    `/api/v2/groups/${groupId}/knowledge-docs`,
     {
       query: validated,
       signal: options.signal
@@ -101,7 +101,7 @@ export async function v2CreateGroupKnowledgeDoc(
 ): Promise<B23KnowledgeDocDetail> {
   const body = validateB23KnowledgeDocCreate(groupId, payload);
   const envelope = await v2Request<unknown, typeof body>(
-    `/groups/${groupId}/knowledge-docs`,
+    `/api/v2/groups/${groupId}/knowledge-docs`,
     {
       method: 'POST',
       body,
@@ -120,7 +120,7 @@ export async function v2GetGroupKnowledgeDoc(
     throw new Error('B23_INVALID_DOC_TARGET');
   }
   const envelope = await v2Request<unknown>(
-    `/groups/${groupId}/knowledge-docs/${docId}`,
+    `/api/v2/groups/${groupId}/knowledge-docs/${docId}`,
     { signal: options.signal }
   );
   return parseB23KnowledgeDocDetailEnvelope(envelope);
@@ -134,7 +134,7 @@ export async function v2UpdateGroupKnowledgeDoc(
 ): Promise<B23KnowledgeDocDetail> {
   const body = validateB23KnowledgeDocPatch(groupId, docId, payload);
   const envelope = await v2Request<unknown, typeof body>(
-    `/groups/${groupId}/knowledge-docs/${docId}`,
+    `/api/v2/groups/${groupId}/knowledge-docs/${docId}`,
     {
       method: 'PATCH',
       body,
@@ -152,7 +152,7 @@ export async function v2DeleteGroupKnowledgeDoc(
 ): Promise<{ doc_id: number }> {
   const query = validateB23KnowledgeDocDeleteQuery(groupId, docId, revision);
   const envelope = await v2Request<unknown, never, typeof query>(
-    `/groups/${groupId}/knowledge-docs/${docId}`,
+    `/api/v2/groups/${groupId}/knowledge-docs/${docId}`,
     {
       method: 'DELETE',
       query,

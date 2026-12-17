@@ -772,6 +772,7 @@ interface V2GroupPost {
   comments_count: number;
   views_count: number;
   is_liked_by_me: boolean;
+  is_bookmarked_by_me?: boolean;
   created_at: string;
   updated_at: string;
 }

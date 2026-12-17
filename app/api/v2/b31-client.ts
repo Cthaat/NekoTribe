@@ -35,7 +35,7 @@ export interface B31RequestOptions {
 export async function v2B31ListPushSubscriptions(
   options: B31RequestOptions = {}
 ): Promise<B31PushSubscriptionRecord[]> {
-  const envelope = await v2Request<unknown>('/push/subscriptions', {
+  const envelope = await v2Request<unknown>('/api/v2/push/subscriptions', {
     signal: options.signal
   });
   return parseB31PushSubscriptionsEnvelope(envelope);
@@ -54,7 +54,7 @@ export async function v2B31UpsertPushSubscription(
     keys: validateB31PushKeys(input.keys),
     ...(input.userAgent ? { userAgent: input.userAgent } : {})
   };
-  const envelope = await v2Request<unknown, typeof body>('/push/subscriptions', {
+  const envelope = await v2Request<unknown, typeof body>('/api/v2/push/subscriptions', {
     method: 'POST',
     body,
     signal: options.signal
@@ -69,7 +69,7 @@ export async function v2B31DeletePushSubscription(
   const trimmed = id.trim();
   if (!trimmed) throw new Error('B31_INVALID_PUSH_ID');
   const res = await v2Request<{ deleted: true; id: string }>(
-    `/push/subscriptions/${encodeURIComponent(trimmed)}`,
+    `/api/v2/push/subscriptions/${encodeURIComponent(trimmed)}`,
     { method: 'DELETE', signal: options.signal }
   );
   return res.data;
@@ -78,7 +78,7 @@ export async function v2B31DeletePushSubscription(
 export async function v2B31GetNotificationPreferences(
   options: B31RequestOptions = {}
 ): Promise<B31NotificationPreferences> {
-  const envelope = await v2Request<unknown>('/notifications/preferences', {
+  const envelope = await v2Request<unknown>('/api/v2/notifications/preferences', {
     signal: options.signal
   });
   return parseB31NotificationPreferencesEnvelope(envelope);
@@ -90,7 +90,7 @@ export async function v2B31UpdateNotificationPreferences(
 ): Promise<B31NotificationPreferences> {
   const body = validateB31NotificationPreferencesPatch(patch);
   const envelope = await v2Request<unknown, typeof body>(
-    '/notifications/preferences',
+    '/api/v2/notifications/preferences',
     { method: 'PATCH', body, signal: options.signal }
   );
   return parseB31NotificationPreferencesEnvelope(envelope);
@@ -101,7 +101,7 @@ export async function v2B31CreatePostThread(
   options: B31RequestOptions = {}
 ): Promise<B31PostThreadResult> {
   const body = validateB31CreatePostThread(payload);
-  const envelope = await v2Request<unknown, typeof body>('/posts/threads', {
+  const envelope = await v2Request<unknown, typeof body>('/api/v2/posts/threads', {
     method: 'POST',
     body,
     signal: options.signal
@@ -116,7 +116,7 @@ export async function v2B31GetPostThread(
   if (!Number.isInteger(postId) || postId <= 0) {
     throw new Error('B31_INVALID_POST_ID');
   }
-  const envelope = await v2Request<unknown>(`/posts/${postId}/thread`, {
+  const envelope = await v2Request<unknown>(`/api/v2/posts/${postId}/thread`, {
     signal: options.signal
   });
   return parseB31PostThreadEnvelope(envelope);
@@ -125,7 +125,7 @@ export async function v2B31GetPostThread(
 export async function v2B31ListUserLists(
   options: B31RequestOptions = {}
 ): Promise<B31UserListRecord[]> {
-  const envelope = await v2Request<unknown>('/lists', {
+  const envelope = await v2Request<unknown>('/api/v2/lists', {
     signal: options.signal
   });
   return parseB31UserListsEnvelope(envelope);
@@ -140,7 +140,7 @@ export async function v2B31CreateUserList(
   options: B31RequestOptions = {}
 ): Promise<B31UserListRecord> {
   const body = validateB31CreateList(payload);
-  const envelope = await v2Request<unknown, typeof body>('/lists', {
+  const envelope = await v2Request<unknown, typeof body>('/api/v2/lists', {
     method: 'POST',
     body,
     signal: options.signal
@@ -155,7 +155,7 @@ export async function v2B31GetUserList(
   if (!Number.isInteger(listId) || listId <= 0) {
     throw new Error('B31_INVALID_LIST_ID');
   }
-  const envelope = await v2Request<unknown>(`/lists/${listId}`, {
+  const envelope = await v2Request<unknown>(`/api/v2/lists/${listId}`, {
     signal: options.signal
   });
   return parseB31UserListEnvelope(envelope);
@@ -174,7 +174,7 @@ export async function v2B31UpdateUserList(
     throw new Error('B31_INVALID_LIST_ID');
   }
   const body = validateB31PatchList(payload);
-  const envelope = await v2Request<unknown, typeof body>(`/lists/${listId}`, {
+  const envelope = await v2Request<unknown, typeof body>(`/api/v2/lists/${listId}`, {
     method: 'PATCH',
     body,
     signal: options.signal
@@ -190,7 +190,7 @@ export async function v2B31DeleteUserList(
     throw new Error('B31_INVALID_LIST_ID');
   }
   const res = await v2Request<{ deleted: true; id: number }>(
-    `/lists/${listId}`,
+    `/api/v2/lists/${listId}`,
     { method: 'DELETE', signal: options.signal }
   );
   return res.data;
@@ -210,7 +210,7 @@ export async function v2B31AddUserListMember(
     throw new Error('B31_INVALID_LIST_MEMBER');
   }
   const envelope = await v2Request<unknown>(
-    `/lists/${listId}/members/${userId}`,
+    `/api/v2/lists/${listId}/members/${userId}`,
     { method: 'POST', signal: options.signal }
   );
   return parseB31UserListEnvelope(envelope);
@@ -230,7 +230,7 @@ export async function v2B31RemoveUserListMember(
     throw new Error('B31_INVALID_LIST_MEMBER');
   }
   const envelope = await v2Request<unknown>(
-    `/lists/${listId}/members/${userId}`,
+    `/api/v2/lists/${listId}/members/${userId}`,
     { method: 'DELETE', signal: options.signal }
   );
   return parseB31UserListEnvelope(envelope);
@@ -243,7 +243,7 @@ export async function v2B31GetUserListTimeline(
   if (!Number.isInteger(listId) || listId <= 0) {
     throw new Error('B31_INVALID_LIST_ID');
   }
-  const envelope = await v2Request<unknown>(`/lists/${listId}/timeline`, {
+  const envelope = await v2Request<unknown>(`/api/v2/lists/${listId}/timeline`, {
     signal: options.signal
   });
   return parseB31ListTimelineEnvelope(envelope);
@@ -254,7 +254,7 @@ export async function v2B31CreateAccountExport(
   options: B31RequestOptions = {}
 ): Promise<B31ExportJobRecord> {
   const body = validateB31CreateExport(format);
-  const envelope = await v2Request<unknown, typeof body>('/account/exports', {
+  const envelope = await v2Request<unknown, typeof body>('/api/v2/account/exports', {
     method: 'POST',
     body,
     signal: options.signal
@@ -269,7 +269,7 @@ export async function v2B31GetAccountExportStatus(
   const trimmed = id.trim();
   if (!trimmed) throw new Error('B31_INVALID_EXPORT_ID');
   const envelope = await v2Request<unknown>(
-    `/account/exports/${encodeURIComponent(trimmed)}`,
+    `/api/v2/account/exports/${encodeURIComponent(trimmed)}`,
     { signal: options.signal }
   );
   return parseB31ExportJobEnvelope(envelope);
@@ -282,7 +282,7 @@ export async function v2B31DownloadAccountExport(
   const trimmed = id.trim();
   if (!trimmed) throw new Error('B31_INVALID_EXPORT_ID');
   return await apiFetch<Blob, 'blob'>(
-    `/account/exports/${encodeURIComponent(trimmed)}/download`,
+    `/api/v2/account/exports/${encodeURIComponent(trimmed)}/download`,
     {
       method: 'GET',
       responseType: 'blob',

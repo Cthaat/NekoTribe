@@ -1,8 +1,8 @@
 import { v2RequestData } from './client';
 
-export type UserProviderPreset = 'default' | 'provided';
+export type UserProviderPreset = 'default' | 'provided' | 'custom';
 type ProviderConfig = {
-  preset:UserProviderPreset;model:string;enabled:boolean;key_configured:true;revision:number;reconnect_required:boolean;
+  preset:UserProviderPreset;base_url?:string;model:string;enabled:boolean;key_configured:true;revision:number;reconnect_required:boolean;
 };
 export interface UserProviderView {
   setup_available:boolean;
@@ -11,6 +11,7 @@ export interface UserProviderView {
 }
 export interface UserProviderInput {
   preset:UserProviderPreset;
+  base_url?:string;
   model:string;
   enabled:boolean;
   api_key?:string;
@@ -21,7 +22,8 @@ function record(value: unknown): Record<string,unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid provider settings');
   return value as Record<string,unknown>;
 }
-const validPreset = (value: unknown): value is UserProviderPreset => value === 'default' || value === 'provided';
+const validPreset = (value: unknown): value is UserProviderPreset =>
+  value === 'default' || value === 'provided' || value === 'custom';
 export const validProviderModel = (value: string) => /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(value);
 export const validProviderKey = (value: string) => /^[\x21-\x7e]{1,512}$/.test(value);
 
@@ -43,12 +45,22 @@ function decode(value: unknown): UserProviderView {
   }
   if (config === null) return {setup_available,presets:items,config:null};
   const saved = record(config);
-  const {preset,model,enabled,key_configured,revision,reconnect_required} = saved;
-  if (!setup_available || Object.keys(saved).length !== 6 || !validPreset(preset) || typeof model !== 'string' ||
-      !validProviderModel(model) || typeof enabled !== 'boolean' || key_configured !== true ||
+  const {preset,base_url,model,enabled,key_configured,revision,reconnect_required} = saved;
+  const expectCustom = preset === 'custom';
+  if (!setup_available || Object.keys(saved).length !== (expectCustom ? 7 : 6) || !validPreset(preset) ||
+      (expectCustom ? (typeof base_url !== 'string' || !/^https?:\/\//.test(base_url)) : base_url !== undefined) ||
+      typeof model !== 'string' || !validProviderModel(model) || typeof enabled !== 'boolean' || key_configured !== true ||
       typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1 ||
       typeof reconnect_required !== 'boolean') throw new Error('Invalid provider settings');
-  return {setup_available,presets:items,config:{preset,model,enabled,key_configured,revision,reconnect_required}};
+  return {
+    setup_available,
+    presets:items,
+    config:{
+      preset,
+      ...(typeof base_url === 'string' ? {base_url} : {}),
+      model,enabled,key_configured,revision,reconnect_required,
+    },
+  };
 }
 
 export async function getUserProvider(signal:AbortSignal) {
@@ -56,8 +68,10 @@ export async function getUserProvider(signal:AbortSignal) {
 }
 export async function putUserProvider(body:UserProviderInput,signal:AbortSignal) {
   const result = decode(await v2RequestData<unknown,UserProviderInput>(path,{method:'PUT',body,signal,redirect:'error'}));
+  const normalizedBase = body.base_url?.trim().replace(/\/+$/, '');
   if (!result.config || result.config.preset !== body.preset || result.config.model !== body.model ||
-      result.config.enabled !== body.enabled || result.config.reconnect_required) throw new Error('Invalid provider save receipt');
+      result.config.enabled !== body.enabled || result.config.reconnect_required ||
+      (body.preset === 'custom' && result.config.base_url !== normalizedBase)) throw new Error('Invalid provider save receipt');
   return result;
 }
 export async function verifyUserProvider(signal:AbortSignal) {

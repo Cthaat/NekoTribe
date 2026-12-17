@@ -95,7 +95,7 @@ watchEffect(() => {
       </DialogFooter>
     </DialogContent>
   </Dialog>
-  <aside v-if="call && minimized" class="call-pip liquid-glass-popover fixed right-3 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-50 w-52 max-w-[calc(100vw-1.5rem)] rounded-2xl p-2 md:bottom-5 md:right-5"
+  <aside v-if="call && minimized" class="call-pip fixed right-3 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-50 w-52 max-w-[calc(100vw-1.5rem)] rounded-xl border bg-popover p-2 text-popover-foreground shadow-lg md:bottom-5 md:right-5"
     :aria-label="t('chat.calls.restore')">
     <video v-if="call.mode === 'video'" ref="pipVideo" autoplay muted playsinline
       class="mb-1 aspect-video w-full rounded-lg bg-neutral-950 object-contain" :aria-label="t('chat.calls.peerVideo')" />

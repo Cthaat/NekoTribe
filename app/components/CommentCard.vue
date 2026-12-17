@@ -133,7 +133,7 @@ function handleReplyBlur() {
   <div
     :id="`comment-${comment.id}`"
     class="relative flex min-w-0 flex-col"
-    :class="level === 0 ? 'overflow-hidden rounded-[20px] bg-card shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:shadow-none' : ''"
+    :class="level === 0 ? 'overflow-hidden rounded-xl border border-border/70 bg-card/70' : ''"
     :style="indentationStyle"
   >
     <div
@@ -229,16 +229,17 @@ function handleReplyBlur() {
           >
             <div
               v-if="allowReply && isReplyBoxOpen"
-              class="mt-2.5 rounded-2xl bg-secondary p-3 transition-colors"
-              :class="{ 'ring-1 ring-primary/25': isReplyInputFocused }"
+              class="mt-2.5 rounded-lg border border-border/70 bg-muted/30 p-3 transition-[border-color,box-shadow] focus-within:border-ring/70 focus-within:ring-2 focus-within:ring-ring/15"
             >
               <Textarea
                 v-model="replyContent"
                 :disabled="replyPending"
                 :placeholder="t('comment.replyPlaceholder')"
-                class="min-h-[60px] resize-none border-none bg-transparent p-0 text-sm leading-[1.6] shadow-none focus-visible:ring-0"
+                class="min-h-[60px] resize-none border-0 bg-transparent p-0 text-sm leading-[1.6] shadow-none focus-visible:ring-0 dark:bg-transparent"
                 @focus="isReplyInputFocused = true"
                 @blur="handleReplyBlur"
+                @keydown.meta.enter.prevent="handleSubmitReply"
+                @keydown.ctrl.enter.prevent="handleSubmitReply"
               />
               <div
                 class="mt-2 flex items-center justify-between gap-2 border-t border-[var(--divider)] pt-2"
@@ -250,7 +251,7 @@ function handleReplyBlur() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    class="h-8 rounded-full"
+                    class="h-8"
                     :disabled="replyPending"
                     @click="toggleReplyBox"
                   >
@@ -258,7 +259,7 @@ function handleReplyBlur() {
                   </Button>
                   <AppSendButton
                     size="sm"
-                    class="h-8 rounded-full font-semibold"
+                    class="h-8 font-medium"
                     :disabled="replyPending || !replyContent.trim()"
                     @click="handleSubmitReply"
                   >

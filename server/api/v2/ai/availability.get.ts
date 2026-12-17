@@ -11,10 +11,17 @@ export default defineEventHandler(async event => {
     const result = await route(event);
     if (!result.data) throw unavailableAIConfiguration();
     const modelStatus = await readInferenceAvailability(result.data);
-    const personal = result.data.writing ? await personalWritingAvailability(event) : null;
+    const anySkill = result.data.writing || result.data.knowledge || result.data.group || result.data.moderation;
+    const personal = anySkill ? await personalWritingAvailability(event) : null;
+    const inference = personal === null ? modelStatus.inference : {
+      knowledge: modelStatus.inference.knowledge || (result.data.knowledge && personal === true),
+      writing: personal === true && result.data.writing ? true : personal === false ? false : modelStatus.inference.writing,
+      group: modelStatus.inference.group || (result.data.group && personal === true),
+      moderation: modelStatus.inference.moderation || (result.data.moderation && personal === true),
+    };
     return {
       ...result,
-      data: { ...result.data, ...modelStatus, inference: {...modelStatus.inference, writing:personal ?? modelStatus.inference.writing},
+      data: { ...result.data, ...modelStatus, inference,
         skills: summarizeAISkills(result.data) }
     };
   } catch (error) {

@@ -152,7 +152,7 @@ const openAuthorProfile = () => {
 <template>
   <Card
     :class="[
-      'group/post overflow-hidden rounded-xl border border-border/60 bg-card py-0 shadow-none transition-all duration-200 hover:border-border hover:shadow-md',
+      'group/post overflow-hidden rounded-xl border border-border/75 bg-card py-0 shadow-none transition-colors duration-[var(--dur-fast)] ease-[var(--ease-standard)] hover:border-border',
       post.isPinned && 'border-primary/40 bg-primary/[0.02]'
     ]"
   >
@@ -303,7 +303,7 @@ const openAuthorProfile = () => {
           <img
             :src="media.thumbnail || media.url"
             :alt="t('groups.post.mediaAlt', { index: index + 1 })"
-            class="h-full w-full object-cover transition-transform duration-300 ease-out group-hover/media:scale-105"
+            class="h-full w-full object-cover transition-opacity duration-[var(--dur-fast)] ease-[var(--ease-standard)] group-hover/media:opacity-95"
           />
           <div
             v-if="media.type === 'video'"
@@ -350,7 +350,7 @@ const openAuthorProfile = () => {
         </span>
       </Button>
       <MotionGroupPostActions v-if="viewer.isLoggedIn && post.groupId" :key="`${viewer.preferences.user.id}:${post.groupId}:${post.id}`"
-        :actor="viewer.preferences.user.id" :group-id="post.groupId" :post-id="post.id" />
+        :actor="viewer.preferences.user.id" :group-id="post.groupId" :post-id="post.id" :bookmarked="post.isBookmarked" />
       <Button
         variant="ghost"
         size="sm"

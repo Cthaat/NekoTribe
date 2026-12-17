@@ -46,6 +46,79 @@ const errorMessage = ref<string | null>(null);
 const endpointInput = ref('');
 const p256dhInput = ref('');
 const authInput = ref('');
+const browserSubscribing = ref(false);
+const runtimeConfig = useRuntimeConfig();
+
+const browserPushSupported = computed(
+  () =>
+    import.meta.client &&
+    typeof window !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    'PushManager' in window &&
+    'Notification' in window
+);
+
+const vapidPublicKey = computed(() =>
+  String(runtimeConfig.public.vapidPublicKey ?? '').trim()
+);
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const output = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; i++) {
+    output[i] = rawData.charCodeAt(i);
+  }
+  return output;
+}
+
+async function handleBrowserSubscribe(): Promise<void> {
+  if (!browserPushSupported.value || browserSubscribing.value) return;
+  if (!vapidPublicKey.value) {
+    toast.error(t('b31.pushPrefs.vapidMissing'));
+    return;
+  }
+  browserSubscribing.value = true;
+  try {
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') {
+      toast.error(t('b31.pushPrefs.permissionDenied'));
+      return;
+    }
+    const registration = await navigator.serviceWorker.register('/sw-push.js');
+    await navigator.serviceWorker.ready;
+    const existing = await registration.pushManager.getSubscription();
+    const sub =
+      existing ??
+      (await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidPublicKey.value)
+      }));
+    const json = sub.toJSON();
+    const endpoint = json.endpoint ?? sub.endpoint;
+    const p256dh = json.keys?.p256dh ?? '';
+    const auth = json.keys?.auth ?? '';
+    if (!endpoint || !p256dh || !auth) {
+      toast.error(t('b31.pushPrefs.invalidSubscription'));
+      return;
+    }
+    const saved = await v2B31UpsertPushSubscription({
+      endpoint,
+      keys: { p256dh, auth },
+      userAgent: navigator.userAgent
+    });
+    const idx = subscriptions.value.findIndex(item => item.id === saved.id);
+    if (idx >= 0) subscriptions.value[idx] = saved;
+    else subscriptions.value = [...subscriptions.value, saved];
+    toast.success(t('b31.pushPrefs.registered'));
+  } catch {
+    toast.error(t('b31.pushPrefs.saveFailed'));
+  } finally {
+    browserSubscribing.value = false;
+  }
+}
 
 let controller: AbortController | null = null;
 
@@ -294,10 +367,23 @@ async function handleDeleteSubscription(id: string): Promise<void> {
       </LiquidGlassSurface>
 
       <div class="space-y-3 border-t border-border/50 pt-3">
-        <div class="flex items-center justify-between text-xs font-medium text-muted-foreground">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
           <span>
             {{ t('b31.pushPrefs.subscriptionsTitle') }} ({{ subscriptions.length }}/{{ B31_MAX_PUSH_SUBSCRIPTIONS }})
           </span>
+          <Button
+            v-if="browserPushSupported"
+            type="button"
+            size="sm"
+            variant="outline"
+            class="h-7 gap-1.5 text-xs shadow-none"
+            :disabled="browserSubscribing"
+            @click="handleBrowserSubscribe"
+          >
+            <Loader2 v-if="browserSubscribing" class="size-3 animate-spin" aria-hidden="true" />
+            <Bell v-else class="size-3" aria-hidden="true" />
+            {{ t('b31.pushPrefs.subscribeBrowser') }}
+          </Button>
         </div>
 
         <div v-if="subscriptions.length === 0" class="text-xs text-muted-foreground">

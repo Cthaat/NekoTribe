@@ -7,6 +7,7 @@ import type {
 
 export type ThemeMode = 'dark' | 'light' | 'system';
 export type GlassIntensity = 'standard' | 'subtle';
+export type MotionFeel = 'crisp' | 'silky' | 'springy';
 export type FontSize =
   | 'normal'
   | 'large'
@@ -27,6 +28,7 @@ export interface UserPreference {
   // 1. 主题相关
   theme_mode: ThemeMode; // 主题模式
   glass_intensity?: GlassIntensity; // 液态玻璃质感强度
+  motion_feel?: MotionFeel; // 全局交互手感曲线
   font_size: FontSize; // 字体大小
   language: LanguageCode; // 界面语言
 

@@ -1,20 +1,19 @@
 <script setup lang="ts">
-import { computed, type Component } from 'vue';
-import {
-  SURFACE_OPTICS,
-  type LiquidGlassPreset,
-} from '@/lib/liquid-glass/constants';
-import LiquidGlassLayer from '@/components/glass/LiquidGlassLayer.vue';
+import { computed, type Component, type HTMLAttributes } from 'vue';
+import { cn } from '@/lib/utils';
+
+type SurfacePreset = 'dock' | 'island' | 'popover' | 'button' | 'pill';
 
 const props = withDefaults(
   defineProps<{
     as?: string | Component;
-    preset?: LiquidGlassPreset;
+    preset?: SurfacePreset;
     interactive?: boolean;
     live?: boolean;
     tint?: number;
     blur?: number;
     disabled?: boolean;
+    class?: HTMLAttributes['class'];
   }>(),
   {
     as: 'div',
@@ -24,37 +23,29 @@ const props = withDefaults(
     tint: undefined,
     blur: undefined,
     disabled: false,
+    class: undefined
   }
 );
 
-const presetClasses: Record<LiquidGlassPreset, string> = {
-  dock: 'liquid-glass-dock',
-  island: 'liquid-glass-island',
-  popover: 'liquid-glass-popover',
-  button: 'liquid-glass-button',
-  pill: 'liquid-glass-active-pill',
+const presetClasses: Record<SurfacePreset, string> = {
+  dock: 'rounded-xl border bg-background/95 text-foreground shadow-sm backdrop-blur-sm',
+  island: 'rounded-xl border bg-card text-card-foreground shadow-xs',
+  popover: 'rounded-lg border bg-popover text-popover-foreground shadow-md',
+  button: 'rounded-md border border-input bg-background text-foreground shadow-xs hover:bg-accent hover:text-accent-foreground',
+  pill: 'rounded-full border bg-muted text-foreground shadow-xs'
 };
 
-const cfg = computed(() => SURFACE_OPTICS[props.preset]);
-
-const surfaceClass = computed(() => [
-  presetClasses[props.preset],
-  props.interactive ? 'pressable' : '',
-]);
+const surfaceClass = computed(() =>
+  cn(
+    presetClasses[props.preset],
+    props.interactive && !props.disabled ? 'cursor-pointer transition-colors active:scale-[0.98]' : '',
+    props.class
+  )
+);
 </script>
 
 <template>
-  <component :is="as" data-glass-host="" :class="surfaceClass">
-    <LiquidGlassLayer
-      :material="cfg.material"
-      :tint="tint ?? cfg.tint"
-      :blur="blur ?? cfg.blur"
-      :optics="cfg.optics"
-      :swell="interactive"
-      :pull="interactive"
-      :live="live"
-      :disabled="disabled"
-    />
+  <component :is="as" :class="surfaceClass">
     <slot />
   </component>
 </template>

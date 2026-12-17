@@ -2,7 +2,7 @@
 import { computed, ref, shallowRef, watch } from 'vue';
 import { NuxtLink } from '#components';
 import { Search } from 'lucide-vue-next';
-import { getSearchResults, normalizeSearchTerm, searchHitPath, searchKinds, searchLabelParts } from '@/api/v2/global-search';
+import { getSearchResults, normalizeSearchTerm, resolveGroupSearchPath, searchHitPath, searchKinds, searchLabelParts } from '@/api/v2/global-search';
 import type { SearchResults } from '@/api/v2/global-search';
 import AppEmptyState from '@/components/app/AppEmptyState.vue';
 import { Button } from '@/components/ui/button';
@@ -53,28 +53,42 @@ function nextPage() {
   cursors.value.splice(currentPage.value + 1, Infinity, cursor);
   currentPage.value++;
 }
+
+async function openGroupHit(groupId: string) {
+  const path = await app.runWithContext(() => resolveGroupSearchPath(groupId));
+  if (path) await navigateTo(localePath(path));
+}
 </script>
 
 <template>
   <div class="space-y-3">
     <AppEmptyState v-if="!term" :title="t('globalSearch.queryLength')" :icon="Search" />
-    <div v-else-if="failed" class="space-y-3 rounded-[20px] bg-card p-6 text-center">
+    <div v-else-if="failed" class="space-y-3 rounded-xl border bg-card p-6 text-center shadow-[var(--card-surface-shadow)]">
       <p role="alert" class="text-sm">{{ t('globalSearch.resultsFailed') }}</p>
       <Button variant="secondary" @click="retry++">{{ t('common.retry') }}</Button>
     </div>
-    <div v-else-if="!result" role="status" class="space-y-3 rounded-[20px] bg-card p-4">
+    <div v-else-if="!result" role="status" class="space-y-3 rounded-xl border bg-card p-4 shadow-[var(--card-surface-shadow)]">
       <span class="sr-only">{{ t('common.loading') }}</span>
       <Skeleton v-for="n in 3" :key="n" class="h-5 w-2/3" />
     </div>
     <AppEmptyState v-else-if="!sections.length" :title="t('globalSearch.noResults')" :icon="Search" />
-    <section v-for="section in sections" :key="section.kind" class="rounded-[20px] bg-card px-4 py-3">
+    <section v-for="section in sections" :key="section.kind" class="rounded-xl border bg-card px-4 py-3 shadow-[var(--card-surface-shadow)]">
       <h2 class="mb-2 text-sm font-semibold">
         {{ t('globalSearch.sections.' + section.kind) }}
         <span class="text-muted-foreground tabular-nums">{{ section.count }}</span>
       </h2>
       <ul class="divide-y divide-border">
         <li v-for="row in section.rows" :key="row.id" class="break-words py-2 text-sm">
-          <component :is="row.path ? NuxtLink : 'span'"
+          <button
+            v-if="section.kind === 'groups' && !row.path"
+            type="button"
+            class="text-left hover:underline"
+            @click="openGroupHit(row.id)"
+          >
+            <component :is="part.matched ? 'mark' : 'span'" v-for="(part, i) in row.parts" :key="i"
+              :class="{ 'bg-[var(--primary-soft)] text-foreground': part.matched }">{{ part.text }}</component>
+          </button>
+          <component v-else :is="row.path ? NuxtLink : 'span'"
             :to="row.path ? localePath(row.path) : undefined" :class="{ 'hover:underline': row.path }">
             <component :is="part.matched ? 'mark' : 'span'" v-for="(part, i) in row.parts" :key="i"
               :class="{ 'bg-[var(--primary-soft)] text-foreground': part.matched }">{{ part.text }}</component>

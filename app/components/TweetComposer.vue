@@ -44,6 +44,7 @@ import {
 import {
   AtSign,
   Globe,
+  GripVertical,
   Hash,
   ImageUp,
   Lock,
@@ -66,6 +67,7 @@ import { v2PublishPostDraft, v2SavePostDraft } from '@/api/v2/post-drafts';
 import { describeAiMedia, updateImageAltText, validImageAltText } from '@/api/v2/ai-vision';
 import { usePreferenceStore } from '@/stores/user';
 import { isPrivateMediaContent } from '@/utils/private-media';
+import { reorderArray, useDragReorder } from '@/composables/useDragReorder';
 import { authQueueFor } from '@/services/auth-request-queue';
 import B13UploadProgressCard from '@/components/b13/B13UploadProgressCard.vue';
 import { useB13MediaUpload } from '@/composables/useB13MediaUpload';
@@ -176,6 +178,11 @@ const location = ref('');
 const tagInput = ref('');
 const manualTags = ref<string[]>([]);
 const mediaDrafts = ref<MediaDraft[]>([]);
+const mediaReorder = useDragReorder((from, to) => {
+  if (!mediaBusy.value) {
+    mediaDrafts.value = reorderArray(mediaDrafts.value, from, to);
+  }
+});
 const preparingMedia = ref(false);
 const describingImage = ref<string | null>(null);
 const visionSuggestion = ref<{draftId:string;altText:string;tags:string[];selectedTags:string[]} | null>(null);
@@ -880,7 +887,7 @@ defineExpose({
 
 <template>
   <div
-    class="mobile-scroll-safe @container rounded-[24px] bg-card shadow-[0_2px_18px_rgba(15,23,42,0.04)] dark:shadow-none"
+    class="mobile-scroll-safe @container rounded-xl border border-border bg-card shadow-xs transition-[border-color,box-shadow] focus-within:border-ring/60 focus-within:ring-[3px] focus-within:ring-ring/15"
     @drop="handleDrop"
     @dragover.prevent="isDraggingMedia = true"
     @dragleave="isDraggingMedia = false"
@@ -888,18 +895,18 @@ defineExpose({
     <div class="space-y-3.5 p-4 sm:p-5">
       <div
         v-if="contextPost"
-        class="rounded-2xl bg-secondary/45 p-3"
+        class="rounded-lg border border-border/70 bg-muted/35 p-3"
       >
         <div class="mb-2 flex items-center justify-between gap-3">
           <span
-            class="inline-flex items-center gap-1 rounded-full bg-card px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+            class="inline-flex items-center gap-1 rounded-md border border-border/60 bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
           >
             <component :is="contextIcon" class="h-3 w-3" />
             {{ contextLabel }}
           </span>
           <button
             type="button"
-            class="flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground transition hover:bg-secondary hover:text-foreground"
+            class="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition hover:bg-secondary hover:text-foreground"
             :aria-label="t('post.composer.clearContext')"
             @click="clearContext"
           >
@@ -910,7 +917,7 @@ defineExpose({
       </div>
 
       <div
-        class="relative rounded-2xl transition-colors"
+        class="relative rounded-lg transition-colors"
         :class="{
           'bg-primary/5 ring-2 ring-primary/15':
             isDraggingMedia
@@ -919,7 +926,7 @@ defineExpose({
         <Textarea
           v-model="tweetContent"
           :placeholder="t('post.composer.placeholder')"
-          class="min-h-40 resize-none border-0 bg-transparent p-1 text-base leading-relaxed shadow-none focus-visible:ring-0 md:text-base"
+          class="min-h-40 resize-none border-0 bg-transparent dark:bg-transparent p-1 text-base leading-relaxed shadow-none focus-visible:ring-0 md:text-base"
           @input="handleInput"
           @keydown="handleKeyDown"
           @paste="handlePaste"
@@ -937,8 +944,8 @@ defineExpose({
           v-if="!pollDraft"
           type="button"
           size="sm"
-          variant="secondary"
-          class="rounded-full bg-secondary/70 px-3 text-xs shadow-none"
+          variant="outline"
+          class="text-xs"
           :disabled="mediaBusy"
           @click="pollDraft = newPostPollDraft()"
         >
@@ -947,8 +954,8 @@ defineExpose({
         <Button
           type="button"
           size="sm"
-          variant="secondary"
-          class="rounded-full bg-secondary/70 px-3 text-xs shadow-none aria-pressed:bg-primary/15 aria-pressed:text-primary"
+          variant="outline"
+          class="text-xs aria-pressed:border-primary/40 aria-pressed:bg-primary/10 aria-pressed:text-primary"
           :aria-pressed="markdownEnabled"
           :disabled="mediaBusy"
           @click="markdownEnabled = !markdownEnabled"
@@ -956,8 +963,8 @@ defineExpose({
           {{ t('post.markdown.mode') }}
         </Button>
         <template v-if="preferences.isLoggedIn">
-          <Button type="button" size="sm" variant="secondary" class="rounded-full bg-secondary/70 px-3 text-xs shadow-none" :disabled="mediaBusy" @click="draftListOpen = true">{{ t('post.drafts.title') }}</Button>
-          <Button type="button" size="sm" variant="secondary" class="rounded-full bg-secondary/70 px-3 text-xs shadow-none" :disabled="mediaBusy || !markdownReady || (!!pollDraft && !postPollPayload(pollDraft))" @click="handleSubmit('save')">{{ t('post.drafts.save') }}</Button>
+          <Button type="button" size="sm" variant="outline" class="text-xs" :disabled="mediaBusy" @click="draftListOpen = true">{{ t('post.drafts.title') }}</Button>
+          <Button type="button" size="sm" variant="outline" class="text-xs" :disabled="mediaBusy || !markdownReady || (!!pollDraft && !postPollPayload(pollDraft))" @click="handleSubmit('save')">{{ t('post.drafts.save') }}</Button>
           <span v-if="savedDraftId !== null" class="text-xs text-muted-foreground">{{ t('post.drafts.editing') }}</span>
         </template>
         <span v-if="markdownEnabled" class="text-xs" :class="characterCount > bodyLimit ? 'text-destructive' : 'text-muted-foreground'">
@@ -972,9 +979,9 @@ defineExpose({
       <PostDraftsDialog v-model:open="draftListOpen" :group-id="0" @resume="resumeDraft"
         @removed="id => { if (id === savedDraftId) savedDraftId = null }" />
       <ul v-if="restoredMediaIds.length" class="flex flex-wrap gap-2">
-        <li v-for="(id,index) in restoredMediaIds" :key="id" class="flex items-center gap-2 rounded-full bg-secondary px-3 py-1 text-xs">
+        <li v-for="(id,index) in restoredMediaIds" :key="id" class="flex items-center gap-2 rounded-md border border-border/60 bg-muted/50 px-2.5 py-1 text-xs">
           <span>{{ t('post.drafts.attachment', {index:index+1}) }}</span>
-          <Button type="button" size="icon" variant="ghost" class="size-5 rounded-full" :disabled="mediaBusy"
+          <Button type="button" size="icon" variant="ghost" class="size-5 rounded-md" :disabled="mediaBusy"
             :aria-label="t('post.drafts.removeAttachment')" @click="restoredMediaIds = restoredMediaIds.filter(item => item !== id)"><X class="size-3.5" /></Button>
         </li>
       </ul>
@@ -988,20 +995,33 @@ defineExpose({
         @close="showMentionPicker = false"
       />
 
-      <div
+      <TransitionGroup
         v-if="mediaDrafts.length > 0"
+        name="feed"
+        tag="div"
         class="grid gap-3"
         :class="mediaGridClass"
       >
         <div
-          v-for="draft in mediaDrafts"
+          v-for="(draft, index) in mediaDrafts"
           :key="draft.id"
-          class="group/media overflow-hidden rounded-2xl bg-secondary/45"
+          :data-reorder-index="index"
+          class="group/media overflow-hidden rounded-lg border border-border/70 bg-muted/30 transition-[box-shadow,border-color] duration-150"
+          :class="[
+            mediaDrafts.length > 1 && !mediaBusy && (mediaReorder.draggingIndex.value === index ? 'relative z-30 scale-[1.02] cursor-grabbing ring-2 ring-primary/50 shadow-[var(--elevated-surface-shadow)] select-none' : 'cursor-grab'),
+            mediaReorder.draggingIndex.value !== index && mediaReorder.overIndex.value === index && mediaReorder.draggingIndex.value !== null && 'border-primary/60',
+          ]"
+          :style="mediaReorder.draggingIndex.value === index ? { transform: `translate3d(${mediaReorder.dragOffset.value.x}px, ${mediaReorder.dragOffset.value.y}px, 0) scale(1.02)`, transition: 'none' } : undefined"
+          @pointerdown="mediaDrafts.length > 1 && !mediaBusy && mediaReorder.onPointerDown(index, $event)"
+          @pointermove="mediaReorder.onPointerMove($event)"
+          @pointerup="mediaReorder.onPointerUp($event)"
+          @pointercancel="mediaReorder.onPointerCancel($event)"
         >
           <div class="relative aspect-video bg-muted">
             <img
               v-if="draft.kind === 'image'"
               :src="draft.previewUrl"
+              draggable="false"
               class="h-full w-full object-cover"
               :alt="t('post.composer.mediaPreviewAlt')"
             />
@@ -1012,6 +1032,13 @@ defineExpose({
               muted
               playsinline
             />
+            <div
+              v-if="mediaDrafts.length > 1 && !mediaBusy"
+              aria-hidden="true"
+              class="pointer-events-none absolute left-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-background/85 text-muted-foreground opacity-80 shadow-xs ring-1 ring-border/60 transition-opacity group-hover/media:opacity-100"
+            >
+              <GripVertical class="h-3.5 w-3.5" />
+            </div>
             <div
               v-if="draft.kind === 'video'"
               class="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25"
@@ -1044,7 +1071,7 @@ defineExpose({
               :disabled="mediaBusy || (draft.kind !== 'image' && draft.mediaId !== undefined)"
               :placeholder="t('post.composer.altTextPlaceholder')"
               maxlength="500"
-              class="h-8 rounded-xl border-0 bg-card/80 text-xs shadow-none"
+              class="h-8 text-xs"
             />
             <Input
               v-model="draft.description"
@@ -1053,16 +1080,16 @@ defineExpose({
                 t('post.composer.mediaDescriptionPlaceholder')
               "
               maxlength="240"
-              class="h-8 rounded-xl border-0 bg-card/80 text-xs shadow-none"
+              class="h-8 text-xs"
             />
             <Button v-if="draft.kind === 'image' && ['image/jpeg','image/png','image/webp'].includes(draft.file.type)"
-              type="button" size="sm" variant="secondary" class="rounded-full" :disabled="mediaBusy" @click="suggestImageDetails(draft)">
+              type="button" size="sm" variant="outline" class="rounded-md" :disabled="mediaBusy" @click="suggestImageDetails(draft)">
               <WandSparkles class="size-4" aria-hidden="true" />
               {{ describingImage === draft.id ? t('aiVision.generating') : t('aiVision.suggest') }}
             </Button>
           </div>
         </div>
-      </div>
+      </TransitionGroup>
 
       <B13UploadProgressCard
         v-if="b13Upload.isEnabled.value && b13Upload.activeProgress.value && (preparingMedia || b13Upload.activeProgress.value.stage === 'failed')"
@@ -1157,9 +1184,9 @@ defineExpose({
     </div>
 
     <div
-      class="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-4 pb-4 pt-1 sm:px-5 @xl:flex-nowrap @xl:px-4"
+      class="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 px-4 py-2.5 sm:px-5 @xl:flex-nowrap @xl:px-4"
     >
-      <div class="flex flex-wrap items-center gap-1 [&_button]:rounded-full">
+      <div class="flex flex-wrap items-center gap-1 [&_button]:rounded-md">
         <TooltipProvider>
           <Tooltip v-if="preferences.isLoggedIn">
             <TooltipTrigger as-child>
@@ -1247,7 +1274,7 @@ defineExpose({
               <TooltipContent>{{ t('post.composer.addTag') }}</TooltipContent>
             </Tooltip>
             <PopoverContent
-              class="w-[min(18rem,calc(100vw-1rem))] rounded-2xl border-0 p-3"
+              class="w-[min(18rem,calc(100vw-1rem))] rounded-lg border border-border p-3 shadow-md"
               align="start"
             >
               <div class="grid gap-2">
@@ -1265,13 +1292,13 @@ defineExpose({
                       t('post.composer.tagPlaceholder')
                     "
                     maxlength="32"
-                    class="h-9 rounded-xl border-0 bg-secondary/70 shadow-none"
+                    class="h-9"
                     @keydown.enter.prevent="addManualTag"
                   />
                   <Button
                     type="button"
                     size="icon"
-                    class="h-9 w-9 shrink-0 rounded-full shadow-none"
+                    class="h-9 w-9 shrink-0 rounded-md"
                     :aria-label="t('post.composer.addTag')"
                     @click="addManualTag"
                   >
@@ -1294,7 +1321,7 @@ defineExpose({
               <TooltipContent>{{ t('post.composer.addLocation') }}</TooltipContent>
             </Tooltip>
             <PopoverContent
-              class="w-[min(20rem,calc(100vw-1rem))] rounded-2xl border-0 p-3"
+              class="w-[min(20rem,calc(100vw-1rem))] rounded-lg border border-border p-3 shadow-md"
               align="start"
             >
               <div class="grid gap-2">
@@ -1311,7 +1338,7 @@ defineExpose({
                   :placeholder="
                     t('post.composer.locationPlaceholder')
                   "
-                  class="h-9 rounded-xl border-0 bg-secondary/70 shadow-none"
+                  class="h-9"
                 />
               </div>
             </PopoverContent>
@@ -1356,7 +1383,7 @@ defineExpose({
         >
           <SelectTrigger
             size="sm"
-            class="h-8 w-auto shrink-0 gap-1.5 rounded-full border-0 bg-secondary px-3 text-xs shadow-none hover:bg-accent dark:bg-secondary dark:hover:bg-accent"
+            class="h-8 w-auto shrink-0 gap-1.5 text-xs"
             :aria-label="t('account.posts.form.visibility')"
           >
             <component
@@ -1365,12 +1392,11 @@ defineExpose({
             />
             <SelectValue />
           </SelectTrigger>
-          <SelectContent class="rounded-2xl">
+          <SelectContent>
             <SelectItem
               v-for="option in visibilityOptions"
               :key="option.value"
               :value="option.value"
-              class="rounded-xl"
             >
               {{ t(option.labelKey) }}
             </SelectItem>
@@ -1398,7 +1424,7 @@ defineExpose({
               :stroke-dasharray="circumference"
               :stroke-dashoffset="progressOffset"
               :class="progressColorClass"
-              class="origin-center -rotate-90 transform transition-all duration-300"
+              class="origin-center -rotate-90 transform transition-[stroke-dashoffset,color] duration-[var(--dur-base)] ease-[var(--ease-emphasized)]"
             />
           </svg>
           <span
@@ -1411,7 +1437,7 @@ defineExpose({
         </div>
 
         <AppSendButton
-          class="h-9 shrink-0 rounded-full px-5 font-semibold shadow-none"
+          class="h-9 shrink-0 px-5 font-medium"
           :loading="isSubmitting || preparingMedia"
           :disabled="isTweetDisabled"
           @click="handleSubmit()"

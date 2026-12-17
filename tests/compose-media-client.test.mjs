@@ -33,7 +33,8 @@ const compiled = await build({
         '@/utils/private-media': 'export const isPrivateMediaContent = () => false;',
         '@/api/v2/posts': `export const v2UploadMedia = form => ${fixture}.upload(form);
           export const v2DeleteMedia = id => ${fixture}.remove(id);`,
-        '@/composables/useB13MediaUpload': `export const useB13MediaUpload = () => ({ isEnabled: { value: false }, activeProgress: { value: null }, uploadMediaFile: async () => ({}), resetProgress: () => {} });`
+        '@/composables/useB13MediaUpload': `export const useB13MediaUpload = () => ({ isEnabled: { value: false }, activeProgress: { value: null }, uploadMediaFile: async () => ({}), resetProgress: () => {} });`,
+        '@/composables/useDragReorder': `export const reorderArray = items => items.slice(); export const useDragReorder = () => ({ draggingIndex: { value: null }, overIndex: { value: null }, dragOffset: { value: { x: 0, y: 0 } }, onPointerDown: () => {}, onPointerMove: () => {}, onPointerUp: () => {}, onPointerCancel: () => {} });`
       };
       const names = Array.from(content.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]/g))
         .find(match => match[2] === args.path)?.[1]?.split(',').map(name => name.trim()).filter(name => name && !name.startsWith('type ')) ?? [];

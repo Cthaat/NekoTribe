@@ -1,4 +1,4 @@
-export type SchemaFeature = 'two-factor' | 'groups' | 'moderation' | 'media' | 'user-settings' | 'ai-conversations' | 'ai-terms' | 'ai-skills' | 'recommendation-feedback' | 'ai-moderation-feedback' | 'media-access-scope' | 'ai-user-provider' | 'direct-message-extras' | 'post-polls' | 'post-drafts' | 'profile-pinned-post' | 'post-markdown' | 'passkey-auth' | 'github-oauth';
+export type SchemaFeature = 'two-factor' | 'groups' | 'moderation' | 'media' | 'user-settings' | 'ai-conversations' | 'ai-terms' | 'ai-skills' | 'recommendation-feedback' | 'ai-moderation-feedback' | 'media-access-scope' | 'ai-user-provider' | 'direct-message-extras' | 'post-polls' | 'post-drafts' | 'profile-pinned-post' | 'post-markdown' | 'passkey-auth' | 'github-oauth' | 'bookmark-collections' | 'post-revisions' | 'chat-threads' | 'call-history' | 'group-knowledge-docs' | 'ui-preferences' | 'group-post-bookmarks' | 'user-feedback' | 'b31-persistence';
 export interface SchemaAdapter {
   execute(sql: string, binds?: Record<string, unknown>): Promise<{
     rows?: Record<string, unknown>[];

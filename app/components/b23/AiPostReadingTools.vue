@@ -12,7 +12,6 @@ import {
   v2AiSummarizePost,
   v2AiTranslateText
 } from '@/api/v2/b23-ai-reading';
-import LiquidGlassSurface from '@/components/glass/LiquidGlassSurface.vue';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -46,6 +45,7 @@ const props = defineProps<{
 }>();
 
 const { t, locale } = useAppLocale();
+const localePath = useLocalePath();
 
 const translateOpen = ref(false);
 const targetLanguage = ref<B23LanguageTag>(
@@ -170,25 +170,29 @@ function openSummaryDialog(): void {
 </script>
 
 <template>
-  <div class="inline-flex flex-wrap items-center gap-2">
-    <button
+  <div class="inline-flex flex-wrap items-center gap-1">
+    <Button
       v-if="trimmedContent.length > 0"
       type="button"
-      class="pressable inline-flex items-center gap-1.5 rounded-xl bg-secondary px-3.5 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-accent"
+      variant="outline"
+      size="sm"
+      class="h-8 gap-1 px-2 text-xs"
       @click="openTranslateDialog"
     >
       <Languages class="size-3.5 text-primary" />
       <span>{{ t('b23.translate.button') }}</span>
-    </button>
+    </Button>
 
-    <button
+    <Button
       type="button"
-      class="pressable inline-flex items-center gap-1.5 rounded-xl bg-secondary px-3.5 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-accent"
+      variant="outline"
+      size="sm"
+      class="h-8 gap-1 px-2 text-xs"
       @click="openSummaryDialog"
     >
       <BookOpenCheck class="size-3.5 text-primary" />
       <span>{{ t('b23.postSummary.button') }}</span>
-    </button>
+    </Button>
 
     <Dialog v-model:open="translateOpen">
       <DialogContent class="sm:max-w-lg">
@@ -233,18 +237,22 @@ function openSummaryDialog(): void {
 
           <div
             v-if="translateError"
-            class="flex items-start gap-2 rounded-xl border border-border/60 bg-muted/40 p-3 text-sm"
+            class="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 p-3 text-sm"
             :class="translateUnavailable ? 'text-muted-foreground' : 'text-destructive'"
             role="alert"
           >
-            <AlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{{ translateError }}</span>
+            <div class="flex items-start gap-2">
+              <AlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{{ translateError }}</span>
+            </div>
+            <Button v-if="translateUnavailable" variant="outline" size="sm" as-child>
+              <NuxtLink :to="localePath('/account/ai-provider')">{{ t('aiUserProvider.title') }}</NuxtLink>
+            </Button>
           </div>
 
-          <LiquidGlassSurface
+          <div
             v-else-if="translation"
-            preset="popover"
-            class="rounded-2xl p-4"
+            class="rounded-lg border bg-card p-4 text-card-foreground shadow-xs"
           >
             <div class="mb-1.5 text-[11px] font-medium text-muted-foreground">
               {{ translation.target_language }}
@@ -252,7 +260,7 @@ function openSummaryDialog(): void {
             <p class="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
               {{ translation.text }}
             </p>
-          </LiquidGlassSurface>
+          </div>
         </div>
       </DialogContent>
     </Dialog>
@@ -291,12 +299,17 @@ function openSummaryDialog(): void {
 
           <div
             v-else-if="summaryError"
-            class="flex items-start gap-2 rounded-xl border border-border/60 bg-muted/40 p-3 text-sm"
+            class="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 p-3 text-sm"
             :class="summaryUnavailable ? 'text-muted-foreground' : 'text-destructive'"
             role="alert"
           >
-            <AlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{{ summaryError }}</span>
+            <div class="flex items-start gap-2">
+              <AlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{{ summaryError }}</span>
+            </div>
+            <Button v-if="summaryUnavailable" variant="outline" size="sm" as-child>
+              <NuxtLink :to="localePath('/account/ai-provider')">{{ t('aiUserProvider.title') }}</NuxtLink>
+            </Button>
           </div>
 
           <div
@@ -306,10 +319,9 @@ function openSummaryDialog(): void {
             {{ t('b23.postSummary.empty') }}
           </div>
 
-          <LiquidGlassSurface
+          <div
             v-else-if="summaryResult?.text"
-            preset="island"
-            class="space-y-3 rounded-2xl p-4"
+            class="space-y-3 rounded-lg border bg-card p-4 text-card-foreground shadow-xs"
           >
             <p class="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
               {{ summaryResult.text }}
@@ -318,12 +330,12 @@ function openSummaryDialog(): void {
               <span
                 v-for="src in summaryResult.sources"
                 :key="`${src.kind}-${src.id}`"
-                class="rounded-full bg-secondary px-2 py-0.5 text-[11px] text-muted-foreground"
+                class="rounded-md border bg-muted px-2 py-0.5 text-[11px] text-muted-foreground"
               >
                 {{ src.kind === 'post' ? t('b23.sources.post') : t('b23.sources.comment') }} #{{ src.id }}
               </span>
             </div>
-          </LiquidGlassSurface>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

@@ -13,7 +13,6 @@ import {
   TabsList,
   TabsTrigger
 } from '@/components/ui/tabs';
-import { ScrollArea } from '@/components/ui/scroll-area';
 
 const { t } = useAppLocale();
 const localePath = useLocalePath();
@@ -23,8 +22,9 @@ definePageMeta({
   layout: 'default'
 });
 
-// 当前选中的标签
+// 当前选中的标签及切换方向
 const activeTab = ref('content');
+const tabTransitionName = ref<'tab-slide-forward' | 'tab-slide-back'>('tab-slide-forward');
 
 // 导航标签配置
 const tabs = [
@@ -60,10 +60,19 @@ const tabs = [
   }
 ];
 
+const updateActiveTab = (nextValue: string) => {
+  const prevIdx = tabs.findIndex(t => t.value === activeTab.value);
+  const nextIdx = tabs.findIndex(t => t.value === nextValue);
+  if (prevIdx >= 0 && nextIdx >= 0 && prevIdx !== nextIdx) {
+    tabTransitionName.value = nextIdx > prevIdx ? 'tab-slide-forward' : 'tab-slide-back';
+  }
+  activeTab.value = nextValue;
+};
+
 // 处理标签切换
 const handleTabChange = (value: string | number) => {
   const strValue = String(value);
-  activeTab.value = strValue;
+  updateActiveTab(strValue);
   const tab = tabs.find(t => t.value === strValue);
   if (tab) {
     navigateTo(localePath(tab.path));
@@ -90,54 +99,50 @@ watch(currentPath, newPath => {
     newPath.includes(t.value)
   );
   if (currentTab) {
-    activeTab.value = currentTab.value;
+    updateActiveTab(currentTab.value);
   }
 });
 </script>
 
 <template>
-  <ScrollArea class="h-[calc(100dvh-4rem)] mobile-scroll-safe">
-    <div class="mx-auto max-w-7xl space-y-4 px-3 py-3 sm:px-4 sm:py-4 lg:px-0 lg:py-0">
-      <section
-        class="flex flex-col gap-4 rounded-[20px] bg-card p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:shadow-none sm:flex-row sm:items-center sm:justify-between sm:p-5"
-      >
-        <div class="flex items-center gap-3">
-          <span
-            class="flex h-10 w-10 items-center justify-center rounded-2xl bg-primary/10 text-primary"
-          >
-            <Shield class="h-5 w-5" />
-          </span>
-          <div class="min-w-0">
-            <h1 class="text-xl font-semibold tracking-tight">
-              {{ t('moderation.title') }}
-            </h1>
-            <p class="mt-0.5 text-sm text-muted-foreground">
-              {{ t('moderation.description') }}
-            </p>
-          </div>
-        </div>
-
-        <Tabs
-          :model-value="activeTab"
-          @update:model-value="handleTabChange"
-          class="w-full overflow-x-auto sm:w-auto"
+  <div class="mx-auto w-full max-w-7xl space-y-3.5 px-3 py-3 sm:px-6 sm:py-4">
+    <header class="space-y-3">
+      <div class="flex items-center gap-3">
+        <span
+          class="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground shadow-xs"
         >
-          <TabsList class="[--tab-inset:4px] [--tab-fill:var(--card)] dark:[--tab-fill:var(--accent)] grid w-full grid-cols-5 rounded-full bg-background/85 p-1 sm:inline-flex sm:w-auto sm:min-w-0 dark:bg-background/80">
-            <TabsTrigger
-              v-for="tab in tabs"
-              :key="tab.value"
-              :value="tab.value"
-              :aria-label="t(tab.labelKey)"
-              class="shrink-0 gap-2 rounded-full border-0 data-[state=active]:font-semibold data-[state=active]:text-foreground dark:data-[state=active]:text-foreground"
-            >
-              <component :is="tab.icon" class="h-4 w-4" />
-              <span class="hidden sm:inline">{{ t(tab.labelKey) }}</span>
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-      </section>
+          <Shield class="size-4" />
+        </span>
+        <div class="min-w-0">
+          <h1 class="text-lg font-semibold tracking-tight text-foreground sm:text-xl">
+            {{ t('moderation.title') }}
+          </h1>
+          <p class="text-xs text-muted-foreground sm:text-sm">
+            {{ t('moderation.description') }}
+          </p>
+        </div>
+      </div>
 
-      <NuxtPage />
-    </div>
-  </ScrollArea>
+      <Tabs
+        :model-value="activeTab"
+        class="w-full overflow-x-auto"
+        @update:model-value="handleTabChange"
+      >
+        <TabsList variant="underline" class="gap-6">
+          <TabsTrigger
+            v-for="tab in tabs"
+            :key="tab.value"
+            :value="tab.value"
+            :aria-label="t(tab.labelKey)"
+            class="flex-none gap-2 rounded-none px-1 py-2.5 text-sm"
+          >
+            <component :is="tab.icon" class="size-4" />
+            <span>{{ t(tab.labelKey) }}</span>
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+    </header>
+
+    <NuxtPage :transition="{ name: tabTransitionName, mode: 'out-in' }" />
+  </div>
 </template>

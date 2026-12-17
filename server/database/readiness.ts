@@ -53,13 +53,16 @@ export function requireFeatureSchema(
 }
 
 export async function requireGroupKnowledgeDocsSchema(connection: oracledb.Connection): Promise<void> {
-  try {
-    const authority = await verifiedB23SchemaAuthority();
-    if (!authority) v2ServiceUnavailable();
-    await authority.assertSchemaReady(readOnlyAdapter(connection));
-  } catch {
-    v2ServiceUnavailable();
+  const authority = await verifiedB23SchemaAuthority();
+  if (authority) {
+    try {
+      await authority.assertSchemaReady(readOnlyAdapter(connection));
+      return;
+    } catch {
+      v2ServiceUnavailable();
+    }
   }
+  await requireFeatureSchema(connection, 'group-knowledge-docs');
 }
 
 async function checkFeatureSchema(

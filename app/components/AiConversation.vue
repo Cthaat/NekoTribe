@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue';
-import { Bot, Check, Copy, Hash, History, Loader2, Plus, Send, Trash2 } from 'lucide-vue-next';
+import { Bot, Check, Copy, Hash, History, Loader2, Plus, RefreshCw, Send, Trash2 } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
 import { useCopyFeedback } from '@/composables/useCopyFeedback';
 import { Button } from '@/components/ui/button';
@@ -220,47 +220,94 @@ async function submit() {
 </script>
 
 <template>
-  <p v-if="closed" role="status" class="mx-auto max-w-[760px] px-4 py-5 text-muted-foreground">{{ t('visibility.sessionChanged') }}</p>
-  <div v-else class="mx-auto flex max-w-[760px] flex-col gap-4 px-3 py-4 sm:px-6 sm:py-6">
-    <header class="flex flex-wrap items-start justify-between gap-3" :class="{ 'pr-7': embedded }">
-      <div>
-        <span class="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary"><Bot class="size-3.5" />{{ label('eyebrow') }}</span>
-        <h1 class="mt-2 text-2xl font-semibold tracking-tight">{{ label('title') }}</h1>
-        <p class="mt-1 text-sm text-muted-foreground">{{ label('description') }}</p>
-        <p v-if="embedded" class="mt-1 text-sm text-muted-foreground">{{ t('aiWriting.composerSource') }}</p>
+  <p v-if="closed" role="status" class="mx-auto max-w-4xl px-4 py-5 text-muted-foreground">{{ t('visibility.sessionChanged') }}</p>
+  <div v-else class="mx-auto flex max-w-4xl flex-col gap-3 px-3 py-4 sm:px-6 sm:py-5">
+    <header class="flex flex-wrap items-center justify-between gap-3" :class="{ 'pr-7': embedded }">
+      <div class="min-w-0 space-y-1">
+        <div class="flex items-center gap-2.5">
+          <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/50 text-primary">
+            <Bot class="size-4" aria-hidden="true" />
+          </span>
+          <h1 class="truncate text-lg font-semibold tracking-tight text-foreground sm:text-xl">{{ label('title') }}</h1>
+          <span
+            class="size-2 shrink-0 rounded-full"
+            :class="state.availability === 'enabled' ? 'bg-emerald-500' : state.availability === 'loading' ? 'bg-amber-500 animate-pulse' : 'bg-muted-foreground/40'"
+            aria-hidden="true"
+          />
+        </div>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground [&_p]:text-xs [&_span.mt-1]:mt-0 [&_span.mt-1]:ml-2 [&_span.mt-1]:inline">
+          <AiSkillStatus :availability="state.availability" :skill="state.skill" :model-config-revision="state.modelConfigRevision" />
+          <p v-if="embedded">{{ t('aiWriting.composerSource') }}</p>
+        </div>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <Button variant="secondary" size="icon" class="size-9 rounded-full" :aria-label="label('history')" :title="label('history')" :disabled="state.busy" @click="historyOpen = true">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <Button
+          v-if="state.availability === 'unconfigured' || state.availability === 'unknown'"
+          variant="default"
+          size="sm"
+          class="h-8 px-3 text-xs"
+          as-child
+        >
+          <NuxtLink :to="localePath('/account/ai-provider')">{{ t('aiUserProvider.title') }}</NuxtLink>
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          class="size-8 text-muted-foreground hover:text-foreground"
+          :aria-label="t('aiAvailability.refresh')"
+          :title="t('aiAvailability.refresh')"
+          :disabled="state.busy || state.availability === 'loading'"
+          @click="controller.loadAvailability()"
+        >
+          <RefreshCw :class="['size-4', { 'animate-spin': state.availability === 'loading' }]" aria-hidden="true" />
+        </Button>
+        <Button variant="outline" size="icon" class="size-8" :aria-label="label('history')" :title="label('history')" :disabled="state.busy" @click="historyOpen = true">
           <History class="size-4" aria-hidden="true" />
         </Button>
-        <Button variant="secondary" size="icon" class="size-9 rounded-full" :aria-label="label('new')" :title="label('new')" :disabled="state.busy" @click="startNew">
+        <Button variant="outline" size="icon" class="size-8" :aria-label="label('new')" :title="label('new')" :disabled="state.busy" @click="startNew">
           <Plus class="size-4" aria-hidden="true" />
         </Button>
-        <Button v-if="state.id" variant="secondary" size="icon" class="size-9 rounded-full text-muted-foreground hover:text-destructive" :aria-label="t('common.delete')" :title="t('common.delete')" :disabled="state.busy" @click="deleteOpen = true">
+        <Button v-if="state.id" variant="outline" size="icon" class="size-8 text-muted-foreground hover:text-destructive" :aria-label="t('common.delete')" :title="t('common.delete')" :disabled="state.busy" @click="deleteOpen = true">
           <Trash2 class="size-4" aria-hidden="true" />
         </Button>
       </div>
     </header>
-    <div class="bento-tile flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-      <AiSkillStatus :availability="state.availability" :skill="state.skill" :model-config-revision="state.modelConfigRevision" />
-      <Button variant="secondary" size="sm" class="rounded-full border-0 bg-card/85 hover:bg-card" :disabled="state.busy || state.availability === 'loading'" @click="controller.loadAvailability()">{{ t('aiAvailability.refresh') }}</Button>
-    </div>
-    <section class="bento-card flex min-h-[19rem] min-w-0 flex-col overflow-hidden max-sm:max-h-[max(19rem,calc(100dvh-30rem))] sm:min-h-[28rem]" :aria-label="label('title')">
-      <div ref="messageList" class="min-h-0 max-h-[40dvh] flex-1 space-y-5 overflow-y-auto p-3 sm:max-h-[60vh] sm:p-6" aria-live="polite">
-        <Button v-if="state.hasOlderMessages" variant="ghost" size="sm" class="w-full rounded-full text-xs text-muted-foreground" :disabled="state.busy || state.savedReplyPending" @click="controller.loadOlderMessages()">
+    <section class="flex min-h-[28rem] min-w-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-card/70 text-card-foreground shadow-xs sm:min-h-[calc(100dvh-13.5rem)]" :aria-label="label('title')">
+      <div
+        ref="messageList"
+        :class="[
+          'min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6',
+          !state.messages.length && !state.preview ? 'flex flex-col items-center justify-center' : 'space-y-5'
+        ]"
+        aria-live="polite"
+      >
+        <Button v-if="state.hasOlderMessages" variant="ghost" size="sm" class="w-full rounded-md text-xs text-muted-foreground" :disabled="state.busy || state.savedReplyPending" @click="controller.loadOlderMessages()">
           {{ t('chat.directMessage.loadOlder') }}
         </Button>
         <MotionSkeletonSwap v-if="!state.messages.length && !state.preview">
-          <div v-if="purpose === 'knowledge' && (state.availability === 'loading' || state.busy)" aria-busy="true" class="grid justify-items-center gap-3 py-6 md:py-10">
-            <Skeleton class="size-12 rounded-full sm:size-16" />
-            <Skeleton class="h-4 w-44 rounded-full" />
+          <div v-if="purpose === 'knowledge' && (state.availability === 'loading' || state.busy)" aria-busy="true" class="grid justify-items-center gap-3 py-6">
+            <Skeleton class="size-12 rounded-2xl" />
+            <Skeleton class="h-4 w-44 rounded-md" />
           </div>
-        <div v-else class="py-2 md:py-6">
-          <AppEmptyState
-            :title="label('empty')"
-            class="bg-transparent! shadow-none! max-sm:py-2 max-sm:[&>div:first-child]:mb-2 max-sm:[&>div:first-child]:size-12 max-sm:[&_svg]:size-8"
-          />
-        </div>
+          <div v-else class="flex max-w-md flex-col items-center text-center">
+            <div class="mb-4 flex size-12 items-center justify-center rounded-2xl border border-border/70 bg-muted/45 text-foreground/80" aria-hidden="true">
+              <Bot class="size-5" :stroke-width="1.75" />
+            </div>
+            <h2 class="text-lg font-semibold tracking-tight text-foreground">{{ label('empty') }}</h2>
+            <p class="mt-1.5 text-xs leading-relaxed text-muted-foreground sm:text-sm">{{ label('description') }}</p>
+            <div v-if="purpose === 'writing'" class="mt-5 flex flex-wrap items-center justify-center gap-1.5">
+              <button
+                v-for="mode in writingModes"
+                :key="mode"
+                type="button"
+                class="rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors"
+                :class="writingMode === mode ? 'border-foreground/25 bg-accent text-foreground shadow-xs' : 'border-border/70 bg-background/60 text-muted-foreground hover:border-border hover:text-foreground'"
+                @click="writingMode = mode"
+              >
+                {{ label(`modes.${mode}`) }}
+              </button>
+            </div>
+          </div>
         </MotionSkeletonSwap>
         <div v-for="message in state.messages" :key="message.message_id" class="flex gap-3" :class="message.role === 'user' ? 'justify-end' : 'justify-start'">
           <div v-if="message.role !== 'user'" class="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -289,7 +336,7 @@ async function submit() {
                 v-if="purpose === 'writing' && message.content.length <= 280"
                 variant="secondary"
                 size="sm"
-                class="h-7 rounded-full border-0 px-2.5 text-xs"
+                class="h-7 rounded-md px-2.5 text-xs"
                 :disabled="openingComposer"
                 @click="useAsPost(message.content)"
               >{{ t(embedded ? 'aiWriting.applyToComposer' : 'aiWriting.useAsPost') }}</Button>
@@ -307,8 +354,8 @@ async function submit() {
               <p class="mb-1.5 font-medium text-muted-foreground">{{ label('sources') }}</p>
               <ul class="flex flex-wrap gap-1.5">
                 <li v-for="source in message.citations" :key="`${source.kind}-${citationId(source)}`">
-                  <NuxtLink v-if="citationHref(source)" class="inline-flex rounded-full bg-card px-2.5 py-0.5 text-xs transition-colors hover:bg-accent" :to="citationHref(source) || ''">{{ label(source.kind) }} #{{ citationId(source) }}</NuxtLink>
-                  <span v-else class="inline-flex rounded-full bg-card px-2.5 py-0.5 text-xs text-muted-foreground">{{ label(source.kind) }} #{{ citationId(source) }}</span>
+                  <NuxtLink v-if="citationHref(source)" class="inline-flex rounded-md border border-border/60 bg-card px-2 py-0.5 text-xs transition-colors hover:bg-accent" :to="citationHref(source) || ''">{{ label(source.kind) }} #{{ citationId(source) }}</NuxtLink>
+                  <span v-else class="inline-flex rounded-md border border-border/60 bg-card px-2 py-0.5 text-xs text-muted-foreground">{{ label(source.kind) }} #{{ citationId(source) }}</span>
                 </li>
               </ul>
             </div>
@@ -316,15 +363,15 @@ async function submit() {
         </div>
       </div>
       <p v-if="state.preview" class="max-h-40 overflow-y-auto whitespace-pre-wrap break-words bg-secondary/40 px-4 py-3 text-sm leading-relaxed sm:px-6">{{ state.preview }}<span aria-hidden="true" class="w3-cursor" /></p>
-      <div class="shrink-0 p-4 sm:p-5">
+      <div class="shrink-0 px-3 pb-3 pt-1 sm:px-5 sm:pb-4">
         <p v-if="state.insufficientEvidence" role="status" class="mb-3 text-sm text-muted-foreground">{{ label('insufficientEvidence') }}</p>
         <p v-if="state.error === 'generation-stopped'" role="status" class="mb-3 text-sm text-muted-foreground">{{ errorText }}</p>
         <p v-else-if="state.error && !(state.error === 'history' && state.availability !== 'enabled' && state.availability !== 'loading')" role="alert" class="mb-3 text-sm text-destructive">{{ errorText }}</p>
         <div v-if="state.refreshRequired || lastUser || (purpose === 'knowledge' && state.id)" class="mb-3 flex flex-wrap gap-2">
-          <Button v-if="state.refreshRequired || (purpose === 'knowledge' && state.id)" variant="secondary" size="sm" class="rounded-full border-0" :disabled="state.busy" @click="controller.retry(false)">{{ label(purpose === 'knowledge' ? 'recheckSources' : 'refreshState') }}</Button>
-          <Button v-if="lastUser && !state.savedReplyPending" variant="secondary" size="sm" class="rounded-full border-0" :disabled="state.busy || state.availability !== 'enabled'" @click="controller.retry()">{{ label('retry') }}</Button>
+          <Button v-if="state.refreshRequired || (purpose === 'knowledge' && state.id)" variant="secondary" size="sm" :disabled="state.busy" @click="controller.retry(false)">{{ label(purpose === 'knowledge' ? 'recheckSources' : 'refreshState') }}</Button>
+          <Button v-if="lastUser && !state.savedReplyPending" variant="secondary" size="sm" :disabled="state.busy || state.availability !== 'enabled'" @click="controller.retry()">{{ label('retry') }}</Button>
         </div>
-        <div class="liquid-glass-island rounded-[26px] p-3.5">
+        <div class="rounded-2xl border border-border/80 bg-background/95 p-3 shadow-xs transition-[border-color,box-shadow] focus-within:border-ring/70 focus-within:ring-2 focus-within:ring-ring/15 dark:bg-zinc-900/90">
           <form class="space-y-2.5" @submit.prevent="submit">
             <div v-if="showTitleField" class="grid gap-1.5">
               <Label :for="`${messageCounterId}-title`" class="text-xs text-muted-foreground">
@@ -336,12 +383,12 @@ async function submit() {
                 type="text"
                 maxlength="200"
                 :disabled="state.busy"
-                class="h-9 rounded-xl border-0 bg-card/80 shadow-none"
+                class="h-9"
               />
             </div>
             <div v-if="showSearchField" class="space-y-1.5">
               <label for="knowledge-search-phrase" class="text-xs font-medium text-muted-foreground">{{ label('searchLabel') }}</label>
-              <Textarea id="knowledge-search-phrase" v-model="state.searchPhrase" :disabled="state.busy" :placeholder="label('searchPlaceholder')" :aria-describedby="'knowledge-search-hint'" rows="1" class="min-h-9 rounded-xl border-0 bg-card/80 shadow-none" />
+              <Textarea id="knowledge-search-phrase" v-model="state.searchPhrase" :disabled="state.busy" :placeholder="label('searchPlaceholder')" :aria-describedby="'knowledge-search-hint'" rows="1" class="min-h-9" />
               <p id="knowledge-search-hint" class="text-xs text-muted-foreground">{{ label('searchHint') }}</p>
             </div>
             <p v-if="discussionPrefilled && !state.id && state.draft && writingMode === 'summary'" class="text-xs text-muted-foreground">
@@ -355,47 +402,51 @@ async function submit() {
               :aria-invalid="messageTooLong"
               :aria-describedby="messageCounterId"
               rows="2"
-              class="min-h-[48px] resize-none border-0 bg-transparent px-1 py-1 shadow-none focus-visible:ring-0 dark:bg-transparent"
+              class="min-h-[52px] resize-none border-0 bg-transparent px-1 py-1 shadow-none focus-visible:ring-0 dark:bg-transparent"
+              @keydown.meta.enter.prevent="submit"
+              @keydown.ctrl.enter.prevent="submit"
             />
-            <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
               <div class="flex flex-wrap items-center gap-1.5">
                 <Select v-if="purpose !== 'knowledge'" v-model="writingMode" :disabled="state.busy">
-                  <SelectTrigger :id="`${messageCounterId}-writing-mode`" class="h-8 w-auto gap-1.5 rounded-full border-0 bg-card/85 px-3 text-xs shadow-none">
+                  <SelectTrigger :id="`${messageCounterId}-writing-mode`" class="h-8 w-auto gap-1.5 border-border/60 bg-transparent px-2.5 text-xs">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent class="rounded-2xl">
-                    <SelectItem v-for="mode in writingModes" :key="mode" :value="mode" class="rounded-xl">
+                  <SelectContent>
+                    <SelectItem v-for="mode in writingModes" :key="mode" :value="mode">
                       {{ label(`modes.${mode}`) }}
                     </SelectItem>
                   </SelectContent>
                 </Select>
-                <button
+                <Button
                   v-if="purpose === 'knowledge'"
                   type="button"
+                  :variant="showSearchField ? 'secondary' : 'ghost'"
+                  size="sm"
                   :disabled="state.busy"
                   :aria-expanded="showSearchField"
-                  class="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors"
-                  :class="showSearchField ? 'bg-primary/15 text-primary' : 'bg-card/85 text-muted-foreground hover:text-foreground'"
+                  class="h-8 gap-1.5 px-2.5 text-xs"
                   @click="searchExpanded = !searchExpanded"
                 >
                   <Hash class="h-3.5 w-3.5" />{{ label('searchLabel') }}
-                </button>
-                <button
+                </Button>
+                <Button
                   v-if="!state.id"
                   type="button"
+                  :variant="showTitleField ? 'secondary' : 'ghost'"
+                  size="sm"
                   :disabled="state.busy"
                   :aria-expanded="showTitleField"
-                  class="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors"
-                  :class="showTitleField ? 'bg-primary/15 text-primary' : 'bg-card/85 text-muted-foreground hover:text-foreground'"
+                  class="h-8 gap-1.5 px-2.5 text-xs"
                   @click="titleExpanded = !titleExpanded"
                 >
                   <Plus class="h-3.5 w-3.5" />{{ t('aiWriting.conversationTitle') }}
-                </button>
+                </Button>
                 <label
                   v-if="state.skill?.explicitSelection && state.skill.enabled"
                   :for="`${messageCounterId}-explicit-skill`"
-                  class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors"
-                  :class="state.explicitSkill ? 'bg-primary/15 text-primary' : 'bg-card/85 text-muted-foreground hover:text-foreground'"
+                  class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border/60 px-2.5 text-xs font-medium transition-colors"
+                  :class="state.explicitSkill ? 'bg-accent text-accent-foreground' : 'bg-transparent text-muted-foreground hover:text-foreground'"
                 >
                   <Checkbox
                     :id="`${messageCounterId}-explicit-skill`"
@@ -407,11 +458,11 @@ async function submit() {
                 </label>
               </div>
               <div class="flex items-center gap-2">
-                <p :id="messageCounterId" class="text-xs tabular-nums" :class="messageTooLong ? 'text-destructive' : 'text-muted-foreground'">
+                <p :id="messageCounterId" class="text-[11px] tabular-nums" :class="messageTooLong ? 'text-destructive' : 'text-muted-foreground/70'">
                   {{ t('aiWriting.messageBytes', { bytes: messageBytes, limit: aiMessageMaxBytes }) }}
                 </p>
-                <Button v-if="state.generating" type="button" variant="secondary" size="sm" class="h-9 rounded-full border-0 px-3" @click="controller.stopGeneration()">{{ label('stopGeneration') }}</Button>
-                <Button type="submit" size="icon" class="size-9 rounded-full" :disabled="state.busy || state.refreshRequired || state.availability !== 'enabled' || messageBytes === 0 || messageTooLong"><Loader2 v-if="state.busy" class="h-4 w-4 animate-spin" /><Send v-else class="h-4 w-4" /><span class="sr-only">{{ label('send') }}</span></Button>
+                <Button v-if="state.generating" type="button" variant="outline" size="sm" @click="controller.stopGeneration()">{{ label('stopGeneration') }}</Button>
+                <Button type="submit" size="icon" class="size-8 rounded-lg" :disabled="state.busy || state.refreshRequired || state.availability !== 'enabled' || messageBytes === 0 || messageTooLong"><Loader2 v-if="state.busy" class="h-4 w-4 animate-spin" /><Send v-else class="h-4 w-4" /><span class="sr-only">{{ label('send') }}</span></Button>
               </div>
             </div>
           </form>
@@ -426,7 +477,7 @@ async function submit() {
             <DialogTitle class="flex items-center gap-2 text-base font-semibold">
               <History class="h-4 w-4 text-muted-foreground" />{{ label('history') }}
             </DialogTitle>
-            <Button variant="ghost" size="sm" class="h-7 rounded-full px-2.5 text-xs" :disabled="state.historyBusy" @click="controller.loadHistory()">{{ t('common.refresh') }}</Button>
+            <Button variant="ghost" size="sm" class="h-7 px-2.5 text-xs" :disabled="state.historyBusy" @click="controller.loadHistory()">{{ t('common.refresh') }}</Button>
           </div>
         </DialogHeader>
         <div v-if="!state.history.length && !state.historyBusy" class="py-4">
@@ -438,7 +489,7 @@ async function submit() {
               type="button"
               :disabled="state.busy"
               :aria-current="state.id === item.conversation_id ? 'true' : undefined"
-              class="w-full rounded-2xl px-3.5 py-2.5 text-left text-sm transition-colors hover:bg-secondary aria-[current=true]:bg-primary/10 aria-[current=true]:font-medium"
+              class="w-full cursor-pointer rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-accent aria-[current=true]:bg-accent aria-[current=true]:font-medium"
               @click="selectHistory(item.conversation_id); historyOpen = false"
             >
               <span class="block truncate font-medium">{{ item.title || label('untitled') }}</span>
@@ -446,12 +497,12 @@ async function submit() {
             </button>
           </li>
         </ul>
-        <Button v-if="state.historyCursor" variant="secondary" size="sm" class="w-full rounded-full border-0 text-xs" :disabled="state.historyBusy" @click="controller.loadHistory(false)">{{ t('common.loadMore') }}</Button>
+        <Button v-if="state.historyCursor" variant="outline" size="sm" class="w-full text-xs" :disabled="state.historyBusy" @click="controller.loadHistory(false)">{{ t('common.loadMore') }}</Button>
       </DialogContent>
     </Dialog>
 
     <Dialog v-model:open="deleteOpen">
-      <DialogContent><DialogHeader><DialogTitle>{{ label('deleteTitle') }}</DialogTitle><DialogDescription>{{ label('deleteDescription') }}</DialogDescription></DialogHeader><DialogFooter><Button variant="secondary" class="rounded-full border-0" @click="deleteOpen = false">{{ t('common.cancel') }}</Button><Button variant="destructive" class="rounded-full" @click="confirmDelete">{{ t('common.delete') }}</Button></DialogFooter></DialogContent>
+      <DialogContent><DialogHeader><DialogTitle>{{ label('deleteTitle') }}</DialogTitle><DialogDescription>{{ label('deleteDescription') }}</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" @click="deleteOpen = false">{{ t('common.cancel') }}</Button><Button variant="destructive" @click="confirmDelete">{{ t('common.delete') }}</Button></DialogFooter></DialogContent>
     </Dialog>
   </div>
 </template>

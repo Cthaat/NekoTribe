@@ -270,22 +270,22 @@ onBeforeUnmount(() => {
     <ReadingProgressBar v-if="post" />
 
     <div class="flex items-center justify-between gap-3">
-      <Button variant="secondary" size="sm" as-child class="pressable rounded-full">
+      <Button variant="outline" size="sm" as-child class="pressable">
         <NuxtLink :to="groupUrl">
           <ArrowLeft class="size-4" />
           <span>{{ group?.name || t('groups.detailPage.backToGroup') }}</span>
         </NuxtLink>
       </Button>
 
-      <Button v-if="post" variant="secondary" size="sm" class="pressable rounded-full" @click="copyShareLink">
+      <Button v-if="post" variant="outline" size="sm" class="pressable" @click="copyShareLink">
         <Share2 class="size-3.5" />
         <span>{{ t('groups.detailPage.shareLink') }}</span>
       </Button>
     </div>
 
     <div v-if="loading" class="space-y-4">
-      <Skeleton class="h-44 w-full rounded-[20px]" />
-      <Skeleton class="h-28 w-full rounded-[20px]" />
+      <Skeleton class="h-44 w-full rounded-xl" />
+      <Skeleton class="h-28 w-full rounded-xl" />
     </div>
 
     <AppEmptyState
@@ -294,7 +294,7 @@ onBeforeUnmount(() => {
       :title="t('groups.detailPage.postNotFound')"
       :description="error || undefined"
     >
-      <Button variant="secondary" as-child class="rounded-full">
+      <Button variant="outline" size="sm" as-child>
         <NuxtLink :to="groupUrl">
           {{ t('groups.detailPage.backToGroup') }}
         </NuxtLink>
@@ -330,9 +330,8 @@ onBeforeUnmount(() => {
 
       <div v-if="commentsHasNext && group" class="flex justify-center pt-1">
         <Button
-          variant="secondary"
+          variant="outline"
           size="sm"
-          class="rounded-full"
           :disabled="commentsLoading"
           @click="fetchComments(group, post.id, commentsPage + 1, true)"
         >

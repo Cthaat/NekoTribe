@@ -31,7 +31,7 @@ const b31ThreadComposeOpen = ref(false);
     <SecurityPage />
     <template v-if="b31ClientEnabled">
       <AccountSessionGate>
-        <LiquidGlassSurface preset="island" class="flex items-center justify-between gap-3 rounded-2xl p-4">
+        <LiquidGlassSurface preset="island" class="flex items-center justify-between gap-3 rounded-xl p-4">
           <div class="text-sm font-semibold">{{ t('b31.thread.composeTitle') }}</div>
           <Button size="sm" @click="b31ThreadComposeOpen = true">
             <Sparkles class="mr-1.5 h-3.5 w-3.5" />

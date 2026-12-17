@@ -14,6 +14,7 @@ import type { AiModelRouter } from './model-configuration';
 import { configuredModelRouter } from './model-source';
 import { hasTooManyAiBodyMembers } from './knowledge-search-body';
 import { selectConfiguredConversationSkill } from './skill-conversation';
+import { personalAiProvider, personalWritingKeyReference } from './user-provider';
 
 export class GroupDraftUnavailable extends Error {}
 export interface GroupDraftRequest {
@@ -138,8 +139,16 @@ async function generateApprovedGroupDraft(
       ...(searchTerm === undefined ? {} : {search_term:searchTerm})})},
   ];
   audit.stage = 'configuration';
+  let personalCredential: string | undefined;
   try {
-    selection = (await configuredModelRouter()).select('agent', ['tools']);
+    try {
+      selection = (await configuredModelRouter()).select('agent', ['tools']);
+    } catch {
+      const personal = await personalAiProvider(event, actor, 'agent', ['tools']);
+      if (personal?.kind !== 'personal') throw new Error();
+      selection = personal.selection;
+      personalCredential = personal.credential;
+    }
     audit.configRevision = selection.configurationRevision;
     budget = Math.min(16384, selection.contextWindowTokens - selection.maxOutputTokens - 512);
     let packet = {messages, tools:availableTools};
@@ -149,7 +158,10 @@ async function generateApprovedGroupDraft(
       packet = {messages,tools:availableTools};
     }
     if (Buffer.byteLength(encodeGroupDraftInput(packet)) + 64 > budget) throw new Error();
-    transport = new AiInferenceTransport(reference => process.env[reference]);
+    transport = new AiInferenceTransport(reference =>
+      personalCredential !== undefined && reference === personalWritingKeyReference
+        ? personalCredential
+        : process.env[reference]);
     signal.throwIfAborted();
     audit.stage = 'quota';
     await requireAiModelQuota(event, actor, 2);

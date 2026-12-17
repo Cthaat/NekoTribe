@@ -33,6 +33,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { toast } from 'vue-sonner';
+import AppEmptyState from '@/components/app/AppEmptyState.vue';
 import GroupMemberCard from './GroupMemberCard.vue';
 import GroupPostCard from './GroupPostCard.vue';
 import {
@@ -355,7 +356,7 @@ const handleTabChange = (value: string | number) => {
     >
       <template v-if="group">
         <div
-          class="relative h-32 bg-gradient-to-br from-primary/20 via-primary/10 to-background"
+          class="relative h-32 border-b border-border/60 bg-muted/50"
         >
           <img
             v-if="group.coverImage"
@@ -519,7 +520,7 @@ const handleTabChange = (value: string | number) => {
           <ScrollArea class="flex-1 px-5 py-4 sm:px-6">
             <TabsContent
               value="about"
-              class="mt-0 grid gap-4"
+              class="mt-0 grid gap-4 data-[state=active]:animate-in data-[state=active]:fade-in-0 data-[state=active]:slide-in-from-bottom-1 data-[state=active]:duration-200 motion-reduce:animate-none"
             >
               <div class="grid gap-2">
                 <h3
@@ -597,7 +598,7 @@ const handleTabChange = (value: string | number) => {
                 </h3>
                 <button
                   type="button"
-                  class="flex w-full items-center gap-3 rounded-lg border border-border/60 bg-card p-3 text-left transition-all hover:border-border hover:shadow-sm"
+                  class="flex w-full items-center gap-3 rounded-lg border border-border/60 bg-card p-3 text-left transition-colors duration-[var(--dur-fast)] hover:border-border hover:bg-muted/30"
                   @click="openMemberProfile(group.owner.id)"
                 >
                   <Avatar class="h-10 w-10 ring-1 ring-border">
@@ -661,19 +662,14 @@ const handleTabChange = (value: string | number) => {
 
             <TabsContent
               value="posts"
-              class="mt-0 grid gap-3"
+              class="mt-0 grid gap-3 data-[state=active]:animate-in data-[state=active]:fade-in-0 data-[state=active]:slide-in-from-bottom-1 data-[state=active]:duration-200 motion-reduce:animate-none"
             >
-              <div
+              <AppEmptyState
                 v-if="!posts || posts.length === 0"
-                class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border/60 bg-muted/10 py-12 text-sm text-muted-foreground"
-              >
-                <span
-                  class="flex h-12 w-12 items-center justify-center rounded-full bg-muted/60 ring-1 ring-border/60"
-                >
-                  <MessageSquare class="h-5 w-5" />
-                </span>
-                {{ t('groups.detail.emptyPosts') }}
-              </div>
+                compact
+                :icon="MessageSquare"
+                :title="t('groups.detail.emptyPosts')"
+              />
               <GroupPostCard
                 v-for="post in posts"
                 :key="post.id"
@@ -686,18 +682,13 @@ const handleTabChange = (value: string | number) => {
               />
             </TabsContent>
 
-            <TabsContent value="members" class="mt-0">
-              <div
+            <TabsContent value="members" class="mt-0 data-[state=active]:animate-in data-[state=active]:fade-in-0 data-[state=active]:slide-in-from-bottom-1 data-[state=active]:duration-200 motion-reduce:animate-none">
+              <AppEmptyState
                 v-if="!members || members.length === 0"
-                class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border/60 bg-muted/10 py-12 text-sm text-muted-foreground"
-              >
-                <span
-                  class="flex h-12 w-12 items-center justify-center rounded-full bg-muted/60 ring-1 ring-border/60"
-                >
-                  <Users class="h-5 w-5" />
-                </span>
-                {{ t('groups.detail.emptyMembers') }}
-              </div>
+                compact
+                :icon="Users"
+                :title="t('groups.detail.emptyMembers')"
+              />
               <div v-else class="grid gap-1">
                 <GroupMemberCard
                   v-for="member in members"

@@ -26,6 +26,7 @@ import {
   Sparkles
 } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
+import AppEmptyState from '@/components/app/AppEmptyState.vue';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -118,6 +119,7 @@ const emit = defineEmits<{
   (e: 'direct-search', filters: ChatMessageFilters | null): void;
   (e: 'show-navigation'): void;
   (e: 'view-profile', userId: number): void;
+  (e: 'kick-member', userId: number): void;
   (e: 'open-direct-message', member: ChatMember): void;
   (e: 'open-direct-message-standalone', member: ChatMember): void;
   (e: 'delete-direct-message', message: V2DirectMessage): void;
@@ -478,7 +480,7 @@ const directArrivals = useMessageArrivals(() => props.directMessages?.map(m => m
     <div class="flex min-h-0 flex-1 flex-col overflow-hidden min-w-0">
       <!-- 频道头部 -->
       <div
-        class="flex h-13 shrink-0 items-center justify-between gap-2 bg-[var(--glass-bg)] px-3 backdrop-blur-md sm:px-4"
+        class="flex h-13 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background/95 px-3 sm:px-4"
       >
         <div class="flex min-w-0 items-center gap-2">
           <Button
@@ -577,21 +579,16 @@ const directArrivals = useMessageArrivals(() => props.directMessages?.map(m => m
                   </SheetTitle>
                 </SheetHeader>
                 <div class="mt-4 space-y-2 px-2">
-                  <div
+                  <AppEmptyState
                     v-if="!pinnedMessages?.length"
-                    class="mx-auto flex max-w-xs flex-col items-center justify-center rounded-[18px] bg-secondary/50 px-4 py-8 text-center"
-                  >
-                    <div class="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-card">
-                      <Pin class="h-4 w-4 text-muted-foreground" />
-                    </div>
-                    <p class="text-xs text-muted-foreground">
-                      {{ t('chat.message.noPinnedMessages') }}
-                    </p>
-                  </div>
+                    compact
+                    :icon="Pin"
+                    :title="t('chat.message.noPinnedMessages')"
+                  />
                   <div
                     v-for="msg in pinnedMessages"
                     :key="msg.id"
-                    class="rounded-[18px] bg-secondary/50 p-3 transition-colors hover:bg-secondary"
+                    class="rounded-lg border border-border/70 bg-muted/30 p-3 transition-colors hover:bg-muted/50"
                   >
                     <div class="mb-1 flex items-center gap-2">
                       <span class="truncate text-sm font-medium">
@@ -918,6 +915,7 @@ const directArrivals = useMessageArrivals(() => props.directMessages?.map(m => m
       class="hidden lg:flex"
       @message="openDirectMessage"
       @view-profile="member => emit('view-profile', member.id)"
+      @kick="userId => emit('kick-member', userId)"
     />
 
     <Sheet v-model:open="mobileMemberListOpen">
@@ -934,6 +932,7 @@ const directArrivals = useMessageArrivals(() => props.directMessages?.map(m => m
           class="border-l-0"
           @message="openDirectMessage"
           @view-profile="member => emit('view-profile', member.id)"
+          @kick="userId => emit('kick-member', userId)"
         />
       </SheetContent>
     </Sheet>
@@ -1032,7 +1031,7 @@ const directArrivals = useMessageArrivals(() => props.directMessages?.map(m => m
               @click="openDirectMessageStandalone"
             >
               <Maximize2 class="h-4 w-4" />
-              <span class="sr-only">{{ t('chat.actions.showMembers') }}</span>
+              <span class="sr-only">{{ t('mail.actions.viewConversation') }}</span>
             </Button>
           </div>
         </div>
@@ -1043,7 +1042,7 @@ const directArrivals = useMessageArrivals(() => props.directMessages?.map(m => m
         ]" @search="emit('direct-search', $event)" />
 
         <div v-if="directMessageTarget" class="flex min-h-0 flex-1 flex-col gap-3 p-3 sm:p-4">
-          <ScrollArea class="flex-1 rounded-[20px] bg-secondary/35 p-3">
+          <ScrollArea class="flex-1 rounded-xl border border-border/60 bg-muted/20 p-3">
             <div class="flex min-h-full flex-col justify-end gap-3">
               <Button v-if="hasOlderDirectMessages && !isLoadingDirectMessages" variant="outline" size="sm" :disabled="loadingOlderDirectMessages" @click="emit('load-older-direct-messages')">
                 {{ t('chat.directMessage.loadOlder') }}

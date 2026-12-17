@@ -18,8 +18,7 @@ import {
   ZoomIn,
   ZoomOut
 } from 'lucide-vue-next';
-import LiquidGlassIconButton from '@/components/glass/LiquidGlassIconButton.vue';
-import LiquidGlassSurface from '@/components/glass/LiquidGlassSurface.vue';
+import { Button } from '@/components/ui/button';
 import type { V2MediaVariants } from '@/types/v2';
 
 export interface LightboxOriginRect {
@@ -363,76 +362,82 @@ function onKeydown(e: KeyboardEvent): void {
           <DialogDescription>{{ currentItem?.description || currentItem?.altText || t('media.lightboxAlt') }}</DialogDescription>
         </VisuallyHidden>
 
-        <!-- Liquid Glass top chrome bar -->
+        <!-- Lightbox top chrome bar -->
         <div
           class="pointer-events-none absolute inset-x-0 top-0 z-20 flex h-16 items-center justify-between px-4 sm:px-6"
         >
           <div class="pointer-events-auto flex items-center gap-2">
-            <LiquidGlassSurface
+            <div
               v-if="hasMultiple"
-              preset="pill"
-              class="rounded-full !bg-black/50 px-3.5 py-1.5 text-xs font-medium tabular-nums text-white"
+              class="rounded-full border border-white/15 bg-black/60 px-3.5 py-1.5 text-xs font-medium tabular-nums text-white backdrop-blur-md"
             >
-              <span class="relative z-10">{{ currentIndex + 1 }} / {{ items.length }}</span>
-            </LiquidGlassSurface>
+              {{ currentIndex + 1 }} / {{ items.length }}
+            </div>
           </div>
 
           <div class="pointer-events-auto flex items-center gap-1.5">
             <template v-if="isImage">
-              <LiquidGlassIconButton
-                class="!bg-black/50 !text-white hover:!text-white"
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                class="rounded-full border border-white/15 bg-black/60 text-white hover:bg-black/80 hover:text-white"
                 :aria-label="t('lightbox.zoomOut')"
                 :title="t('lightbox.zoomOut')"
                 :disabled="zoomScale <= 1"
                 @click="setZoom(zoomScale - 0.5)"
               >
                 <ZoomOut class="size-4" />
-              </LiquidGlassIconButton>
-              <LiquidGlassIconButton
-                class="!bg-black/50 !text-white hover:!text-white"
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                class="rounded-full border border-white/15 bg-black/60 text-white hover:bg-black/80 hover:text-white"
                 :aria-label="t('lightbox.zoomIn')"
                 :title="t('lightbox.zoomIn')"
                 :disabled="zoomScale >= 2.5"
                 @click="setZoom(zoomScale + 0.5)"
               >
                 <ZoomIn class="size-4" />
-              </LiquidGlassIconButton>
-              <LiquidGlassIconButton
+              </Button>
+              <Button
                 v-if="zoomScale > 1.05"
-                class="!bg-black/50 !text-white hover:!text-white"
+                type="button"
+                variant="ghost"
+                size="icon"
+                class="rounded-full border border-white/15 bg-black/60 text-white hover:bg-black/80 hover:text-white"
                 :aria-label="t('lightbox.resetZoom')"
                 :title="t('lightbox.resetZoom')"
                 @click="setZoom(1)"
               >
                 <RotateCcw class="size-4" />
-              </LiquidGlassIconButton>
+              </Button>
             </template>
 
-            <LiquidGlassSurface
+            <a
               v-if="currentOriginalUrl"
-              as="a"
-              preset="button"
-              interactive
               :href="currentOriginalUrl"
               target="_blank"
               rel="noreferrer noopener"
-              class="inline-flex size-9 items-center justify-center rounded-full !bg-black/50 text-white hover:text-white"
+              class="inline-flex size-9 items-center justify-center rounded-full border border-white/15 bg-black/60 text-white transition-colors hover:bg-black/80 hover:text-white"
               :aria-label="t('lightbox.openOriginal')"
               :title="t('lightbox.openOriginal')"
             >
-              <span class="relative z-10 inline-flex items-center justify-center">
-                <ExternalLink class="size-4" />
-              </span>
-            </LiquidGlassSurface>
+              <ExternalLink class="size-4" />
+            </a>
 
-            <LiquidGlassIconButton
-              class="!bg-black/50 !text-white hover:!text-white"
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              class="rounded-full border border-white/15 bg-black/60 text-white hover:bg-black/80 hover:text-white"
               :aria-label="t('common.close')"
               :title="t('common.close')"
               @click="closeLightbox"
             >
               <X class="size-4" />
-            </LiquidGlassIconButton>
+            </Button>
           </div>
         </div>
 
@@ -492,39 +497,44 @@ function onKeydown(e: KeyboardEvent): void {
             </div>
           </Transition>
 
-          <!-- Prev/Next glass buttons -->
+          <!-- Prev/Next controls -->
           <template v-if="hasMultiple">
-            <LiquidGlassIconButton
-              class="!absolute left-3 top-1/2 z-20 !size-11 -translate-y-1/2 !bg-black/50 !text-white shadow-lg hover:!text-white md:left-6"
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              class="absolute left-3 top-1/2 z-20 size-11 -translate-y-1/2 rounded-full border border-white/15 bg-black/60 text-white shadow-lg hover:bg-black/80 hover:text-white md:left-6"
               :aria-label="t('common.previousMedia')"
               @click.stop="prev"
             >
               <ChevronLeft class="h-5 w-5" />
-            </LiquidGlassIconButton>
-            <LiquidGlassIconButton
-              class="!absolute right-3 top-1/2 z-20 !size-11 -translate-y-1/2 !bg-black/50 !text-white shadow-lg hover:!text-white md:right-6"
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              class="absolute right-3 top-1/2 z-20 size-11 -translate-y-1/2 rounded-full border border-white/15 bg-black/60 text-white shadow-lg hover:bg-black/80 hover:text-white md:right-6"
               :aria-label="t('common.nextMedia')"
               @click.stop="next"
             >
               <ChevronRight class="h-5 w-5" />
-            </LiquidGlassIconButton>
+            </Button>
           </template>
 
-          <!-- Liquid Glass thumbnail strip -->
+          <!-- Thumbnail strip -->
           <div
             v-if="hasMultiple"
             class="absolute inset-x-0 bottom-3 z-20 flex justify-center"
           >
-            <LiquidGlassSurface
-              preset="pill"
-              class="rounded-full !bg-black/50 px-2.5 py-2"
+            <div
+              class="rounded-full border border-white/15 bg-black/60 px-2.5 py-2 backdrop-blur-md"
             >
               <div class="relative z-10 flex items-center gap-1.5">
                 <button
                   v-for="(item, idx) in items.slice(0, 8)"
                   :key="`thumb-${idx}`"
                   type="button"
-                  class="h-2 rounded-full bg-white/40 transition-all hover:bg-white/75"
+                  class="h-2 rounded-full bg-white/40 transition-[width,background-color] duration-[var(--dur-fast)] ease-[var(--ease-emphasized)] hover:bg-white/75"
                   :class="idx === currentIndex ? 'w-6 bg-white' : 'w-2'"
                   :aria-label="t('common.viewMedia', { index: idx + 1 })"
                   :aria-pressed="currentIndex === idx"
@@ -537,7 +547,7 @@ function onKeydown(e: KeyboardEvent): void {
                   +{{ items.length - 8 }}
                 </span>
               </div>
-            </LiquidGlassSurface>
+            </div>
           </div>
         </div>
       </DialogContent>

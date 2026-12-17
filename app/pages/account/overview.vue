@@ -10,6 +10,7 @@ import {
   Bot,
   CreditCard,
   FileText,
+  Palette,
   Settings,
   Shield,
   Smartphone,
@@ -132,7 +133,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="space-y-5">
   <section
-    class="grid gap-5 rounded-[20px] bg-card p-5 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:shadow-none sm:p-6"
+    class="grid gap-5 rounded-xl border bg-card p-5 shadow-[var(--card-surface-shadow)] sm:p-6"
   >
     <header class="flex items-start gap-3">
       <span
@@ -167,7 +168,7 @@ onBeforeUnmount(() => {
                 {{ t('account.overview.overallPanel.dailyRange') }}
               </Label>
               <Select :model-value="String(days)" @update:model-value="v => days = Number(v)">
-                <SelectTrigger id="overview-daily-range" class="h-9 w-36 rounded-xl border-0 bg-secondary">
+                <SelectTrigger id="overview-daily-range" class="h-9 w-36 rounded-lg border bg-background shadow-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent class="rounded-xl">
@@ -187,7 +188,7 @@ onBeforeUnmount(() => {
       </OverAllPanel>
   </section>
 
-  <section class="grid gap-3 rounded-[20px] bg-card p-5 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:shadow-none sm:p-6">
+  <section class="grid gap-3 rounded-xl border bg-card p-5 shadow-[var(--card-surface-shadow)] sm:p-6">
     <h2 class="text-[15px] font-semibold tracking-tight text-foreground">
       {{ t('account.tabs.settings') }}
     </h2>
@@ -200,12 +201,12 @@ onBeforeUnmount(() => {
           { to: 'account-billing', label: t('account.tabs.billing'), icon: CreditCard },
           { to: 'account-pro', label: t('account.tabs.pro'), icon: Sparkles },
           { to: 'account-statements', label: t('account.tabs.statements'), icon: FileText },
-          { to: 'account-analytics', label: t('account.analytics.title'), icon: BarChart3 },
+          { to: 'account-appearance', label: t('account.tabs.appearance'), icon: Palette },
           { to: 'account-ai-provider', label: t('aiUserProvider.title'), icon: Bot }
         ]"
         :key="item.to"
         :to="localePath(item.to)"
-        class="flex items-center gap-2.5 rounded-2xl bg-secondary/60 px-3.5 py-3 text-[13px] font-medium text-foreground transition-colors hover:bg-secondary"
+        class="flex items-center gap-2.5 rounded-xl border border-border/70 bg-secondary/45 px-3.5 py-3 text-[13px] font-medium text-foreground transition-[background-color,border-color,transform] duration-150 hover:border-border hover:bg-secondary/80 active:scale-[0.98]"
       >
         <component :is="item.icon" class="size-4 shrink-0 text-primary" />
         <span class="truncate">{{ item.label }}</span>

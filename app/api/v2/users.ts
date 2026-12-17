@@ -358,6 +358,21 @@ export async function v2ListUserFollowing(
   return toV2PagedResult(response);
 }
 
+export async function v2ListMutualFollowing(
+  userId: number,
+  query: V2PageQuery = {}
+): Promise<V2PagedResult<V2PublicUser>> {
+  const response = await v2Request<
+    V2PublicUser[],
+    undefined,
+    V2PageQuery
+  >(`/api/v2/users/${userId}/mutual-following`, {
+    method: 'GET',
+    query
+  });
+  return toV2PagedResult(response);
+}
+
 export async function v2FollowUser(
   userId: number
 ): Promise<V2FollowUserData> {

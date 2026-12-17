@@ -68,6 +68,7 @@ const stubs = {
     const contextWindowTokens=e.condition==='low_budget'?700:e.condition==='trimmed'?${fixture.bulk.context}:8192;
     return {profileId:'model',modelVersion:'group-build',configurationRevision:4,contextWindowTokens,maxOutputTokens:512};
   }}}`,
+  './user-provider': `export const personalWritingKeyReference='PERSONAL_WRITING_CREDENTIAL'; export const personalAiProvider=async()=>null;`,
   './inference-transport': `export class AiInferenceTransport {infer(selection,input) {
     const e=globalThis.__groupDraftTestEvent;
     e.inferences.push(input);

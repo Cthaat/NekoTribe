@@ -11,7 +11,7 @@ const related = `NOT EXISTS (SELECT 1 FROM n_user_blocks b WHERE
     AND m.target_user_id = u.user_id AND (m.expires_at IS NULL OR m.expires_at > CURRENT_TIMESTAMP))`;
 const visiblePost = `p.is_deleted = 0 AND ${account} AND ${related}
   AND fn_can_view_post(:viewer, p.post_id) = 1`;
-const tagName = "COMPOSE(DECOMPOSE(LTRIM(t.name, '#') CANONICAL))";
+const tagName = "COMPOSE(DECOMPOSE(LTRIM(t.name, '#'), 'CANONICAL'))";
 const publicTag = `EXISTS (SELECT 1 FROM n_post_tags pt JOIN n_posts p ON p.post_id = pt.post_id
   JOIN n_users u ON u.user_id = p.author_id WHERE pt.tag_id = t.tag_id
   AND ${account} AND p.is_deleted = 0 AND p.visibility = 'public')`;
@@ -68,7 +68,7 @@ export async function* visibleSources(connection: oracledb.Connection, viewer: n
       const literal = options.term.replace(/[\\%_]/g, char => '\\' + char);
       binds.pattern = (options.prefix ? '' : '%') + literal + '%';
       sql += ' AND (' + query.fields.map(field =>
-        `TRANSLATE(COMPOSE(DECOMPOSE(${field} CANONICAL)),
+        `TRANSLATE(COMPOSE(DECOMPOSE(${field}, 'CANONICAL')),
         'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz') LIKE :pattern ESCAPE '\\'`
       ).join(' OR ') + ')';
     }

@@ -235,13 +235,15 @@ onBeforeUnmount(() => {
   <Dialog v-model:open="open">
     <DialogTrigger as-child>
       <slot name="trigger">
-        <button
+        <Button
           type="button"
-          class="pressable inline-flex items-center gap-1.5 rounded-xl bg-secondary px-3.5 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-accent"
+          variant="outline"
+          size="sm"
+          class="h-8 gap-1 px-2 text-xs"
         >
-          <FolderPlus class="size-3.5" />
+          <FolderPlus class="size-3.5 text-primary" />
           <span>{{ t('b21.collections.pickerButton') }}</span>
-        </button>
+        </Button>
       </slot>
     </DialogTrigger>
 

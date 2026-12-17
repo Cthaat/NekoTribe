@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import type { Component, HTMLAttributes } from 'vue';
+import { Inbox } from 'lucide-vue-next';
+import { cn } from '@/lib/utils';
 
 interface Props {
   title: string;
   description?: string;
   icon?: Component;
+  compact?: boolean;
   class?: HTMLAttributes['class'];
 }
 
@@ -13,52 +16,40 @@ const props = defineProps<Props>();
 
 <template>
   <div
-    :class="[
-      'mx-auto flex max-w-md flex-col items-center justify-center rounded-[20px] bg-card/70 px-6 py-12 text-center shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:shadow-none',
+    :class="cn(
+      'flex w-full flex-col items-center justify-center text-center',
+      props.compact ? 'px-4 py-8' : 'px-6 py-14 sm:py-16',
       props.class
-    ]"
+    )"
   >
     <div
-      class="mb-4 flex h-[76px] w-[76px] items-center justify-center rounded-full bg-secondary/80"
+      :class="cn(
+        'flex items-center justify-center rounded-xl border border-border/70 bg-muted/45 text-muted-foreground',
+        props.compact ? 'mb-2.5 size-10' : 'mb-3.5 size-11'
+      )"
       aria-hidden="true"
     >
       <component
-        :is="props.icon"
-        v-if="props.icon"
-        class="h-6 w-6 text-muted-foreground"
+        :is="props.icon || Inbox"
+        :class="props.compact ? 'size-4' : 'size-5'"
+        :stroke-width="1.75"
       />
-      <svg
-        v-else
-        viewBox="0 0 64 64"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.5"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        class="h-12 w-12 text-[var(--ink-tertiary)]"
-      >
-        <path
-          d="M15 28L17 13L25 21C29.5 19.5 34.5 19.5 39 21L47 13L49 28C53 35.5 50.5 47.5 41.5 50.5C35.5 52.8 28.5 52.8 22.5 50.5C13.5 47.5 11 35.5 15 28Z"
-        />
-        <path d="M23 34.5Q25.5 32.5 28 34.5" />
-        <path d="M36 34.5Q38.5 32.5 41 34.5" />
-        <path d="M30.5 39H33.5" />
-        <path d="M10 37L17.5 37.8" />
-        <path d="M11 41.5L17.5 41" />
-        <path d="M54 37L46.5 37.8" />
-        <path d="M53 41.5L46.5 41" />
-      </svg>
     </div>
-    <h3 class="text-[15px] font-semibold tracking-tight text-foreground">
+    <h3
+      :class="cn(
+        'font-medium tracking-tight text-foreground',
+        props.compact ? 'text-sm' : 'text-[15px]'
+      )"
+    >
       {{ props.title }}
     </h3>
     <p
       v-if="props.description"
-      class="mt-1.5 max-w-sm text-sm leading-relaxed text-muted-foreground"
+      class="mt-1 max-w-xs text-xs leading-relaxed text-muted-foreground sm:text-[13px]"
     >
       {{ props.description }}
     </p>
-    <div v-if="$slots.default" class="mt-5">
+    <div v-if="$slots.default" class="mt-4 flex flex-wrap items-center justify-center gap-2">
       <slot />
     </div>
   </div>

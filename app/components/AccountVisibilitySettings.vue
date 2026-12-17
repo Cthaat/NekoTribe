@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useNuxtApp } from '#app';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { authQueueFor } from '@/services/auth-request-queue';
 import { listUserVisibility, setUserVisibility, type VisibilityKind, type VisibilityUser } from '@/api/v2/user-visibility';
@@ -84,46 +85,55 @@ onMounted(() => { void load(1); });
 </script>
 
 <template>
-  <section class="grid gap-4 rounded-xl border border-border/60 bg-card p-4 sm:p-6">
+  <section class="grid gap-4 rounded-xl border bg-card p-4 shadow-[var(--card-surface-shadow)] sm:p-6">
     <h2 class="text-lg font-semibold">{{ t('visibility.title') }}</h2>
-    <div class="flex flex-wrap gap-2" role="group" :aria-label="t('visibility.title')">
-      <Button
-        v-for="tab in (['blocks', 'mutes'] as const)"
-        :key="tab"
-        :variant="kind === tab ? 'secondary' : 'ghost'"
-        :aria-pressed="kind === tab"
-        :disabled="loading || removing !== null"
-        size="sm"
-        @click="selectKind(tab)"
-      >{{ t(`visibility.${tab}`) }}</Button>
-    </div>
+    <Tabs
+      :model-value="kind"
+      @update:model-value="v => selectKind(String(v) as VisibilityKind)"
+    >
+      <TabsList class="h-8" :aria-label="t('visibility.title')">
+        <TabsTrigger
+          v-for="tab in (['blocks', 'mutes'] as const)"
+          :key="tab"
+          :value="tab"
+          :disabled="loading || removing !== null"
+          class="flex-none px-3 text-xs font-medium"
+        >
+          {{ t(`visibility.${tab}`) }}
+        </TabsTrigger>
+      </TabsList>
+    </Tabs>
     <p v-if="removalError" role="alert" class="text-sm text-destructive">{{ t('common.operationFailed') }}</p>
-    <p v-if="loading" role="status" class="text-sm text-muted-foreground">{{ t('visibility.loading') }}</p>
-    <div v-else-if="error" role="alert" class="flex flex-wrap items-center gap-2 text-sm">
-      <span>{{ t('visibility.loadFailed') }}</span>
-      <Button variant="outline" size="sm" @click="load(page)">{{ t('visibility.retry') }}</Button>
-    </div>
-    <p v-else-if="!users.length" class="text-sm text-muted-foreground">
-      {{ t(kind === 'blocks' ? 'visibility.emptyBlocks' : 'visibility.emptyMutes') }}
-    </p>
-    <ul v-else class="divide-y divide-border">
-      <li v-for="person in users" :key="person.user_id" class="flex flex-wrap items-center justify-between gap-2 py-3">
-        <NuxtLink :to="localePath(`/user/${person.user_id}/profile`)" class="flex min-w-0 items-center gap-3 hover:underline">
-          <Avatar class="h-9 w-9 shrink-0">
-            <AvatarImage :src="person.avatar_url" alt="" />
-            <AvatarFallback>{{ person.username.slice(0, 1) }}</AvatarFallback>
-          </Avatar>
-          <span class="grid min-w-0">
-            <span class="truncate text-sm font-medium">{{ person.display_name || person.username }}</span>
-            <span v-if="kind === 'mutes'" class="text-xs text-muted-foreground">{{ muteDuration(person.expires_at) }}</span>
-          </span>
-        </NuxtLink>
-        <Button variant="outline" size="sm" :disabled="removing !== null"
-          @click="remove(person.user_id)">
-          {{ t(kind === 'blocks' ? 'visibility.unblock' : 'visibility.unmute') }}
-        </Button>
-      </li>
-    </ul>
+    <Transition :name="kind === 'mutes' ? 'tab-slide-forward' : 'tab-slide-back'" mode="out-in">
+      <div :key="kind">
+        <p v-if="loading" role="status" class="text-sm text-muted-foreground">{{ t('visibility.loading') }}</p>
+        <div v-else-if="error" role="alert" class="flex flex-wrap items-center gap-2 text-sm">
+          <span>{{ t('visibility.loadFailed') }}</span>
+          <Button variant="outline" size="sm" @click="load(page)">{{ t('visibility.retry') }}</Button>
+        </div>
+        <p v-else-if="!users.length" class="text-sm text-muted-foreground">
+          {{ t(kind === 'blocks' ? 'visibility.emptyBlocks' : 'visibility.emptyMutes') }}
+        </p>
+        <ul v-else class="divide-y divide-border">
+          <li v-for="person in users" :key="person.user_id" class="flex flex-wrap items-center justify-between gap-2 py-3">
+            <NuxtLink :to="localePath(`/user/${person.user_id}/profile`)" class="flex min-w-0 items-center gap-3 hover:underline">
+              <Avatar class="h-9 w-9 shrink-0">
+                <AvatarImage :src="person.avatar_url" alt="" />
+                <AvatarFallback>{{ person.username.slice(0, 1) }}</AvatarFallback>
+              </Avatar>
+              <span class="grid min-w-0">
+                <span class="truncate text-sm font-medium">{{ person.display_name || person.username }}</span>
+                <span v-if="kind === 'mutes'" class="text-xs text-muted-foreground">{{ muteDuration(person.expires_at) }}</span>
+              </span>
+            </NuxtLink>
+            <Button variant="outline" size="sm" :disabled="removing !== null"
+              @click="remove(person.user_id)">
+              {{ t(kind === 'blocks' ? 'visibility.unblock' : 'visibility.unmute') }}
+            </Button>
+          </li>
+        </ul>
+      </div>
+    </Transition>
     <div v-if="lastPage > 1" class="flex flex-wrap items-center gap-2">
       <Button size="sm" variant="outline" :disabled="page <= 1 || loading || removing !== null" @click="load(page - 1)">{{ t('visibility.previous') }}</Button>
       <span class="text-sm tabular-nums">{{ page }} / {{ lastPage }}</span>

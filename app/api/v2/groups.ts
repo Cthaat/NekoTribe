@@ -410,6 +410,44 @@ export async function v2SetGroupPostLikeStatus(
   return result;
 }
 
+export interface V2GroupPostBookmarkData {
+  post_id: number;
+  group_id: number;
+  is_bookmarked: boolean;
+}
+
+export async function v2SetGroupPostBookmarkStatus(
+  groupId: number,
+  postId: number,
+  bookmarked: boolean
+): Promise<V2GroupPostBookmarkData> {
+  const result = await v2RequestData<V2GroupPostBookmarkData>(
+    `/api/v2/groups/${groupId}/posts/${postId}/bookmarks`,
+    {
+      method: bookmarked ? 'POST' : 'DELETE'
+    }
+  );
+  if (result?.post_id !== postId || typeof result.is_bookmarked !== 'boolean') {
+    throw new Error('Invalid group post bookmark receipt');
+  }
+  return result;
+}
+
+export async function v2ListMyGroupBookmarks(
+  query: V2PageQuery = {},
+  signal?: AbortSignal
+): Promise<V2PagedResult<V2GroupPost>> {
+  const response = await v2Request<V2GroupPost[], undefined, V2PageQuery>(
+    '/api/v2/users/me/group-bookmarks',
+    {
+      method: 'GET',
+      query,
+      signal
+    }
+  );
+  return toV2PagedResult(response);
+}
+
 function validGroupReaction(result: {is_liked: boolean; likes_count: number}) {
   return typeof result.is_liked === 'boolean' &&
     Number.isSafeInteger(result.likes_count) && result.likes_count >= 0;

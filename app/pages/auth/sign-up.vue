@@ -9,8 +9,8 @@ import { Button } from '@/components/ui/button';
 import AppButton from '@/components/app/AppButton.vue';
 import ColorModeIcon from '@/components/ColorModeIcon.vue';
 import LanguageTriggerIcon from '@/components/LanguageTriggerIcon.vue';
-import LiquidGlassBadge from '@/components/glass/LiquidGlassBadge.vue';
-import LiquidGlassCard from '@/components/glass/LiquidGlassCard.vue';
+import { Badge } from '@/components/ui/badge';
+import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
@@ -335,17 +335,9 @@ watch(agreeToTermsValue, newValue => {
 
 <template>
   <div class="relative min-h-svh w-full overflow-x-clip bg-background">
-    <div
-      aria-hidden="true"
-      class="liquid-glass-stage pointer-events-none absolute inset-x-0 top-0 h-[360px] opacity-85"
-    >
-      <div class="absolute top-12 left-1/4 size-44 rounded-full bg-primary/15 blur-3xl" />
-      <div class="absolute top-20 right-1/4 size-40 rounded-full bg-sky-400/15 blur-3xl" />
-    </div>
-
     <!-- Top bar with brand -->
     <header
-      class="sticky top-0 z-20 bg-background/70 backdrop-blur-xl"
+      class="sticky top-0 z-20 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80"
     >
       <div
         class="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6"
@@ -377,12 +369,12 @@ watch(agreeToTermsValue, newValue => {
     <div class="relative z-10 mx-auto w-full max-w-2xl px-3 py-8 sm:px-4 sm:py-10 md:py-16">
       <div class="mb-8 flex flex-col items-center gap-2.5 text-center">
         <div class="relative mb-1 inline-flex">
-          <LiquidGlassCard :blur="8" :tint="0.78" class="flex size-16 items-center justify-center rounded-[20px]">
-            <div class="flex size-10 items-center justify-center rounded-2xl bg-[var(--primary-soft)] text-primary">
+          <div class="flex size-14 items-center justify-center rounded-xl border bg-card shadow-xs">
+            <div class="flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
               <Cat class="size-5" />
             </div>
-          </LiquidGlassCard>
-          <LiquidGlassBadge label="Neko" class="pointer-events-none absolute -top-2 -right-7 z-10" />
+          </div>
+          <Badge variant="secondary" class="pointer-events-none absolute -top-2 -right-7 z-10 border shadow-xs">Neko</Badge>
         </div>
         <h1 class="text-3xl font-semibold tracking-tight">
           {{ t('auth.signUp.signUpPrompt') }}
@@ -392,16 +384,14 @@ watch(agreeToTermsValue, newValue => {
         </p>
       </div>
 
-      <div
-        class="bento-card overflow-hidden p-6 sm:p-8"
-      >
+      <Card class="overflow-hidden p-6 sm:p-8">
         <div>
           <form class="grid gap-6" @submit="onSubmit">
             <!-- Section: Account -->
             <section class="grid gap-4">
               <div class="flex items-start gap-3">
                 <span
-                  class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400"
+                  class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/60 text-foreground"
                 >
                   <Mail class="h-4 w-4" />
                 </span>
@@ -430,7 +420,7 @@ watch(agreeToTermsValue, newValue => {
                       autocomplete="email"
                       :disabled="isLoading"
                       :placeholder="t('auth.signUp.emailPlaceholder')"
-                      class="h-11 rounded-[14px] border-0 bg-secondary shadow-none dark:bg-secondary"
+                      class="h-10"
                       v-bind="componentField"
                     />
                   </FormControl>
@@ -439,13 +429,13 @@ watch(agreeToTermsValue, newValue => {
               </FormField>
             </section>
 
-            <div class="h-px w-full bg-[var(--divider)]" />
+            <div class="h-px w-full bg-border" />
 
             <!-- Section: Identity -->
             <section class="grid gap-4">
               <div class="flex items-start gap-3">
                 <span
-                  class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-500/10 text-violet-600 dark:text-violet-400"
+                  class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground"
                 >
                   <User class="h-4 w-4" />
                 </span>
@@ -453,7 +443,7 @@ watch(agreeToTermsValue, newValue => {
                   <h3 class="text-sm font-semibold tracking-tight">
                     {{ t('auth.signUp.username') }} / {{ t('auth.signUp.displayName') }}
                   </h3>
-                  <p class="text-[11px] text-muted-foreground">
+                  <p class="text-xs text-muted-foreground">
                     {{ t('auth.signUp.usernamePlaceholder') }}
                   </p>
                 </div>
@@ -476,7 +466,7 @@ watch(agreeToTermsValue, newValue => {
                         :placeholder="
                           t('auth.signUp.usernamePlaceholder')
                         "
-                        class="h-11 rounded-[14px] border-0 bg-secondary shadow-none dark:bg-secondary"
+                        class="h-10"
                         v-bind="componentField"
                       />
                     </FormControl>
@@ -500,7 +490,7 @@ watch(agreeToTermsValue, newValue => {
                         :placeholder="
                           t('auth.signUp.displayNamePlaceholder')
                         "
-                        class="h-11 rounded-[14px] border-0 bg-secondary shadow-none dark:bg-secondary"
+                        class="h-10"
                         v-bind="componentField"
                       />
                     </FormControl>
@@ -525,7 +515,7 @@ watch(agreeToTermsValue, newValue => {
                         :placeholder="
                           t('auth.signUp.phonePlaceholder')
                         "
-                        class="h-11 rounded-[14px] border-0 bg-secondary shadow-none dark:bg-secondary"
+                        class="h-10"
                         v-bind="componentField"
                       />
                     </FormControl>
@@ -545,10 +535,10 @@ watch(agreeToTermsValue, newValue => {
                       <PopoverTrigger as-child>
                         <FormControl>
                           <Button
-                            variant="secondary"
+                            variant="outline"
                             :class="
                               cn(
-                                'h-11 w-full justify-start rounded-[14px] border-0 bg-secondary font-normal hover:bg-accent dark:bg-secondary dark:hover:bg-accent',
+                                'h-10 w-full justify-start font-normal',
                                 !value &&
                                   'text-muted-foreground'
                               )
@@ -598,7 +588,7 @@ watch(agreeToTermsValue, newValue => {
                       :placeholder="
                         t('auth.signUp.locationPlaceholder')
                       "
-                      class="h-11 rounded-[14px] border-0 bg-secondary shadow-none dark:bg-secondary"
+                      class="h-10"
                       v-bind="componentField"
                     />
                   </FormControl>
@@ -618,7 +608,7 @@ watch(agreeToTermsValue, newValue => {
                       :placeholder="
                         t('auth.signUp.bioPlaceholder')
                       "
-                      class="min-h-20 resize-none rounded-[14px] border-0 bg-secondary shadow-none dark:bg-secondary"
+                      class="min-h-20 resize-none"
                       v-bind="componentField"
                     />
                   </FormControl>
@@ -627,13 +617,13 @@ watch(agreeToTermsValue, newValue => {
               </FormField>
             </section>
 
-            <div class="h-px w-full bg-[var(--divider)]" />
+            <div class="h-px w-full bg-border" />
 
             <!-- Section: Security -->
             <section class="grid gap-4">
               <div class="flex items-start gap-3">
                 <span
-                  class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                  class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground"
                 >
                   <Lock class="h-4 w-4" />
                 </span>
@@ -641,7 +631,7 @@ watch(agreeToTermsValue, newValue => {
                   <h3 class="text-sm font-semibold tracking-tight">
                     {{ t('auth.signUp.password') }}
                   </h3>
-                  <p class="text-[11px] text-muted-foreground">
+                  <p class="text-xs text-muted-foreground">
                     {{ t('auth.signUp.passwordPlaceholder') }}
                   </p>
                 </div>
@@ -666,14 +656,14 @@ watch(agreeToTermsValue, newValue => {
                           :placeholder="
                             t('auth.signUp.passwordPlaceholder')
                           "
-                          class="h-11 rounded-[14px] border-0 bg-secondary pr-10 shadow-none dark:bg-secondary"
+                          class="h-10 pr-10"
                           v-bind="componentField"
                         />
                         <button
                           type="button"
                           :aria-label="t('common.togglePasswordVisibility')"
                           :aria-pressed="showPassword"
-                          class="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                          class="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                           @click="showPassword = !showPassword"
                         >
                           <component
@@ -707,14 +697,14 @@ watch(agreeToTermsValue, newValue => {
                               'auth.signUp.confirmPasswordPlaceholder'
                             )
                           "
-                          class="h-11 rounded-[14px] border-0 bg-secondary pr-10 shadow-none dark:bg-secondary"
+                          class="h-10 pr-10"
                           v-bind="componentField"
                         />
                         <button
                           type="button"
                           :aria-label="t('common.togglePasswordVisibility')"
                           :aria-pressed="showConfirmPassword"
-                          class="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                          class="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                           @click="showConfirmPassword = !showConfirmPassword"
                         >
                           <component
@@ -730,13 +720,13 @@ watch(agreeToTermsValue, newValue => {
               </div>
             </section>
 
-            <div class="h-px w-full bg-[var(--divider)]" />
+            <div class="h-px w-full bg-border" />
 
             <!-- Section: Verification -->
             <section class="grid gap-4">
               <div class="flex items-start gap-3">
                 <span
-                  class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                  class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground"
                 >
                   <ShieldCheck class="h-4 w-4" />
                 </span>
@@ -744,7 +734,7 @@ watch(agreeToTermsValue, newValue => {
                   <h3 class="text-sm font-semibold tracking-tight">
                     {{ t('auth.signUp.captcha') }}
                   </h3>
-                  <p class="text-[11px] text-muted-foreground">
+                  <p class="text-xs text-muted-foreground">
                     {{ t('auth.signUp.captchaSentDescription') }}
                   </p>
                 </div>
@@ -780,12 +770,12 @@ watch(agreeToTermsValue, newValue => {
                     </FormControl>
                     <AppButton
                       type="button"
-                      variant="secondary"
+                      variant="outline"
                       @click="handleSendCaptcha"
                       :disabled="isOtpRequestBusy || isCaptchaSending || isLoading"
                       :loading="isOtpRequestBusy"
                       :loading-label="t('auth.signUp.sendCaptcha')"
-                      class="h-11 w-full rounded-full tabular-nums sm:w-auto sm:min-w-[8.75rem]"
+                      class="h-10 w-full tabular-nums sm:w-auto sm:min-w-[8.75rem]"
                     >
                       <span v-if="isCaptchaSending" class="tabular-nums">
                         {{
@@ -807,12 +797,12 @@ watch(agreeToTermsValue, newValue => {
               </FormField>
             </section>
 
-            <div class="h-px w-full bg-[var(--divider)]" />
+            <div class="h-px w-full bg-border" />
 
             <!-- Terms -->
             <FormField name="agreeToTerms">
               <FormItem
-                class="bento-tile flex flex-row items-start gap-3 p-4"
+                class="flex flex-row items-start gap-3 rounded-lg border bg-muted/40 p-4"
               >
                 <FormControl>
                   <Checkbox
@@ -839,7 +829,7 @@ watch(agreeToTermsValue, newValue => {
 
             <AppButton
               type="submit"
-              class="h-11 w-full rounded-full font-semibold"
+              class="h-10 w-full font-medium"
               :loading="isLoading"
               :loading-label="t('auth.signUp.signUpButton')"
             >
@@ -847,7 +837,7 @@ watch(agreeToTermsValue, newValue => {
             </AppButton>
           </form>
         </div>
-      </div>
+      </Card>
 
       <p class="mt-6 text-center text-sm text-muted-foreground">
         {{ t('auth.signUp.haveAccount') }}

@@ -47,4 +47,11 @@ test('client rejects an echoed key and a receipt for a different connection',asy
   await assert.rejects(api.getUserProvider(signal),/Invalid provider settings/);
   globalThis.__userProviderClient = async ()=>view;
   await assert.rejects(api.putUserProvider({preset:'provided',model:'another-model',enabled:true},signal),/Invalid provider save receipt/);
+  const customView = {
+    setup_available:true,
+    presets:[{id:'default',base_url:'https://api.openai.com/v1'}],
+    config:{preset:'custom',base_url:'https://api.deepseek.com/v1',model:'deepseek-chat',enabled:true,key_configured:true,revision:1,reconnect_required:false},
+  };
+  globalThis.__userProviderClient = async () => customView;
+  assert.deepEqual(await api.putUserProvider({preset:'custom',base_url:'https://api.deepseek.com/v1/',model:'deepseek-chat',enabled:true,api_key:'sk-test'},signal),customView);
 });

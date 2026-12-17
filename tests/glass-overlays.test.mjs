@@ -33,12 +33,14 @@ test('sheet only dismisses on a primary captured downward drag of at least 64px'
   assert.equal(drag.offset.value, 0);
 });
 
-test('reduced motion turns off floating entrances and reduced transparency removes optics', () => {
+test('reduced motion turns off floating entrances and shadcn overlays render crisp borders', () => {
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*\.glass-float[^}]*animation: none/);
   assert.match(css, /@media \(prefers-reduced-transparency: reduce\)[\s\S]*?\.glass-toast[^}]*background-image: none/);
   assert.match(css, /@media \(prefers-reduced-transparency: reduce\)[\s\S]*?backdrop-filter: none/);
   for (const path of ['dialog/DialogContent', 'popover/PopoverContent', 'dropdown-menu/DropdownMenuContent']) {
-    assert.match(read('app/components/ui/' + path + '.vue'), /glass-float/);
+    const src = read('app/components/ui/' + path + '.vue');
+    assert.match(src, /border/);
+    assert.doesNotMatch(src, /backdrop-blur|liquid-glass/);
   }
 });
 

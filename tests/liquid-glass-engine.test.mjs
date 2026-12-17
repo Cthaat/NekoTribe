@@ -97,18 +97,15 @@ test('Liquid Glass v3.2 Vue components and optical constants match contract', ()
     }
   }
 
-  const segmented = readText('app/components/glass/LiquidGlassSegmented.vue');
-  assert.match(segmented, /data-glass-host/);
-  assert.match(segmented, /data-glass-highlight/);
-  assert.match(segmented, /LiquidGlassLens/);
+  const surface = readText('app/components/glass/LiquidGlassSurface.vue');
+  assert.doesNotMatch(surface, /data-glass-host/);
+  assert.doesNotMatch(surface, /LiquidGlassLayer/);
 
   const dock = readText('app/components/MobileTabBar.vue');
-  assert.match(dock, /data-glass-host/);
-  assert.match(dock, /LiquidGlassLayer/);
-  assert.match(dock, /LiquidGlassLens/);
+  assert.doesNotMatch(dock, /data-glass-host|LiquidGlassLayer|LiquidGlassLens/);
 
   const css = readText('app/assets/css/tailwind.css');
-  assert.match(css, /\[data-glass-host\]\[data-glass-ready\]/);
-  assert.match(css, /prefers-reduced-transparency: reduce/);
+  assert.match(css, /--background:\s*oklch\(1 0 0\)/);
+  assert.match(css, /--border:\s*oklch/);
   assert.match(css, /prefers-reduced-motion: reduce/);
 });

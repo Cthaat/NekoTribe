@@ -26,7 +26,7 @@ export async function v2SearchChatMessagesGlobal(
 ): Promise<B22ChatGlobalSearchResult> {
   const validated = validateB22GlobalSearchQuery(query);
   const envelope = await v2Request<unknown, never, Record<string, string | number>>(
-    '/chat/messages/search',
+    '/api/v2/chat/messages/search',
     {
       query: validated,
       signal: options.signal
@@ -43,7 +43,7 @@ export async function v2ListChannelMessageThread(
 ): Promise<B22ChatThreadResult<V2ChatMessage>> {
   const validated = validateB22ThreadQuery(channelId, messageId, query);
   const envelope = await v2Request<unknown, never, Record<string, string | number>>(
-    `/chat/channels/${channelId}/messages/${messageId}/thread`,
+    `/api/v2/chat/channels/${channelId}/messages/${messageId}/thread`,
     {
       query: validated,
       signal: options.signal
@@ -77,7 +77,7 @@ export async function v2CreateChannelThreadReply(
     thread_root_id: rootMessageId
   };
   return v2RequestData<V2ChatMessage, V2CreateChatMessagePayload & { thread_root_id: number }>(
-    `/chat/channels/${channelId}/messages`,
+    `/api/v2/chat/channels/${channelId}/messages`,
     {
       method: 'POST',
       body,
@@ -92,7 +92,7 @@ export async function v2ListOwnCallHistory(
 ): Promise<B22OwnCallHistoryResult> {
   const validated = validateB22CallHistoryQuery(query);
   const envelope = await v2Request<unknown, never, Record<string, string | number>>(
-    '/calls/history',
+    '/api/v2/calls/history',
     {
       query: validated,
       signal: options.signal

@@ -31,8 +31,8 @@ import {
 import AppButton from '@/components/app/AppButton.vue';
 import ColorModeIcon from '@/components/ColorModeIcon.vue';
 import LanguageTriggerIcon from '@/components/LanguageTriggerIcon.vue';
-import LiquidGlassBadge from '@/components/glass/LiquidGlassBadge.vue';
-import LiquidGlassCard from '@/components/glass/LiquidGlassCard.vue';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import {
   Card,
   CardContent,
@@ -322,7 +322,7 @@ const onSubmit = handleSubmit(
 
       <div class="flex min-w-0 flex-1 items-center justify-center">
         <div class="w-full max-w-md">
-          <Card class="bento-card p-6 sm:p-8">
+          <Card class="p-6 sm:p-8">
             <CardHeader class="space-y-1 px-0 text-center">
               <div
                 class="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--primary-soft)]"
@@ -530,7 +530,7 @@ const onSubmit = handleSubmit(
 
                 <AppButton
                   type="submit"
-                  class="h-11 w-full rounded-full font-semibold"
+                  class="h-10 w-full font-medium"
                   :loading="isLoading"
                   :loading-label="
                     t('auth.forgotPassword.resetPassword')
@@ -549,12 +549,11 @@ const onSubmit = handleSubmit(
                   </span>
                 </div>
 
-                <NuxtLink
-                  :to="localePath('auth-login')"
-                  class="pressable inline-flex h-11 w-full items-center justify-center rounded-full bg-secondary px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                >
-                  {{ t('auth.forgotPassword.loginPrompt') }}
-                </NuxtLink>
+                <Button variant="secondary" class="h-10 w-full" as-child>
+                  <NuxtLink :to="localePath('auth-login')">
+                    {{ t('auth.forgotPassword.loginPrompt') }}
+                  </NuxtLink>
+                </Button>
               </form>
             </CardContent>
           </Card>
@@ -562,31 +561,29 @@ const onSubmit = handleSubmit(
       </div>
     </div>
 
-    <!-- Right: Decorative showcase column -->
-    <div class="liquid-glass-stage relative hidden overflow-hidden bg-secondary/70 bg-subtle-grid p-10 lg:flex lg:items-center lg:justify-center">
+    <!-- Right: Clean shadcn Zinc showcase panel -->
+    <div class="relative hidden overflow-hidden border-l bg-muted/40 bg-subtle-grid p-10 lg:flex lg:items-center lg:justify-center">
       <div class="relative">
-        <LiquidGlassCard :blur="8" :tint="0.76" class="flex size-44 items-center justify-center">
+        <Card class="flex size-44 items-center justify-center p-0">
           <div
-            class="flex size-24 items-center justify-center rounded-[22px] bg-[var(--primary-soft)] shadow-inner"
+            class="flex size-20 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm"
           >
-            <KeyRound class="size-12 text-primary" />
+            <KeyRound class="size-10" />
           </div>
-        </LiquidGlassCard>
-        <LiquidGlassBadge label="Auth" class="absolute -top-2.5 -right-2.5" />
+        </Card>
+        <Badge variant="secondary" class="absolute -top-2.5 -right-2.5 border shadow-xs">Auth</Badge>
       </div>
       <div class="absolute bottom-8 left-8 right-8 z-10">
-        <LiquidGlassCard :blur="10" :tint="0.82" class="rounded-[26px] p-6">
+        <Card class="p-6">
           <blockquote class="space-y-2">
-            <p
-              class="text-[17px] font-medium leading-[1.62] text-foreground/90"
-            >
+            <p class="text-base font-medium leading-relaxed text-foreground">
               &ldquo;{{ t('app.brand.tagline') }}&rdquo;
             </p>
-            <footer class="text-sm text-[var(--ink-tertiary)]">
+            <footer class="text-sm text-muted-foreground">
               — {{ t('app.brand.name') }}
             </footer>
           </blockquote>
-        </LiquidGlassCard>
+        </Card>
       </div>
     </div>
   </div>

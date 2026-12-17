@@ -1,8 +1,7 @@
 <template>
   <div>
-    <LiquidGlassFilterDefs />
     <ClientOnly>
-      <Toaster position="bottom-right" />
+      <Toaster richColors position="bottom-right" />
       <WebRtcCallDialog />
     </ClientOnly>
     <NuxtLayout>
@@ -12,12 +11,8 @@
 </template>
 
 <script setup lang="ts">
-import LiquidGlassFilterDefs from '@/components/glass/LiquidGlassFilterDefs.vue'
 import WebRtcCallDialog from '@/components/WebRtcCallDialog.vue'
 import { Toaster } from "@/components/ui/sonner"
-import '~/assets/css/glass-overlays.css'
-import { useGlassGlint } from '@/composables/useGlassGlint'
-useGlassGlint()
 const { t, locale } = useAppLocale()
 
 useSeoMeta({

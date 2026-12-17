@@ -63,3 +63,128 @@ export function searchHitPath(kind: SearchKind, id: string): string | null {
   if (!Number.isSafeInteger(Number(id))) return null;
   return kind === 'posts' ? '/tweet/' + id : '/user/' + id + '/profile';
 }
+
+export async function resolveGroupSearchPath(id: string): Promise<string | null> {
+  if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) return null;
+  try {
+    const res = await apiFetch<{ data?: { slug?: string } }>(`/api/v2/groups/${id}`, {
+      method: 'GET',
+      cache: 'no-store'
+    });
+    const slug = res?.data?.slug?.trim();
+    return slug ? `/groups/${encodeURIComponent(slug)}` : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface SearchHistoryEntry {
+  query: string;
+  updated_at: string;
+}
+
+export interface SearchSuggestionItem {
+  text: string;
+  highlights: Array<{ start: number; end: number }>;
+}
+
+export interface TrendingSearchItem {
+  term: string;
+  count: number;
+}
+
+export async function getSearchHistory(
+  limit = 6,
+  signal?: AbortSignal
+): Promise<SearchHistoryEntry[]> {
+  try {
+    const res = await apiFetch<{ data?: unknown }>('/api/v2/users/me/search-history', {
+      method: 'GET',
+      query: { limit },
+      signal,
+      cache: 'no-store'
+    });
+    const rows = Array.isArray(res?.data) ? res.data : [];
+    return rows
+      .filter(
+        (item): item is SearchHistoryEntry =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof (item as SearchHistoryEntry).query === 'string' &&
+          (item as SearchHistoryEntry).query.trim().length > 0
+      )
+      .slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+export async function deleteSearchHistory(
+  selection: { q: string } | { clear: true }
+): Promise<boolean> {
+  try {
+    await apiFetch('/api/v2/users/me/search-history', {
+      method: 'DELETE',
+      query: 'clear' in selection ? { clear: 'true' } : { q: selection.q },
+      cache: 'no-store'
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function getSearchSuggestions(
+  value: string,
+  limit = 6,
+  signal?: AbortSignal
+): Promise<SearchSuggestionItem[]> {
+  const q = normalizeSearchTerm(value);
+  if (!q) return [];
+  try {
+    const res = await apiFetch<{ data?: unknown }>('/api/v2/search/suggestions', {
+      method: 'GET',
+      query: { q, limit },
+      signal,
+      cache: 'no-store'
+    });
+    const rows = Array.isArray(res?.data) ? res.data : [];
+    return rows
+      .filter(
+        (item): item is SearchSuggestionItem =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof (item as SearchSuggestionItem).text === 'string'
+      )
+      .slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+export async function getTrendingSearches(
+  window: '24h' | '7d' = '24h',
+  limit = 6,
+  signal?: AbortSignal
+): Promise<TrendingSearchItem[]> {
+  try {
+    const res = await apiFetch<{ data?: unknown }>('/api/v2/search/trending', {
+      method: 'GET',
+      query: { window, limit },
+      signal,
+      cache: 'no-store'
+    });
+    const rows = Array.isArray(res?.data) ? res.data : [];
+    return rows
+      .filter(
+        (item): item is TrendingSearchItem =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof (item as TrendingSearchItem).term === 'string' &&
+          Number.isFinite(Number((item as TrendingSearchItem).count))
+      )
+      .slice(0, limit);
+  } catch {
+    return [];
+  }
+}

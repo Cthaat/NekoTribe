@@ -274,16 +274,12 @@ const getRoleColor = (role: ChatMember['role']) => {
                       "
                     >
                       <DropdownMenuSeparator />
-                      <DropdownMenuItem @click.stop="emit('kick', member.id)">
-                        <UserMinus class="h-4 w-4" />
-                        {{ t('chat.actions.kick') }}
-                      </DropdownMenuItem>
                       <DropdownMenuItem
                         class="text-destructive focus:text-destructive"
-                        @click.stop="emit('ban', member.id)"
+                        @click.stop="emit('kick', member.id)"
                       >
-                        <Ban class="h-4 w-4" />
-                        {{ t('chat.actions.ban') }}
+                        <UserMinus class="h-4 w-4" />
+                        {{ t('chat.actions.kick') }}
                       </DropdownMenuItem>
                     </template>
                   </DropdownMenuContent>
@@ -318,7 +314,7 @@ const getRoleColor = (role: ChatMember['role']) => {
               <div
                 v-for="member in offlineMembers"
                 :key="member.id"
-                class="group/mem flex items-center rounded-md opacity-60 transition-all hover:bg-accent/50 hover:opacity-100"
+                class="group/mem flex items-center rounded-md opacity-60 transition-[background-color,opacity] duration-[var(--dur-fast)] hover:bg-accent/50 hover:opacity-100"
               >
                 <button
                   type="button"
@@ -392,16 +388,12 @@ const getRoleColor = (role: ChatMember['role']) => {
                       "
                     >
                       <DropdownMenuSeparator />
-                      <DropdownMenuItem @click.stop="emit('kick', member.id)">
-                        <UserMinus class="h-4 w-4" />
-                        {{ t('chat.actions.kick') }}
-                      </DropdownMenuItem>
                       <DropdownMenuItem
                         class="text-destructive focus:text-destructive"
-                        @click.stop="emit('ban', member.id)"
+                        @click.stop="emit('kick', member.id)"
                       >
-                        <Ban class="h-4 w-4" />
-                        {{ t('chat.actions.ban') }}
+                        <UserMinus class="h-4 w-4" />
+                        {{ t('chat.actions.kick') }}
                       </DropdownMenuItem>
                     </template>
                   </DropdownMenuContent>

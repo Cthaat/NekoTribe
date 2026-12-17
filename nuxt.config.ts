@@ -331,7 +331,8 @@ export default defineNuxtConfig({
       b21BookmarksRevisionsEnabled: true,
       b22ChatDiscoveryEnabled: true,
       b23AiReadingEnabled: true,
-      b31ClientEnabled: true
+      b31ClientEnabled: true,
+      vapidPublicKey: process.env.NUXT_PUBLIC_VAPID_PUBLIC_KEY || ''
     }
   }
 });
