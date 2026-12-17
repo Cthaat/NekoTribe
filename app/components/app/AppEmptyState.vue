@@ -1,6 +1,11 @@
+<!--
+  通用空状态卡片（AppEmptyState）：用于列表无数据或筛选为空时的友好提示展示，
+  支持传入自定义图标组件（未传入时回落为内置猫咪线稿 SVG），并预留默认插槽承载引导操作按钮。
+-->
 <script setup lang="ts">
 import type { Component, HTMLAttributes } from 'vue';
 
+/** 空状态展示文案、可选图标组件及外层容器样式覆盖 */
 interface Props {
   title: string;
   description?: string;

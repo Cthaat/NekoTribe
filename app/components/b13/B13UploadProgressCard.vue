@@ -1,3 +1,7 @@
+<!--
+  B13 媒体上传进度卡片（B13UploadProgressCard）：展示分片/直传上传的实时阶段文案、存储模式标签（S3/本地）、
+  已传与总大小（MiB）及进度条，并向父组件透出 `retry`（失败且可重试时）与 `cancel`（未完成且允许取消时）事件。
+-->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { RefreshCw, UploadCloud, X } from 'lucide-vue-next';
@@ -16,6 +20,7 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale();
 
+/** 将上传状态机阶段映射为国际化描述文案，分片上传态附带已完成/总分片计数 */
 const stageLabel = computed(() => {
   switch (props.progress.stage) {
     case 'hashing':
@@ -38,17 +43,20 @@ const stageLabel = computed(() => {
   }
 });
 
+// 将进度比例钳制到 [0, 100] 整数百分比，避免浮点误差导致越界显示
 const percentText = computed(() => {
   const pct = Math.max(0, Math.min(100, Math.round(props.progress.fraction * 100)));
   return `${pct}%`;
 });
 
+// 区分 S3 直传分片模式与服务端本地上传模式
 const modeLabel = computed(() =>
   props.progress.mode === 's3'
     ? t('b13.media.modeS3')
     : t('b13.media.modeLocal')
 );
 
+/** 将字节数格式化为保留 1 位小数的 MiB 字符串 */
 function formatMegabytes(bytes: number): string {
   return (Math.max(0, bytes) / (1024 * 1024)).toFixed(1);
 }
@@ -113,6 +121,7 @@ function formatMegabytes(bytes: number): string {
       </div>
     </div>
 
+    <!-- 进度条轨道：至少保留 2% 可见宽度，失败态切换为警示色 -->
     <div class="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-secondary/70">
       <div
         class="h-full rounded-full motion-safe:transition-[width] motion-safe:duration-200 motion-reduce:transition-none"

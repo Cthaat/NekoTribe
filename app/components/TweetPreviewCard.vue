@@ -1,3 +1,7 @@
+<!--
+  精简帖子预览卡片（TweetPreviewCard）：用于在编辑器回复/引用上下文及转发引用区块内展示目标帖子的作者头像、
+  显示名/@用户名及最多 140 字符的正文摘要，头像加载失败时回退为作者首字母占位。
+-->
 <script setup lang="ts">
 import { computed } from 'vue';
 import {
@@ -11,6 +15,7 @@ const props = defineProps<{
   tweet: PreviewPostVM;
 }>();
 
+// 预览正文超过 140 字符时截断并追加省略号，配合样式层 line-clamp-3 控制卡片高度
 const truncatedContent = computed(() => {
   if (props.tweet.content.length > 140) {
     return props.tweet.content.substring(0, 140).trimEnd() + '…';
@@ -18,6 +23,7 @@ const truncatedContent = computed(() => {
   return props.tweet.content;
 });
 
+// 头像降级首字母：优先取显示名，其次用户名，均缺失时兜底 '?'
 const fallbackInitial = computed(() => {
   const source = props.tweet.author.name || props.tweet.author.username || '?';
   return source.slice(0, 1).toUpperCase();

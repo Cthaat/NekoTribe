@@ -1,3 +1,8 @@
+<!--
+  B22 个人通话记录弹窗（CallHistoryDialog）：
+  以 `(before_at, before_call_id)` 复合游标分页拉取当前用户的语音/视频通话历史，按方向与通话结果渲染图标与状态色，
+  点击条目后向父级 emit `select-conversation` 切换至对应会话；关闭、重拉或卸载时自动中止在途请求并区分服务不可用与一般错误。
+-->
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue';
 import {
@@ -46,6 +51,7 @@ const errorMessage = ref<string | null>(null);
 
 let activeController: AbortController | null = null;
 
+/** 中止当前在途的通话记录拉取请求，避免关闭弹窗或并发翻页造成过期回写 */
 function cancelActive(): void {
   activeController?.abort();
   activeController = null;
@@ -53,6 +59,7 @@ function cancelActive(): void {
 
 onBeforeUnmount(cancelActive);
 
+// 弹窗打开时从第一页刷新通话历史，关闭时中止尚未返回的请求
 watch(
   () => props.open,
   isOpen => {
@@ -63,6 +70,7 @@ watch(
   { immediate: true }
 );
 
+/** 拉取通话记录：`loadMore = false` 重置列表，`loadMore = true` 携带上次复合游标追加下一页 */
 async function loadHistory(loadMore = false): Promise<void> {
   cancelActive();
   const controller = new AbortController();
@@ -95,6 +103,7 @@ async function loadHistory(loadMore = false): Promise<void> {
     hasNext.value = result.meta.has_next;
   } catch (err) {
     if (controller.signal.aborted) return;
+    // 区分功能不可用（灰色降级提示）与普通加载异常（错误红字提示）
     const kind = classifyB22Error(err);
     if (kind === 'unavailable') {
       unavailable.value = true;
@@ -109,6 +118,7 @@ async function loadHistory(loadMore = false): Promise<void> {
   }
 }
 
+/** 按当前应用语言格式化通话发起时间，无效时间戳原样返回 */
 function formatTimestamp(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
@@ -118,6 +128,7 @@ function formatTimestamp(value: string): string {
   });
 }
 
+/** 根据通话结果返回对应的语义强调色类名 */
 function outcomeTone(entry: B22OwnCallHistoryEntry): string {
   if (entry.outcome === 'completed') return 'text-emerald-600 dark:text-emerald-400';
   if (entry.outcome === 'missed' || entry.outcome === 'declined') {

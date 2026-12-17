@@ -1,3 +1,8 @@
+<!--
+  B22 全局聊天消息搜索弹窗（ChatGlobalSearchDialog）：
+  支持按关键词（受 UTF-8 字节上限约束）、会话范围（全部/频道/私聊）、发送者 ID 及起止时间筛选检索历史消息，
+  使用 `(before_at, before_kind, before_id)` 复合游标翻页，点击命中项后向上 emit `select-hit` 交由聊天页定位跳转。
+-->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import {
@@ -57,10 +62,12 @@ const errorMessage = ref<string | null>(null);
 
 let activeController: AbortController | null = null;
 
+// 按 UTF-8 字节长度校验关键词，与后端 B22 检索字节上限保持一致
 const trimmedQuery = computed(() => query.value.trim());
 const queryBytes = computed(() => utf8ByteLength(trimmedQuery.value));
 const isQueryTooLong = computed(() => queryBytes.value > B22_SEARCH_QUERY_MAX_BYTES);
 
+/** 中止在途搜索请求，防止新旧查询竞态覆盖 */
 function cancelActiveRequest(): void {
   activeController?.abort();
   activeController = null;
@@ -68,6 +75,7 @@ function cancelActiveRequest(): void {
 
 onBeforeUnmount(cancelActiveRequest);
 
+// 关闭弹窗时主动中断未完成的搜索请求
 watch(
   () => props.open,
   isOpen => {
@@ -75,6 +83,7 @@ watch(
   }
 );
 
+/** 解析可选的发送者正整数 ID，输入非法时抛出校验异常由调用方统一提示 */
 function parseOptionalSenderId(): number | undefined {
   const raw = senderIdInput.value.trim();
   if (!raw) return undefined;
@@ -85,6 +94,7 @@ function parseOptionalSenderId(): number | undefined {
   return parsed;
 }
 
+/** 将本地 datetime-local 输入转为 ISO-8601 字符串，格式非法时抛出校验异常 */
 function toOptionalIso(raw: string): string | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
@@ -95,6 +105,10 @@ function toOptionalIso(raw: string): string | undefined {
   return new Date(ms).toISOString();
 }
 
+/**
+ * 执行全局消息检索：`loadMore = false` 重新查询，`loadMore = true` 携带上次复合游标追加下一页。
+ * 发起网络请求前先在本地完成关键词长度、发送者 ID 与时间区间（start < end）合法性校验。
+ */
 async function runSearch(loadMore = false): Promise<void> {
   if (!trimmedQuery.value) {
     errorMessage.value = t('b22.search.validationEmpty');
@@ -112,6 +126,7 @@ async function runSearch(loadMore = false): Promise<void> {
     senderId = parseOptionalSenderId();
     startAt = toOptionalIso(startAtInput.value);
     endAt = toOptionalIso(endAtInput.value);
+    // 开始时间必须严格早于结束时间
     if (startAt && endAt && Date.parse(startAt) >= Date.parse(endAt)) {
       throw new Error('B22_INVALID_DATE_RANGE');
     }
@@ -158,6 +173,7 @@ async function runSearch(loadMore = false): Promise<void> {
     hasSearched.value = true;
   } catch (err) {
     if (controller.signal.aborted) return;
+    // 区分服务不可用、参数校验失败与一般网络/服务端错误
     const kind = classifyB22Error(err);
     if (kind === 'unavailable') {
       unavailable.value = true;
@@ -175,6 +191,7 @@ async function runSearch(loadMore = false): Promise<void> {
   }
 }
 
+/** 按当前语言环境格式化命中消息创建时间 */
 function formatTimestamp(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
@@ -198,6 +215,7 @@ function formatTimestamp(value: string): string {
         </DialogDescription>
       </DialogHeader>
 
+      <!-- 搜索输入与多维筛选条件面板（范围、字节计数、发送者 ID 与起止时间） -->
       <div class="px-5 pt-4">
         <LiquidGlassSurface preset="popover" class="space-y-3 rounded-2xl p-3.5">
           <form class="flex items-center gap-2" @submit.prevent="runSearch(false)">
@@ -263,6 +281,7 @@ function formatTimestamp(value: string): string {
         </LiquidGlassSurface>
       </div>
 
+      <!-- 检索结果滚动区：按错误/加载/空结果/初始提示/命中列表互斥展示 -->
       <ScrollArea class="min-h-0 flex-1 px-5 py-4">
         <div
           v-if="errorMessage"

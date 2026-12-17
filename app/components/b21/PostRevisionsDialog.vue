@@ -1,3 +1,8 @@
+<!--
+  B21 帖子编辑历史版本弹窗（PostRevisionsDialog）：
+  按 `beforeRevisionNo` 游标逆序分页拉取指定帖子（`postId`）的历史归档版本，展示纯文本正文及可折叠 Markdown 源码；
+  通过 `AbortController` 与 `authQueueFor` 修订号防御账号切换、帖子切换及关闭弹窗引起的过期回写，并在翻页时按版本号去重。
+-->
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { History, Loader2 } from 'lucide-vue-next';
@@ -35,6 +40,7 @@ const errorMessage = ref<string | null>(null);
 let currentController: AbortController | undefined;
 let stopAuth: (() => void) | undefined;
 
+/** 中止在途分页请求并清空全部修订记录与游标状态 */
 function clear(): void {
   currentController?.abort();
   currentController = undefined;
@@ -46,12 +52,17 @@ function clear(): void {
   errorMessage.value = null;
 }
 
+/** 将归档 ISO 时间戳格式化为本地可读时间，解析失败时原样回退 */
 function formatArchivedAt(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return date.toLocaleString();
 }
 
+/**
+ * 加载帖子修订历史：`reset = true` 从最新版本重拉并中止旧请求；
+ * `reset = false` 携带 `nextBeforeRevisionNo` 游标加载更早版本并按 `revision_no` 去重追加。
+ */
 async function loadRevisions(reset = true): Promise<void> {
   if (!open.value || auth.isIdentityChanging) return;
   if (!reset && (loadingMore.value || !hasNext.value || nextBeforeRevisionNo.value === null)) {
@@ -66,6 +77,7 @@ async function loadRevisions(reset = true): Promise<void> {
   const revision = auth.revision;
   const postId = props.postId;
   const beforeRevisionNo = reset ? undefined : (nextBeforeRevisionNo.value ?? undefined);
+  // 校验响应到达时仍归属当前控制器、弹窗打开态、同一身份及同一帖子
   const valid = () =>
     currentController === controller &&
     open.value &&
@@ -94,6 +106,7 @@ async function loadRevisions(reset = true): Promise<void> {
     if (reset) {
       revisions.value = page.items;
     } else {
+      // 按 revision_no 去重，避免分页期间发生新编辑导致边界版本重复出现
       const seen = new Set(revisions.value.map(item => item.revision_no));
       revisions.value = [
         ...revisions.value,
@@ -104,6 +117,7 @@ async function loadRevisions(reset = true): Promise<void> {
     nextBeforeRevisionNo.value = page.nextBeforeRevisionNo;
   } catch (error) {
     if (!valid()) return;
+    // 区分 404（帖子/历史不存在）与 503（功能暂不可用）给出精准提示
     const { statusCode, code } = readB21ApiErrorCode(error);
     if (statusCode === 404 || code === 40401) {
       errorMessage.value = t('b21.revisions.notFound');
@@ -120,6 +134,7 @@ async function loadRevisions(reset = true): Promise<void> {
   }
 }
 
+// 同步监听弹窗开关：打开即从头拉取，关闭即中止并清理
 watch(
   open,
   value => {
@@ -129,6 +144,7 @@ watch(
   { flush: 'sync' }
 );
 
+// 打开态下切换 postId 时重置并重新拉取目标帖子的版本历史
 watch(
   () => props.postId,
   () => {
@@ -136,6 +152,7 @@ watch(
   }
 );
 
+// 身份切换时立即关闭弹窗并清空数据，防止跨账号泄露受限帖子历史
 onMounted(() => {
   stopAuth = auth.subscribe(() => {
     open.value = false;

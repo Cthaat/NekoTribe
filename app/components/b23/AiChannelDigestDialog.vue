@@ -1,3 +1,8 @@
+<!--
+  B23 频道 AI 摘要弹窗（AiChannelDigestDialog）：
+  针对指定群聊频道（`channelId`）按可选消息条数窗口（10/20/30/50）调用 `v2AiDigestChannel` 生成讨论摘要与引用消息 ID 列表；
+  通过 `AbortController` 在关闭弹窗、切换频道或修改条数时取消在途请求，并区分服务不可用、权限不足与一般异常。
+-->
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { AlertCircle, Loader2, Sparkles } from 'lucide-vue-next';
@@ -30,6 +35,7 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale();
 
+// 可选的摘要采样消息条数档位
 const LIMIT_OPTIONS = [10, 20, 30, 50] as const;
 
 const limit = ref<number>(20);
@@ -40,6 +46,7 @@ const digest = ref<B23ChannelDigestResult | null>(null);
 
 let activeController: AbortController | null = null;
 
+/** 中止当前在途的频道摘要请求 */
 function cancelActive(): void {
   activeController?.abort();
   activeController = null;
@@ -47,6 +54,7 @@ function cancelActive(): void {
 
 onBeforeUnmount(cancelActive);
 
+// 弹窗打开或目标频道切换时中止旧请求并重新生成摘要
 watch(
   () => [props.open, props.channelId] as const,
   ([isOpen, channelId]) => {
@@ -57,6 +65,7 @@ watch(
   { immediate: true }
 );
 
+/** 按当前 `limit` 向后端请求频道 AI 摘要，并分类处理不可用/无权限/通用失败 */
 async function loadDigest(): Promise<void> {
   if (!props.channelId) return;
   cancelActive();
@@ -90,6 +99,7 @@ async function loadDigest(): Promise<void> {
   }
 }
 
+/** 切换摘要消息条数窗口并在弹窗处于打开态时立即刷新结果 */
 function selectLimit(nextLimit: number): void {
   if (limit.value === nextLimit) return;
   limit.value = nextLimit;
@@ -116,6 +126,7 @@ function selectLimit(nextLimit: number): void {
         </DialogDescription>
       </DialogHeader>
 
+      <!-- 采样消息条数切换与手动重新生成工具栏 -->
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 px-5 py-3">
         <div class="inline-flex rounded-full bg-secondary/70 p-0.5">
           <button

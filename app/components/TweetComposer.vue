@@ -1,3 +1,8 @@
+<!--
+  帖子编辑器（TweetComposer）：支持纯文本/Markdown 帖子撰写、回复与引用上下文、投票、图片/视频上传（兼容 B13 分片上传）、
+  AI 视觉识图生成 Alt/标签、AI 写作助手、@提及补全、话题标签/地点/可见性配置，以及服务端草稿保存与恢复发布。
+  对外 emit `submit` / `draft-published` 等事件并 expose `reset()`；通过 `mediaScope` 与 `authQueueFor` 修订号防止身份切换或重置引发的过期异步回写。
+-->
 <script setup lang="ts">
 import PostPollEditor from '@/components/PostPollEditor.vue';
 import PostDraftsDialog from '@/components/PostDraftsDialog.vue';
@@ -70,6 +75,7 @@ import { authQueueFor } from '@/services/auth-request-queue';
 import B13UploadProgressCard from '@/components/b13/B13UploadProgressCard.vue';
 import { useB13MediaUpload } from '@/composables/useB13MediaUpload';
 
+/** 本地待发布/已预上传的媒体附件草稿状态 */
 interface MediaDraft {
   id: string;
   file: File;
@@ -82,12 +88,14 @@ interface MediaDraft {
   accessScope?: 'public' | 'post';
 }
 
+/** 已通过提及选择器确认的用户提及记录，用于提交时提取 mentionUserIds */
 interface MentionDraft {
   username: string;
   userId: number;
   displayName: string;
 }
 
+/** MentionPicker 组件回传的候选条目结构 */
 interface MentionItem {
   type: string;
   id: string;
@@ -95,6 +103,7 @@ interface MentionItem {
   displayName: string;
 }
 
+// 接收外部上下文（回复/引用目标、提交态、初始草稿）与事件定义
 const props = withDefaults(
   defineProps<{
     replyTo?: PreviewPostVM;
@@ -127,6 +136,7 @@ const savedDraftId = ref<number | null>(null);
 const restoredMediaIds = ref<number[]>([]);
 const restoredMentions = ref<{content: string; ids: number[]} | null>(null);
 
+// 编辑器内容与业务配额上限（普通模式按字符计数，Markdown 模式按字节计数）
 const MAX_CHARS = 280;
 const MAX_MEDIA = 4;
 const MAX_TAGS = 8;
@@ -180,10 +190,13 @@ const preparingMedia = ref(false);
 const describingImage = ref<string | null>(null);
 const visionSuggestion = ref<{draftId:string;altText:string;tags:string[];selectedTags:string[]} | null>(null);
 const deletingDraftId = ref<string | null>(null);
+// 任意媒体准备、删除或表单提交期间锁定变更，避免并发修改导致状态错乱
 const mediaBusy = computed(() => props.isSubmitting || preparingMedia.value || deletingDraftId.value !== null);
+// AI 写作助手体积较大，按需异步加载
 const AiConversation = defineAsyncComponent(() => import('./AiConversation.vue'));
 const writingOpen = ref(false);
 const writingDraft = ref('');
+// 记录打开写作助手时的身份修订号与草稿是否由 AI 应用过，用于跨身份切换校验
 let writingRevision = -1;
 let assistantApplied = false;
 const preferences = usePreferenceStore();
@@ -191,9 +204,11 @@ const b13Upload = useB13MediaUpload();
 const app = useNuxtApp();
 const auth = authQueueFor(app);
 const draftRevision = auth.revision;
+// mediaScope 作为单调递增世代号，任何重置或身份变更都会自增以作废在途异步任务
 let mediaScope = 0;
 let mediaUpload: AbortController | null = null;
 let stopAuth: (() => void) | undefined;
+// 同步监听登录态、用户 ID 或会话 ID 变化，第一时间清理旧身份作用域下的媒体和草稿状态
 watch(
   [
     () => preferences.isLoggedIn,
@@ -214,6 +229,7 @@ const mentionPickerRef =
   ref<InstanceType<typeof MentionPicker>>();
 const isDraggingMedia = ref(false);
 
+// 普通模式按字数统计，Markdown 长文模式按 UTF-8 字节数与合法正文规则校验
 const characterCount = computed(
   () => markdownEnabled.value ? markdownBytes(tweetContent.value) : tweetContent.value.length
 );
@@ -224,6 +240,7 @@ const contentHasValue = computed(
   () => tweetContent.value.trim().length > 0
 );
 
+// 自动提取正文中 `#标签` 并与手动添加的标签合并去重，最多保留 MAX_TAGS 个
 const parsedTags = computed(() =>
   Array.from(
     tweetContent.value.matchAll(/#([\p{L}\p{N}_]+)/gu)
@@ -239,17 +256,20 @@ const tagNames = computed(() =>
   )
 );
 
+// 仅保留正文中仍然存在的 @username，防止用户手动删字后仍带上无效提及
 const activeMentions = computed(() =>
   selectedMentions.value.filter(mention =>
     tweetContent.value.includes(`@${mention.username}`)
   )
 );
 
+// 若正文与恢复草稿时未改动，一并保留草稿原有的 mentionUserIds
 const mentionUserIds = computed(() =>
   uniqueNumbers([...(restoredMentions.value?.content === tweetContent.value ? restoredMentions.value.ids : []),
     ...activeMentions.value.map(item => item.userId)])
 );
 
+// 发布按钮禁用条件：忙碌中、超长/Markdown 无效、投票草稿不完整、或正文与附件均为空
 const isTweetDisabled = computed(() => {
   if (mediaBusy.value) return true;
   if (characterCount.value > bodyLimit.value || !markdownReady.value) return true;
@@ -350,6 +370,11 @@ function createMediaDraftId(file: File): string {
   return `${file.name}-${file.size}-${file.lastModified}-${randomPart}`;
 }
 
+/**
+ * 切换帖子可见性。
+ * 不变量：已上传的媒体或从草稿恢复的媒体绑定了 `public` / `post` 访问域，
+ * 若目标可见性会跨越公开/非公开边界则拦截切换并提示用户先移除附件。
+ */
 function updateVisibility(value: unknown): void {
   if (mediaBusy.value) return;
   if (
@@ -359,6 +384,7 @@ function updateVisibility(value: unknown): void {
     value === 'private'
   ) {
     const scope = value === 'public' ? 'public' : 'post';
+    // 校验已恢复媒体与已预上传媒体的访问域是否与目标可见性兼容
     if ((restoredMediaIds.value.length > 0 && (visibility.value === 'public') !== (value === 'public')) ||
         mediaDrafts.value.some(draft => draft.mediaId !== undefined && draft.accessScope !== scope)) {
       toast.error(t('media.attachmentScopeChanged'));
@@ -378,6 +404,7 @@ function mediaKind(file: File): MediaDraft['kind'] | null {
   return null;
 }
 
+/** 校验并追加图片/视频文件至本地附件草稿队列，受 MAX_MEDIA（含已恢复草稿媒体）总数限制 */
 function appendMediaFiles(files: File[]): void {
   if (mediaBusy.value) return;
   const availableSlots = MAX_MEDIA - mediaDrafts.value.length - restoredMediaIds.value.length;
@@ -441,17 +468,23 @@ function handleDrop(event: DragEvent): void {
   appendMediaFiles(Array.from(event.dataTransfer?.files ?? []));
 }
 
+/**
+ * 移除本地附件草稿；若该附件已提前上传且未关联服务端草稿，则先调用后端删除孤立媒体，
+ * 并在作用域未失效的前提下释放 ObjectURL。
+ */
 async function removeMedia(draft: MediaDraft): Promise<void> {
   if (mediaBusy.value) return;
   const scope = mediaScope;
   deletingDraftId.value = draft.id;
   try {
+    // 仅当媒体已上传但尚未归属到已保存草稿时才主动删除服务端资产，避免误删草稿引用
     if (draft.mediaId !== undefined && savedDraftId.value === null) await v2DeleteMedia(draft.mediaId);
     if (scope !== mediaScope) return;
     URL.revokeObjectURL(draft.previewUrl);
     mediaDrafts.value = mediaDrafts.value.filter(item => item.id !== draft.id);
   } catch (error) {
     if (scope !== mediaScope) return;
+    // 409 表示媒体已被其他帖子/草稿引用，给出差异化提示
     const conflict = error instanceof Error && 'statusCode' in error && error.statusCode === 409;
     toast.error(t(conflict ? 'post.composer.mediaInUse' : 'post.composer.mediaDeleteFailed'));
   } finally {
@@ -527,6 +560,7 @@ function removeMention(username: string): void {
   );
 }
 
+/** 根据光标前的 `@前缀` 决定是否展示提及候选项，并按视口边界钳制弹层定位 */
 function updateMentionPicker(
   content: string,
   cursorPos: number,
@@ -570,6 +604,7 @@ function handleInput(event: Event): void {
   );
 }
 
+/** 将提及选择器选中的用户写回正文当前 `@词` 区间，并同步记录到 `selectedMentions` */
 function handleMentionSelect(item: MentionItem): void {
   if (
     !textareaEl.value ||
@@ -636,6 +671,11 @@ function clearContext(): void {
   if (props.quoteTo) emit('clear-quote');
 }
 
+/**
+ * 确保单条媒体草稿已上传并返回其 `mediaId`：
+ * - 若尚未上传，按 B13 分片开关选择分片上传或表单直传，并对返回的访问域与缩略图策略做安全校验；
+ * - 若已上传，则强制校对其 `accessScope` 与本次目标域一致。
+ */
 async function uploadMediaDraft(draft: MediaDraft, accessScope: 'public' | 'post', scope: number, signal: AbortSignal) {
   const alt = draft.altText.trim();
   if (draft.mediaId === undefined) {
@@ -655,6 +695,7 @@ async function uploadMediaDraft(draft: MediaDraft, accessScope: 'public' | 'post
       : await v2UploadMedia(body, signal);
     signal.throwIfAborted();
     if (scope !== mediaScope) throw new Error('Media draft changed');
+    // 校验返回媒体 ID 合法性及私密域/缩略图安全约束，防止公私域错配
     if (!Number.isSafeInteger(asset.media_id) || asset.media_id < 1 ||
         isPrivateMediaContent(asset.media_id, asset.public_url) !== (accessScope === 'post') ||
         (accessScope === 'post' && asset.thumbnail_url !== null)) {
@@ -668,6 +709,7 @@ async function uploadMediaDraft(draft: MediaDraft, accessScope: 'public' | 'post
   return draft.mediaId;
 }
 
+/** 预上传图片并调用 AI 视觉接口生成 Alt 文本与推荐话题标签，打开确认弹窗供用户审阅 */
 async function suggestImageDetails(draft: MediaDraft) {
   if (mediaBusy.value || !preferences.isLoggedIn || auth.isIdentityChanging) return;
   const scope = mediaScope;
@@ -693,12 +735,14 @@ async function suggestImageDetails(draft: MediaDraft) {
   }
 }
 
+/** 将用户审阅后的 AI 视觉 Alt 文本与勾选标签写回对应附件草稿和手动标签列表 */
 function applyImageDetails() {
   const suggestion = visionSuggestion.value;
   const draft = mediaDrafts.value.find(item => item.id === suggestion?.draftId);
   if (!suggestion || !draft || auth.isIdentityChanging || mediaBusy.value ||
       !suggestion.altText.trim() || !validImageAltText(suggestion.altText.trim())) return;
   draft.altText = suggestion.altText.trim();
+  // 按剩余标签配额追加去重后的 AI 推荐标签
   const additions = uniqueValues(suggestion.selectedTags.map(normalizeTagName))
     .filter(tag => !tagNames.value.includes(tag)).slice(0, MAX_TAGS - tagNames.value.length);
   manualTags.value.push(...additions);
@@ -706,6 +750,12 @@ function applyImageDetails() {
   visionSuggestion.value = null;
 }
 
+/**
+ * 统一提交入口，支持发布（`publish`）与保存草稿（`save`）两条路径：
+ * 1. 先按当前可见性访问域逐个上传本地附件，并同步已修改的图片 Alt 文本；
+ * 2. 若为保存草稿或正在编辑已有服务端草稿（非回复/引用），走草稿保存/发布接口；
+ * 3. 否则组装 `CreatePostFormVM` 交由父级组件执行常规发帖请求。
+ */
 async function handleSubmit(purpose: 'publish' | 'save' = 'publish'): Promise<void> {
   if (mediaBusy.value || auth.isIdentityChanging || (purpose === 'publish' && isTweetDisabled.value)) return;
   if (purpose === 'save' && (props.replyTo || props.quoteTo || !preferences.isLoggedIn)) return;
@@ -719,6 +769,7 @@ async function handleSubmit(purpose: 'publish' | 'save' = 'publish'): Promise<vo
   const form: CreatePostFormVM = {
     ...(poll ? {poll} : {}),
     ...(markdown === undefined ? {} : {markdown}),
+    // Markdown 模式下正文摘要作为普通 content 字段，原文放 markdown 字段
     content: markdown === undefined ? draftContent.trim() : markdownExcerpt(markdown),
     visibility: visibility.value,
     mediaIds,
@@ -739,6 +790,7 @@ async function handleSubmit(purpose: 'publish' | 'save' = 'publish'): Promise<vo
     for (const draft of mediaDrafts.value) {
       const mediaId = await uploadMediaDraft(draft,accessScope,scope,upload.signal);
       const alt = draft.altText.trim();
+      // 图片若在预上传后又修改了 Alt 文本（例如应用了 AI 视觉建议），发布前补发一次 Alt 更新
       if (draft.kind === 'image' && alt !== draft.uploadedAltText) {
         if (!validImageAltText(alt)) throw new Error(t('aiVision.invalidAlt'));
         await updateImageAltText(mediaId,alt,upload.signal);
@@ -751,6 +803,7 @@ async function handleSubmit(purpose: 'publish' | 'save' = 'publish'): Promise<vo
       const payload: V2PostDraftInput = {group_id:null,content:markdown === undefined ? draftContent : markdownExcerpt(markdown),
         visibility:form.visibility,media_ids:mediaIds,tag_names:form.tagNames,mention_user_ids:form.mentionUserIds,
         location:form.location,poll,markdown};
+      // 通过 app.runWithContext 保留 Nuxt 上下文以正确携带认证拦截器与状态
       const saved = await app.runWithContext(() => v2SavePostDraft(payload,savedDraftId.value,upload.signal));
       if (scope !== mediaScope || upload.signal.aborted) return;
       savedDraftId.value = saved.draft_id;
@@ -776,6 +829,7 @@ async function handleSubmit(purpose: 'publish' | 'save' = 'publish'): Promise<vo
   }
 }
 
+/** 从服务端草稿列表恢复个人帖子草稿（过滤群组草稿） */
 function resumeDraft(draft: V2PostDraft) {
   const { payload } = draft;
   if (payload.group_id !== null || mediaBusy.value || auth.isIdentityChanging) return;
@@ -791,6 +845,7 @@ function resumeDraft(draft: V2PostDraft) {
   pollDraft.value = payload.poll ? openPostPollDraft(payload.poll) : null;
 }
 
+/** 重置整个编辑器表单及媒体作用域，供发布成功或父组件显式调用 */
 function reset(): void {
   writingOpen.value = false;
   assistantApplied = false;
@@ -806,6 +861,11 @@ function reset(): void {
   clearScope();
 }
 
+/**
+ * 登录身份切换时的隔离清理：
+ * 若当前内容源自旧账号专属状态（初始草稿、AI 助手回填、服务端草稿或 Markdown 模式），则彻底清空表单；
+ * 否则仅作废旧身份关联的媒体与上传作用域，尽量保留用户手打的普通正文。
+ */
 function clearIdentityScope(): void {
   writingOpen.value = false;
   writingDraft.value = '';
@@ -815,6 +875,7 @@ function clearIdentityScope(): void {
   else clearScope();
 }
 
+/** 打开 AI 写作助手弹窗并冻结当前正文快照与身份修订号 */
 function openWritingAssistant(): void {
   if (mediaBusy.value || !preferences.isLoggedIn || auth.isIdentityChanging) return;
   writingDraft.value = tweetContent.value;
@@ -822,6 +883,7 @@ function openWritingAssistant(): void {
   writingOpen.value = true;
 }
 
+/** 将 AI 写作助手生成的文本回填到编辑器，要求身份修订号与打开前的正文快照均未漂移 */
 function applyWritingDraft(text: string): void {
   if (!writingOpen.value || mediaBusy.value || !preferences.isLoggedIn || auth.isIdentityChanging ||
       auth.revision !== writingRevision || tweetContent.value !== writingDraft.value ||
@@ -832,6 +894,7 @@ function applyWritingDraft(text: string): void {
 }
 
 watch(writingOpen, open => { if (!open) writingDraft.value = ''; });
+// 回复/引用上下文变化时关闭写作助手、投票与 Markdown，若正在编辑草稿则彻底重置以避免草稿混用
 watch([() => props.replyTo?.id, () => props.quoteTo?.id], () => {
   writingOpen.value = false;
   pollDraft.value = null;
@@ -839,6 +902,7 @@ watch([() => props.replyTo?.id, () => props.quoteTo?.id], () => {
   if (savedDraftId.value !== null) reset();
 }, { flush: 'sync' });
 
+/** 取消当前在途上传并复位 B13 分片上传进度条 */
 function cancelMediaUpload(): void {
   mediaUpload?.abort();
   mediaUpload = null;
@@ -846,6 +910,7 @@ function cancelMediaUpload(): void {
   b13Upload.resetProgress();
 }
 
+/** 递增 mediaScope 作废在途请求，中止上传并释放所有本地预览 ObjectURL */
 function clearScope(): void {
   mediaScope++;
   mediaUpload?.abort();
@@ -865,6 +930,7 @@ function clearScope(): void {
 }
 
 onMounted(() => {
+  // 若组件挂载前身份已发生切换，立即丢弃属于旧身份的 initialDraft
   if (props.initialDraft && (auth.isIdentityChanging || auth.revision !== draftRevision)) reset();
   stopAuth = auth.subscribe(clearIdentityScope);
 });
@@ -886,6 +952,7 @@ defineExpose({
     @dragleave="isDraggingMedia = false"
   >
     <div class="space-y-3.5 p-4 sm:p-5">
+      <!-- 回复/引用目标帖子上下文预览卡片 -->
       <div
         v-if="contextPost"
         class="rounded-2xl bg-secondary/45 p-3"
@@ -909,6 +976,7 @@ defineExpose({
         <TweetPreviewCard :tweet="contextPost" />
       </div>
 
+      <!-- 正文输入区：支持拖拽投放与粘贴图片/视频附件 -->
       <div
         class="relative rounded-2xl transition-colors"
         :class="{
@@ -932,6 +1000,7 @@ defineExpose({
         </div>
       </div>
 
+      <!-- 非回复/引用场景下的扩展能力栏：投票、Markdown 模式与草稿管理 -->
       <div v-if="!replyTo && !quoteTo" class="flex flex-wrap items-center gap-1.5">
         <Button
           v-if="!pollDraft"
@@ -988,6 +1057,7 @@ defineExpose({
         @close="showMentionPicker = false"
       />
 
+      <!-- 本地媒体附件预览网格：支持 Alt/描述编辑及 AI 视觉识图建议 -->
       <div
         v-if="mediaDrafts.length > 0"
         class="grid gap-3"
@@ -1072,6 +1142,7 @@ defineExpose({
         @retry="void handleSubmit()"
       />
 
+      <!-- AI 视觉识图结果审阅与回填确认弹窗 -->
       <Dialog :open="!!visionSuggestion" @update:open="open => { if (!open) visionSuggestion = null; }">
         <DialogContent v-if="visionSuggestion">
           <DialogTitle>{{ t('aiVision.suggest') }}</DialogTitle>
@@ -1156,6 +1227,7 @@ defineExpose({
       </div>
     </div>
 
+    <!-- 底部操作栏：左侧富文本/媒体/元数据工具，右侧可见性、字数环与发布按钮 -->
     <div
       class="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-4 pb-4 pt-1 sm:px-5 @xl:flex-nowrap @xl:px-4"
     >

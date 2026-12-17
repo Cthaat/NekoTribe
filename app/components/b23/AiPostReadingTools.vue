@@ -1,3 +1,8 @@
+<!--
+  B23 帖子 AI 阅读工具栏（AiPostReadingTools）：
+  为单条帖子提供“AI 翻译”与“AI 摘要”两项独立按需弹窗工具；两类请求各自维护独立 `AbortController` 并在组件卸载时统一中止，
+  支持按 UTF-8 字节上限守卫翻译输入、按当前界面语言推导默认目标语种，以及摘要时切换是否纳入评论上下文。
+-->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue';
 import {
@@ -47,6 +52,7 @@ const props = defineProps<{
 
 const { t, locale } = useAppLocale();
 
+// 翻译状态组：中文界面默认译为英文，非中文界面默认译为简体中文
 const translateOpen = ref(false);
 const targetLanguage = ref<B23LanguageTag>(
   locale.value === 'zh' ? 'en' : 'zh-Hans'
@@ -56,6 +62,7 @@ const translation = ref<B23TranslateResult | null>(null);
 const translateUnavailable = ref(false);
 const translateError = ref<string | null>(null);
 
+// 帖子摘要状态组：支持实时开关是否将评论纳入总结范围
 const summaryOpen = ref(false);
 const includeComments = ref(false);
 const summarizing = ref(false);
@@ -66,6 +73,7 @@ const summaryError = ref<string | null>(null);
 let translateController: AbortController | null = null;
 let summaryController: AbortController | null = null;
 
+/** 卸载前中止翻译与摘要两条通道的在途请求 */
 function cancelAll(): void {
   translateController?.abort();
   translateController = null;
@@ -75,6 +83,7 @@ function cancelAll(): void {
 
 onBeforeUnmount(cancelAll);
 
+// 按 UTF-8 字节数校验待译正文，避免超长文本触发服务端拒收
 const trimmedContent = computed(() => props.content.trim());
 const canTranslate = computed(
   () =>
@@ -82,6 +91,7 @@ const canTranslate = computed(
     utf8ByteLength(trimmedContent.value) <= B23_TRANSLATE_MAX_BYTES
 );
 
+/** 调用 B23 文本翻译接口，中止前一次翻译请求并按错误类型降级展示 */
 async function runTranslate(): Promise<void> {
   if (!trimmedContent.value) {
     translateError.value = t('b23.translate.emptyInput');
@@ -124,6 +134,7 @@ async function runTranslate(): Promise<void> {
   }
 }
 
+/** 打开翻译弹窗；若尚未产生译文且正文符合长度限制，则自动发起首次翻译 */
 function openTranslateDialog(): void {
   translateOpen.value = true;
   if (!translation.value && canTranslate.value) {
@@ -131,6 +142,7 @@ function openTranslateDialog(): void {
   }
 }
 
+/** 调用 B23 帖子摘要接口，根据 `includeComments` 决定是否包含评论上下文 */
 async function runSummarize(): Promise<void> {
   summaryController?.abort();
   const controller = new AbortController();
@@ -163,6 +175,7 @@ async function runSummarize(): Promise<void> {
   }
 }
 
+/** 打开摘要弹窗并立即拉取最新摘要 */
 function openSummaryDialog(): void {
   summaryOpen.value = true;
   void runSummarize();
@@ -190,6 +203,7 @@ function openSummaryDialog(): void {
       <span>{{ t('b23.postSummary.button') }}</span>
     </button>
 
+    <!-- AI 翻译弹窗：选择目标语种并展示译文 -->
     <Dialog v-model:open="translateOpen">
       <DialogContent class="sm:max-w-lg">
         <DialogHeader>
@@ -257,6 +271,7 @@ function openSummaryDialog(): void {
       </DialogContent>
     </Dialog>
 
+    <!-- AI 帖子摘要弹窗：可切换是否包含评论并展示引用来源标签 -->
     <Dialog v-model:open="summaryOpen">
       <DialogContent class="sm:max-w-lg">
         <DialogHeader>

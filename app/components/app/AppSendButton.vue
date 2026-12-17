@@ -1,13 +1,19 @@
+<!--
+  专用发送按钮（AppSendButton）：用于发帖、评论与聊天输入栏等提交动作，
+  关闭自动属性继承并显式将 `$attrs` 透传到底层 `Button`；支持纯图标圆形发送（`iconOnly`）与图文模式，并在加载态自动锁定禁用。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue';
 import { Loader2, Send } from 'lucide-vue-next';
 import { Button, type ButtonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
+// 关闭默认根属性继承，统一经模板 v-bind="$attrs" 精确转发给 ui/button
 defineOptions({
   inheritAttrs: false
 });
 
+/** 发送按钮配置项：支持纯图标圆形态、加载态禁用及无障碍标签 */
 interface Props {
   variant?: ButtonVariants['variant'];
   size?: ButtonVariants['size'];

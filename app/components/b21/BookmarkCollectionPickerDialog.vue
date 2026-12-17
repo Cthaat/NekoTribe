@@ -1,3 +1,8 @@
+<!--
+  B21 帖子收藏夹归属选择弹窗（BookmarkCollectionPickerDialog）：
+  面向单条帖子（`postId`）展示用户全部收藏夹及其收录状态，支持逐项勾选加入/移出收藏夹与弹窗内快速新建收藏夹并自动收录；
+  通过 `authQueueFor` 修订号与 `AbortController` 隔离账号切换或弹窗关闭引发的过期请求，并向上 emit `changed` 同步帖子的全局收藏态。
+-->
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import {
@@ -49,6 +54,7 @@ const open = ref(false);
 const collections = shallowRef<V2BookmarkCollection[]>([]);
 const loading = ref(false);
 const errorMessage = ref<string | null>(null);
+// 正在执行收录/移出请求的收藏夹 ID 集合，用于单行防重点击与局部加载态
 const pendingIds = ref(new Set<number>());
 
 const quickName = ref('');
@@ -58,6 +64,7 @@ const creatingQuick = ref(false);
 let currentController: AbortController | undefined;
 let stopAuth: (() => void) | undefined;
 
+// 服务端 icon_key 到 Lucide 图标组件的映射表
 const iconComponents: Record<B21BookmarkIconKey, typeof Bookmark> = {
   bookmark: Bookmark,
   sparkles: Sparkles,
@@ -71,6 +78,7 @@ function iconFor(key: B21BookmarkIconKey) {
   return iconComponents[key] ?? Bookmark;
 }
 
+/** 中止在途请求并清空弹窗状态，在关闭弹窗、切换账号或卸载时调用 */
 function clear(): void {
   currentController?.abort();
   currentController = undefined;
@@ -80,6 +88,7 @@ function clear(): void {
   pendingIds.value = new Set<number>();
 }
 
+/** 加载当前用户的收藏夹列表及 `props.postId` 在各收藏夹中的收录状态 */
 async function loadCollections(): Promise<void> {
   if (!open.value || auth.isIdentityChanging) return;
   currentController?.abort();
@@ -87,6 +96,7 @@ async function loadCollections(): Promise<void> {
   currentController = controller;
   const revision = auth.revision;
   const postId = props.postId;
+  // 校验请求归属：确保仍是最新控制器、弹窗保持打开、身份与目标帖子均未切换
   const valid = () =>
     currentController === controller &&
     open.value &&
@@ -114,9 +124,11 @@ async function loadCollections(): Promise<void> {
   }
 }
 
+/** 切换目标帖子在指定收藏夹中的收录关系，并就地修正条目计数与通知父级同步书签状态 */
 async function toggleMembership(item: V2BookmarkCollection): Promise<void> {
   const id = item.collection_id;
   if (pendingIds.value.has(id) || auth.isIdentityChanging) return;
+  // 构造新 Set 触发响应式更新，仅锁定当前操作行
   const nextPending = new Set(pendingIds.value);
   nextPending.add(id);
   pendingIds.value = nextPending;
@@ -131,6 +143,7 @@ async function toggleMembership(item: V2BookmarkCollection): Promise<void> {
         : v2AddPostToBookmarkCollection(id, postId)
     );
     if (revision !== auth.revision || postId !== props.postId) return;
+    // 依据服务端返回的最终归属状态与原状态差值更新 item_count（下限钳制为 0）
     collections.value = collections.value.map(candidate =>
       candidate.collection_id === id
         ? {
@@ -163,6 +176,7 @@ async function toggleMembership(item: V2BookmarkCollection): Promise<void> {
   }
 }
 
+/** 校验并快速新建收藏夹，创建成功后立即将当前帖子加入其中并重新拉取列表 */
 async function createQuickCollection(): Promise<void> {
   if (creatingQuick.value || auth.isIdentityChanging) return;
   const validation = validateBookmarkCollectionInput({ name: quickName.value }, 'create');
@@ -202,6 +216,7 @@ async function createQuickCollection(): Promise<void> {
   }
 }
 
+// 同步监听弹窗开关：打开即拉取，关闭即中止请求并释放旧状态
 watch(
   open,
   value => {
@@ -211,6 +226,7 @@ watch(
   { flush: 'sync' }
 );
 
+// 弹窗处于打开态时若切换了目标 postId，重新拉取对应收录状态
 watch(
   () => props.postId,
   () => {
@@ -218,6 +234,7 @@ watch(
   }
 );
 
+// 订阅账号切换队列，身份变更时立即关闭弹窗并清空旧账号收藏夹数据
 onMounted(() => {
   stopAuth = auth.subscribe(() => {
     open.value = false;
@@ -251,6 +268,7 @@ onBeforeUnmount(() => {
         <DialogDescription>{{ t('b21.collections.pickerDescription') }}</DialogDescription>
       </DialogHeader>
 
+      <!-- 快速新建收藏夹并立即收录当前帖子 -->
       <div class="flex items-center gap-2">
         <Input
           v-model="quickName"

@@ -1,3 +1,9 @@
+<!--
+  B22 频道消息串（Thread）弹窗（ChatThreadDialog）：
+  根据 `channelId` 与 `rootMessageId` 拉取根消息及 `(before_at, before_id)` 游标分页的子回复列表，
+  在具备发言权限且服务可用时支持就地提交回复并向上 emit `replied` 同步外层消息串计数；
+  弹窗关闭或切换目标根消息时立即中止在途请求并清空旧上下文防止串台。
+-->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import {
@@ -55,6 +61,7 @@ const errorMessage = ref<string | null>(null);
 
 let activeController: AbortController | null = null;
 
+/** 中止在途的消息串拉取请求 */
 function cancelActive(): void {
   activeController?.abort();
   activeController = null;
@@ -62,6 +69,7 @@ function cancelActive(): void {
 
 onBeforeUnmount(cancelActive);
 
+// 综合校验发言权限、非发送态、服务可用性、非空内容及有效目标 ID
 const canSubmit = computed(
   () =>
     props.canSend !== false &&
@@ -72,6 +80,7 @@ const canSubmit = computed(
     props.rootMessageId !== null
 );
 
+// 监听打开态与目标消息标识：关闭或目标不完整时清空上下文，有效打开时立即加载第一页
 watch(
   () => [props.open, props.channelId, props.rootMessageId] as const,
   ([isOpen, channelId, rootId]) => {
@@ -90,6 +99,7 @@ watch(
   { immediate: true }
 );
 
+/** 加载频道消息串：`loadMore = false` 重新加载根消息与首批回复，`loadMore = true` 游标追加更早回复 */
 async function loadThread(loadMore = false): Promise<void> {
   if (!props.channelId || !props.rootMessageId) return;
   cancelActive();
@@ -125,6 +135,7 @@ async function loadThread(loadMore = false): Promise<void> {
     hasNext.value = result.meta.has_next;
   } catch (err) {
     if (controller.signal.aborted) return;
+    // 按错误类别区分服务不可用、无权访问与通用加载失败
     const kind = classifyB22Error(err);
     if (kind === 'unavailable') {
       unavailable.value = true;
@@ -141,6 +152,7 @@ async function loadThread(loadMore = false): Promise<void> {
   }
 }
 
+/** 提交新的消息串回复，成功后追加至本地回复列表、清空输入框并通知外层同步计数 */
 async function handleSendReply(): Promise<void> {
   if (!canSubmit.value || !props.channelId || !props.rootMessageId) return;
   sending.value = true;
@@ -167,6 +179,7 @@ async function handleSendReply(): Promise<void> {
   }
 }
 
+/** 优先展示作者昵称，空白时回退用户名 */
 function authorLabel(msg: V2ChatMessage): string {
   return msg.author.display_name?.trim() || msg.author.username;
 }
@@ -259,6 +272,7 @@ function formatTimestamp(value: string): string {
         </div>
       </ScrollArea>
 
+      <!-- 底部回复表单：仅在允许发言且 B22 服务可用时展示 -->
       <div
         v-if="canSend !== false && !unavailable"
         class="border-t border-border/60 px-5 py-3.5"

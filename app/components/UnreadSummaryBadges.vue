@@ -1,3 +1,7 @@
+<!--
+  未读汇总徽章条（UnreadSummaryBadges）：订阅 `useUnreadSummaryView` 提供的全局未读计数，
+  正常时按 `unreadFields` 顺序以数字滚动动效渲染各项未读数；当服务端数据陈旧/拉取失败（`view.stale`）时展示重试提示栏并触发 `$refreshUnreadSummary`。
+-->
 <script setup lang="ts">
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -5,6 +9,7 @@ import AnimatedNumber from '@/components/motion/AnimatedNumber.vue';
 import { useUnreadSummaryView } from '@/composables/useUnreadSummaryView';
 import { unreadFields } from '@/services/unread-summary';
 
+// 绑定全局未读摘要响应式视图与手动刷新钩子
 const view = useUnreadSummaryView();
 const { t } = useAppLocale();
 const app = useNuxtApp();

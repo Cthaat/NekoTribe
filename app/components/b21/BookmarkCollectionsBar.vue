@@ -1,3 +1,9 @@
+<!--
+  B21 收藏夹筛选与管理栏（BookmarkCollectionsBar）：
+  通过 `defineModel<B21BookmarkFilter>` 与父页双向同步当前筛选视图（全部 / 未归类 / 指定收藏夹 ID），
+  提供收藏夹列表刷新、新建/编辑/删除弹窗及数量上限约束，并暴露 `refresh()` 供外部在变更后同步计数。
+  内部结合 `AbortController`、单调序号 `requestCounter` 与 `authQueueFor` 修订号防止身份切换及并发竞态污染。
+-->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import {
@@ -42,6 +48,7 @@ import {
   type V2BookmarkCollection
 } from '@/api/v2/b21-bookmarks-revisions';
 
+// 当前激活的收藏筛选器（'all' | 'unassigned' | collection_id）
 const modelValue = defineModel<B21BookmarkFilter>({ default: 'all' });
 const emit = defineEmits<{
   (e: 'collections-changed', collections: V2BookmarkCollection[]): void;
@@ -80,23 +87,30 @@ const iconComponents: Record<B21BookmarkIconKey, typeof Bookmark> = {
   folder: Folder
 };
 
+// 当前选中的具名收藏夹对象（处于 'all' / 'unassigned' 时为 null）
 const selectedCollection = computed(() =>
   typeof modelValue.value === 'number'
     ? collections.value.find(item => item.collection_id === modelValue.value) ?? null
     : null
 );
 
+// 受 B21 单账号收藏夹总数配额限制
 const canCreateMore = computed(() => collections.value.length < B21_MAX_COLLECTIONS);
 
 function iconFor(key: B21BookmarkIconKey) {
   return iconComponents[key] ?? Bookmark;
 }
 
+/** 中止前一次未完成的列表拉取请求 */
 function resetAbort(): void {
   requestController?.abort();
   requestController = undefined;
 }
 
+/**
+ * 拉取当前用户的收藏夹列表并通知父级更新；
+ * 若当前选中的收藏夹 ID 在最新列表中已不存在，则自动回落为 `'all'`。
+ */
 async function loadCollections(): Promise<void> {
   if (auth.isIdentityChanging) return;
   resetAbort();
@@ -104,6 +118,7 @@ async function loadCollections(): Promise<void> {
   requestController = controller;
   const revision = auth.revision;
   const seq = ++requestCounter;
+  // 校验请求未被更新的调用、身份切换或主动中止作废
   const valid = () =>
     requestController === controller &&
     seq === requestCounter &&
@@ -119,6 +134,7 @@ async function loadCollections(): Promise<void> {
     );
     if (!valid()) return;
     collections.value = items;
+    // 防御已被他端删除的失效选中 ID
     if (
       typeof modelValue.value === 'number' &&
       !items.some(item => item.collection_id === modelValue.value)
@@ -139,6 +155,7 @@ async function loadCollections(): Promise<void> {
   }
 }
 
+/** 初始化空白表单并打开“新建收藏夹”弹窗 */
 function openCreateDialog(): void {
   editingCollection.value = null;
   formName.value = '';
@@ -148,6 +165,7 @@ function openCreateDialog(): void {
   editorOpen.value = true;
 }
 
+/** 回填目标收藏夹元信息并打开“编辑收藏夹”弹窗 */
 function openEditDialog(collection: V2BookmarkCollection): void {
   editingCollection.value = collection;
   formName.value = collection.name;
@@ -157,6 +175,7 @@ function openEditDialog(collection: V2BookmarkCollection): void {
   editorOpen.value = true;
 }
 
+/** 将前端输入校验错误码映射为国际化文案 */
 function mapValidationMessage(errorCode: string): string {
   switch (errorCode) {
     case 'NAME_REQUIRED':
@@ -172,6 +191,7 @@ function mapValidationMessage(errorCode: string): string {
   }
 }
 
+/** 校验并提交新建/更新收藏夹请求；新建成功后自动选中新收藏夹并刷新列表 */
 async function submitEditor(): Promise<void> {
   if (saving.value || auth.isIdentityChanging) return;
   const editing = editingCollection.value;
@@ -222,6 +242,7 @@ async function submitEditor(): Promise<void> {
   }
 }
 
+/** 删除目标收藏夹；若当前正筛选该收藏夹，则重置回 `'all'` 视图并刷新列表 */
 async function confirmDelete(): Promise<void> {
   const target = deleteTarget.value;
   if (!target || deleting.value || auth.isIdentityChanging) return;
@@ -250,6 +271,7 @@ async function confirmDelete(): Promise<void> {
   }
 }
 
+// 挂载时首次加载并订阅身份切换事件：切号后关闭弹窗、回到全部视图并重新拉取
 onMounted(() => {
   stopAuth = auth.subscribe(() => {
     resetAbort();
@@ -316,6 +338,7 @@ defineExpose({
       </Button>
     </div>
 
+    <!-- 筛选标签页：全部 / 未归类 / 各自定义收藏夹 -->
     <div class="flex flex-wrap items-center gap-1.5" role="tablist" :aria-label="t('b21.collections.title')">
       <button
         type="button"
@@ -357,6 +380,7 @@ defineExpose({
       </button>
     </div>
 
+    <!-- 选中具体收藏夹时展示简介以及编辑/删除快捷入口 -->
     <div
       v-if="selectedCollection"
       class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/50 bg-background/55 px-3 py-2 text-xs"
