@@ -2,6 +2,7 @@
 
 pub mod async_exports;
 pub mod lists_threads;
+pub mod oracle_store;
 pub mod push_prefs;
 
 use crate::auth::sessions::NativeState;

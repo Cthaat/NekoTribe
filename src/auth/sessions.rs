@@ -601,6 +601,56 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'_, crate::users::settings_read::SettingsRead> {
         Box::pin(async { Err(SessionStoreError) })
     }
+    fn get_ui_preferences(
+        &self,
+        _user: u64,
+    ) -> StoreFuture<'_, crate::users::ui_preferences::UiPreferencesRead> {
+        Box::pin(async { Err(SessionStoreError) })
+    }
+    fn patch_ui_preferences<'a>(
+        &'a self,
+        _user: u64,
+        _patch: &'a crate::users::ui_preferences::UiPreferencesPatch,
+    ) -> StoreFuture<'a, crate::users::ui_preferences::UiPreferencesRead> {
+        Box::pin(async { Err(SessionStoreError) })
+    }
+    fn write_group_post_bookmark(
+        &self,
+        _actor: u64,
+        _group: u64,
+        _post: u64,
+        _bookmarked: bool,
+    ) -> StoreFuture<'_, crate::group_post_bookmarks::WriteOutcome> {
+        Box::pin(async { Err(SessionStoreError) })
+    }
+    fn list_my_group_bookmarks<'a>(
+        &'a self,
+        _viewer: u64,
+        _page: crate::auth::session_list::SessionPage,
+        _storage: &'a crate::auth::storage_urls::StorageUrlPolicy,
+    ) -> StoreFuture<'a, crate::group_post_bookmarks::ListOutcome> {
+        Box::pin(async { Err(SessionStoreError) })
+    }
+    fn create_user_feedback<'a>(
+        &'a self,
+        _user: u64,
+        _input: &'a crate::users::feedback::ParsedFeedback,
+    ) -> StoreFuture<'a, crate::users::feedback::FeedbackWriteOutcome> {
+        Box::pin(async { Err(SessionStoreError) })
+    }
+    fn list_my_user_feedback(
+        &self,
+        _user: u64,
+        _page: crate::auth::session_list::SessionPage,
+    ) -> StoreFuture<'_, crate::users::feedback::FeedbackListOutcome> {
+        Box::pin(async { Err(SessionStoreError) })
+    }
+    fn run_b31_oracle(
+        &self,
+        _op: crate::b31::oracle_store::B31OracleOp,
+    ) -> StoreFuture<'_, crate::b31::oracle_store::B31OracleOutcome> {
+        Box::pin(async { Ok(crate::b31::oracle_store::B31OracleOutcome::Fallback) })
+    }
     fn preflight_private_media_upload(&self) -> StoreFuture<'_, ()> {
         Box::pin(async { Err(SessionStoreError) })
     }
@@ -1542,6 +1592,11 @@ pub fn build_native_router_with_realtime_and_publisher(
                 .delete(crate::group_post_write::like),
         )
         .route(
+            "/api/v2/groups/{id}/posts/{post_id}/bookmarks",
+            axum::routing::post(crate::group_post_bookmarks::toggle)
+                .delete(crate::group_post_bookmarks::toggle),
+        )
+        .route(
             "/api/v2/groups/{id}/posts/{post_id}/comments",
             get(crate::group_content::comments).post(crate::group_comment_write::create),
         )
@@ -1696,6 +1751,22 @@ pub fn build_native_router_with_realtime_and_publisher(
         .route(
             "/api/v2/users/me/settings",
             get(crate::users::settings_read::get).patch(crate::users::settings_patch::patch),
+        )
+        .route(
+            "/api/v2/users/me/ui-preferences",
+            get(crate::users::ui_preferences::get).patch(crate::users::ui_preferences::patch),
+        )
+        .route(
+            "/api/v2/users/me/group-bookmarks",
+            get(crate::group_post_bookmarks::list_mine),
+        )
+        .route(
+            "/api/v2/feedback",
+            axum::routing::post(crate::users::feedback::create),
+        )
+        .route(
+            "/api/v2/users/me/feedback",
+            get(crate::users::feedback::list_mine),
         )
         .route(
             "/api/v2/users/me/blocks",

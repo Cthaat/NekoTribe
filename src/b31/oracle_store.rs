@@ -1,0 +1,937 @@
+use base64::{engine::general_purpose::STANDARD, Engine};
+use chrono::{Duration, Utc};
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+use crate::{
+    auth::{
+        readiness,
+        session_repository::{row_number, row_text},
+    },
+    b31::{
+        async_exports::{build_payload, EXPORT_TTL_SECONDS},
+        lists_threads::{MAX_LISTS_PER_USER, MAX_MEMBERS_PER_LIST, MAX_THREAD_POSTS},
+        push_prefs::{
+            parse_hh_mm_minutes, resolve_iana_offset_seconds, validate_push_endpoint,
+            validate_push_keys, NotificationPrefsPatch, PushSubscriptionInput,
+            MAX_PUSH_SUBSCRIPTIONS_PER_USER,
+        },
+    },
+    db::{
+        oracle::{bind_refs, bind_values, BindMap, DbError},
+        row::{oracle_row_to_db_row, DbRow},
+        tx::OracleTx,
+        value::DbValue,
+    },
+    httpx::errors::ApiError,
+};
+
+#[derive(Debug, Clone)]
+pub enum B31OracleOp {
+    ListPushSubs { user: u64 },
+    UpsertPushSub {
+        user: u64,
+        input: PushSubscriptionInput,
+        fallback_ua: String,
+    },
+    DeletePushSub { user: u64, id: String },
+    GetNotifPrefs { user: u64 },
+    PatchNotifPrefs {
+        user: u64,
+        patch: NotificationPrefsPatch,
+    },
+    CreateThread {
+        user: u64,
+        items: Vec<Value>,
+        visibility: String,
+    },
+    GetThread { viewer: u64, post_id: u64 },
+    OwnedLists { user: u64 },
+    CreateList {
+        user: u64,
+        name: String,
+        description: Option<String>,
+        visibility: Option<String>,
+    },
+    GetList { viewer: u64, list_id: u64 },
+    PatchList {
+        user: u64,
+        list_id: u64,
+        name: Option<String>,
+        description: Option<String>,
+        visibility: Option<String>,
+    },
+    DeleteList { user: u64, list_id: u64 },
+    AddListMember {
+        user: u64,
+        list_id: u64,
+        target_id: u64,
+    },
+    RemoveListMember {
+        user: u64,
+        list_id: u64,
+        target_id: u64,
+    },
+    ListTimeline { viewer: u64, list_id: u64 },
+    CreateExport { user: u64, format: String },
+    GetExport { user: u64, job_id: String },
+    DownloadExport { user: u64, job_id: String },
+}
+
+#[derive(Debug)]
+pub enum B31OracleOutcome {
+    Fallback,
+    Json(Result<Value, ApiError>),
+    Binary(Result<(String, Vec<u8>), ApiError>),
+}
+
+fn ts_str(row: &DbRow, col: &str) -> String {
+    match row.get(col) {
+        Some(DbValue::TimestampString(s)) => s.clone(),
+        Some(DbValue::String(s)) => s.clone(),
+        _ => String::new(),
+    }
+}
+
+fn map_list(row: &DbRow) -> Value {
+    json!({
+        "id": row_number(row, "LIST_ID"),
+        "ownerId": row_number(row, "OWNER_ID"),
+        "name": row_text(row, "NAME"),
+        "description": row_text(row, "DESCRIPTION"),
+        "visibility": row_text(row, "VISIBILITY"),
+        "memberCount": row_number(row, "MEMBER_COUNT"),
+        "createdAt": ts_str(row, "CREATED_AT"),
+        "updatedAt": ts_str(row, "UPDATED_AT"),
+    })
+}
+
+fn map_thread_post(row: &DbRow) -> Value {
+    json!({
+        "id": row_number(row, "POST_ID"),
+        "authorId": row_number(row, "AUTHOR_ID"),
+        "threadId": row_number(row, "THREAD_ID"),
+        "threadPosition": row_number(row, "THREAD_POSITION"),
+        "content": row_text(row, "CONTENT"),
+        "visibility": row_text(row, "VISIBILITY"),
+        "createdAt": ts_str(row, "CREATED_AT"),
+    })
+}
+
+fn map_notif_prefs(row: &DbRow) -> Value {
+    json!({
+        "userId": row_number(row, "USER_ID"),
+        "mentions": row_number(row, "MENTIONS") == 1,
+        "replies": row_number(row, "REPLIES") == 1,
+        "likes": row_number(row, "LIKES") == 1,
+        "follows": row_number(row, "FOLLOWS") == 1,
+        "directMessages": row_number(row, "DIRECT_MESSAGES") == 1,
+        "groupEvents": row_number(row, "GROUP_EVENTS") == 1,
+        "pushEnabled": row_number(row, "PUSH_ENABLED") == 1,
+        "quietHoursEnabled": row_number(row, "QUIET_HOURS_ENABLED") == 1,
+        "quietStart": row_text(row, "QUIET_START"),
+        "quietEnd": row_text(row, "QUIET_END"),
+        "timezone": row_text(row, "TIMEZONE"),
+        "updatedAt": ts_str(row, "UPDATED_AT"),
+    })
+}
+
+fn map_push_sub(row: &DbRow) -> Value {
+    json!({
+        "id": row_text(row, "SUBSCRIPTION_ID"),
+        "userId": row_number(row, "USER_ID"),
+        "endpoint": row_text(row, "ENDPOINT"),
+        "userAgent": row_text(row, "USER_AGENT"),
+        "createdAt": ts_str(row, "CREATED_AT"),
+        "updatedAt": ts_str(row, "UPDATED_AT"),
+    })
+}
+
+fn map_export_job(row: &DbRow) -> Value {
+    let bytes = match row.get("ARTIFACT_BYTES") {
+        Some(DbValue::I64(n)) => Value::from(*n),
+        Some(DbValue::F64(f)) => Value::from(*f as i64),
+        _ => Value::Null,
+    };
+    json!({
+        "id": row_text(row, "JOB_ID"),
+        "userId": row_number(row, "USER_ID"),
+        "format": row_text(row, "EXPORT_FORMAT"),
+        "status": row_text(row, "STATUS"),
+        "createdAt": ts_str(row, "CREATED_AT"),
+        "expiresAt": ts_str(row, "EXPIRES_AT"),
+        "artifactBytes": bytes,
+    })
+}
+
+fn query_one(connection: &oracle::Connection, sql: &str, binds: &BindMap) -> Result<Option<DbRow>, ApiError> {
+    let vals = bind_values(binds.clone());
+    let refs = bind_refs(&vals);
+    let mut rows = connection
+        .query_named(sql, &refs)
+        .map_err(|_| ApiError::server_error("db query"))?;
+    match rows.next() {
+        None => Ok(None),
+        Some(raw) => {
+            let row = oracle_row_to_db_row(&raw.map_err(|_| ApiError::server_error("db row"))?)
+                .map_err(|_| ApiError::server_error("db map"))?;
+            Ok(Some(row))
+        }
+    }
+}
+
+fn query_all(connection: &oracle::Connection, sql: &str, binds: &BindMap) -> Result<Vec<DbRow>, ApiError> {
+    let vals = bind_values(binds.clone());
+    let refs = bind_refs(&vals);
+    let rows = connection
+        .query_named(sql, &refs)
+        .map_err(|_| ApiError::server_error("db query"))?;
+    let mut out = Vec::new();
+    for raw in rows {
+        let row = oracle_row_to_db_row(&raw.map_err(|_| ApiError::server_error("db row"))?)
+            .map_err(|_| ApiError::server_error("db map"))?;
+        out.push(row);
+    }
+    Ok(out)
+}
+
+fn is_blocked_pair(connection: &oracle::Connection, a: i64, b: i64) -> Result<bool, ApiError> {
+    let mut binds = BindMap::new();
+    binds.insert("a".into(), DbValue::I64(a));
+    binds.insert("b".into(), DbValue::I64(b));
+    Ok(query_one(
+        connection,
+        "SELECT 1 AS hit FROM n_user_blocks WHERE (user_id = :a AND target_user_id = :b) OR (user_id = :b AND target_user_id = :a)",
+        &binds,
+    )?
+    .is_some())
+}
+
+const SELECT_LIST_SQL: &str = "SELECT l.list_id, l.owner_id, l.name, l.description, l.visibility, l.created_at, l.updated_at, (SELECT COUNT(*) FROM n_user_list_members m WHERE m.list_id = l.list_id) AS member_count FROM n_user_lists l";
+
+pub(crate) fn execute(
+    connection: &oracle::Connection,
+    op: B31OracleOp,
+) -> Result<B31OracleOutcome, DbError> {
+    let snapshot = match readiness::collect_b31_persistence_snapshot(connection) {
+        Ok(s) => s,
+        Err(_) => return Ok(B31OracleOutcome::Fallback),
+    };
+    if readiness::validate_feature_snapshot(&snapshot, "b31-persistence").is_err() {
+        return Ok(B31OracleOutcome::Fallback);
+    }
+
+    match op {
+        B31OracleOp::DownloadExport { user, job_id } => {
+            Ok(B31OracleOutcome::Binary(exec_download_export(connection, user, &job_id)))
+        }
+        other => Ok(B31OracleOutcome::Json(exec_json(connection, other))),
+    }
+}
+
+fn exec_json(connection: &oracle::Connection, op: B31OracleOp) -> Result<Value, ApiError> {
+    match op {
+        B31OracleOp::ListPushSubs { user } => {
+            let mut b = BindMap::new();
+            b.insert("user_id".into(), DbValue::I64(user as i64));
+            let rows = query_all(
+                connection,
+                "SELECT subscription_id, user_id, endpoint, user_agent, created_at, updated_at FROM n_push_subscriptions WHERE user_id = :user_id ORDER BY created_at ASC",
+                &b,
+            )?;
+            Ok(Value::Array(rows.iter().map(map_push_sub).collect()))
+        }
+        B31OracleOp::UpsertPushSub {
+            user,
+            input,
+            fallback_ua,
+        } => {
+            let endpoint = validate_push_endpoint(&input.endpoint)?;
+            validate_push_keys(&input.keys)?;
+            let ua_raw = input.user_agent.unwrap_or(fallback_ua);
+            let ua: String = ua_raw
+                .replace(['\r', '\n'], " ")
+                .trim()
+                .chars()
+                .take(256)
+                .collect();
+            let tx = OracleTx::new(connection);
+            let mut find = BindMap::new();
+            find.insert("user_id".into(), DbValue::I64(user as i64));
+            find.insert("endpoint".into(), DbValue::String(endpoint.clone()));
+            let existing = query_one(
+                connection,
+                "SELECT subscription_id FROM n_push_subscriptions WHERE user_id = :user_id AND endpoint = :endpoint",
+                &find,
+            )?;
+            let sub_id = if let Some(row) = existing {
+                let id = row_text(&row, "SUBSCRIPTION_ID");
+                let mut ub = BindMap::new();
+                ub.insert("p256dh".into(), DbValue::String(input.keys.p256dh));
+                ub.insert("auth_secret".into(), DbValue::String(input.keys.auth));
+                ub.insert(
+                    "user_agent".into(),
+                    if ua.is_empty() { DbValue::Null } else { DbValue::String(ua) },
+                );
+                ub.insert("subscription_id".into(), DbValue::String(id.clone()));
+                tx.execute(
+                    "UPDATE n_push_subscriptions SET p256dh = :p256dh, auth_secret = :auth_secret, user_agent = COALESCE(:user_agent, user_agent), updated_at = CURRENT_TIMESTAMP WHERE subscription_id = :subscription_id",
+                    ub,
+                )
+                .map_err(|_| ApiError::server_error("db write"))?;
+                id
+            } else {
+                let mut cb = BindMap::new();
+                cb.insert("user_id".into(), DbValue::I64(user as i64));
+                let cnt = query_one(
+                    connection,
+                    "SELECT COUNT(*) AS cnt FROM n_push_subscriptions WHERE user_id = :user_id",
+                    &cb,
+                )?
+                .map(|r| row_number(&r, "CNT") as usize)
+                .unwrap_or(0);
+                if cnt >= MAX_PUSH_SUBSCRIPTIONS_PER_USER {
+                    let _ = tx.rollback();
+                    return Err(ApiError::unprocessable("单个用户最多绑定 10 个 Push 订阅"));
+                }
+                let id = Uuid::new_v4().simple().to_string();
+                let mut ib = BindMap::new();
+                ib.insert("subscription_id".into(), DbValue::String(id.clone()));
+                ib.insert("user_id".into(), DbValue::I64(user as i64));
+                ib.insert("endpoint".into(), DbValue::String(endpoint));
+                ib.insert("p256dh".into(), DbValue::String(input.keys.p256dh));
+                ib.insert("auth_secret".into(), DbValue::String(input.keys.auth));
+                ib.insert(
+                    "user_agent".into(),
+                    if ua.is_empty() { DbValue::Null } else { DbValue::String(ua) },
+                );
+                tx.execute(
+                    "INSERT INTO n_push_subscriptions (subscription_id, user_id, endpoint, p256dh, auth_secret, user_agent) VALUES (:subscription_id, :user_id, :endpoint, :p256dh, :auth_secret, :user_agent)",
+                    ib,
+                )
+                .map_err(|_| ApiError::server_error("db insert"))?;
+                id
+            };
+            let mut sb = BindMap::new();
+            sb.insert("subscription_id".into(), DbValue::String(sub_id));
+            let saved = query_one(
+                connection,
+                "SELECT subscription_id, user_id, endpoint, user_agent, created_at, updated_at FROM n_push_subscriptions WHERE subscription_id = :subscription_id",
+                &sb,
+            )?
+            .ok_or_else(|| ApiError::server_error("missing saved sub"))?;
+            tx.commit().map_err(|_| ApiError::server_error("commit"))?;
+            Ok(map_push_sub(&saved))
+        }
+        B31OracleOp::DeletePushSub { user, id } => {
+            let tx = OracleTx::new(connection);
+            let mut b = BindMap::new();
+            b.insert("id".into(), DbValue::String(id.clone()));
+            b.insert("user_id".into(), DbValue::I64(user as i64));
+            if query_one(
+                connection,
+                "SELECT subscription_id FROM n_push_subscriptions WHERE subscription_id = :id AND user_id = :user_id",
+                &b,
+            )?
+            .is_none()
+            {
+                let _ = tx.rollback();
+                return Err(ApiError::not_found("Push 订阅不存在"));
+            }
+            tx.execute(
+                "DELETE FROM n_push_subscriptions WHERE subscription_id = :id AND user_id = :user_id",
+                b,
+            )
+            .map_err(|_| ApiError::server_error("delete"))?;
+            tx.commit().map_err(|_| ApiError::server_error("commit"))?;
+            Ok(json!({ "deleted": true, "id": id }))
+        }
+        B31OracleOp::GetNotifPrefs { user } => {
+            let mut b = BindMap::new();
+            b.insert("user_id".into(), DbValue::I64(user as i64));
+            match query_one(
+                connection,
+                "SELECT user_id, mentions, replies, likes, follows, direct_messages, group_events, push_enabled, quiet_hours_enabled, quiet_start, quiet_end, timezone, updated_at FROM n_user_notif_prefs WHERE user_id = :user_id",
+                &b,
+            )? {
+                Some(row) => Ok(map_notif_prefs(&row)),
+                None => Ok(json!({
+                    "userId": user,
+                    "mentions": true,
+                    "replies": true,
+                    "likes": true,
+                    "follows": true,
+                    "directMessages": true,
+                    "groupEvents": true,
+                    "pushEnabled": true,
+                    "quietHoursEnabled": false,
+                    "quietStart": "22:00",
+                    "quietEnd": "07:00",
+                    "timezone": "UTC",
+                    "updatedAt": "1970-01-01T00:00:00Z",
+                })),
+            }
+        }
+        B31OracleOp::PatchNotifPrefs { user, patch } => {
+            let mut clauses: Vec<&str> = Vec::new();
+            let mut ub = BindMap::new();
+            ub.insert("user_id".into(), DbValue::I64(user as i64));
+            let bool_pairs: [(Option<bool>, &str, &str); 8] = [
+                (patch.mentions, "mentions", "mentions = :mentions"),
+                (patch.replies, "replies", "replies = :replies"),
+                (patch.likes, "likes", "likes = :likes"),
+                (patch.follows, "follows", "follows = :follows"),
+                (patch.direct_messages, "direct_messages", "direct_messages = :direct_messages"),
+                (patch.group_events, "group_events", "group_events = :group_events"),
+                (patch.push_enabled, "push_enabled", "push_enabled = :push_enabled"),
+                (patch.quiet_hours_enabled, "quiet_hours_enabled", "quiet_hours_enabled = :quiet_hours_enabled"),
+            ];
+            for (opt, col, clause) in bool_pairs {
+                if let Some(v) = opt {
+                    clauses.push(clause);
+                    ub.insert(col.into(), DbValue::BoolNumber(v));
+                }
+            }
+            if let Some(ref s) = patch.quiet_start {
+                parse_hh_mm_minutes(s)?;
+                clauses.push("quiet_start = :quiet_start");
+                ub.insert("quiet_start".into(), DbValue::String(s.clone()));
+            }
+            if let Some(ref s) = patch.quiet_end {
+                parse_hh_mm_minutes(s)?;
+                clauses.push("quiet_end = :quiet_end");
+                ub.insert("quiet_end".into(), DbValue::String(s.clone()));
+            }
+            if let Some(ref tz) = patch.timezone {
+                if resolve_iana_offset_seconds(tz).is_none() {
+                    return Err(ApiError::unprocessable("timezone 必须为合法 IANA 时区标识"));
+                }
+                clauses.push("timezone = :timezone");
+                ub.insert("timezone".into(), DbValue::String(tz.clone()));
+            }
+            let tx = OracleTx::new(connection);
+            let mut mb = BindMap::new();
+            mb.insert("user_id".into(), DbValue::I64(user as i64));
+            tx.execute(
+                "MERGE INTO n_user_notif_prefs p USING (SELECT :user_id AS user_id FROM dual) src ON (p.user_id = src.user_id) WHEN NOT MATCHED THEN INSERT (user_id) VALUES (src.user_id)",
+                mb,
+            )
+            .map_err(|_| ApiError::server_error("merge"))?;
+            if !clauses.is_empty() {
+                let sql = format!(
+                    "UPDATE n_user_notif_prefs SET {}, updated_at = CURRENT_TIMESTAMP WHERE user_id = :user_id",
+                    clauses.join(", ")
+                );
+                tx.execute(&sql, ub).map_err(|_| ApiError::server_error("update"))?;
+            }
+            let mut sb = BindMap::new();
+            sb.insert("user_id".into(), DbValue::I64(user as i64));
+            let row = query_one(
+                connection,
+                "SELECT user_id, mentions, replies, likes, follows, direct_messages, group_events, push_enabled, quiet_hours_enabled, quiet_start, quiet_end, timezone, updated_at FROM n_user_notif_prefs WHERE user_id = :user_id",
+                &sb,
+            )?
+            .ok_or_else(|| ApiError::server_error("missing prefs"))?;
+            tx.commit().map_err(|_| ApiError::server_error("commit"))?;
+            Ok(map_notif_prefs(&row))
+        }
+        B31OracleOp::CreateThread {
+            user,
+            items,
+            visibility,
+        } => {
+            if items.is_empty() || items.len() > MAX_THREAD_POSTS {
+                return Err(ApiError::unprocessable("帖子串联长度须为 1-25 条"));
+            }
+            let mut contents = Vec::with_capacity(items.len());
+            for item in &items {
+                let text = match item {
+                    Value::String(s) => s.clone(),
+                    Value::Object(map) => map
+                        .get("content")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                    _ => String::new(),
+                };
+                if text.trim().is_empty() || text.chars().count() > 2000 {
+                    return Err(ApiError::unprocessable("串联条目内容为空或超限"));
+                }
+                contents.push(text);
+            }
+            let vis = if visibility == "followers" || visibility == "private" {
+                visibility
+            } else {
+                "public".to_owned()
+            };
+            let tx = OracleTx::new(connection);
+            let thread_id = query_one(
+                connection,
+                "SELECT seq_post_threads_group.NEXTVAL AS id FROM dual",
+                &BindMap::new(),
+            )?
+            .map(|r| row_number(&r, "ID"))
+            .filter(|n| *n > 0)
+            .ok_or_else(|| ApiError::server_error("seq"))?;
+            for (idx, content) in contents.into_iter().enumerate() {
+                let post_id = query_one(
+                    connection,
+                    "SELECT seq_post_threads_post.NEXTVAL AS id FROM dual",
+                    &BindMap::new(),
+                )?
+                .map(|r| row_number(&r, "ID"))
+                .filter(|n| *n > 0)
+                .ok_or_else(|| ApiError::server_error("seq"))?;
+                let mut ib = BindMap::new();
+                ib.insert("post_id".into(), DbValue::I64(post_id));
+                ib.insert("thread_id".into(), DbValue::I64(thread_id));
+                ib.insert("thread_position".into(), DbValue::I64((idx + 1) as i64));
+                ib.insert("author_id".into(), DbValue::I64(user as i64));
+                ib.insert("content".into(), DbValue::String(content));
+                ib.insert("visibility".into(), DbValue::String(vis.clone()));
+                tx.execute(
+                    "INSERT INTO n_post_threads (post_id, thread_id, thread_position, author_id, content, visibility, is_deleted) VALUES (:post_id, :thread_id, :thread_position, :author_id, :content, :visibility, 0)",
+                    ib,
+                )
+                .map_err(|_| ApiError::server_error("insert"))?;
+            }
+            let mut sb = BindMap::new();
+            sb.insert("thread_id".into(), DbValue::I64(thread_id));
+            let rows = query_all(
+                connection,
+                "SELECT post_id, author_id, thread_id, thread_position, content, visibility, created_at FROM n_post_threads WHERE thread_id = :thread_id AND is_deleted = 0 ORDER BY thread_position ASC",
+                &sb,
+            )?;
+            tx.commit().map_err(|_| ApiError::server_error("commit"))?;
+            Ok(json!({
+                "threadId": thread_id,
+                "posts": rows.iter().map(map_thread_post).collect::<Vec<_>>(),
+            }))
+        }
+        B31OracleOp::GetThread { viewer, post_id } => {
+            let mut ab = BindMap::new();
+            ab.insert("post_id".into(), DbValue::I64(post_id as i64));
+            let anchor = query_one(
+                connection,
+                "SELECT post_id, author_id, thread_id, thread_position, content, visibility, created_at FROM n_post_threads WHERE post_id = :post_id AND is_deleted = 0",
+                &ab,
+            )?
+            .ok_or_else(|| ApiError::not_found("帖子串联不存在"))?;
+            let author_id = row_number(&anchor, "AUTHOR_ID");
+            let vis = row_text(&anchor, "VISIBILITY");
+            if author_id != viewer as i64 {
+                if is_blocked_pair(connection, viewer as i64, author_id as i64)? || vis == "private" {
+                    return Err(ApiError::not_found("帖子串联不存在"));
+                }
+                if vis == "followers" {
+                    let mut fb = BindMap::new();
+                    fb.insert("viewer_id".into(), DbValue::I64(viewer as i64));
+                    fb.insert("author_id".into(), DbValue::I64(author_id as i64));
+                    if query_one(
+                        connection,
+                        "SELECT 1 AS hit FROM n_user_follows WHERE follower_id = :viewer_id AND following_id = :author_id AND status = 'active'",
+                        &fb,
+                    )?
+                    .is_none()
+                    {
+                        return Err(ApiError::not_found("帖子串联不存在"));
+                    }
+                }
+            }
+            let thread_id = row_number(&anchor, "THREAD_ID");
+            let mut tb = BindMap::new();
+            tb.insert("thread_id".into(), DbValue::I64(thread_id as i64));
+            let rows = query_all(
+                connection,
+                "SELECT post_id, author_id, thread_id, thread_position, content, visibility, created_at FROM n_post_threads WHERE thread_id = :thread_id AND is_deleted = 0 ORDER BY thread_position ASC",
+                &tb,
+            )?;
+            Ok(json!({
+                "threadId": thread_id,
+                "posts": rows.iter().map(map_thread_post).collect::<Vec<_>>(),
+            }))
+        }
+        B31OracleOp::OwnedLists { user } => {
+            let mut b = BindMap::new();
+            b.insert("owner_id".into(), DbValue::I64(user as i64));
+            let sql = format!("{SELECT_LIST_SQL} WHERE l.owner_id = :owner_id ORDER BY l.list_id ASC");
+            let rows = query_all(connection, &sql, &b)?;
+            Ok(Value::Array(rows.iter().map(map_list).collect()))
+        }
+        B31OracleOp::CreateList {
+            user,
+            name,
+            description,
+            visibility,
+        } => {
+            let trimmed_name = name.trim().to_owned();
+            if !(1..=64).contains(&trimmed_name.chars().count()) {
+                return Err(ApiError::unprocessable("列表名称长度须为 1-64 字符"));
+            }
+            let trimmed_desc = description.unwrap_or_default().trim().to_owned();
+            if trimmed_desc.chars().count() > 256 {
+                return Err(ApiError::unprocessable("列表简介最多 256 字符"));
+            }
+            let vis = match visibility.as_deref() {
+                None | Some("private") => "private".to_owned(),
+                Some("public") => "public".to_owned(),
+                _ => return Err(ApiError::unprocessable("visibility 仅支持 public 或 private")),
+            };
+            let tx = OracleTx::new(connection);
+            let mut cb = BindMap::new();
+            cb.insert("owner_id".into(), DbValue::I64(user as i64));
+            let cnt = query_one(
+                connection,
+                "SELECT COUNT(*) AS cnt FROM n_user_lists WHERE owner_id = :owner_id",
+                &cb,
+            )?
+            .map(|r| row_number(&r, "CNT") as usize)
+            .unwrap_or(0);
+            if cnt >= MAX_LISTS_PER_USER {
+                let _ = tx.rollback();
+                return Err(ApiError::unprocessable("单个用户最多创建 20 个列表"));
+            }
+            let list_id = query_one(
+                connection,
+                "SELECT seq_user_lists.NEXTVAL AS id FROM dual",
+                &BindMap::new(),
+            )?
+            .map(|r| row_number(&r, "ID"))
+            .filter(|n| *n > 0)
+            .ok_or_else(|| ApiError::server_error("seq"))?;
+            let mut ib = BindMap::new();
+            ib.insert("list_id".into(), DbValue::I64(list_id));
+            ib.insert("owner_id".into(), DbValue::I64(user as i64));
+            ib.insert("name".into(), DbValue::String(trimmed_name));
+            ib.insert(
+                "description".into(),
+                if trimmed_desc.is_empty() { DbValue::Null } else { DbValue::String(trimmed_desc) },
+            );
+            ib.insert("visibility".into(), DbValue::String(vis));
+            tx.execute(
+                "INSERT INTO n_user_lists (list_id, owner_id, name, description, visibility) VALUES (:list_id, :owner_id, :name, :description, :visibility)",
+                ib,
+            )
+            .map_err(|_| ApiError::server_error("insert"))?;
+            let mut sb = BindMap::new();
+            sb.insert("list_id".into(), DbValue::I64(list_id));
+            let sql = format!("{SELECT_LIST_SQL} WHERE l.list_id = :list_id");
+            let saved = query_one(connection, &sql, &sb)?
+                .ok_or_else(|| ApiError::server_error("missing list"))?;
+            tx.commit().map_err(|_| ApiError::server_error("commit"))?;
+            Ok(map_list(&saved))
+        }
+        B31OracleOp::GetList { viewer, list_id } => {
+            let mut b = BindMap::new();
+            b.insert("list_id".into(), DbValue::I64(list_id as i64));
+            let sql = format!("{SELECT_LIST_SQL} WHERE l.list_id = :list_id");
+            let row = query_one(connection, &sql, &b)?
+                .ok_or_else(|| ApiError::not_found("列表不存在"))?;
+            if row_text(&row, "VISIBILITY") == "private" && row_number(&row, "OWNER_ID") != viewer as i64 {
+                return Err(ApiError::not_found("列表不存在"));
+            }
+            Ok(map_list(&row))
+        }
+        B31OracleOp::PatchList {
+            user,
+            list_id,
+            name,
+            description,
+            visibility,
+        } => {
+            let mut clauses: Vec<&str> = Vec::new();
+            let mut ub = BindMap::new();
+            ub.insert("list_id".into(), DbValue::I64(list_id as i64));
+            ub.insert("owner_id".into(), DbValue::I64(user as i64));
+            if let Some(raw_name) = name {
+                let s = raw_name.trim().to_owned();
+                if !(1..=64).contains(&s.chars().count()) {
+                    return Err(ApiError::unprocessable("列表名称长度须为 1-64 字符"));
+                }
+                clauses.push("name = :name");
+                ub.insert("name".into(), DbValue::String(s));
+            }
+            if let Some(raw_desc) = description {
+                let s = raw_desc.trim().to_owned();
+                if s.chars().count() > 256 {
+                    return Err(ApiError::unprocessable("列表简介最多 256 字符"));
+                }
+                clauses.push("description = :description");
+                ub.insert(
+                    "description".into(),
+                    if s.is_empty() { DbValue::Null } else { DbValue::String(s) },
+                );
+            }
+            if let Some(v) = visibility {
+                if v != "public" && v != "private" {
+                    return Err(ApiError::unprocessable("visibility 仅支持 public 或 private"));
+                }
+                clauses.push("visibility = :visibility");
+                ub.insert("visibility".into(), DbValue::String(v));
+            }
+            let tx = OracleTx::new(connection);
+            let mut sb = BindMap::new();
+            sb.insert("list_id".into(), DbValue::I64(list_id as i64));
+            let sql = format!("{SELECT_LIST_SQL} WHERE l.list_id = :list_id");
+            let existing = query_one(connection, &sql, &sb)?
+                .ok_or_else(|| ApiError::not_found("列表不存在"))?;
+            if row_number(&existing, "OWNER_ID") != user as i64 {
+                let _ = tx.rollback();
+                return Err(ApiError::not_found("列表不存在"));
+            }
+            if !clauses.is_empty() {
+                let usql = format!(
+                    "UPDATE n_user_lists SET {}, updated_at = CURRENT_TIMESTAMP WHERE list_id = :list_id AND owner_id = :owner_id",
+                    clauses.join(", ")
+                );
+                tx.execute(&usql, ub).map_err(|_| ApiError::server_error("update"))?;
+            }
+            let updated = query_one(connection, &sql, &sb)?
+                .ok_or_else(|| ApiError::not_found("列表不存在"))?;
+            tx.commit().map_err(|_| ApiError::server_error("commit"))?;
+            Ok(map_list(&updated))
+        }
+        B31OracleOp::DeleteList { user, list_id } => {
+            let tx = OracleTx::new(connection);
+            let mut sb = BindMap::new();
+            sb.insert("list_id".into(), DbValue::I64(list_id as i64));
+            let sql = format!("{SELECT_LIST_SQL} WHERE l.list_id = :list_id");
+            let existing = query_one(connection, &sql, &sb)?
+                .ok_or_else(|| ApiError::not_found("列表不存在"))?;
+            if row_number(&existing, "OWNER_ID") != user as i64 {
+                let _ = tx.rollback();
+                return Err(ApiError::not_found("列表不存在"));
+            }
+            let mut db = BindMap::new();
+            db.insert("list_id".into(), DbValue::I64(list_id as i64));
+            db.insert("owner_id".into(), DbValue::I64(user as i64));
+            tx.execute(
+                "DELETE FROM n_user_lists WHERE list_id = :list_id AND owner_id = :owner_id",
+                db,
+            )
+            .map_err(|_| ApiError::server_error("delete"))?;
+            tx.commit().map_err(|_| ApiError::server_error("commit"))?;
+            Ok(json!({ "deleted": true, "id": list_id }))
+        }
+        B31OracleOp::AddListMember {
+            user,
+            list_id,
+            target_id,
+        } => {
+            let tx = OracleTx::new(connection);
+            let mut sb = BindMap::new();
+            sb.insert("list_id".into(), DbValue::I64(list_id as i64));
+            let sql = format!("{SELECT_LIST_SQL} WHERE l.list_id = :list_id");
+            let existing = query_one(connection, &sql, &sb)?
+                .ok_or_else(|| ApiError::not_found("列表不存在"))?;
+            if row_number(&existing, "OWNER_ID") != user as i64 {
+                let _ = tx.rollback();
+                return Err(ApiError::not_found("列表不存在"));
+            }
+            if is_blocked_pair(connection, user as i64, target_id as i64)? {
+                let _ = tx.rollback();
+                return Err(ApiError::unprocessable("存在双向屏蔽关系，禁止加入列表"));
+            }
+            let mut mb = BindMap::new();
+            mb.insert("list_id".into(), DbValue::I64(list_id as i64));
+            mb.insert("member_user_id".into(), DbValue::I64(target_id as i64));
+            if query_one(
+                connection,
+                "SELECT 1 AS hit FROM n_user_list_members WHERE list_id = :list_id AND member_user_id = :member_user_id",
+                &mb,
+            )?
+            .is_none()
+            {
+                let cnt = query_one(
+                    connection,
+                    "SELECT COUNT(*) AS cnt FROM n_user_list_members WHERE list_id = :list_id",
+                    &sb,
+                )?
+                .map(|r| row_number(&r, "CNT") as usize)
+                .unwrap_or(0);
+                if cnt >= MAX_MEMBERS_PER_LIST {
+                    let _ = tx.rollback();
+                    return Err(ApiError::unprocessable("单个列表最多包含 200 名成员"));
+                }
+                tx.execute(
+                    "INSERT INTO n_user_list_members (list_id, member_user_id) VALUES (:list_id, :member_user_id)",
+                    mb,
+                )
+                .map_err(|_| ApiError::server_error("insert member"))?;
+            }
+            let updated = query_one(connection, &sql, &sb)?
+                .ok_or_else(|| ApiError::not_found("列表不存在"))?;
+            tx.commit().map_err(|_| ApiError::server_error("commit"))?;
+            Ok(map_list(&updated))
+        }
+        B31OracleOp::RemoveListMember {
+            user,
+            list_id,
+            target_id,
+        } => {
+            let tx = OracleTx::new(connection);
+            let mut sb = BindMap::new();
+            sb.insert("list_id".into(), DbValue::I64(list_id as i64));
+            let sql = format!("{SELECT_LIST_SQL} WHERE l.list_id = :list_id");
+            let existing = query_one(connection, &sql, &sb)?
+                .ok_or_else(|| ApiError::not_found("列表不存在"))?;
+            if row_number(&existing, "OWNER_ID") != user as i64 {
+                let _ = tx.rollback();
+                return Err(ApiError::not_found("列表不存在"));
+            }
+            let mut mb = BindMap::new();
+            mb.insert("list_id".into(), DbValue::I64(list_id as i64));
+            mb.insert("member_user_id".into(), DbValue::I64(target_id as i64));
+            tx.execute(
+                "DELETE FROM n_user_list_members WHERE list_id = :list_id AND member_user_id = :member_user_id",
+                mb,
+            )
+            .map_err(|_| ApiError::server_error("delete member"))?;
+            let updated = query_one(connection, &sql, &sb)?
+                .ok_or_else(|| ApiError::not_found("列表不存在"))?;
+            tx.commit().map_err(|_| ApiError::server_error("commit"))?;
+            Ok(map_list(&updated))
+        }
+        B31OracleOp::ListTimeline { viewer, list_id } => {
+            let mut sb = BindMap::new();
+            sb.insert("list_id".into(), DbValue::I64(list_id as i64));
+            let sql = format!("{SELECT_LIST_SQL} WHERE l.list_id = :list_id");
+            let existing = query_one(connection, &sql, &sb)?
+                .ok_or_else(|| ApiError::not_found("列表不存在"))?;
+            if row_text(&existing, "VISIBILITY") == "private" && row_number(&existing, "OWNER_ID") != viewer as i64 {
+                return Err(ApiError::not_found("列表不存在"));
+            }
+            let mut tb = BindMap::new();
+            tb.insert("list_id".into(), DbValue::I64(list_id as i64));
+            tb.insert("viewer_id".into(), DbValue::I64(viewer as i64));
+            let rows = query_all(
+                connection,
+                "SELECT post_id, author_id, thread_id, thread_position, content, visibility, created_at FROM (SELECT p.post_id, p.author_id, p.thread_id, p.thread_position, p.content, p.visibility, p.created_at FROM n_post_threads p JOIN n_user_list_members m ON m.member_user_id = p.author_id AND m.list_id = :list_id WHERE p.is_deleted = 0 AND (p.visibility = 'public' OR p.author_id = :viewer_id) UNION ALL SELECT np.post_id, np.author_id, np.post_id AS thread_id, 1 AS thread_position, NVL(np.content, TO_CLOB('')) AS content, np.visibility, np.created_at FROM n_posts np JOIN n_user_list_members m ON m.member_user_id = np.author_id AND m.list_id = :list_id WHERE np.is_deleted = 0 AND (np.visibility = 'public' OR np.author_id = :viewer_id)) combined WHERE NOT EXISTS (SELECT 1 FROM n_user_blocks b WHERE (b.user_id = :viewer_id AND b.target_user_id = combined.author_id) OR (b.user_id = combined.author_id AND b.target_user_id = :viewer_id)) ORDER BY combined.created_at DESC, combined.post_id DESC FETCH FIRST 50 ROWS ONLY",
+                &tb,
+            )?;
+            Ok(Value::Array(rows.iter().map(map_thread_post).collect()))
+        }
+        B31OracleOp::CreateExport { user, format } => {
+            if !matches!(format.as_str(), "json" | "markdown" | "zip") {
+                return Err(ApiError::unprocessable("导出格式仅支持 json、markdown 或 zip"));
+            }
+            let tx = OracleTx::new(connection);
+            let mut ub = BindMap::new();
+            ub.insert("user_id".into(), DbValue::I64(user as i64));
+            let _ = tx.execute(
+                "UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL WHERE user_id = :user_id AND status != 'expired' AND expires_at <= CURRENT_TIMESTAMP",
+                ub.clone(),
+            );
+            if query_one(
+                connection,
+                "SELECT job_id FROM n_account_export_jobs WHERE user_id = :user_id AND status IN ('pending','running') FETCH FIRST 1 ROWS ONLY",
+                &ub,
+            )?
+            .is_some()
+            {
+                let _ = tx.rollback();
+                return Err(ApiError::conflict("已有进行中的导出任务"));
+            }
+            let now = Utc::now();
+            let exp = now + Duration::seconds(EXPORT_TTL_SECONDS);
+            let created_at = now.to_rfc3339();
+            let expires_at = exp.to_rfc3339();
+            let (content_type, payload) = build_payload(user, &format, &created_at);
+            let job_id = Uuid::new_v4().simple().to_string();
+            let bytes_len = payload.len() as i64;
+            let mut ib = BindMap::new();
+            ib.insert("job_id".into(), DbValue::String(job_id.clone()));
+            ib.insert("user_id".into(), DbValue::I64(user as i64));
+            ib.insert("export_format".into(), DbValue::String(format.clone()));
+            ib.insert("content_type".into(), DbValue::String(content_type.to_owned()));
+            ib.insert("artifact_bytes".into(), DbValue::I64(bytes_len));
+            ib.insert("payload_base64".into(), DbValue::String(STANDARD.encode(&payload)));
+            tx.execute(
+                "INSERT INTO n_account_export_jobs (job_id, user_id, export_format, status, content_type, artifact_bytes, payload_base64, created_at, expires_at) VALUES (:job_id, :user_id, :export_format, 'ready', :content_type, :artifact_bytes, :payload_base64, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '24' HOUR)",
+                ib,
+            )
+            .map_err(|_| ApiError::server_error("insert export"))?;
+            tx.commit().map_err(|_| ApiError::server_error("commit"))?;
+            Ok(json!({
+                "id": job_id,
+                "userId": user,
+                "format": format,
+                "status": "ready",
+                "createdAt": created_at,
+                "expiresAt": expires_at,
+                "artifactBytes": bytes_len,
+            }))
+        }
+        B31OracleOp::GetExport { user, job_id } => {
+            let mut b = BindMap::new();
+            b.insert("job_id".into(), DbValue::String(job_id.clone()));
+            b.insert("user_id".into(), DbValue::I64(user as i64));
+            let row = query_one(
+                connection,
+                "SELECT job_id, user_id, export_format, status, artifact_bytes, created_at, expires_at, CASE WHEN expires_at <= CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS is_expired FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id",
+                &b,
+            )?
+            .ok_or_else(|| ApiError::not_found("导出任务不存在"))?;
+            if row_number(&row, "IS_EXPIRED") == 1 && row_text(&row, "STATUS") != "expired" {
+                let tx = OracleTx::new(connection);
+                let _ = tx.execute(
+                    "UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL WHERE job_id = :job_id AND user_id = :user_id",
+                    b,
+                );
+                let _ = tx.commit();
+                let mut val = map_export_job(&row);
+                val["status"] = Value::String("expired".into());
+                val["artifactBytes"] = Value::Null;
+                return Ok(val);
+            }
+            Ok(map_export_job(&row))
+        }
+        B31OracleOp::DownloadExport { .. } => unreachable!(),
+    }
+}
+
+fn exec_download_export(
+    connection: &oracle::Connection,
+    user: u64,
+    job_id: &str,
+) -> Result<(String, Vec<u8>), ApiError> {
+    let mut b = BindMap::new();
+    b.insert("job_id".into(), DbValue::String(job_id.to_owned()));
+    b.insert("user_id".into(), DbValue::I64(user as i64));
+    let row = query_one(
+        connection,
+        "SELECT status, content_type, payload_base64, CASE WHEN expires_at <= CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS is_expired FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id",
+        &b,
+    )?
+    .ok_or_else(|| ApiError::not_found("导出任务不存在"))?;
+    let status = row_text(&row, "STATUS");
+    if status == "expired" || row_number(&row, "IS_EXPIRED") == 1 {
+        let tx = OracleTx::new(connection);
+        let _ = tx.execute(
+            "UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL WHERE job_id = :job_id AND user_id = :user_id",
+            b,
+        );
+        let _ = tx.commit();
+        return Err(ApiError::new(
+            axum::http::StatusCode::GONE,
+            41001,
+            "导出链接已过期并清理",
+        ));
+    }
+    let b64 = row_text(&row, "PAYLOAD_BASE64");
+    if status != "ready" || b64.is_empty() {
+        return Err(ApiError::conflict("导出任务尚未就绪"));
+    }
+    let payload = STANDARD
+        .decode(b64.as_bytes())
+        .map_err(|_| ApiError::server_error("decode"))?;
+    let ct = row_text(&row, "CONTENT_TYPE");
+    Ok((
+        if ct.is_empty() {
+            "application/octet-stream".to_owned()
+        } else {
+            ct
+        },
+        payload,
+    ))
+}

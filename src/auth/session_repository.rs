@@ -1,5 +1,6 @@
 use crate::{
     auth::{
+        session_list::SessionPage,
         sessions::{
             SessionCredential, SessionRepository, SessionRotation, SessionStoreError, StoreFuture,
         },
@@ -626,6 +627,56 @@ pub trait SessionExecutor: Send + Sync {
         _user: u64,
     ) -> StoreFuture<'_, crate::users::settings_read::SettingsRead> {
         Box::pin(async { Err(SessionStoreError) })
+    }
+    fn get_ui_preferences(
+        &self,
+        _user: u64,
+    ) -> StoreFuture<'_, crate::users::ui_preferences::UiPreferencesRead> {
+        Box::pin(async { Err(SessionStoreError) })
+    }
+    fn patch_ui_preferences<'a>(
+        &'a self,
+        _user: u64,
+        _patch: &'a crate::users::ui_preferences::UiPreferencesPatch,
+    ) -> StoreFuture<'a, crate::users::ui_preferences::UiPreferencesRead> {
+        Box::pin(async { Err(SessionStoreError) })
+    }
+    fn write_group_post_bookmark(
+        &self,
+        _actor: u64,
+        _group: u64,
+        _post: u64,
+        _bookmarked: bool,
+    ) -> StoreFuture<'_, crate::group_post_bookmarks::WriteOutcome> {
+        Box::pin(async { Err(SessionStoreError) })
+    }
+    fn list_my_group_bookmarks<'a>(
+        &'a self,
+        _viewer: u64,
+        _page: SessionPage,
+        _storage: &'a crate::auth::storage_urls::StorageUrlPolicy,
+    ) -> StoreFuture<'a, crate::group_post_bookmarks::ListOutcome> {
+        Box::pin(async { Err(SessionStoreError) })
+    }
+    fn create_user_feedback<'a>(
+        &'a self,
+        _user: u64,
+        _input: &'a crate::users::feedback::ParsedFeedback,
+    ) -> StoreFuture<'a, crate::users::feedback::FeedbackWriteOutcome> {
+        Box::pin(async { Err(SessionStoreError) })
+    }
+    fn list_my_user_feedback(
+        &self,
+        _user: u64,
+        _page: SessionPage,
+    ) -> StoreFuture<'_, crate::users::feedback::FeedbackListOutcome> {
+        Box::pin(async { Err(SessionStoreError) })
+    }
+    fn run_b31_oracle(
+        &self,
+        _op: crate::b31::oracle_store::B31OracleOp,
+    ) -> StoreFuture<'_, crate::b31::oracle_store::B31OracleOutcome> {
+        Box::pin(async { Ok(crate::b31::oracle_store::B31OracleOutcome::Fallback) })
     }
     fn create_media_atomic<'a>(
         &'a self,
@@ -1709,6 +1760,57 @@ impl<E: SessionExecutor> SessionRepository for OracleSessions<E> {
         user: u64,
     ) -> StoreFuture<'_, crate::users::settings_read::SettingsRead> {
         self.executor.get_user_settings(user)
+    }
+    fn get_ui_preferences(
+        &self,
+        user: u64,
+    ) -> StoreFuture<'_, crate::users::ui_preferences::UiPreferencesRead> {
+        self.executor.get_ui_preferences(user)
+    }
+    fn patch_ui_preferences<'a>(
+        &'a self,
+        user: u64,
+        patch: &'a crate::users::ui_preferences::UiPreferencesPatch,
+    ) -> StoreFuture<'a, crate::users::ui_preferences::UiPreferencesRead> {
+        self.executor.patch_ui_preferences(user, patch)
+    }
+    fn write_group_post_bookmark(
+        &self,
+        actor: u64,
+        group: u64,
+        post: u64,
+        bookmarked: bool,
+    ) -> StoreFuture<'_, crate::group_post_bookmarks::WriteOutcome> {
+        self.executor
+            .write_group_post_bookmark(actor, group, post, bookmarked)
+    }
+    fn list_my_group_bookmarks<'a>(
+        &'a self,
+        viewer: u64,
+        page: SessionPage,
+        storage: &'a crate::auth::storage_urls::StorageUrlPolicy,
+    ) -> StoreFuture<'a, crate::group_post_bookmarks::ListOutcome> {
+        self.executor.list_my_group_bookmarks(viewer, page, storage)
+    }
+    fn create_user_feedback<'a>(
+        &'a self,
+        user: u64,
+        input: &'a crate::users::feedback::ParsedFeedback,
+    ) -> StoreFuture<'a, crate::users::feedback::FeedbackWriteOutcome> {
+        self.executor.create_user_feedback(user, input)
+    }
+    fn list_my_user_feedback(
+        &self,
+        user: u64,
+        page: SessionPage,
+    ) -> StoreFuture<'_, crate::users::feedback::FeedbackListOutcome> {
+        self.executor.list_my_user_feedback(user, page)
+    }
+    fn run_b31_oracle(
+        &self,
+        op: crate::b31::oracle_store::B31OracleOp,
+    ) -> StoreFuture<'_, crate::b31::oracle_store::B31OracleOutcome> {
+        self.executor.run_b31_oracle(op)
     }
     fn preflight_private_media_upload(&self) -> StoreFuture<'_, ()> {
         self.executor
@@ -4217,6 +4319,101 @@ impl SessionExecutor for OraclePool {
         Box::pin(async move {
             self.run_blocking(move |connection| {
                 crate::users::settings_read::execute(connection, user)
+            })
+            .await
+            .map_err(|_| SessionStoreError)
+        })
+    }
+    fn get_ui_preferences(
+        &self,
+        user: u64,
+    ) -> StoreFuture<'_, crate::users::ui_preferences::UiPreferencesRead> {
+        Box::pin(async move {
+            self.run_blocking(move |connection| {
+                crate::users::ui_preferences::execute(connection, user)
+            })
+            .await
+            .map_err(|_| SessionStoreError)
+        })
+    }
+    fn patch_ui_preferences<'a>(
+        &'a self,
+        user: u64,
+        patch: &'a crate::users::ui_preferences::UiPreferencesPatch,
+    ) -> StoreFuture<'a, crate::users::ui_preferences::UiPreferencesRead> {
+        let patch = patch.clone();
+        Box::pin(async move {
+            self.run_blocking(move |connection| {
+                crate::users::ui_preferences::execute_patch(connection, user, &patch)
+            })
+            .await
+            .map_err(|_| SessionStoreError)
+        })
+    }
+    fn write_group_post_bookmark(
+        &self,
+        actor: u64,
+        group: u64,
+        post: u64,
+        bookmarked: bool,
+    ) -> StoreFuture<'_, crate::group_post_bookmarks::WriteOutcome> {
+        Box::pin(async move {
+            self.run_blocking(move |connection| {
+                crate::group_post_bookmarks::execute_write(connection, actor, group, post, bookmarked)
+            })
+            .await
+            .map_err(|_| SessionStoreError)
+        })
+    }
+    fn list_my_group_bookmarks<'a>(
+        &'a self,
+        viewer: u64,
+        page: SessionPage,
+        storage: &'a crate::auth::storage_urls::StorageUrlPolicy,
+    ) -> StoreFuture<'a, crate::group_post_bookmarks::ListOutcome> {
+        let storage = storage.clone();
+        Box::pin(async move {
+            self.run_blocking(move |connection| {
+                crate::group_post_bookmarks::execute_list(connection, viewer, page, &storage)
+            })
+            .await
+            .map_err(|_| SessionStoreError)
+        })
+    }
+    fn create_user_feedback<'a>(
+        &'a self,
+        user: u64,
+        input: &'a crate::users::feedback::ParsedFeedback,
+    ) -> StoreFuture<'a, crate::users::feedback::FeedbackWriteOutcome> {
+        let input = input.clone();
+        Box::pin(async move {
+            self.run_blocking(move |connection| {
+                crate::users::feedback::execute_create(connection, user, &input)
+            })
+            .await
+            .map_err(|_| SessionStoreError)
+        })
+    }
+    fn list_my_user_feedback(
+        &self,
+        user: u64,
+        page: SessionPage,
+    ) -> StoreFuture<'_, crate::users::feedback::FeedbackListOutcome> {
+        Box::pin(async move {
+            self.run_blocking(move |connection| {
+                crate::users::feedback::execute_list(connection, user, page)
+            })
+            .await
+            .map_err(|_| SessionStoreError)
+        })
+    }
+    fn run_b31_oracle(
+        &self,
+        op: crate::b31::oracle_store::B31OracleOp,
+    ) -> StoreFuture<'_, crate::b31::oracle_store::B31OracleOutcome> {
+        Box::pin(async move {
+            self.run_blocking(move |connection| {
+                crate::b31::oracle_store::execute(connection, op)
             })
             .await
             .map_err(|_| SessionStoreError)

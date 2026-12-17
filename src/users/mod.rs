@@ -2,6 +2,8 @@ pub(crate) mod public_profile;
 pub(crate) mod self_profile;
 pub mod settings_read;
 pub mod settings_patch;
+pub mod ui_preferences;
+pub mod feedback;
 pub mod email_change;
 pub(crate) mod email_change_transaction;
 pub(crate) mod account_deletion;

@@ -42,6 +42,7 @@ pub enum Outcome {
     MissingUser,
     PollUnavailable,
     MarkdownUnavailable,
+    BookmarkUnavailable,
 }
 
 pub(crate) const POSTS: &str = "WITH allowed_group AS (
@@ -313,6 +314,11 @@ fn hydrate_post_page(
             Err(DbError::SchemaNotReady) => return Ok(Outcome::MarkdownUnavailable),
             Err(error) => return Err(error),
         }
+        match crate::group_post_bookmarks::read_bookmarked(&tx, viewer, row_number(row, "POST_ID")) {
+            Ok(marked) => item["is_bookmarked_by_me"] = Value::Bool(marked),
+            Err(DbError::SchemaNotReady) => return Ok(Outcome::BookmarkUnavailable),
+            Err(error) => return Err(error),
+        }
         items.push(item);
     }
     if detail {
@@ -409,6 +415,7 @@ fn content_response(outcome: Outcome, page: Option<SessionPage>) -> Result<Json<
         Outcome::MissingUser => return Err(ApiError::not_found("用户不存在")),
         Outcome::PollUnavailable => return Err(poll_http::unavailable()),
         Outcome::MarkdownUnavailable => return Err(markdown::unavailable()),
+        Outcome::BookmarkUnavailable => return Err(crate::group_post_bookmarks::unavailable()),
     };
     let meta = page.map(|page| json!({"page":page.page,"page_size":page.page_size,"total":total,"has_next":page.end < total as f64}));
     Ok(Json(json!({"code":200,"message":"success","data":data,"meta":meta})))
