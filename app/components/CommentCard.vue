@@ -1,3 +1,8 @@
+<!--
+  文件职责：可自递归的单条评论卡片组件，负责渲染评论主体、层级连接线、点赞按钮、行内折叠回复框及子评论树。
+  核心流程：根据层级计算封顶缩进 -> 兼容受控点赞（pendingLikeIds）与本地乐观点赞两种模式 -> 递归渲染 children 子节点并透传操作事件。
+  上下游交互：由 CommentSection.vue 渲染顶层评论；接收 NestedCommentVM、权限开关及可选异步 submitReply 回调，向上派发 like-comment、submit-reply 与 delete-comment 事件。
+-->
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import type { PropType } from 'vue';
@@ -12,10 +17,12 @@ import { MessageSquare, Trash2 } from 'lucide-vue-next';
 
 const { t, locale } = useAppLocale();
 
+/** 显式命名组件以支持模板内的自递归渲染（子评论嵌套） */
 defineOptions({
   name: 'CommentCard'
 });
 
+/** 组件入参：评论树节点、当前嵌套深度、删除/回复开关、并发点赞锁集合与异步回复回调 */
 const props = defineProps({
   comment: {
     type: Object as PropType<NestedCommentVM>,
@@ -54,6 +61,7 @@ const replyContent = ref('');
 const isReplyInputFocused = ref(false);
 const replyPending = ref(false);
 
+/** 非受控模式下的本地乐观点赞状态；当父级传入 pendingLikeIds 时改由 props 驱动 */
 const localIsLiked = ref(props.comment.viewer.hasLiked);
 const localLikesCount = ref(props.comment.counts.likes);
 const isLiked = computed(() =>
@@ -62,6 +70,7 @@ const isLiked = computed(() =>
 const likesCount = computed(() =>
   props.pendingLikeIds ? props.comment.counts.likes : localLikesCount.value
 );
+/** 当前评论是否正处于点赞请求进行态，用于禁用按钮防止重复提交 */
 const likePending = computed(() =>
   props.pendingLikeIds?.has(props.comment.id) ?? false
 );
@@ -69,6 +78,7 @@ const likePending = computed(() =>
 const formattedDate = computed(() => formatFullTime(props.comment.createdAt, locale.value));
 const relativeDate = computed(() => formatRelativeTime(props.comment.createdAt, locale.value));
 
+/** 按嵌套深度递增左缩进，最多封顶至 4 层（96px）以防深层回复挤压窄屏内容区 */
 const indentationStyle = computed(() => ({
   paddingLeft: `${Math.min(props.level, 4) * 24}px`
 }));
@@ -79,12 +89,14 @@ const fallbackInitial = computed(() => {
   return source.slice(0, 1).toUpperCase();
 });
 
+/** 切换行内回复框显隐并清空残留草稿，提交进行中禁止切换 */
 function toggleReplyBox() {
   if (replyPending.value) return;
   isReplyBoxOpen.value = !isReplyBoxOpen.value;
   replyContent.value = '';
 }
 
+/** 触发点赞/取消点赞；非受控模式下立即本地乐观更新，随后统一通知父组件持久化 */
 function handleLike() {
   if (likePending.value) return;
   const liked = !isLiked.value;
@@ -99,6 +111,10 @@ function handleLike() {
   });
 }
 
+/**
+ * 提交对当前评论的回复。
+ * 若父级注入了异步 submitReply 回调，则锁定输入并等待返回 true 后再收起清空；否则回退派发 submit-reply 事件。
+ */
 async function handleSubmitReply() {
   if (!props.allowReply || replyPending.value || !replyContent.value.trim()) return;
   if (props.submitReply) {
@@ -118,10 +134,12 @@ async function handleSubmitReply() {
   replyContent.value = '';
 }
 
+/** 派发删除当前评论事件，由上层执行确认与接口调用 */
 function handleDelete() {
   emit('delete-comment', props.comment.id);
 }
 
+/** 延迟 200ms 清除聚焦高亮态，避免点击下方发送/取消按钮时因先失焦产生闪烁 */
 function handleReplyBlur() {
   globalThis.setTimeout(() => {
     isReplyInputFocused.value = false;
@@ -272,6 +290,7 @@ function handleReplyBlur() {
       </div>
     </div>
 
+    <!-- 递归渲染当前评论的直接子回复，递增层级并透传全部权限与事件 -->
     <div
       v-if="comment.children && comment.children.length > 0"
       class="pb-2"

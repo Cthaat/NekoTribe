@@ -1,3 +1,8 @@
+<!--
+  文件职责：群组频道主聊天室容器组件，统筹频道头部操作栏、消息时间流与日期分组、底部输入器、桌面/移动端成员列表以及右侧快速私信抽屉。
+  核心流程：监听滚动位置触发历史分页与“新消息”浮钮 -> 按作者/5分钟窗口/自然日对消息分组并叠加到达动效 -> 借助 composerRevision 与 directDraftRevision 防止切换频道/私信对象时的异步回调竞态。
+  上下游交互：向下编排 ChatMessage、ChatInput、ChatSearchFilters、ChatMemberList；通过 useMessageArrivals 与 useDirectMessageViewport 管理入场动效和私信已读曝光上报；所有数据读写通过 props 回调与 emits 委托给父级容器。
+-->
 <script setup lang="ts">
 import { useMessageArrivals } from '@/composables/useMessageArrivals';
 import {
@@ -65,9 +70,11 @@ import type { ChatMessageFilters } from '@/api/v2/chat';
 import type { CallMode } from '@/api/v2/webrtc';
 import { useMediaQuery } from '@vueuse/core';
 import { toast } from 'vue-sonner';
+/** 窄屏视口判定：宽度 <= 639px 时抽屉改为从底部滑出以契合移动端手势 */
 const narrowSheet = useMediaQuery('(max-width: 639px)');
 const { t, locale } = useAppLocale();
 
+/** 组件入参：当前频道与消息流、成员列表、私信抽屉状态、功能开关与异步发送回调 */
 const props = defineProps<{
   channel: Channel;
   messages: ChatMessageType[];
@@ -100,6 +107,7 @@ const props = defineProps<{
   sendDirectMessage: (targetUserId: number, content: string, attachments?: File[], replyToMessageId?: number) => Promise<boolean>;
 }>();
 
+/** 组件事件：分页加载、消息交互、搜索筛选、输入状态、私信可见性与音视频通话发起 */
 const emit = defineEmits<{
   (e: 'load-more'): void;
   (e: 'retry-history'): void;
@@ -135,25 +143,32 @@ const mobileMemberListOpen = ref(false);
 const showPinnedMessages = ref(false);
 const showSearch = ref(false);
 const showDirectSearch = ref(false);
+// 当父级处于搜索激活态（如外部深链或全局搜索跳入）时，确保本地筛选面板保持展开
 watch(() => props.channelSearchActive, active => { if (active) showSearch.value = true; }, { immediate: true });
 watch(() => props.directSearchActive, active => { if (active) showDirectSearch.value = true; }, { immediate: true });
 const notificationSettingsOpen = ref(false);
 const callDialogOpen = ref(false);
 const callDialogType = ref<CallMode>('voice');
 const callMemberId = ref<number | ''>('');
+/** 可发起通话的成员候选，排除当前登录用户本人 */
 const callMembers = computed(() => props.members.filter(member => member.id !== props.currentUserId));
 const directMessageOpen = ref(false);
 const directList = ref<HTMLElement | null>(null);
 const directMessageTarget = ref<ChatMember | null>(null);
+/** 私信草稿代次：切换私信对象或频道时递增，既用于重建 ChatInput key，也用于校验异步发送防竞态 */
 const directDraftRevision = ref(0);
 const directReplyId = ref<number | null>(null);
+/** 根据 directReplyId 从当前私信列表中映射出 ChatInput 所需的引用消息结构 */
 const directReply = computed(() => {
   const message = props.directMessages?.find(item => item.message_id === directReplyId.value);
   return message ? mapV2DirectMessage(message) : null;
 });
+// 同步派发私信抽屉开关状态，保证上层订阅/轮询与视口曝光追踪立即感知
 watch(directMessageOpen, open => emit('direct-visibility', open), { flush: 'sync' });
+// 追踪私信抽屉视口内对端消息曝光，仅在抽屉打开且非搜索结果态时上报已读游标
 useDirectMessageViewport(directList, () => props.directMessages?.map(item => item.message_id).join(',') ?? '',
   () => directMessageOpen.value && !props.directSearchActive, id => emit('direct-message-visible', id));
+/** 频道消息搜索的发件人下拉项：合并当前成员与已加载消息作者，覆盖已退群成员的历史消息 */
 const channelSearchSenders = computed(() => {
   const senders = new Map(props.members.map(member => [member.id, member.nickname || member.username]));
   for (const {author} of props.messages) {
@@ -168,6 +183,7 @@ const messagesContainerRef = ref<HTMLElement | null>(null);
 const isAtBottom = ref(true);
 const hasNewMessages = ref(false);
 
+/** 频道发言权限：普通文本频道全员可发，公告频道仅管理员可发，其余频道类型只读 */
 const canSendInChannel = computed(() => {
   if (props.channel.type === 'text') return true;
   if (props.channel.type === 'announcement') {
@@ -176,6 +192,7 @@ const canSendInChannel = computed(() => {
   return false;
 });
 
+/** 生成输入框禁用时的提示文案，区分公告只读与不支持发言的频道类型 */
 const composerDisabledReason = computed(() => {
   if (
     props.channel.type === 'announcement' &&
@@ -189,6 +206,7 @@ const composerDisabledReason = computed(() => {
   return '';
 });
 
+/** 综合发送中状态与频道发言权限决定底部输入器是否禁用 */
 const isComposerDisabled = computed(
   () =>
     props.isSending === true || !canSendInChannel.value
@@ -220,6 +238,7 @@ const isFirstInGroup = (index: number) => {
   return false;
 };
 
+/** 判断当前频道消息是否是连续分组的最后一条（用于决定尾部头像与气泡底角） */
 const isLastInGroup = (index: number) => {
   const currentMsg = props.messages[index];
   const nextMsg = props.messages[index + 1];
@@ -232,12 +251,14 @@ const isLastInGroup = (index: number) => {
   return dayKey(currentMsg.createdAt) !== dayKey(nextMsg.createdAt);
 };
 
+/** 生成本地自然日归一化键（YYYY-M-D），用于跨天分组断开与日期分隔条判定 */
 function dayKey(dateStr: string): string {
   const d = new Date(dateStr);
   if (Number.isNaN(d.getTime())) return '';
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 }
 
+/** 判定频道消息列表中指定索引前是否需要插入日期分隔胶囊 */
 function shouldShowDateSeparator(index: number): boolean {
   const msg = props.messages[index];
   if (!msg) return false;
@@ -246,6 +267,7 @@ function shouldShowDateSeparator(index: number): boolean {
   return !prev || dayKey(msg.createdAt) !== dayKey(prev.createdAt);
 }
 
+/** 格式化日期分隔标签：当天/昨天显示相对词，其余按当前语言显示月日 */
 function formatDateSeparator(dateStr: string): string {
   const d = new Date(dateStr);
   if (Number.isNaN(d.getTime())) return '';
@@ -261,6 +283,7 @@ function formatDateSeparator(dateStr: string): string {
   });
 }
 
+/** 判断私信抽屉内消息是否为同作者连续组首条（超 5 分钟或跨天则断开） */
 function isDmFirstInGroup(index: number): boolean {
   const list = props.directMessages ?? [];
   if (index === 0) return true;
@@ -272,6 +295,7 @@ function isDmFirstInGroup(index: number): boolean {
   return diff > 5 * 60 * 1000 || dayKey(curr.created_at) !== dayKey(prev.created_at);
 }
 
+/** 判断私信抽屉内消息是否为同作者连续组末尾条 */
 function isDmLastInGroup(index: number): boolean {
   const list = props.directMessages ?? [];
   const curr = list[index];
@@ -282,6 +306,7 @@ function isDmLastInGroup(index: number): boolean {
   return diff > 5 * 60 * 1000 || dayKey(curr.created_at) !== dayKey(next.created_at);
 }
 
+/** 判断私信抽屉内指定索引消息前是否需要展示日期分隔条 */
 function shouldShowDmDateSeparator(index: number): boolean {
   const list = props.directMessages ?? [];
   const msg = list[index];
@@ -304,12 +329,14 @@ const isOwnMessage = (message: ChatMessageType) => {
   );
 };
 
+/** 打开音视频通话目标选择弹窗并重置上次选中的成员 */
 const openCallDialog = (type: CallMode) => {
   callDialogType.value = type;
   callMemberId.value = '';
   callDialogOpen.value = true;
 };
 
+/** 确认呼叫所选成员并关闭弹窗 */
 const handleStartCall = () => {
   const member = callMembers.value.find(item => item.id === callMemberId.value);
   if (!member) return;
@@ -317,6 +344,7 @@ const handleStartCall = () => {
   emit('start-call',member,callDialogType.value);
 };
 
+/** 从 Reka UI ScrollArea 根元素内部查找实际可滚动的 viewport 容器 */
 function getMessagesViewport(): HTMLElement | null {
   const root = messagesScrollAreaRef.value?.$el;
   if (!(root instanceof HTMLElement)) return null;
@@ -325,6 +353,7 @@ function getMessagesViewport(): HTMLElement | null {
   );
 }
 
+/** 打开右侧快速私信抽屉：拦截自我私信，递增草稿代次以重置输入器并通知父级加载历史 */
 const openDirectMessage = (member: ChatMember) => {
   if (member.id === props.currentUserId) {
     toast.info(t('chat.feedback.cannotMessageSelf'));
@@ -338,11 +367,16 @@ const openDirectMessage = (member: ChatMember) => {
   emit('open-direct-message', member);
 };
 
+/** 将当前快速私信抽屉展开为独立私信页面 */
 const openDirectMessageStandalone = () => {
   if (!directMessageTarget.value) return;
   emit('open-direct-message-standalone', directMessageTarget.value);
 };
 
+/**
+ * 在快速私信抽屉中提交私信。
+ * 捕获调用前的草稿代次与回复 ID，避免异步返回时抽屉已切换对象或新选回复被错误覆盖。
+ */
 const submitDirectMessage = async (content: string, attachments?: File[]): Promise<boolean> => {
   const target = directMessageTarget.value;
   if (!target) return false;
@@ -386,6 +420,10 @@ const handleScroll = () => {
 };
 
 // 处理发送
+/**
+ * 提交当前频道消息并在成功时自动滚底。
+ * 比对 composerRevision 防止发送途中切换频道导致旧回调污染新频道状态。
+ */
 const handleSend = async (
   content: string,
   attachments?: File[]
@@ -400,6 +438,7 @@ const handleSend = async (
   return true;
 };
 
+// 当父组件变更 composerRevision（如切换频道/群组）时，彻底复位本聊天室的局部交互态
 watch(() => props.composerRevision, () => {
   replyTo.value = null;
   showSearch.value = false;
@@ -410,11 +449,13 @@ watch(() => props.composerRevision, () => {
   directReplyId.value = null;
 });
 
+/** 切换频道内搜索过滤条，关闭时向父级派发 null 以恢复常规消息流 */
 function toggleSearch() {
   showSearch.value = !showSearch.value;
   if (!showSearch.value) emit('search', null);
 }
 
+/** 切换私信抽屉内搜索过滤条，关闭时通知父级退出私信搜索模式 */
 function toggleDirectSearch() {
   showDirectSearch.value = !showDirectSearch.value;
   if (!showDirectSearch.value) emit('direct-search', null);
@@ -468,6 +509,7 @@ onBeforeUnmount(() => {
     handleScroll
   );
 });
+/** 分别记录频道与私信中增量到达的新消息 ID 集合，用于仅对实时新消息播放入场动画 */
 const channelArrivals = useMessageArrivals(() => props.messages.map(m => m.id));
 const directArrivals = useMessageArrivals(() => props.directMessages?.map(m => m.message_id) ?? []);
 </script>
@@ -920,6 +962,7 @@ const directArrivals = useMessageArrivals(() => props.directMessages?.map(m => m
       @view-profile="member => emit('view-profile', member.id)"
     />
 
+    <!-- 移动端成员列表抽屉 -->
     <Sheet v-model:open="mobileMemberListOpen">
       <SheetContent :side="narrowSheet ? 'bottom' : 'right'" class="flex w-full flex-col p-0 sm:w-80">
         <SheetHeader class="px-4 py-3">
@@ -938,6 +981,7 @@ const directArrivals = useMessageArrivals(() => props.directMessages?.map(m => m
       </SheetContent>
     </Sheet>
 
+    <!-- 发起一对一音视频通话的成员选择弹窗 -->
     <Dialog v-model:open="callDialogOpen">
       <DialogContent class="sm:max-w-md">
         <DialogHeader>
@@ -973,6 +1017,7 @@ const directArrivals = useMessageArrivals(() => props.directMessages?.map(m => m
       </DialogContent>
     </Dialog>
 
+    <!-- 内嵌快速私信抽屉：支持加载更早消息、私信内搜索、输入状态与已读回执 -->
     <Sheet v-model:open="directMessageOpen">
       <SheetContent :side="narrowSheet ? 'bottom' : 'right'" class="flex w-full flex-col p-0 sm:w-96">
         <div class="border-b border-[var(--divider)] px-5 py-4">

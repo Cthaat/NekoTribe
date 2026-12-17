@@ -1,3 +1,8 @@
+<!--
+  文件职责：单条聊天消息气泡组件，负责渲染系统消息与普通消息气泡（含分组圆角、回复引用跳转、公开/私有附件分层展示、表情回应与悬浮工具栏）。
+  核心流程：按作者归属与连续分组位置计算头像与圆角样式 -> 将附件分流至灯箱图片、公开外链与私有鉴权下载组件 -> 向上派发回复/线程/编辑/删除/置顶/回应事件。
+  上下游交互：导出 ChatMessageType 给 ChatRoom 与 ChatInput；内置 Lightbox 查看公开图片，通过 PrivateMediaDownload 处理私有媒体。
+-->
 <script setup lang="ts">
 import { useMediaGallery } from '@/composables/useMediaGallery';
 import { computed } from 'vue';
@@ -74,6 +79,7 @@ export interface ChatMessageType {
   }>;
 }
 
+/** 组件入参：消息实体、归属/分组布局标志以及各类交互动作的可见性覆写 */
 const props = withDefaults(defineProps<{
   message: ChatMessageType;
   isOwn?: boolean;
@@ -87,9 +93,12 @@ const props = withDefaults(defineProps<{
   showThreadAction?: boolean;
 }>(), { allowEdit: undefined, allowDelete: undefined, isLastInGroup: true, animate: false, showThreadAction: false });
 
+/** 删除权限：支持父级显式覆写，否则允许作者本人或后端标记 canDelete 的管理者删除 */
 const showDeleteAction = computed(() => props.allowDelete ?? (props.isOwn || props.message.canDelete));
+/** 编辑权限：仅限作者本人发送的纯文本消息且父级未禁用编辑（如搜索结果视图或私信） */
 const showEditAction = computed(() => props.isOwn && props.message.type === 'text' && props.allowEdit !== false);
 
+/** 组件事件：向上层聊天室透传消息级操作，本组件不直接修改远端状态 */
 const emit = defineEmits<{
   (e: 'reply', message: ChatMessageType): void;
   (e: 'open-thread', message: ChatMessageType): void;
@@ -101,20 +110,25 @@ const emit = defineEmits<{
   (e: 'view-profile', userId: number): void;
 }>();
 
+/** 私有受保护附件：必须走鉴权下载组件，不可直接拼接公开 URL 预览 */
 const privateAttachments = computed(() =>
   props.message.attachments?.filter(asset => isPrivateMediaContent(asset.id, asset.url)) ?? []
 );
+/** 公开图片附件：接入灯箱画廊支持点击放大与多图切换 */
 const publicImages = computed(() =>
   props.message.attachments?.filter(asset => asset.type === 'image' && !isPrivateMediaContent(asset.id, asset.url)) ?? []
 );
 const gallery = useMediaGallery();
+/** 转换公开图片列表为 Lightbox 所需的媒体项结构 */
 const mediaItems = computed(() => publicImages.value.map(asset => ({
   type: 'image' as const, originalUrl: asset.url, thumbnailUrl: asset.url, altText: asset.name
 })));
+/** 公开非图片文件附件：渲染为直接打开/下载卡片 */
 const publicFiles = computed(() =>
   props.message.attachments?.filter(asset => asset.type === 'file' && !isPrivateMediaContent(asset.id, asset.url)) ?? []
 );
 
+/** 根据作者群组角色返回对应的徽章图标组件 */
 const roleIcon = computed(() => {
   switch (props.message.author.role) {
     case 'owner':
@@ -127,6 +141,7 @@ const roleIcon = computed(() => {
   }
 });
 
+/** 根据作者群组角色生成徽章文案与配色样式，普通成员返回 null */
 const roleBadge = computed(() => {
   switch (props.message.author.role) {
     case 'owner':
@@ -152,8 +167,10 @@ const roleBadge = computed(() => {
   }
 });
 
+/** 同组连续消息仅在最后一条底部展示头像，减少视觉冗余 */
 const showTailAvatar = computed(() => props.showAvatar && props.isLastInGroup !== false);
 
+/** 按己方/他人归属及是否组首消息计算气泡不对称圆角，形成连续气泡视觉聚合 */
 const bubbleRadiusClass = computed(() => {
   if (props.isOwn) {
     return props.isFirstInGroup
@@ -166,6 +183,7 @@ const bubbleRadiusClass = computed(() => {
 });
 
 // 格式化时间
+/** 生成鼠标悬停时间戳时展示的相对日期与时分文案 */
 const formatTime = (dateStr: string) => {
   const date = new Date(dateStr);
   const now = new Date();
@@ -184,11 +202,13 @@ const formatTime = (dateStr: string) => {
   }
 };
 
+/** 生成气泡右下角展示的紧凑 HH:MM 时间戳 */
 const formatShortTime = (dateStr: string) => {
   const date = new Date(dateStr);
   return `${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`;
 };
 
+/** 将附件字节大小格式化为可读文本 */
 const formatFileSize = (size?: number) => {
   if (!size) return '';
   if (size < 1024) return `${size} B`;
@@ -210,6 +230,11 @@ const handleCopy = () => {
 const handleViewProfile = () => {
   emit('view-profile', props.message.author.id);
 };
+
+/**
+ * 点击回复引用条时，在所属消息列表容器内定位原消息并平滑滚动至视口中央。
+ * 通过先移除高亮类并读取 offsetWidth 强制重排，确保重复点击同一引用也能重新触发闪烁高亮动画。
+ */
 function jumpToReply(event: MouseEvent, id: number) {
   const list = (event.currentTarget as HTMLElement).closest('[data-message-list]');
   const target = list?.querySelector<HTMLElement>(`[data-message-id="${id}"]`);
@@ -217,6 +242,7 @@ function jumpToReply(event: MouseEvent, id: number) {
   target.focus({ preventScroll: true });
   target.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   target.classList.remove('w3-highlight');
+  // 强制触发一次同步回流，以重置 CSS 关键帧动画状态
   void target.offsetWidth;
   target.classList.add('w3-highlight');
 }
@@ -564,6 +590,7 @@ function jumpToReply(event: MouseEvent, id: number) {
         </DropdownMenu>
       </TooltipProvider>
     </div>
+    <!-- 公开图片灯箱：仅在点击公开图片附件触发打开后挂载 -->
     <Lightbox v-if="gallery.open" v-model:open="gallery.open" :start-index="gallery.startIndex" :origin-rect="gallery.originRect" :items="mediaItems" />
   </div>
 </template>

@@ -1,3 +1,9 @@
+<!--
+  文件职责：通用聊天消息编辑器组件（频道聊天与私信面板复用），负责文本编辑、光标插入（表情/@提及/#频道/贴纸）、多附件校验与本地预览管理。
+  核心流程：用户在文本域输入或选择附件 -> 校验数量/体积/非空约束 -> 调用父组件注入的 sendMessage 异步发送 -> 仅发送成功时清空草稿并释放 ObjectURL。
+  上下游交互：依赖 ChatRoom 等父组件传入 sendMessage、replyTo、members、channels 与 disabled 状态；向上派发 cancel-reply 与 typing 事件。
+  关键不变量：所有通过 URL.createObjectURL 生成的图片预览句柄必须在移除、发送成功、禁用清空或组件卸载时统一释放，防止内存泄漏。
+-->
 <script setup lang="ts">
 import { ref, computed, nextTick, onBeforeUnmount, watch } from 'vue';
 import {
@@ -37,10 +43,12 @@ import type { ChatMember } from './ChatMemberList.vue';
 import type { Channel } from './ChatChannelList.vue';
 const { t } = useAppLocale();
 
+/** 兼容原生 textarea DOM 节点与 UI 包装组件实例的 ref 形态 */
 type TextareaRef =
   | HTMLTextAreaElement
   | { $el?: HTMLTextAreaElement };
 
+/** 组件入参：频道上下文、引用回复目标、禁用态、候选列表及异步发送函数 */
 const props = defineProps<{
   channelName?: string;
   placeholder?: string;
@@ -52,6 +60,7 @@ const props = defineProps<{
   sendMessage: (content: string, attachments?: File[]) => Promise<boolean>;
 }>();
 
+/** 组件事件：取消当前回复引用、上报输入中状态 */
 const emit = defineEmits<{
   (e: 'cancel-reply'): void;
   (e: 'typing', active: boolean): void;
@@ -62,8 +71,11 @@ const textareaRef = ref<TextareaRef | null>(null);
 const attachmentInputRef = ref<HTMLInputElement | null>(null);
 const imageInputRef = ref<HTMLInputElement | null>(null);
 const attachments = ref<File[]>([]);
+/** 附件校验失败对应的 i18n 文案 key，空串表示无错误 */
 const attachmentError = ref('');
+/** 缓存图片附件到本地 Blob 预览 URL 的映射，用于复用及生命周期释放 */
 const attachmentPreviews = new Map<File, string>();
+/** 发送提交锁，避免连续回车或重复点击触发并发发送 */
 const isSubmitting = ref(false);
 const isEmojiPickerOpen = ref(false);
 const isMentionPickerOpen = ref(false);
@@ -72,9 +84,11 @@ const isStickerPickerOpen = ref(false);
 const mentionSearch = ref('');
 const channelSearch = ref('');
 
+/** 单条消息最多附带文件数与单文件最大字节数（500MB） */
 const MAX_ATTACHMENTS = 32;
 const MAX_ATTACHMENT_BYTES = 500 * 1024 * 1024;
 
+/** 通用附件选择器接受的 MIME 类型与常见文档/压缩包后缀白名单 */
 const ATTACHMENT_ACCEPT = [
   'image/*',
   'video/*',
@@ -114,6 +128,7 @@ const emojis = [
   ['👍', '👎', '👏', '🙌', '🤝', '❤️', '🔥', '✨']
 ];
 
+/** 快捷贴纸/礼物符号配置，展示名称通过 i18n key 渲染 */
 const stickers = [
   { value: '🎁', labelKey: 'chat.composer.stickers.gift' },
   { value: '🎉', labelKey: 'chat.composer.stickers.party' },
@@ -134,6 +149,7 @@ const canSend = computed(() => {
   );
 });
 
+/** 输入框占位文案：优先外部显式传入，其次禁用原因，最后按频道名拼装默认提示 */
 const inputPlaceholder = computed(() => {
   if (props.placeholder) return props.placeholder;
   if (props.disabled && props.disabledReason) {
@@ -144,6 +160,7 @@ const inputPlaceholder = computed(() => {
   });
 });
 
+/** 提及弹窗候选成员：按用户名或昵称模糊过滤并限制前 8 条以控制弹窗高度 */
 const filteredMembers = computed(() => {
   const query = mentionSearch.value.trim().toLowerCase();
   const members = props.members ?? [];
@@ -157,6 +174,7 @@ const filteredMembers = computed(() => {
     .slice(0, 8);
 });
 
+/** 频道引用候选列表：仅保留文本与公告频道，按名称过滤并截断至 8 条 */
 const filteredChannels = computed(() => {
   const query = channelSearch.value.trim().toLowerCase();
   const channels = (props.channels ?? []).filter(
@@ -172,6 +190,7 @@ const filteredChannels = computed(() => {
     .slice(0, 8);
 });
 
+/** 解析文本域真实 DOM 节点，抹平组件包装层与原生元素差异 */
 const getTextareaElement = (): HTMLTextAreaElement | null => {
   const target = textareaRef.value;
   if (!target) return null;
@@ -179,10 +198,15 @@ const getTextareaElement = (): HTMLTextAreaElement | null => {
   return target.$el ?? null;
 };
 
+/** 将焦点重新定位至消息输入域 */
 const focusTextarea = () => {
   getTextareaElement()?.focus();
 };
 
+/**
+ * 在当前光标或选区位置插入文本片段，并在 DOM 更新后将光标移至新插入内容末尾。
+ * 若尚未挂载原生 textarea 引用，则退化为直接追加到草稿末尾。
+ */
 const insertText = (text: string) => {
   if (props.disabled) return;
   const textarea = getTextareaElement();
@@ -206,10 +230,12 @@ const insertText = (text: string) => {
 };
 
 // 发送消息
+/** 触发父级异步发送逻辑；仅当上游确认发送成功时清空草稿并释放附件预览，失败时保留内容方便重试 */
 const handleSend = async () => {
   if (!canSend.value) return;
   isSubmitting.value = true;
   try {
+    // 拷贝当前附件数组快照传入上游，避免后续清空影响进行中的上传引用
     const sent = await props.sendMessage(message.value.trim(), [...attachments.value]);
     if (sent) {
       message.value = '';
@@ -234,6 +260,7 @@ const insertEmoji = (emoji: string) => {
   focusTextarea();
 };
 
+/** 插入 @username 提及并重置搜索词与弹窗状态 */
 const insertMention = (member: ChatMember) => {
   if (props.disabled) return;
   insertText(`@${member.username} `);
@@ -241,6 +268,7 @@ const insertMention = (member: ChatMember) => {
   isMentionPickerOpen.value = false;
 };
 
+/** 插入 #频道名 引用并重置搜索词与弹窗状态 */
 const insertChannel = (channel: Channel) => {
   if (props.disabled) return;
   insertText(`#${channel.name} `);
@@ -248,6 +276,7 @@ const insertChannel = (channel: Channel) => {
   isChannelPickerOpen.value = false;
 };
 
+/** 插入快捷贴纸符号并关闭弹窗 */
 const insertSticker = (sticker: string) => {
   if (props.disabled) return;
   insertText(`${sticker} `);
@@ -255,6 +284,7 @@ const insertSticker = (sticker: string) => {
 };
 
 // 处理键盘事件
+/** Enter 直接发送消息，Shift+Enter 保留文本域默认换行行为 */
 const handleKeydown = (e: KeyboardEvent) => {
   if (props.disabled) return;
   if (e.key === 'Enter' && !e.shiftKey) {
@@ -264,6 +294,7 @@ const handleKeydown = (e: KeyboardEvent) => {
 };
 
 // 处理输入
+/** 根据草稿是否存在非空白字符通知父组件当前是否处于输入状态 */
 const handleInput = (event: Event) => {
   if (props.disabled) return;
   const target = event.target as HTMLTextAreaElement | null;
@@ -281,6 +312,10 @@ const openImagePicker = () => {
   imageInputRef.value?.click();
 };
 
+/**
+ * 统一处理通用附件与纯图片选择事件。
+ * 先重置 input.value 确保重复选择同名文件仍可触发 change；再依次校验数量上限、单文件体积与非空字节。
+ */
 function selectAttachments(e: Event, imagesOnly = false) {
   const input = e.target as HTMLInputElement;
   const selected = Array.from(input.files ?? []);
@@ -304,6 +339,7 @@ const handleFileSelect = (event: Event) => selectAttachments(event);
 const handleImageSelect = (event: Event) => selectAttachments(event, true);
 
 // 移除附件
+/** 移除指定索引的待发附件并立即回收其对应的 Blob 预览地址 */
 const removeAttachment = (index: number) => {
   if (props.disabled || isSubmitting.value) return;
   const [file] = attachments.value.splice(index, 1);
@@ -314,6 +350,7 @@ const removeAttachment = (index: number) => {
   }
 };
 
+/** 批量回收当前全部图片附件的 ObjectURL 缓存 */
 function releaseAttachmentPreviews() {
   for (const preview of attachmentPreviews.values()) URL.revokeObjectURL(preview);
   attachmentPreviews.clear();
@@ -322,6 +359,7 @@ function releaseAttachmentPreviews() {
 onBeforeUnmount(releaseAttachmentPreviews);
 
 // 获取文件预览
+/** 为图片类附件惰性创建并缓存本地预览 URL，非图片附件返回 undefined */
 const getFilePreview = (file: File): string | undefined => {
   if (!file.type.startsWith('image/')) return undefined;
   const existing = attachmentPreviews.get(file);
@@ -331,6 +369,7 @@ const getFilePreview = (file: File): string | undefined => {
   return preview;
 };
 
+/** 将文件字节数格式化为 B / KB / MB 可读标签 */
 const formatFileSize = (size: number) => {
   if (size < 1024) return `${size} B`;
   if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
@@ -342,6 +381,7 @@ const handleCancelReply = () => {
   emit('cancel-reply');
 };
 
+/** 当编辑器切换至禁用状态（如切入只读公告频道）时清空草稿、附件与全部悬浮选择器 */
 watch(
   () => props.disabled,
   disabled => {

@@ -1,3 +1,8 @@
+<!--
+  文件职责：私信会话列表组件，渲染用户的一对一私信会话条目、在线状态、未读角标与分页控制。
+  核心流程：根据加载态与列表长度在骨架屏、空状态引导及会话列表间切换，并对参与者信息与时间戳做展示归一化。
+  上下游交互：接收父组件传入的 conversations/activeConversationId/分页状态，向上派发 select、view-profile 与 change-page 事件。
+-->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { MessageCircle } from 'lucide-vue-next';
@@ -8,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import type { V2DirectConversation } from '@/types/v2';
 import { normalizeAvatarUrl } from '@/utils/assets';
 
+/** 组件入参：私信会话列表、当前选中会话及分页加载状态 */
 const props = defineProps<{
   conversations: V2DirectConversation[];
   activeConversationId?: number | null;
@@ -16,6 +22,7 @@ const props = defineProps<{
   hasNext?: boolean;
 }>();
 
+/** 组件事件：选中会话、查看对方主页、切换分页 */
 const emit = defineEmits<{
   (e: 'select', conversation: V2DirectConversation): void;
   (e: 'view-profile', userId: number): void;
@@ -25,10 +32,12 @@ const emit = defineEmits<{
 const { t, locale } = useAppLocale();
 const localePath = useLocalePath();
 
+/** 是否存在可展示的私信会话，用于驱动骨架屏与空状态分支 */
 const hasConversations = computed(
   () => props.conversations.length > 0
 );
 
+/** 获取会话对端展示名称，优先昵称并回退用户名 */
 function participantName(
   conversation: V2DirectConversation
 ): string {
@@ -36,22 +45,29 @@ function participantName(
   return participant.display_name || participant.username;
 }
 
+/** 提取对端名称前两个字符作为头像文字兜底 */
 function initials(conversation: V2DirectConversation): string {
   return participantName(conversation).trim().slice(0, 2) || '?';
 }
 
+/** 规范化对端头像资源 URL */
 function participantAvatar(
   conversation: V2DirectConversation
 ): string {
   return normalizeAvatarUrl(conversation.participant.avatar_url);
 }
 
+/** 提取会话对端用户 ID，用于跳转资料页及头像占位种子 */
 function participantUserId(
   conversation: V2DirectConversation
 ): number {
   return conversation.participant.user_id;
 }
 
+/**
+ * 将最近活跃时间格式化为本地 24/12 小时制时分文本。
+ * 缺失或非法日期字符串时返回空串，避免界面渲染 Invalid Date。
+ */
 function formatConversationTime(value: string | undefined): string {
   if (!value) return '';
   const date = new Date(value);
@@ -118,6 +134,7 @@ function formatConversationTime(value: string | undefined): string {
             @keydown.enter.prevent="emit('select', conversation)"
             @keydown.space.prevent="emit('select', conversation)"
           >
+            <!-- 头像按钮阻止冒泡，避免查看用户资料时同时切换当前激活会话 -->
             <button
               type="button"
               class="relative shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
@@ -193,6 +210,7 @@ function formatConversationTime(value: string | undefined): string {
         </div>
       </MotionSkeletonSwap>
     </ScrollArea>
+    <!-- 分页导航：仅在非首页或存在下一页时显示 -->
     <div v-if="(page ?? 1) > 1 || hasNext" class="flex shrink-0 flex-wrap justify-center gap-1 px-2 py-1.5">
       <Button v-if="(page ?? 1) > 1" size="sm" variant="ghost" :disabled="isLoading" @click="emit('change-page', (page ?? 1) - 1)">{{ t('chat.directConversations.previousPage') }}</Button>
       <Button v-if="hasNext" size="sm" variant="ghost" :disabled="isLoading" @click="emit('change-page', (page ?? 1) + 1)">{{ t('chat.directConversations.nextPage') }}</Button>

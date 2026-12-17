@@ -1,3 +1,8 @@
+<!--
+  文件职责：聊天室成员侧栏组件，负责展示在线/离线分组、关键词过滤、角色徽章、语音通话状态与成员管理菜单。
+  核心流程：按搜索关键词实时筛选成员 -> 拆分为在线（含 idle/dnd）与离线两个可折叠分组 -> 根据管理权限与目标角色控制操作菜单可见性。
+  上下游交互：导出 ChatMember 接口供 ChatRoom、ChatInput 共享；接收成员列表、canManage 与 currentUserId，向上派发 message、view-profile、kick、ban 事件。
+-->
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import {
@@ -50,12 +55,14 @@ export interface ChatMember {
   isDeafened?: boolean;
 }
 
+/** 组件入参：群组成员集合、当前用户是否具备管理权限以及自身用户 ID */
 const props = defineProps<{
   members: ChatMember[];
   canManage?: boolean;
   currentUserId?: number;
 }>();
 
+/** 组件事件：发起私信、查看资料、踢出成员、封禁成员 */
 const emit = defineEmits<{
   (e: 'message' | 'view-profile', member: ChatMember): void;
   (e: 'kick' | 'ban', memberId: number): void;
@@ -69,6 +76,7 @@ const isOnlineExpanded = ref(true);
 const isOfflineExpanded = ref(true);
 
 // 过滤成员
+/** 按昵称或用户名执行大小写不敏感子串过滤 */
 const filteredMembers = computed(() => {
   if (!searchQuery.value.trim()) {
     return props.members;
@@ -82,6 +90,7 @@ const filteredMembers = computed(() => {
 });
 
 // 在线成员
+/** 非 offline 状态（online/idle/dnd）统一归入在线分组 */
 const onlineMembers = computed(() => {
   return filteredMembers.value.filter(
     m => m.status !== 'offline'
@@ -96,6 +105,7 @@ const offlineMembers = computed(() => {
 });
 
 // 获取状态颜色
+/** 将成员在线状态映射为头像右下角指示点的背景色类 */
 const getStatusColor = (status: ChatMember['status']) => {
   switch (status) {
     case 'online':
@@ -111,6 +121,7 @@ const getStatusColor = (status: ChatMember['status']) => {
   }
 };
 
+/** 格式化离线成员最后在线时间戳，空值返回空串 */
 const formatLastSeen = (value?: string | null): string => {
   if (!value) return '';
   return new Date(value).toLocaleString(
@@ -125,6 +136,7 @@ const formatLastSeen = (value?: string | null): string => {
 };
 
 // 获取角色图标
+/** 群主显示皇冠，管理员与版主显示盾牌，普通成员无图标 */
 const getRoleIcon = (role: ChatMember['role']) => {
   switch (role) {
     case 'owner':
@@ -138,6 +150,7 @@ const getRoleIcon = (role: ChatMember['role']) => {
 };
 
 // 获取角色颜色
+/** 按群组角色分配昵称与角色图标的高亮色阶 */
 const getRoleColor = (role: ChatMember['role']) => {
   switch (role) {
     case 'owner':
@@ -247,6 +260,7 @@ const getRoleColor = (role: ChatMember['role']) => {
                   />
                 </button>
 
+                <!-- 成员操作菜单：禁止对自己发私信；管理操作不对群主和管理员暴露 -->
                 <DropdownMenu>
                   <DropdownMenuTrigger as-child>
                     <Button
@@ -365,6 +379,7 @@ const getRoleColor = (role: ChatMember['role']) => {
                   </div>
                 </button>
 
+                <!-- 成员操作菜单：禁止对自己发私信；管理操作不对群主和管理员暴露 -->
                 <DropdownMenu>
                   <DropdownMenuTrigger as-child>
                     <Button

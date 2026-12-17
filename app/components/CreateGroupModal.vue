@@ -1,3 +1,9 @@
+<!--
+  文件职责：创建群组弹窗表单组件，采集群名称、简介、分类、标签、隐私策略，并编排群头像裁剪上传与群封面图上传流程。
+  核心流程：选择头像后先在 GroupAvatarCropDialog 裁剪再调用 v2UploadMedia 上传 -> 校验必填字段并归一化标签 -> 派发 create 事件并关闭弹窗。
+  上下游交互：子组件依赖 GroupAvatarCropDialog 与媒体上传服务 v2UploadMedia；向上派发 update:open 与 create(CreateGroupData)。
+  关键不变量：弹窗关闭或组件卸载时必须清空表单并撤销待裁剪头像的 ObjectURL，防止内存泄漏或状态残留。
+-->
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue';
 import {
@@ -49,10 +55,12 @@ import { normalizeAssetUrl } from '@/utils/assets';
 export type { CreateGroupData } from '@/types/groups';
 const { t } = useAppLocale();
 
+/** 组件入参：控制创建群组弹窗的受控开关 */
 const props = defineProps<{
   open: boolean;
 }>();
 
+/** 组件事件：同步弹窗显隐状态、提交校验通过的建群表单数据 */
 const emit = defineEmits<{
   (e: 'update:open', value: boolean): void;
   (e: 'create', data: CreateGroupData): void;
@@ -68,16 +76,19 @@ const formData = ref<CreateGroupData>({
   category: 'tech',
   tags: []
 });
+/** 标签原始输入字符串，提交时经 normalizeTags 拆分去重 */
 const tagsText = ref('');
 const avatarInputRef = ref<HTMLInputElement | null>(null);
 const coverInputRef = ref<HTMLInputElement | null>(null);
 const isAvatarUploading = ref(false);
 const isCoverUploading = ref(false);
 const avatarCropDialogOpen = ref(false);
+/** 交给裁剪弹窗的本地 ObjectURL，关闭或卸载时需主动 revoke */
 const avatarCropSourceUrl = ref<string | null>(null);
 const avatarCropFileName = ref('avatar.jpg');
 
 // 重置表单
+/** 弹窗关闭时还原全部字段默认值、清空文件输入并回收临时裁剪预览 URL */
 watch(
   () => props.open,
   isOpen => {
@@ -113,6 +124,10 @@ const categoryOptions = [
   { value: 'other', labelKey: 'groups.filters.category.other' }
 ];
 
+/**
+ * 归一化群组标签输入：按中英文逗号及空白切分，去除前导 `#`，单标签截断至 50 字符，
+ * 执行大小写不敏感去重并最多保留 8 个标签。
+ */
 function normalizeTags(value: string): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
@@ -150,6 +165,7 @@ const privacyOptions = [
 ];
 
 // 更新分类
+/** 校验下拉组件返回值位于预设分类白名单内后再写入表单，防止非法枚举值 */
 const updateCategory = (value: unknown) => {
   const next = String(value);
   if (
@@ -159,6 +175,7 @@ const updateCategory = (value: unknown) => {
   }
 };
 
+/** 清空隐藏文件输入框 value，确保用户取消后重选同一文件仍触发 change */
 const resetAvatarInput = () => {
   if (avatarInputRef.value) {
     avatarInputRef.value.value = '';
@@ -193,6 +210,7 @@ const clearCover = () => {
   resetCoverInput();
 };
 
+/** 校验所选图片文件的 MIME 类型与体积上限（单位 MB），不合法时弹出错误提示 */
 function isValidImageFile(file: File, maxSizeInMB: number): boolean {
   if (!file.type.startsWith('image/')) {
     toast.error(t('avatar.validation.imageOnly'));
@@ -209,6 +227,7 @@ function isValidImageFile(file: File, maxSizeInMB: number): boolean {
   return true;
 }
 
+/** 将头像或封面文件封装为 FormData 上传至媒体服务，返回可展示的公开 URL */
 async function uploadGroupImage(
   file: File,
   altText: string
@@ -220,18 +239,21 @@ async function uploadGroupImage(
   return media.public_url;
 }
 
+/** 安全释放本地临时 Blob URL */
 function revokeObjectUrl(url: string | null): void {
   if (url) {
     URL.revokeObjectURL(url);
   }
 }
 
+/** 关闭头像裁剪弹窗并立即回收其占用的 ObjectURL */
 function closeAvatarCropDialog(): void {
   avatarCropDialogOpen.value = false;
   revokeObjectUrl(avatarCropSourceUrl.value);
   avatarCropSourceUrl.value = null;
 }
 
+/** 为新选中的头像创建本地预览 URL 并打开裁剪弹窗（先回收旧 URL 避免泄漏） */
 function openAvatarCropDialog(file: File): void {
   closeAvatarCropDialog();
   avatarCropFileName.value = file.name || 'avatar.jpg';
@@ -239,6 +261,7 @@ function openAvatarCropDialog(file: File): void {
   avatarCropDialogOpen.value = true;
 }
 
+/** 头像选择回调：校验通过（最大 5MB）后进入裁剪流程而非直接上传 */
 const handleAvatarSelected = async (event: Event) => {
   const target = event.target as HTMLInputElement | null;
   const file = target?.files?.[0];
@@ -251,6 +274,7 @@ const handleAvatarSelected = async (event: Event) => {
   openAvatarCropDialog(file);
 };
 
+/** 裁剪确认回调：关闭裁剪弹窗并上传裁剪后的正方形头像，仅在主弹窗仍打开时回填表单 */
 async function handleAvatarCropApply(file: File): Promise<void> {
   closeAvatarCropDialog();
   isAvatarUploading.value = true;
@@ -271,6 +295,7 @@ async function handleAvatarCropApply(file: File): Promise<void> {
   }
 }
 
+/** 封面图选择回调：校验通过（最大 8MB）后直接上传并回填 coverImage */
 const handleCoverSelected = async (event: Event) => {
   const target = event.target as HTMLInputElement | null;
   const file = target?.files?.[0];
@@ -299,6 +324,7 @@ const handleCoverSelected = async (event: Event) => {
 };
 
 // 提交表单
+/** 校验名称、简介与分类非空，附加归一化标签后向上派发 create 事件并关闭弹窗 */
 const handleSubmit = () => {
   if (!formData.value.name.trim()) {
     toast.error(t('groups.create.validation.nameRequired'));
@@ -340,6 +366,7 @@ onBeforeUnmount(() => {
       </DialogHeader>
 
       <div class="space-y-5 py-2">
+        <!-- 群头像选择与预览区（选图后拉起裁剪弹窗） -->
         <div class="flex items-start gap-4">
           <div class="relative">
             <input
@@ -596,6 +623,7 @@ onBeforeUnmount(() => {
     </DialogContent>
   </Dialog>
 
+  <!-- 群头像裁剪子弹窗：确认后回调上传，取消关闭时回收本地预览 URL -->
   <GroupAvatarCropDialog
     v-model:open="avatarCropDialogOpen"
     :source-url="avatarCropSourceUrl"
