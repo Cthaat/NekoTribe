@@ -1,3 +1,7 @@
+<!--
+  Tabs 单个选项卡触发按钮组件，基于 Reka-UI 的 TabsTrigger 封装。
+  通过 relative 定位叠放于 TabsIndicator 滑动胶囊之上，附带 pressable 按压微动效、键盘焦点环及内嵌图标统一尺寸约束。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { reactiveOmit } from '@vueuse/core'
@@ -6,6 +10,7 @@ import { cn } from '@/lib/utils'
 
 const props = defineProps<TabsTriggerProps & { class?: HTMLAttributes['class'] }>()
 
+// 剥离 class 后透传 value / disabled 等选项卡触发属性
 const delegatedProps = reactiveOmit(props, 'class')
 
 const forwardedProps = useForwardProps(delegatedProps)

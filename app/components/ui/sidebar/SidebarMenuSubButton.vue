@@ -1,9 +1,14 @@
+<!--
+  Sidebar 二级子菜单链接/按钮组件，基于 Reka-UI 的 Primitive（默认渲染为 <a>）封装。
+  支持 sm/md 两种字号与 isActive 激活态高亮，图标折叠态下隐藏，并自动截断超长末位文本标签。
+-->
 <script setup lang="ts">
 import type { PrimitiveProps } from 'reka-ui'
 import type { HTMLAttributes } from 'vue'
 import { Primitive } from 'reka-ui'
 import { cn } from '@/lib/utils'
 
+// 默认以 <a> 标签渲染以适配路由导航链接，亦可通过 as-child 接管 NuxtLink
 const props = withDefaults(defineProps<PrimitiveProps & {
   size?: 'sm' | 'md'
   isActive?: boolean

@@ -1,8 +1,13 @@
+<!--
+  Sidebar 菜单项右侧快捷操作按钮组件，基于 Reka-UI 的 Primitive（默认渲染为 button）封装。
+  依据同级 menu-button 的 size（sm/default/lg）自动对齐纵坐标，并支持 showOnHover 仅在悬停/聚焦/子菜单打开时显现（桌面端默认隐藏）。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { Primitive, type PrimitiveProps } from 'reka-ui'
 import { cn } from '@/lib/utils'
 
+// showOnHover 控制桌面端是否在非悬停/非聚焦状态下隐身
 const props = withDefaults(defineProps<PrimitiveProps & {
   showOnHover?: boolean
   class?: HTMLAttributes['class']

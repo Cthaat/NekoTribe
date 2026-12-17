@@ -1,3 +1,7 @@
+<!--
+  Sidebar 分组标题标签组件，基于 Reka-UI 的 Primitive 封装。
+  在侧边栏折叠为图标模式（collapsible=icon）时，通过负上边距（-mt-8）与透明度淡出实现平滑收起效果。
+-->
 <script setup lang="ts">
 import type { PrimitiveProps } from 'reka-ui'
 import type { HTMLAttributes } from 'vue'

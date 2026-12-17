@@ -1,3 +1,7 @@
+<!--
+  Sidebar 分组右上角辅助操作按钮组件，基于 Reka-UI 的 Primitive 封装（支持 as / as-child 多态渲染）。
+  绝对定位于 SidebarGroup 右上角，移动端借助 after:-inset-2 伪元素扩大触摸热区，图标折叠态下自动隐藏。
+-->
 <script setup lang="ts">
 import type { PrimitiveProps } from 'reka-ui'
 import type { HTMLAttributes } from 'vue'

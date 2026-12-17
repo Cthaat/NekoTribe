@@ -1,3 +1,9 @@
+<!--
+  Sidebar 侧边栏主容器组件，消费 useSidebar 上下文并在三种渲染模式间切换：
+  1. collapsible='none'：静态固定宽度容器；
+  2. 移动端（isMobile）：降级为 Sheet 抽屉并隐藏默认关闭按钮，附带 sr-only 标题/描述满足无障碍规范；
+  3. 桌面端：由文档流占位槽位 + fixed 定位栏组成，支持 left/right 方位、sidebar/floating/inset 变体及 offcanvas/icon 折叠动画。
+-->
 <script setup lang="ts">
 import type { SidebarProps } from '.'
 import { cn } from '@/lib/utils'
@@ -7,6 +13,7 @@ import SheetHeader from '@/components/ui/sheet/SheetHeader.vue'
 import SheetTitle from '@/components/ui/sheet/SheetTitle.vue'
 import { SIDEBAR_WIDTH_MOBILE, useSidebar } from './utils'
 
+// 禁用自动属性继承，按当前渲染分支手动将 $attrs 透传到实际侧边栏容器
 defineOptions({
   inheritAttrs: false,
 })
@@ -17,6 +24,7 @@ const props = withDefaults(defineProps<SidebarProps>(), {
   collapsible: 'offcanvas',
 })
 
+// 注入由 SidebarProvider 维护的设备形态、展开状态与移动端抽屉控制回调
 const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
 </script>
 
@@ -32,6 +40,7 @@ const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
       class="bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0 [&>button]:hidden" :style="{
         '--sidebar-width': SIDEBAR_WIDTH_MOBILE,
       }">
+      <!-- 为移动端抽屉提供仅读屏可见的无障碍标题与描述 -->
       <SheetHeader class="sr-only">
         <SheetTitle>Sidebar</SheetTitle>
         <SheetDescription>Displays the mobile sidebar.</SheetDescription>
@@ -53,6 +62,7 @@ const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
         ? 'group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]'
         : 'group-data-[collapsible=icon]:w-(--sidebar-width-icon)',
     )" />
+    <!-- 实际固定在视口侧边的面板容器，随 group-data 状态做位置与宽度过渡 -->
     <div :class="cn(
       'fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear md:flex',
       side === 'left'

@@ -1,3 +1,7 @@
+<!--
+  Sidebar 二级子菜单列表容器（<ul>）。
+  通过左侧竖线（border-l）和水平缩进表现父子导航层级，在图标折叠态（collapsible=icon）下整体隐藏。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'

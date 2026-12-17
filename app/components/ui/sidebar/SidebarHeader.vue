@@ -1,3 +1,7 @@
+<!--
+  Sidebar 顶部固定插槽容器。
+  固定位于侧边栏最上方，通常放置品牌 Logo、空间切换器或 SidebarInput 搜索框。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'

@@ -1,3 +1,7 @@
+<!--
+  Sidebar 分组内容承载容器。
+  位于 SidebarGroupLabel 下方，用于包裹该分组内的 SidebarMenu 或自定义控件并统一基础字号。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'

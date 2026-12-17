@@ -1,3 +1,7 @@
+<!--
+  Sidebar 中间可滚动主体区域容器。
+  占满 SidebarHeader 与 SidebarFooter 之间的剩余高度（flex-1 min-h-0），在图标折叠态（collapsible=icon）下关闭滚动条以防止横向溢出。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'

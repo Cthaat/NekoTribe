@@ -1,7 +1,12 @@
+/**
+ * Sidebar 侧边栏组件族聚合导出入口与按钮样式变体定义。
+ * 统一暴露 SidebarProps 类型、全套布局/菜单子组件、useSidebar 钩子以及基于 CVA 的菜单按钮变体配置。
+ */
 import type { VariantProps } from 'class-variance-authority'
 import type { HTMLAttributes } from 'vue'
 import { cva } from 'class-variance-authority'
 
+/** Sidebar 主容器配置项：控制停靠方向、视觉形态（贴边/悬浮/内嵌）及折叠模式 */
 export interface SidebarProps {
   side?: 'left' | 'right'
   variant?: 'sidebar' | 'floating' | 'inset'
@@ -35,6 +40,10 @@ export { default as SidebarTrigger } from './SidebarTrigger.vue'
 
 export { useSidebar } from './utils'
 
+/**
+ * 侧边栏菜单按钮 CVA 样式变体表。
+ * 统一处理 hover/active/open 高亮、存在同级 menu-action 时的右侧留白、图标折叠态收缩（size-8!）及 default/outline × sm/default/lg 组合样式。
+ */
 export const sidebarMenuButtonVariants = cva(
   'peer/menu-button flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm outline-hidden ring-sidebar-ring transition-[width,height,padding] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 group-has-data-[sidebar=menu-action]/menu-item:pr-8 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:bg-sidebar-accent data-[active=true]:font-medium data-[active=true]:text-sidebar-accent-foreground data-[state=open]:hover:bg-sidebar-accent data-[state=open]:hover:text-sidebar-accent-foreground group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0',
   {
@@ -57,4 +66,5 @@ export const sidebarMenuButtonVariants = cva(
   },
 )
 
+/** 从 sidebarMenuButtonVariants 推导的 variant / size 变体属性类型 */
 export type SidebarMenuButtonVariants = VariantProps<typeof sidebarMenuButtonVariants>

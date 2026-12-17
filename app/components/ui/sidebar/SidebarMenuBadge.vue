@@ -1,3 +1,7 @@
+<!--
+  Sidebar 菜单项右侧计数/状态徽章组件。
+  采用 pointer-events-none 与 tabular-nums 等宽数字，跟随同级 menu-button 的尺寸定位，并在图标折叠态自动隐藏。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'

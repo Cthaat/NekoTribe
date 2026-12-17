@@ -1,3 +1,7 @@
+<!--
+  Select 下拉选择器触发按钮组件，基于 Reka-UI 的 SelectTrigger 与 SelectIcon 封装。
+  支持 default/sm 两种高度规格（通过 data-size 控制），内置 pressable 触感反馈、表单 aria-invalid 校验态样式及右侧折叠指示箭头。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { reactiveOmit } from '@vueuse/core'
@@ -10,6 +14,7 @@ const props = withDefaults(
   { size: 'default' },
 )
 
+// 过滤仅用于样式与尺寸标记的 class/size，其余无障碍与交互属性透传给 SelectTrigger
 const delegatedProps = reactiveOmit(props, 'class', 'size')
 const forwardedProps = useForwardProps(delegatedProps)
 </script>
@@ -25,6 +30,7 @@ const forwardedProps = useForwardProps(delegatedProps)
     )"
   >
     <slot />
+    <!-- 使用 as-child 将下拉指示语义直接附着到图标元素，减少额外 DOM 包裹 -->
     <SelectIcon as-child>
       <ChevronDown class="size-4 opacity-50" />
     </SelectIcon>

@@ -1,3 +1,7 @@
+<!--
+  Table 表头单元格组件（<th>）。
+  提供固定行高（h-10）、左对齐弱化色中等字重样式，并对全选多选框列执行与 TableCell 一致的右内边距和垂直基线校正。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue';
 import { cn } from '@/lib/utils';
