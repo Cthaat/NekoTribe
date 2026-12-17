@@ -1,8 +1,16 @@
+/**
+ * 多栈特性对等（Parity）校验与共享规格同步核心库。
+ * 提供两大核心能力：
+ * 1) `checkParity`：核验 specifications/parity.json 中的 OpenAPI 与源码基线、共享规格跨仓哈希、
+ *    三后端（nuxt/rust/go）与双客户端（nuxtWeb/flutter）验收回执及全量操作/源码归属审计。
+ * 2) `syncSharedFiles`：在文件锁与临时暂存保护下，将 Nuxt 权威需求/场景文件同步至各子仓 contracts/ 并更新账本哈希。
+ */
 import { closeSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import {buildPublicTermsCatalog,checkPublicTermsPage} from './ai-public-terms-catalog.mjs';
 
+// 后端栈与客户端栈枚举、特性生命周期状态白名单及通用断言/哈希辅助函数
 const backends = ['nuxt', 'rust', 'go'];
 const clients = ['nuxtWeb', 'flutter'];
 const states = new Set(['not-started', 'in-progress', 'proxy', 'implemented', 'accepted']);
@@ -12,10 +20,12 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const nonempty = value => typeof value === 'string' && value.trim().length > 0;
 const realPath = realpathSync.native;
 
+/** 校验纯正斜杠相对路径格式，禁止绝对路径、反斜杠、盘符及 `.`/`..` 段。 */
 function relativePath(path) {
   ensure(nonempty(path) && !isAbsolute(path) && !path.includes('\\') &&
     path.split('/').every(part => part && part !== '..' && part !== '.') && !path.includes(':'), `Invalid relative path: ${path}`);
 }
+/** 解析真实路径并确保其严格位于 root 目录内部，阻断符号链接或路径穿越逃逸。 */
 function inside(root, path) {
   relativePath(path);
   const absolute = resolve(root, path);
@@ -25,6 +35,7 @@ function inside(root, path) {
   return actual;
 }
 function file(root, path) { return readFileSync(inside(root, path)); }
+/** 逐级校验共享公开目录各层级均不是符号链接，并返回其规范路径。 */
 function publicDirectory(root, path) {
   relativePath(path);
   let directory = root;
@@ -35,6 +46,7 @@ function publicDirectory(root, path) {
   return inside(root, path);
 }
 function json(root, path) { return JSON.parse(file(root, path).toString('utf8')); }
+/** 校验文件 SHA-256 摘要；normalize=true 时强制合法 UTF-8 并将 CRLF 归一化为 LF 后再比对哈希。 */
 function checksum(root, entry, description, normalize = false) {
   ensure(entry && /^[a-f0-9]{64}$/.test(entry.sha256), `${description}: invalid checksum`);
   const bytes = file(root, entry.path);
@@ -42,6 +54,7 @@ function checksum(root, entry, description, normalize = false) {
   ensure(digest(normalize ? bytes.toString('utf8').replaceAll('\r\n', '\n') : bytes) === entry.sha256, `${description}: ${entry.path}`);
 }
 
+/** 针对 2FA Schema 目录，核验其记录的两份固定数据库 schema 源码哈希未发生未重新生成的漂移。 */
 function checkTwoFactorCatalogSources(root, path) {
   if (path !== 'specifications/requirements/two-factor-schema-catalog.json') return;
   const catalog = json(root, path);
@@ -53,6 +66,7 @@ function checkTwoFactorCatalogSources(root, path) {
   for (const source of sources) checksum(root, source, '2FA catalog source changed; regenerate the catalog', true);
 }
 
+/** 对具有上游衍生关系的特定共享规格（2FA 目录、AI 公开条款目录）执行源码新鲜度二次校验。 */
 function checkSharedSource(root, path) {
   checkTwoFactorCatalogSources(root, path);
   if (path === 'specifications/requirements/ai-public-terms-catalog.json') {
@@ -62,6 +76,7 @@ function checkSharedSource(root, path) {
   }
 }
 
+/** 核验 sharedFiles 清单中每条权威规格文件的哈希，并在提供工作区根目录时比对 rust/go/flutter 副本一致性。 */
 function sharedCopies(root, workspaceRoot, entries) {
   ensure(Array.isArray(entries), 'Shared file registry must be an array');
   unique(entries.map(entry => entry?.source?.path), 'Shared sources');
@@ -87,6 +102,7 @@ function sharedCopies(root, workspaceRoot, entries) {
   return entries.length;
 }
 
+/** 读取普通文件字节快照（不存在返回 null，非常规文件如目录/符号链接则拒绝）。 */
 function plainFileSnapshot(path) {
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (!stat) return null;
@@ -94,12 +110,18 @@ function plainFileSnapshot(path) {
   return readFileSync(path);
 }
 
+/** 校验无 BOM 合法 UTF-8 并将 CRLF 归一化为 LF。 */
 function normalizedText(bytes, path) {
   const text = bytes.toString('utf8');
   ensure(Buffer.from(text).equals(bytes) && !text.startsWith('\uFEFF'), `Invalid shared UTF-8 file: ${path}`);
   return text.replaceAll('\r\n', '\n');
 }
 
+/**
+ * 将选定的已注册共享规格从 Nuxt 权威源同步至各子仓 contracts/ 并更新 parity.json 哈希。
+ * 写盘前会拒绝覆盖存在未合并本地修改的子仓副本；落盘阶段通过独占锁文件、临时文件暂存、
+ * 二次快照比对防并发篡改，并确保先原子替换副本、最后更新账本以支持故障重试。
+ */
 export function syncSharedFiles({ projectRoot, workspaceRoot, paths }) {
   ensure(workspaceRoot, '--workspace-root is required for sync-shared');
   const workspace = realPath(workspaceRoot);
@@ -149,6 +171,7 @@ export function syncSharedFiles({ projectRoot, workspaceRoot, paths }) {
       const destination = resolve(folder, match[2]);
       const before = plainFileSnapshot(destination);
       const previous = before === null ? null : digest(normalizedText(before, `${stack}/${copyPath}`));
+      // 仅允许覆盖缺失、已同步或仍与上次登记哈希一致的副本，防止无意抹掉子仓本地手工改动
       ensure(previous === null || previous === sha256 || previous === oldHash,
         `Local edits in ${stack}/${copyPath}; reconcile this copy before syncing`);
       if (previous !== sha256) writes.push({ path: destination, before, contents });
@@ -168,6 +191,7 @@ export function syncSharedFiles({ projectRoot, workspaceRoot, paths }) {
     inputs.push({ path: registryPath, before: registry });
   }
   if (!writes.length) return { selectedFiles: paths.length, copiedFiles, changedHashes };
+  // 通过 `wx` 独占锁序列化并发同步；先全部写入临时文件并复核所有输入/目标未并发变化，再顺序原子重命名
   const lockPath = resolve(dirname(registryPath), '.parity-sync.lock');
   let lock;
   try {
@@ -202,6 +226,7 @@ export function syncSharedFiles({ projectRoot, workspaceRoot, paths }) {
   }
   return { selectedFiles: paths.length, copiedFiles, changedHashes };
 }
+/** 递归枚举源码根目录下的所有受控代码/数据文件（禁止符号链接），用于检测未审计的新增或删除文件。 */
 function sourceInventory(root, directory) {
   return readdirSync(inside(root, directory), { withFileTypes: true }).flatMap(item => {
     const path = `${directory}/${item.name}`;
@@ -216,6 +241,10 @@ function unique(values, description) {
   ensure(new Set(values).size === values.length, `${description}: duplicate value`);
 }
 
+/**
+ * 校验单端后端（nuxt/rust/go）的原生验收回执（receipt）：
+ * 要求模式为 native 且非 Nuxt 后端不得依赖 Nuxt 代理，核对需求/场景/共享依赖哈希以及全部实现源文件的覆盖率与校验和。
+ */
 function checkReceipt(projectRoot, workspaceRoot, feature, backend, implementation, path) {
   const receipt = json(projectRoot, path);
   ensure(receipt.schemaVersion === 1 && receipt.featureId === feature.id && receipt.revision === feature.revision &&
@@ -235,6 +264,7 @@ function checkReceipt(projectRoot, workspaceRoot, feature, backend, implementati
   for (const source of receipt.sources) checksum(componentRoot, source, `${feature.id}/${backend}: source checksum mismatch`, true);
 }
 
+/** 核对验收回执中的需求文档、全量场景文件以及全部共享依赖文件的 SHA-256 均与当前工作树一致。 */
 function checkRequirementEvidence(projectRoot, feature, receipt, label) {
   checksum(projectRoot, { path: feature.definition, sha256: receipt.requirementsSha256 }, `${label}: requirement checksum mismatch`, true);
   ensure(Array.isArray(receipt.scenarios), `${label}: evidence scenarios required`);
@@ -257,6 +287,7 @@ function checkRequirementEvidence(projectRoot, feature, receipt, label) {
   }
 }
 
+/** 校验客户端源码/测试路径落在允许前缀目录内，且在存在组件根目录时验证真实路径未通过符号链接越界。 */
 function clientPath(componentRoot, path, prefixes, label) {
   relativePath(path);
   ensure(prefixes.some(prefix => path.startsWith(prefix)), `${label}: invalid client source path: ${path}`);
@@ -267,6 +298,7 @@ function clientPath(componentRoot, path, prefixes, label) {
   }
 }
 
+/** 校验客户端验收回执：要求针对 nuxt/rust/go 三个已验收后端全部提供通过记录与关联后端回执，并验证源码/测试文件哈希。 */
 function checkClientReceipt(root, workspaceRoot, feature, client, implementation, path) {
   const label = `${feature.id}/client/${client}`;
   relativePath(path);
@@ -298,6 +330,7 @@ function checkClientReceipt(root, workspaceRoot, feature, client, implementation
   }
 }
 
+/** 校验特性的客户端范围声明（required / not-required / unreviewed）以及 nuxtWeb 与 flutter 双端任务和验收证据。 */
 function checkClients(root, workspaceRoot, feature, pending) {
   const scope = feature.clientScope;
   ensure(scope && ['required', 'not-required', 'unreviewed'].includes(scope.state), `${feature.id}: explicit client scope required`);
@@ -340,6 +373,10 @@ function checkClients(root, workspaceRoot, feature, pending) {
   return clients.every(client => feature.clients[client].state === 'accepted');
 }
 
+/**
+ * 校验单个特性条目的元数据、唯一操作归属、场景定义、已评审共享注册状态、三后端与双客户端实现进度。
+ * 返回布尔值表示该特性是否已全栈完成评审与验收。
+ */
 function checkFeature(root, workspaceRoot, feature, operations, owners, scenarioIds, sharedSources, clientPending) {
   ensure(nonempty(feature.id) && /^[A-Za-z0-9._:-]+$/.test(feature.id), 'Invalid feature ID');
   ensure(Number.isSafeInteger(feature.revision) && feature.revision > 0, `${feature.id}: invalid revision`);
@@ -388,6 +425,11 @@ function checkFeature(root, workspaceRoot, feature, operations, owners, scenario
   return clientReady && feature.review === 'reviewed' && backends.every(backend => feature.implementations[backend].state === 'accepted');
 }
 
+/**
+ * 执行全量多栈对等性检查：依次验证账本版本、共享文件副本、OpenAPI 与源码基线清点、
+ * 全量特性及三端回执、所有 OpenAPI 操作的唯一归属以及源码审计全覆盖；
+ * 当 release=true 时要求零未完成特性或未评审源码审计项。
+ */
 export function checkParity({ projectRoot, workspaceRoot, release = false }) {
   const root = realPath(projectRoot);
   if (workspaceRoot) {
@@ -448,6 +490,7 @@ export function checkParity({ projectRoot, workspaceRoot, release = false }) {
       }
     }
   }
+  // 校验所有基线源码均被至少一个特性或源码审计条目声明归属，防止新增代码逃避对等跟踪
   for (const source of actualSources) ensure(ownedSources.has(source), `Unowned source: ${source}`);
   if (release) ensure(pending.length === 0, `Parity not ready: ${pending.join(', ')}`);
   return { features: ledger.features.length, operations: operations.size, scenarios: scenarioIds.size,

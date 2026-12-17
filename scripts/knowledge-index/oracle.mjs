@@ -1,3 +1,8 @@
+/**
+ * 知识库索引 Oracle 只读数据源读取与表结构检查模块。
+ * 使用专用 AI_INDEX_ORACLE_* 账号开启 SET TRANSACTION READ ONLY 一致性快照事务，
+ * 按主键游标分页读取公开内容（帖子/评论/公开群组/已发布条款）或群组内容，并计算确定性源版本哈希。
+ */
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +12,11 @@ import { maxSourceId, validGroupId } from './config.mjs';
 
 const root = fileURLToPath(new URL('../../',import.meta.url));
 const PAGE = 100;
+/**
+ * 构造群组帖子与群组评论的分页查询模板：
+ * - group=false（公开索引）：限定 g.privacy='public'，不返回 group_id
+ * - group=true（群组索引）：包含非公开群组并返回 group_id；restricted=true 时进一步按单个受审批群组及 64KB 长度过滤
+ */
 function groupSources(group, restricted = false) {
   const groupColumn = group ? ',p.group_id AS group_id' : '';
   const privacy = group ? '' : " AND g.privacy='public'";
@@ -31,6 +41,7 @@ function groupSources(group, restricted = false) {
   ];
 }
 
+// 公开知识索引涵盖的数据库源：公开帖子、公开帖子下的评论以及公开群组内的帖子和评论
 const publicSources = [
   ['post',`SELECT p.post_id AS source_id,p.post_id AS post_id,p.content FROM n_posts p
     JOIN n_users post_author ON post_author.user_id=p.author_id AND post_author.is_active=1
@@ -49,10 +60,12 @@ const publicSources = [
 const scopedGroupSources = groupSources(true);
 const approvedGroupSources = new Map(groupSources(true,true));
 const validId = value => Number.isSafeInteger(value) && value >= 1 && value <= maxSourceId;
+/** 基于固定协议前缀、源类型、源 ID、所属帖子 ID 与正文内容计算 SHA-256 版本哈希（用于变更检测与复用）。 */
 function groupSourceVersion(kind,id,post,content) {
   return createHash('sha256').update(`neko-ai-source-v1\0${kind}\0${id}\0${post}\0`).update(content).digest('hex');
 }
 
+/** 分页或按精确 ID 读取单个已审批群组的帖子/评论，严格核验返回行数、单调 ID、群组归属与 UTF-16 合法性。 */
 export async function readApprovedGroupPage(connection,options,kind,groupId,after,exactId) {
   const sql = approvedGroupSources.get(kind);
   if (!sql || !validId(groupId) || !Number.isSafeInteger(after) || after<0 ||
@@ -73,6 +86,7 @@ export async function readApprovedGroupPage(connection,options,kind,groupId,afte
 
 const sourceBinds = (after, group) => ({after_id:after,max_id:maxSourceId,...(group ? {max_group_id:Number.MAX_SAFE_INTEGER} : {})});
 
+/** 按主键递增游标流式遍历一组 SQL 源：逐行校验不变量并跳过空内容或超过 64KB 的超长文本。 */
 async function* readSources(sources, connection, options, signal, group = false) {
   for (const [kind,sql] of sources) {
     let after = 0;
@@ -96,10 +110,12 @@ async function* readSources(sources, connection, options, signal, group = false)
   }
 }
 
+/** 在已开启的只读快照连接上读取全量公开帖子、评论及公开群组源。 */
 export function readPublicSources(connection, options, signal) {
   return readSources(publicSources,connection,options,signal);
 }
 
+/** 读取数据库公开条款发布开关（n_ai_terms_active），启用时比对本地权威目录摘要后逐条产出条款文档。 */
 async function* publishedTerms(connection, options) {
   const result = await connection.execute('SELECT catalog_digest, enabled FROM n_ai_terms_active WHERE singleton_id=1',{},options);
   if (result.rows.length > 1) throw Error('TERMS_AUTHORITY_INVALID');
@@ -114,6 +130,7 @@ async function* publishedTerms(connection, options) {
   }
 }
 
+/** 通过 WHERE 1=0 零行探测校验每条快照 SQL 在目标数据库中的语法、表列存在性与只读权限。 */
 async function checkSources(sources, connection, options, signal, group = false) {
   const results = [];
   for (const [source, sql] of sources) {
@@ -131,6 +148,7 @@ async function checkSources(sources, connection, options, signal, group = false)
   return results;
 }
 
+/** 校验全部公开数据库源及公开条款权威发布状态是否就绪。 */
 export async function checkPublicSources(connection, options, signal) {
   const results = await checkSources(publicSources,connection,options,signal);
   try {
@@ -150,6 +168,7 @@ export async function checkPublicSources(connection, options, signal) {
   return {ready:results.every(result => result.ok),results};
 }
 
+/** 建立 Oracle 连接并开启 SET TRANSACTION READ ONLY 快照事务（15 秒超时，CONTENT CLOB 自动按字符串拉取）。 */
 export async function openReadOnlySnapshot(signal) {
   signal?.throwIfAborted();
   const get = name => process.env[`AI_INDEX_${name}`];
@@ -172,6 +191,7 @@ export async function openReadOnlySnapshot(signal) {
   }
 }
 
+/** 按 scope（public 或 group）执行 Oracle 数据源就绪探测并确保关闭连接。 */
 export async function checkOracleSources({signal,scope} = {}) {
   const {connection,options} = await openReadOnlySnapshot(signal);
   try {
@@ -185,6 +205,7 @@ export async function checkOracleSources({signal,scope} = {}) {
   }
 }
 
+/** 打开单一只读事务快照并流式产出指定范围的全部索引源（公开范围先产出条款再产出数据库源），结束时释放连接。 */
 export async function* oracleSnapshot({signal,scope} = {}) {
   const {connection,options} = await openReadOnlySnapshot(signal);
   try {

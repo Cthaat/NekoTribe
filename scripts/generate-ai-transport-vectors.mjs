@@ -1,6 +1,13 @@
+/**
+ * AI 推理非流式传输层（AI-INFERENCE-TRANSPORT）合成测试向量生成脚本。
+ * 覆盖 Ollama 与 OpenAI 兼容适配器的请求构造、鉴权凭据校验、工具调用、结构化输出、
+ * 响应体健壮性（BOM、科学计数法 token 计数、UTF-16 孤立代理/合法代理对）等全量边界用例，
+ * 生成 specifications/scenarios/ai-inference-transport.json 供多后端一致性测试使用。
+ */
 import { writeFileSync } from 'node:fs';
 
 // Public synthetic inputs only. Never read process.env or project runtime data.
+// 基础合成配置、请求模板及两类适配器的标准成功响应基线（thinking/reasoning 字段用于验证不会被错误透传）
 const selection = {
   configurationRevision: 1, role: 'knowledge', profileId: 'prototype', providerId: 'local',
   adapter: 'ollama', baseUrl: 'http://127.0.0.1:11434/prefix', model: 'arbitrary-model:v1',
@@ -14,6 +21,7 @@ const success = { text: '合成回复', toolCalls: [], finishReason: 'stop', usa
 const ollama = { done: true, done_reason: 'stop', message: { role: 'assistant', content: '合成回复', thinking: 'never-return-this' }, prompt_eval_count: 7, eval_count: 3 };
 const compatible = { choices: [{ index: 0, message: { role: 'assistant', content: '合成回复', reasoning: 'never-return-this' }, finish_reason: 'stop' }], usage: { prompt_tokens: 7, completion_tokens: 3 } };
 const cases = [];
+/** 构造单条传输层测试用例，根据适配器填充对应请求路径、请求体与响应基线，并在定义预期错误时移除 expected 字段。 */
 function add(id, adapter, changes = () => {}) {
   const selected = { ...selection, adapter, baseUrl: adapter === 'ollama' ? selection.baseUrl : 'http://127.0.0.1:8000/prefix/v1' };
   const body = adapter === 'ollama'
@@ -24,10 +32,14 @@ function add(id, adapter, changes = () => {}) {
   if (item.expectedError) delete item.expected;
   cases.push(item);
 }
+/** 添加在线协议交互用例（允许可选回调定制请求或响应）。 */
 function plain(id, adapter, modify) { add(id, adapter, modify ?? (() => {})); }
+/** 添加本地预检即拦截的非法请求/能力/凭据用例（noNetwork=true，不触发真实 HTTP 调用）。 */
 function invalid(id, modify, code = 'INVALID_REQUEST') { add(id, 'ollama', x => { modify(x); x.expectedError = code; x.noNetwork = true; delete x.expectedBody; }); }
+// O01 / C01：最简文本对话基线用例
 plain('TRANSPORT-O01', 'ollama');
 plain('TRANSPORT-C01', 'openai-compatible');
+// O02-O10 / C02-C10：依次覆盖鉴权头、工具调用、结构化输出、用量省略、截断结束、401 拒绝脱敏、结构化响应非对象、负 token 用量、空内容异常
 for (const adapter of ['ollama', 'openai-compatible']) {
   const tag = adapter === 'ollama' ? 'O' : 'C';
   plain(`TRANSPORT-${tag}02`, adapter, x => {
@@ -79,6 +91,7 @@ for (const adapter of ['ollama', 'openai-compatible']) {
     x.expectedError = 'INVALID_PROVIDER_RESPONSE';
   });
 }
+// I01-I14：离线请求校验、能力开关不匹配、缺失或含换行/非 ASCII/空格的非法凭据、以及超深嵌套 JSON Schema 拒绝用例
 invalid('TRANSPORT-I01', x => { x.request.url = 'http://never-use'; });
 invalid('TRANSPORT-I02', x => { x.request.messages = []; });
 invalid('TRANSPORT-I03', x => { x.request.messages[0].role = 'tool'; });
@@ -97,6 +110,7 @@ invalid('TRANSPORT-I14', x => {
   for (let i = 0; i < 64; i++) nested = { nested };
   x.request.responseSchema = { type: 'object', ...nested };
 });
+// O11 / C11 / O12 / C12 / C13：未完成标志、多 choices 响应、未声明工具调用及 content_filter 结束原因映射
 plain('TRANSPORT-O11', 'ollama', x => { x.response.done = false; x.expectedError = 'INVALID_PROVIDER_RESPONSE'; });
 plain('TRANSPORT-C11', 'openai-compatible', x => { x.response.choices.push(structuredClone(x.response.choices[0])); x.expectedError = 'INVALID_PROVIDER_RESPONSE'; });
 for (const adapter of ['ollama', 'openai-compatible']) {
@@ -108,6 +122,7 @@ for (const adapter of ['ollama', 'openai-compatible']) {
   });
 }
 plain('TRANSPORT-C13', 'openai-compatible', x => { x.response.choices[0].finish_reason = 'content_filter'; x.expected.finishReason = 'content-filter'; });
+// O14-O21 / C14-C21：非字符串结束原因、toJSON 属性名兼容、UTF-8 BOM 拒绝、科学计数法/小数点整值用量、孤立代理码点拦截及合法代理对解码
 for (const adapter of ['ollama', 'openai-compatible']) {
   const tag = adapter === 'ollama' ? 'O' : 'C';
   plain(`TRANSPORT-${tag}14`, adapter, x => {
@@ -157,4 +172,5 @@ for (const adapter of ['ollama', 'openai-compatible']) {
     x.expected.text = '😺';
   });
 }
+// 写出完整的传输层测试向量规范文件
 writeFileSync(new URL('../specifications/scenarios/ai-inference-transport.json', import.meta.url), `${JSON.stringify({ schemaVersion: 1, id: 'AI-INFERENCE-TRANSPORT', revision: 1, scope: 'Synthetic non-streaming transport component vectors; not product acceptance', cases }, null, 2)}\n`);

@@ -1,10 +1,16 @@
 #!/usr/bin/env node
 // Offline checks use only this checkout and Node built-ins. Git is needed only for sync provenance.
+/**
+ * 跨栈 API 契约校验与同步工具（Nuxt 为唯一权威契约源）。
+ * 支持 `check`（离线/工作区漂移检测）与 `sync`（更新清单元数据并同步契约及原生启动脚本至 rust/flutter/go）。
+ * 核心校验涵盖 OpenAPI 3.0.1 Schema 语法、文档内 $ref、server/api/v2 路由双向覆盖以及快照哈希一致性。
+ */
 import { mkdirSync, readFileSync, writeFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { dirname, resolve, relative, sep } from 'node:path';
 
+// 权威契约文件、同步目标子项目清单及需要随契约保持一致的原生启动/端点探测脚本
 const methods = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace']);
 const sources = ['doc/v2.openapi.json', 'doc/runtime-addresses.md'];
 const authority = 'Nuxt doc/v2.openapi.json';
@@ -28,6 +34,7 @@ const canonical = (path) => path.replace(/\{[^}]+\}/g, '{}').replace(/\/$/, '');
 const operationKey = (method, path) => `${method.toUpperCase()} ${canonical(path)}`;
 const json = (value) => Buffer.from(JSON.stringify(value, null, 2) + '\n');
 
+/** 读取文件并强制要求合法 UTF-8、无 BOM 与 LF 行尾；normalize 为真时先将 CRLF 转为 LF。 */
 function read(path, normalize = false) {
   let bytes = readFileSync(path);
   // Reject invalid bytes before decoding for normalization, so sync cannot replace data silently.
@@ -37,6 +44,7 @@ function read(path, normalize = false) {
   return bytes;
 }
 
+/** 离线解析 OpenAPI 文档内部 JSON Pointer（#/...），禁止外部引用并解码 ~1 与 ~0 转义。 */
 function resolveRef(spec, ref) {
   requireThat(ref.startsWith('#/'), `External or invalid $ref is not supported offline: ${ref}`);
   let value = spec;
@@ -45,6 +53,10 @@ function resolveRef(spec, ref) {
   return value;
 }
 
+/**
+ * 校验 OpenAPI 3.0.1 规范完整性：递归检查所有 Schema 对象与 $ref 目标，
+ * 验证 operationId 唯一性、模板化路由防重、路径参数双向匹配，并统计审计缺口与代理操作数。
+ */
 function validateSpec(spec) {
   requireThat(spec.openapi === '3.0.1' && typeof spec.info?.version === 'string', 'Expected OpenAPI 3.0.1 and info.version');
   const ids = new Set();
@@ -53,6 +65,7 @@ function validateSpec(spec) {
   let proxyOperations = 0;
   let schemasChecked = 0;
   const schemaTypes = new Set(['array', 'boolean', 'integer', 'number', 'object', 'string']);
+  // 递归校验单个 Schema Object 及其子属性与组合关键字（allOf/anyOf/oneOf/not）
   function schema(value, path) {
     requireThat(value && typeof value === 'object' && !Array.isArray(value), `Invalid Schema Object: ${path}`);
     schemasChecked++;
@@ -68,6 +81,7 @@ function validateSpec(spec) {
       }
     }
   }
+  // 遍历整份文档定位所有 schema 节点与 components/schemas 定义，跳过 example/default/enum 等字面值
   function documentSchemas(value, path = '#') {
     if (!value || typeof value !== 'object') return;
     for (const [key, child] of Object.entries(value)) {
@@ -79,12 +93,14 @@ function validateSpec(spec) {
     }
   }
   documentSchemas(spec);
+  // 全量检查文档中出现的 $ref 指针，确保不存在悬空引用
   function refs(value) {
     if (!value || typeof value !== 'object') return;
     if (value.$ref) resolveRef(spec, value.$ref);
     for (const child of Object.values(value)) refs(child);
   }
   refs(spec);
+  // 遍历所有路径与 HTTP 方法，校验操作标识唯一性及路径模板占位符与 path 参数定义一致
   for (const [path, item] of Object.entries(spec.paths ?? {})) {
     for (const [method, operation] of Object.entries(item)) {
       if (!methods.has(method)) continue;
@@ -104,6 +120,7 @@ function validateSpec(spec) {
   return { operations, schemaGaps, proxyOperations, schemasChecked };
 }
 
+/** 递归遍历目录文件并禁止符号链接，防止契约扫描越出项目边界。 */
 function filesUnder(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = resolve(directory, entry.name);
@@ -112,10 +129,15 @@ function filesUnder(directory) {
   });
 }
 
+/**
+ * 双向核对 Nuxt 路由实现（server/api/v2 及 /metrics）与 OpenAPI 契约操作：
+ * 所有显式路由必须在契约中登记；契约中的 /api/v2/ 操作除已登记且 Nuxt 尚未启动的 contract-first 规划接口外均须有原生路由实现。
+ */
 function validateRoutes(projectRoot, inventory) {
   const routes = new Map();
   const routeRoot = resolve(projectRoot, 'server/api/v2');
   let catchalls = 0;
+  // 第一阶段：收集 server/api/v2 下的显式方法路由文件，确认每条路由均已在 OpenAPI 中声明
   for (const file of filesUnder(routeRoot).filter((file) => file.endsWith('.ts'))) {
     const path = relative(routeRoot, file).split(sep).join('/');
     if (path.includes('[...')) { catchalls++; continue; }
@@ -126,12 +148,14 @@ function validateRoutes(projectRoot, inventory) {
     requireThat(inventory.operations.has(key), `Undocumented source route: ${key}`);
     routes.set(key, relative(projectRoot, file).split(sep).join('/'));
   }
+  // 第二阶段：反向核对契约内每项操作均有对应原生实现（或符合 contract-first 规划豁免条件）
   let plannedFeatures;
   for (const [key, { path, method, operation }] of inventory.operations) {
     const source = operation['x-implementation-source'];
     requireThat(operation['x-implementation-kind'] !== 'dynamic-proxy', `Shared operation must have a native implementation: ${key}`);
     if (path.startsWith('/api/v2/')) {
       if (!routes.has(key) && operation['x-contract-first']) {
+        // 允许已在 parity.json 中评审通过但 Nuxt 端尚未开始实现的契约先行接口
         plannedFeatures ??= JSON.parse(read(resolve(projectRoot, 'specifications/parity.json'), true)).features;
         const planned = plannedFeatures.find(f => f.id === operation['x-contract-first']);
         requireThat(!source && planned?.review === 'reviewed' &&
@@ -150,10 +174,12 @@ function validateRoutes(projectRoot, inventory) {
   return { explicitRoutes: routes.size, catchalls };
 }
 
+/** 在指定项目目录下执行只读 Git 查询命令（兼容 Windows 长路径与 safe.directory）。 */
 function git(projectRoot, ...args) {
   return execFileSync('git', ['-c', `safe.directory=${projectRoot.replaceAll('\\', '/')}`, '-c', 'core.longpaths=true', '-C', projectRoot, ...args], { maxBuffer: 8 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
+/** 基于当前 HEAD 提交与工作树规范化字节生成 schemaVersion=2 契约清单，记录工作树是否偏离已提交源码。 */
 function makeManifest(projectRoot, spec, bytes) {
   const commit = git(projectRoot, 'rev-parse', 'HEAD').toString().trim();
   return {
@@ -175,6 +201,7 @@ function makeManifest(projectRoot, spec, bytes) {
   };
 }
 
+/** 校验契约清单的权威声明、Git 溯源字段、版本号以及每个快照文件的 SHA-256 与 Git blob 哈希。 */
 function validateManifest(manifest, spec, bytes) {
   requireThat(manifest.schemaVersion === 2 && manifest.authority === authority && manifest.source?.project === 'nuxt', 'Wrong manifest authority or schema version');
   requireThat(typeof manifest.source.branch === 'string' && /^[0-9a-f]{40}$/.test(manifest.source.commit), 'Invalid source provenance');
@@ -190,6 +217,7 @@ function validateManifest(manifest, spec, bytes) {
   }
 }
 
+/** CLI 主流程：先完成 OpenAPI、路由、清单及目标目录预检，再按 check/sync 执行漂移校验或跨仓同步。 */
 function run() {
   const args = process.argv.slice(2);
   const command = args.shift() ?? 'check';
@@ -228,11 +256,14 @@ function run() {
       if (command === 'sync') writeFileSync(destination, content);
       else requireThat(read(destination).equals(content), `${project}/contracts/${path}: bytes/hash drift from Nuxt source`);
     }
+    // 逐项目校验或同步契约副本、清单以及原生启动/端点探测脚本
     for (const [path, content] of launchFiles) {
+      // Flutter 客户端仅需共享端点探测脚本，跳过后端原生启动脚本
       if (project === 'flutter' && path !== endpointCheck) continue;
       const destination = resolve(workspaceRoot, project, path);
       if (command === 'sync') {
         mkdirSync(dirname(destination), { recursive: true });
+        // Windows 批处理文件按 CRLF 输出，其余脚本保持 LF
         writeFileSync(destination, path.endsWith('.cmd') ? content.toString('utf8').replaceAll('\n', '\r\n') : content);
       } else {
         requireThat(read(destination, true).equals(content), `${project}/${path}: launcher script drift from Nuxt source`);

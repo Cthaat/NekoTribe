@@ -1,3 +1,8 @@
+/**
+ * 知识库索引运维 CLI 总入口。
+ * 统一承载检索服务启动（serve）、就绪探测（health）、源校验（check-sources）、全量构建/引导/切换/回滚/清理、
+ * 增量同步与周期守护（sync/watch/watch-status）以及群组/群组文档索引重建等运维子命令。
+ */
 import { setTimeout as delay } from 'node:timers/promises';
 import { profileFingerprint, readProfile } from './config.mjs';
 import { activateIndex, bootstrapIndex, rebuildGroupIndex, switchIndex, verifyIndex } from './bootstrap.mjs';
@@ -13,10 +18,12 @@ const [mode,path,...extra] = process.argv.slice(2);
 const activePath = process.env.AI_INDEX_ACTIVE_PROFILE;
 const groupActivePath = process.env.AI_INDEX_GROUP_ACTIVE_PROFILE;
 
+/** 提取脱敏后的大写错误码：非标准内部错误消息一律折叠为通用配置/依赖错误，防止泄露凭据或路径。 */
 function errorCode(error) {
   return /^[A-Z][A-Z_]{2,63}$/.test(error?.message) ? error.message : 'DEPENDENCY_OR_CONFIGURATION_ERROR';
 }
 
+/** 将 SIGINT/SIGTERM 信号转换为 AbortSignal 供长耗时任务优雅退出，并在结束时解绑监听器。 */
 async function withStopSignal(action) {
   const controller = new AbortController();
   const stop = () => controller.abort();
@@ -30,6 +37,7 @@ async function withStopSignal(action) {
   }
 }
 
+/** 启动知识库内部 HTTP 检索服务，并持续阻塞直至收到中止信号后优雅关闭监听。 */
 async function serve(signal) {
   const server = await startIndexServer(activePath);
   console.info('Knowledge index listening');
@@ -40,16 +48,22 @@ async function serve(signal) {
   });
 }
 
+/**
+ * 周期增量同步守护循环：按配置间隔执行 syncIndex，开启 AI_INDEX_AUTO_PRUNE=1 时顺带清理过期旧集合；
+ * 失败后采用 60 秒起步的指数退避重试，并在每个阶段更新持久化状态文件供健康检查读取。
+ */
 async function watch(signal) {
   const seconds = Number(process.env.AI_INDEX_SYNC_SECONDS ?? 900);
   if (!Number.isInteger(seconds) || seconds < 60 || seconds > 86400) throw Error('INVALID_SYNC_INTERVAL');
   if (!activePath) throw Error('ACTIVE_PROFILE_REQUIRED');
+  // 继承上次守护进程留存的历史成功时间与结果，避免重启后丢失可观测状态
   const previous = await readWatchStatus(activePath).catch(() => undefined);
   let lastSuccessAt = previous?.lastSuccessAt ?? null;
   let lastFinishedAt = previous?.lastFinishedAt ?? null;
   let lastOutcome = previous?.lastOutcome ?? null;
   let attemptedAt = Date.now();
   let retrySeconds = 60;
+  // 状态写入失败仅记录脱敏错误码，不中断同步主循环
   const report = async (phase, nextAt = null) => {
     try {
       await writeWatchStatus(activePath,{phase,attemptedAt,nextAt,lastSuccessAt,lastFinishedAt,lastOutcome});
@@ -76,6 +90,7 @@ async function watch(signal) {
       lastOutcome = 'failed';
       console.error(`Knowledge index sync failed: ${errorCode(error)}`);
     }
+    // 仅在当轮同步成功且启用自动清理开关时执行旧集合裁剪
     if (synced && !signal.aborted && process.env.AI_INDEX_AUTO_PRUNE === '1') {
       await report('pruning');
       try {
@@ -86,6 +101,7 @@ async function watch(signal) {
       }
     }
     if (signal.aborted) break;
+    // 成功同步后重置退避窗口并按正常周期等待；失败则翻倍退避（上限为正常周期）
     const waitSeconds = synced ? seconds : retrySeconds;
     retrySeconds = synced ? 60 : Math.min(seconds,retrySeconds*2);
     const nextAt = Date.now() + waitSeconds * 1000;
@@ -99,6 +115,7 @@ async function watch(signal) {
   await report('stopped');
 }
 
+// 按子命令严格校验参数数量与形态，并路由至对应操作模块（参数错误退出码 2，运行失败退出码 1）
 try {
   const validArgs = ['build','activate','bootstrap','switch','rollback','rebuild-group','rebuild-group-docs'].includes(mode) ? !!path
     : mode === 'prune' ? path === undefined || path === '--apply'
