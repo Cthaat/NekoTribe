@@ -107,3 +107,42 @@ test('configuration, probe and writing stick to the saved owner and never return
   assert.equal((await api.readUserProvider(event())).data.setup_available,false);
   assert.equal(db.open,before);
 });
+
+test('custom OpenAI-compatible base_url saves securely and falls back to /chat/completions probe', async t => {
+  process.env.AI_USER_PROVIDER_SECRET_B64 = vector.fixture_master_b64;
+  t.after(() => delete process.env.AI_USER_PROVIDER_SECRET_B64);
+  const fetchCalls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    fetchCalls.push({ url, method: options.method ?? 'GET' });
+    if (String(url).endsWith('/models')) return new Response('Not Found', { status: 404 });
+    return Response.json({ choices: [{ message: { content: 'pong' } }] });
+  });
+  const rows = new Map();
+  const db = { open: 0, async close() {}, async commit() {}, async rollback() {},
+    async row(statement, { user_id }) { return statement === sql.lock_user ? { USER_ID: user_id } : rows.get(user_id) ?? null; },
+    async write(statement, binds) {
+      if (statement === sql.delete) return Number(rows.delete(binds.user_id));
+      rows.set(binds.user_id, { PRESET_ID: binds.preset_id, BASE_URL: binds.base_url, MODEL_NAME: binds.model_name,
+        SECRET_BOX: binds.secret_box, ENABLED: binds.enabled, REVISION: binds.revision });
+      return 1;
+    } };
+  const event = (body = {}, ownerId = 42) => ({ db, ownerId, headers: {}, node: { req: Readable.from([Buffer.from(JSON.stringify(body))]) } });
+  const customInput = { preset: 'custom', base_url: 'https://api.deepseek.com/v1/', model: 'deepseek-chat', enabled: true, api_key: 'sk-custom-key' };
+  const saved = (await api.saveUserProvider(event(customInput))).data;
+  assert.equal(saved.config.preset, 'custom');
+  assert.equal(saved.config.base_url, 'https://api.deepseek.com/v1');
+  assert.equal(rows.get(42).PRESET_ID, 'provided');
+  assert.deepEqual((await api.testUserProvider(event())).data, { verified: true });
+  assert.deepEqual(fetchCalls, [
+    { url: 'https://api.deepseek.com/v1/models', method: 'GET' },
+    { url: 'https://api.deepseek.com/v1/chat/completions', method: 'POST' },
+  ]);
+  const readBack = (await api.readUserProvider(event())).data;
+  assert.equal(readBack.config.preset, 'custom');
+  assert.equal(readBack.config.base_url, 'https://api.deepseek.com/v1');
+  assert.equal(readBack.config.reconnect_required, false);
+  const aiSel = await api.personalAiProvider(event(), 42, 'knowledge', []);
+  assert.equal(aiSel.kind, 'personal');
+  assert.equal(aiSel.selection.baseUrl, 'https://api.deepseek.com/v1');
+  assert.equal(aiSel.selection.role, 'knowledge');
+});

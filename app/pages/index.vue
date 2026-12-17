@@ -1,13 +1,14 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
-import { Info, Keyboard } from 'lucide-vue-next';
+import { Info, Keyboard, PenLine } from 'lucide-vue-next';
 import { useStorage } from '@vueuse/core';
 import { toast } from 'vue-sonner';
+import AppEmptyState from '@/components/app/AppEmptyState.vue';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import LiquidGlassIconButton from '@/components/glass/LiquidGlassIconButton.vue';
-import LiquidGlassSegmented from '@/components/glass/LiquidGlassSegmented.vue';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import NewPostsPill from '@/components/motion/NewPostsPill.vue';
 import { useScrollDirection } from '@/composables/useScrollDirection';
 import { usePostFeed } from '@/composables/usePostFeed';
@@ -33,12 +34,7 @@ const app = useNuxtApp();
 const account = usePreferenceStore();
 const auth = authQueueFor(app);
 const tab = computed(() => isTab(route.query.feed) ? route.query.feed : 'recommended');
-const homeSegmentOptions = computed(() =>
-  tabs.map(item => ({
-    value: item,
-    label: t(`post.feed.homeTab.${item}`)
-  }))
-);
+const feedTransitionName = ref<'tab-slide-forward' | 'tab-slide-back'>('tab-slide-forward');
 const mounted = ref(false);
 const generation = ref(0);
 const pendingGroupLikes = shallowRef(new Set<number>());
@@ -176,6 +172,13 @@ function onVisibilityChange() {
     void checkForNewPosts();
   }
 }
+watch(tab, (next, prev) => {
+  const nextIdx = tabs.indexOf(next);
+  const prevIdx = tabs.indexOf(prev);
+  if (nextIdx >= 0 && prevIdx >= 0 && nextIdx !== prevIdx) {
+    feedTransitionName.value = nextIdx > prevIdx ? 'tab-slide-forward' : 'tab-slide-back';
+  }
+}, { flush: 'sync' });
 watch([tab, () => account.isLoggedIn], () => {
   newPostsCount.value = 0;
   updateFeed();
@@ -198,96 +201,115 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="min-w-0">
+  <div class="mx-auto w-full max-w-3xl min-w-0 px-3 py-5 sm:px-6 sm:py-6">
     <NewPostsPill
       :visible="showNewPostsPill"
       :count="newPostsCount"
       @click="handlePillAction"
     />
-    <!-- Desktop quiet page header -->
-    <div class="hidden items-center justify-between px-1 pt-4 pb-1 md:flex">
-      <h1 class="text-[18px] font-semibold tracking-tight text-foreground">
+    <div class="mb-4 flex items-center justify-between gap-2">
+      <h1 class="text-xl font-semibold tracking-tight text-foreground">
         {{ t('nav.main.home') }}
       </h1>
-      <LiquidGlassIconButton
-        :aria-label="t('timelineShortcuts.title')"
-        :title="t('timelineShortcuts.title')"
-        aria-haspopup="dialog"
-        @click="shortcutHelpOpen = true"
-      >
-        <Keyboard aria-hidden="true" class="size-4" />
-      </LiquidGlassIconButton>
+      <div class="flex items-center gap-1.5">
+        <Button size="sm" class="h-8 gap-1.5" as-child>
+          <NuxtLink :to="localePath('/meow')">
+            <PenLine class="size-3.5" aria-hidden="true" />
+            <span>{{ t('nav.main.meow') }}</span>
+          </NuxtLink>
+        </Button>
+        <Popover v-if="tab === 'recommended'">
+          <PopoverTrigger as-child>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              class="size-8"
+              :aria-label="t('post.feed.infoTitle')"
+              :title="t('post.feed.infoTitle')"
+            >
+              <Info class="size-4" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="end" class="w-72 p-3.5 text-xs leading-relaxed">
+            <p class="mb-1 font-semibold text-foreground">{{ t('post.feed.infoTitle') }}</p>
+            <p class="text-muted-foreground">{{ t('post.feed.rankingExplanation') }}</p>
+          </PopoverContent>
+        </Popover>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          class="size-8"
+          :aria-label="t('timelineShortcuts.title')"
+          :title="t('timelineShortcuts.title')"
+          aria-haspopup="dialog"
+          @click="shortcutHelpOpen = true"
+        >
+          <Keyboard aria-hidden="true" class="size-4" />
+        </Button>
+      </div>
     </div>
 
-    <!-- Capsule segmented timeline switcher -->
-    <div class="sticky top-[54px] z-20 flex items-center gap-2 bg-background/75 px-3 pt-2.5 pb-2 backdrop-blur-xl md:top-0 md:px-0">
-      <LiquidGlassSegmented
-        :model-value="tab"
-        :items="homeSegmentOptions"
-        :aria-label="t('post.feed.homeTabs')"
-        tone="primary"
-        @update:model-value="selectTab"
-      />
-
-      <Popover v-if="tab === 'recommended'">
-        <PopoverTrigger as-child>
-          <LiquidGlassIconButton
-            :aria-label="t('post.feed.infoTitle')"
-            :title="t('post.feed.infoTitle')"
-          >
-            <Info class="size-4" />
-          </LiquidGlassIconButton>
-        </PopoverTrigger>
-        <PopoverContent align="end" class="w-72 p-3.5 text-xs leading-[1.6]">
-          <p class="mb-1 font-semibold text-foreground">{{ t('post.feed.infoTitle') }}</p>
-          <p class="text-muted-foreground">{{ t('post.feed.rankingExplanation') }}</p>
-        </PopoverContent>
-      </Popover>
-    </div>
+    <Tabs :model-value="tab" class="mb-4 w-full" @update:model-value="selectTab">
+      <TabsList variant="underline" class="gap-6">
+        <TabsTrigger
+          v-for="item in tabs"
+          :key="item"
+          :value="item"
+          class="flex-none rounded-none px-1 py-2.5 text-sm"
+        >
+          {{ t(`post.feed.homeTab.${item}`) }}
+        </TabsTrigger>
+      </TabsList>
+    </Tabs>
 
     <div ref="timeline" class="min-w-0">
-      <Transition name="skeleton-crossfade" mode="out-in">
-        <div v-if="!mounted || (active.loading && !(refreshingPill && active.posts.length))" key="loading" class="space-y-3 px-3 py-2 sm:px-0" :aria-busy="true">
+      <Transition :name="feedTransitionName" mode="out-in">
+        <div v-if="!mounted || (active.loading && !(refreshingPill && active.posts.length))" :key="`loading-${tab}`" class="space-y-3 py-2" :aria-busy="true">
           <TweetCardSkeleton v-for="index in 5" :key="index" />
         </div>
-        <div
+        <Card
           v-else-if="active.error"
-          key="error"
+          :key="`error-${tab}`"
           role="status"
-          class="bento-card mx-3 my-2 flex items-center justify-between gap-3 px-4 py-4 sm:mx-0"
+          class="my-2 flex-row items-center justify-between gap-3 px-4 py-4"
         >
           <p class="text-sm">{{ t('post.feed.loadProblem') }}</p>
-          <Button variant="outline" size="sm" class="rounded-full" @click="refresh">{{ t('common.retry') }}</Button>
-        </div>
-        <div v-else-if="active.posts.length === 0" key="empty" class="px-4 py-12 text-center text-sm text-muted-foreground">
-          {{ t(tab === 'groups' ? 'post.feed.emptyGroupActivity' : 'post.feed.emptyTitle') }}
-        </div>
-        <div v-else-if="tab === 'groups'" key="groups" class="space-y-3 px-3 py-2 sm:px-0">
-          <article
+          <Button variant="outline" size="sm" @click="refresh">{{ t('common.retry') }}</Button>
+        </Card>
+        <AppEmptyState
+          v-else-if="active.posts.length === 0"
+          :key="`empty-${tab}`"
+          :title="t(tab === 'groups' ? 'post.feed.emptyGroupActivity' : 'post.feed.emptyTitle')"
+          class="my-2 max-w-none"
+        />
+        <div v-else-if="tab === 'groups'" :key="`groups-${tab}`" class="space-y-4 py-2">
+          <div
             v-for="post in groups.posts"
             :key="post.id"
             data-timeline-post
             tabindex="-1"
-            class="bento-card space-y-2 px-4 pt-4 pb-3 focus-visible:outline-2 focus-visible:outline-ring"
+            class="space-y-1.5 rounded-xl focus-visible:outline-2 focus-visible:outline-ring"
           >
-            <NuxtLink :to="groupPostPath(post)" class="inline-block text-xs font-semibold text-primary hover:underline">
+            <NuxtLink :to="groupPostPath(post)" class="inline-block px-1 text-xs font-semibold text-primary hover:underline">
               {{ post.groupName }}
             </NuxtLink>
             <GroupPostCard
               :post="post" hide-menu :mutation-pending="pendingGroupLikes.has(post.id)"
               @comment="navigateTo(groupPostPath(post))" @share="shareGroupPost(post)" @like="likeGroupPost(post)" />
-          </article>
+          </div>
         </div>
         <TweetList
-          v-else key="posts" :tweets="posts.posts" keyboard-navigation
+          v-else :key="`posts-${tab}`" :tweets="posts.posts" keyboard-navigation
           @delete-tweet="actions.handleDeleteTweet" @reply-tweet="actions.handleReplyTweet"
           @retweet-tweet="actions.handleRetweetTweet" @like-tweet="actions.handleLikeTweet" @bookmark-tweet="actions.handleBookmarkTweet" />
       </Transition>
 
       <div v-if="!active.loading && !active.error && active.totalPages > 1" class="flex items-center justify-center gap-3 py-5">
-        <Button variant="outline" size="sm" class="rounded-full" :disabled="active.page === 1" @click="goToPage(active.page - 1)">{{ t('common.prev') }}</Button>
+        <Button variant="outline" size="sm" :disabled="active.page === 1" @click="goToPage(active.page - 1)">{{ t('common.prev') }}</Button>
         <span class="text-sm tabular-nums text-muted-foreground">{{ active.page }} / {{ active.totalPages }}</span>
-        <Button variant="outline" size="sm" class="rounded-full" :disabled="active.page >= active.totalPages" @click="goToPage(active.page + 1)">{{ t('common.next') }}</Button>
+        <Button variant="outline" size="sm" :disabled="active.page >= active.totalPages" @click="goToPage(active.page + 1)">{{ t('common.next') }}</Button>
       </div>
     </div>
 

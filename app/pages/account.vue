@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useNuxtApp } from '#app';
-import { onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { tabDirection } from '@/composables/useTabTransitionDirection';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -54,7 +55,7 @@ const emptyAccount = (): AccountHeaderUser => ({
     followingCount: 0,
     likesCount: 0
   },
-  point: 50,
+  point: 0,
   onlineStatus: 'hidden',
   lastSeenAt: null
 });
@@ -71,6 +72,14 @@ const baseAccountTabs = [
   {
     labelKey: 'account.tabs.profile',
     to: 'account-profile'
+  },
+  {
+    labelKey: 'account.tabs.settings',
+    to: 'account-settings'
+  },
+  {
+    labelKey: 'aiUserProvider.title',
+    to: 'account-ai-provider'
   },
   {
     labelKey: 'account.tabs.posts',
@@ -91,14 +100,11 @@ const baseAccountTabs = [
 ];
 
 const moreAccountTabs = [
-  { labelKey: 'account.tabs.settings', to: 'account-settings' },
   { labelKey: 'account.tabs.security', to: 'account-security' },
   { labelKey: 'account.tabs.active', to: 'account-active' },
   { labelKey: 'account.tabs.billing', to: 'account-billing' },
   { labelKey: 'account.tabs.pro', to: 'account-pro' },
-  { labelKey: 'account.tabs.statements', to: 'account-statements' },
-  { labelKey: 'account.analytics.title', to: 'account-analytics' },
-  { labelKey: 'aiUserProvider.title', to: 'account-ai-provider' }
+  { labelKey: 'account.tabs.statements', to: 'account-statements' }
 ];
 
 const localizedAccountTabs = computed(() => {
@@ -116,8 +122,10 @@ const localizedMoreAccountTabs = computed(() => {
 });
 
 const activeTab = ref(t('account.tabs.overview'));
+const tabTransitionName = ref<'tab-slide-forward' | 'tab-slide-back'>('tab-slide-forward');
 const route = useRoute();
 const normalizedPath = computed(() => route.path.replace(/\/$/, ''));
+let previousRoutePath = route.path;
 const activeMoreTab = computed(() =>
   localizedMoreAccountTabs.value.find(tab => tab.to === normalizedPath.value) ??
   (normalizedPath.value.endsWith('/account/ai-provider')
@@ -127,6 +135,11 @@ const activeMoreTab = computed(() =>
 const isMoreTabActive = computed(() => activeMoreTab.value !== undefined);
 
 function updateActiveTabFromRoute(): void {
+  const dir = tabDirection(previousRoutePath, route.path);
+  if (dir === 'forward' || dir === 'back') {
+    tabTransitionName.value = `tab-slide-${dir}`;
+  }
+  previousRoutePath = route.path;
   const active =
     localizedAccountTabs.value.find(tab => tab.to === normalizedPath.value) ??
     activeMoreTab.value;
@@ -173,6 +186,10 @@ async function loadAccount(): Promise<void> {
 }
 
 function goToAccountTab(path: string, name: string): void {
+  const dir = tabDirection(route.path, path);
+  if (dir === 'forward' || dir === 'back') {
+    tabTransitionName.value = `tab-slide-${dir}`;
+  }
   activeTab.value = name;
   void navigateTo(path);
 }
@@ -210,7 +227,7 @@ watch(
 </script>
 
 <template>
-  <div class="grid w-full min-w-0 max-w-full gap-6 overflow-x-clip p-3 sm:p-6 lg:p-8">
+  <div class="mx-auto grid w-full min-w-0 max-w-5xl gap-5 overflow-x-clip px-3 py-4 sm:px-6 sm:py-6">
     <div
       class="flex min-w-0 items-center justify-between gap-3"
     >
@@ -222,12 +239,9 @@ watch(
       <DropdownMenu>
         <DropdownMenuTrigger as-child>
           <Button
-            variant="secondary"
+            :variant="isMoreTabActive ? 'secondary' : 'outline'"
             size="sm"
-            class="pressable h-8 shrink-0 gap-1.5 rounded-full border-0 px-3 text-xs shadow-none"
-            :class="isMoreTabActive
-              ? 'bg-primary/15 font-semibold text-primary ring-1 ring-inset ring-primary/30 hover:bg-primary/20'
-              : 'bg-secondary text-foreground hover:bg-accent'"
+            class="h-8 shrink-0 gap-1.5"
           >
             <Settings class="size-3.5" aria-hidden="true" />
             <span>{{ isMoreTabActive ? activeTab : t('account.tabs.settings') }}</span>
@@ -236,12 +250,12 @@ watch(
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="end"
-          class="w-48 rounded-[20px] p-1.5"
+          class="w-48"
         >
           <DropdownMenuItem
             v-for="tab in localizedMoreAccountTabs"
             :key="tab.to"
-            class="rounded-xl text-[13px] aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-primary"
+            class="aria-[current=page]:bg-accent aria-[current=page]:font-medium aria-[current=page]:text-accent-foreground"
             :aria-current="tab === activeMoreTab ? 'page' : undefined"
             @select="goToAccountTab(tab.to, tab.name)"
           >
@@ -252,9 +266,9 @@ watch(
     </div>
 
     <div class="min-w-0">
-      <div v-if="loadFailed" class="bento-card mb-3 flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+      <div v-if="loadFailed" class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-3 shadow-[var(--card-surface-shadow)]">
         <p role="alert" class="text-sm text-muted-foreground">{{ t('account.errors.loadUser') }}</p>
-        <Button variant="secondary" size="sm" class="rounded-full" @click="loadAccount">{{ t('common.retry') }}</Button>
+        <Button variant="outline" size="sm" @click="loadAccount">{{ t('common.retry') }}</Button>
       </div>
       <AccountHeaderCard
         :key="user.id"
@@ -266,7 +280,7 @@ watch(
     </div>
 
     <div class="content-below-tabs min-w-0">
-      <NuxtPage />
+      <NuxtPage :transition="{ name: tabTransitionName, mode: 'out-in' }" />
     </div>
   </div>
 </template>

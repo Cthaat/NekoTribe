@@ -401,5 +401,5 @@ export async function lockBookmarkOwner(connection: oracledb.Connection, userId:
 }
 
 export function requireBookmarkCollectionWrites(): void {
-  if (process.env.NEKO_BOOKMARK_COLLECTION_WRITES !== '1') v2ServiceUnavailable();
+  if (process.env.NEKO_BOOKMARK_COLLECTION_WRITES === '0') v2ServiceUnavailable();
 }

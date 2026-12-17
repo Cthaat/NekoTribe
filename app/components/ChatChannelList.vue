@@ -40,6 +40,7 @@ import {
 } from '@/components/ui/tooltip';
 
 const { t } = useAppLocale();
+const localePath = useLocalePath();
 
 // 频道类型定义
 export interface Channel {
@@ -263,53 +264,56 @@ const currentUserInitials = computed(() => {
 
             <CollapsibleContent>
               <div class="mt-0.5 space-y-px">
-                <button
+                <div
                   v-for="channel in category.channels"
                   :key="channel.id"
-                  type="button"
-                  data-chat-channel-button="true"
-                  class="group/ch relative flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left transition-colors"
+                  class="group/ch relative flex w-full items-center gap-1 rounded-xl pr-1 transition-colors"
                   :class="[
                     activeChannelId === channel.id
                       ? 'bg-secondary font-semibold text-foreground'
                       : 'text-muted-foreground hover:bg-[var(--hover)] hover:text-foreground'
                   ]"
-                  @click="selectChannel(channel)"
                 >
-                  <component
-                    :is="getChannelIcon(channel.type)"
-                    class="h-4 w-4 shrink-0"
-                    :class="{ 'opacity-60': channel.isMuted }"
-                  />
-                  <Lock
-                    v-if="channel.isPrivate"
-                    class="h-3 w-3 shrink-0 text-muted-foreground"
-                  />
-                  <span
-                    class="min-w-0 flex-1 truncate text-sm"
-                    :class="{ 'font-medium text-foreground': channel.unreadCount }"
+                  <button
+                    type="button"
+                    data-chat-channel-button="true"
+                    class="flex min-w-0 flex-1 items-center gap-2 rounded-xl px-2.5 py-2 text-left"
+                    @click="selectChannel(channel)"
                   >
-                    {{ channel.name }}
-                  </span>
-                  <BellOff
-                    v-if="channel.isMuted"
-                    class="h-3 w-3 shrink-0 text-muted-foreground"
-                  />
-                  <span
-                    v-if="channel.unreadCount && !channel.isMuted"
-                    class="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary/14 px-1.5 text-[10px] font-semibold tabular-nums text-primary"
-                  >
-                    {{ channel.unreadCount > 99 ? '99+' : channel.unreadCount }}
-                  </span>
+                    <component
+                      :is="getChannelIcon(channel.type)"
+                      class="h-4 w-4 shrink-0"
+                      :class="{ 'opacity-60': channel.isMuted }"
+                    />
+                    <Lock
+                      v-if="channel.isPrivate"
+                      class="h-3 w-3 shrink-0 text-muted-foreground"
+                    />
+                    <span
+                      class="min-w-0 flex-1 truncate text-sm"
+                      :class="{ 'font-medium text-foreground': channel.unreadCount }"
+                    >
+                      {{ channel.name }}
+                    </span>
+                    <BellOff
+                      v-if="channel.isMuted"
+                      class="h-3 w-3 shrink-0 text-muted-foreground"
+                    />
+                    <span
+                      v-if="channel.unreadCount && !channel.isMuted"
+                      class="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary/14 px-1.5 text-[10px] font-semibold tabular-nums text-primary"
+                    >
+                      {{ channel.unreadCount > 99 ? '99+' : channel.unreadCount }}
+                    </span>
+                  </button>
 
                   <DropdownMenu>
                     <DropdownMenuTrigger as-child>
                       <Button
                         variant="ghost"
                         size="icon"
-                        class="size-7 text-muted-foreground"
+                        class="size-7 shrink-0 text-muted-foreground"
                         :aria-label="t('common.more')"
-                        @click.stop
                       >
                         <Settings class="h-3 w-3" />
                       </Button>
@@ -347,7 +351,7 @@ const currentUserInitials = computed(() => {
                       </template>
                     </DropdownMenuContent>
                   </DropdownMenu>
-                </button>
+                </div>
               </div>
             </CollapsibleContent>
           </Collapsible>
@@ -384,10 +388,13 @@ const currentUserInitials = computed(() => {
               <Button
                 variant="ghost"
                 size="icon"
-                  class="size-7 text-muted-foreground hover:text-foreground"
-                  :aria-label="t('chat.actions.userSettings')"
+                class="size-7 text-muted-foreground hover:text-foreground"
+                :aria-label="t('chat.actions.userSettings')"
+                as-child
               >
-                <Settings class="h-4 w-4" />
+                <NuxtLink :to="localePath('/account/settings')">
+                  <Settings class="h-4 w-4" />
+                </NuxtLink>
               </Button>
             </TooltipTrigger>
             <TooltipContent side="top">

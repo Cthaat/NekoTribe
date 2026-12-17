@@ -496,7 +496,7 @@ function followUser() {
   <!-- Quiet Tonal Bento profile card -->
   <section
     v-if="socialMode"
-    class="bento-card overflow-hidden"
+    class="bento-card overflow-hidden shadow-[var(--card-surface-shadow)]"
   >
     <div class="h-[116px] w-full bg-secondary bg-subtle-grid" />
 
@@ -518,18 +518,15 @@ function followUser() {
         </div>
 
         <div class="flex flex-wrap items-center gap-2 pt-12">
-          <NuxtLink
-            v-if="isSelfProfile"
-            :to="localePath('/account/profile')"
-            class="pressable inline-flex h-9 items-center rounded-full bg-secondary px-4 text-sm font-semibold text-foreground transition-colors hover:bg-accent"
-          >
-            {{ t('account.profileTabs.editProfile') }}
-          </NuxtLink>
+          <Button v-if="isSelfProfile" variant="outline" size="sm" as-child>
+            <NuxtLink :to="localePath('/account/profile')">
+              {{ t('account.profileTabs.editProfile') }}
+            </NuxtLink>
+          </Button>
           <template v-else-if="showFollowAction">
             <Button
-              variant="secondary"
+              variant="outline"
               size="icon"
-              class="pressable size-9 rounded-full border-0 bg-secondary text-foreground hover:bg-accent"
               :title="t('account.actions.directMessage')"
               :aria-label="t('account.actions.directMessage')"
               :disabled="relationshipBusy"
@@ -540,7 +537,6 @@ function followUser() {
             <Button
               v-if="!isFollowing"
               size="sm"
-              class="pressable h-9 rounded-full px-5 font-semibold"
               :disabled="relationshipBusy"
               @click="followUser"
             >
@@ -548,10 +544,9 @@ function followUser() {
             </Button>
             <Button
               v-else
-              variant="secondary"
+              variant="outline"
               size="sm"
-              class="pressable h-9 rounded-full border-0 px-5 font-semibold transition-colors"
-              :class="followHovered ? 'bg-destructive/10 text-destructive hover:bg-destructive/15' : 'bg-secondary text-foreground hover:bg-accent'"
+              :class="followHovered ? 'border-destructive/40 bg-destructive/10 text-destructive hover:bg-destructive/15' : ''"
               :disabled="relationshipBusy"
               @mouseenter="followHovered = true"
               @mouseleave="followHovered = false"
@@ -564,9 +559,9 @@ function followUser() {
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
               <Button
-                variant="secondary"
+                variant="outline"
                 size="icon"
-                class="size-9 shrink-0 rounded-full border-0 bg-secondary text-muted-foreground hover:bg-accent hover:text-foreground"
+                class="shrink-0"
               >
                 <MoreHorizontal class="size-4" />
                 <span class="sr-only">
@@ -574,7 +569,7 @@ function followUser() {
                 </span>
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" class="w-52 rounded-2xl p-1.5">
+            <DropdownMenuContent align="end" class="w-52 rounded-lg p-1">
               <DropdownMenuItem @click="copyProfileLink">
                 <Copy class="h-4 w-4" />
                 {{ t('account.actions.copyProfileLink') }}
@@ -690,7 +685,7 @@ function followUser() {
   <!-- Account management bento card (used by /account/*) -->
   <section
     v-else
-    class="bento-card mobile-scroll-safe p-5 sm:p-6"
+    class="bento-card mobile-scroll-safe p-5 shadow-[var(--card-surface-shadow)] sm:p-6"
   >
     <div class="flex flex-col items-stretch gap-5 sm:flex-row sm:items-start sm:gap-6">
       <div class="relative shrink-0 self-start">
@@ -700,7 +695,7 @@ function followUser() {
         />
         <span
           :title="onlineStatusLabel(user.onlineStatus)"
-          class="absolute right-0.5 bottom-0.5 size-3.5 rounded-full ring-2 ring-card"
+          class="absolute right-0 bottom-0 size-3 rounded-full ring-2 ring-card"
           :class="onlineStatusClass(user.onlineStatus)"
         />
       </div>
@@ -751,7 +746,7 @@ function followUser() {
                 v-if="showFollowAction"
                 variant="secondary"
                 size="sm"
-                class="w-full rounded-full sm:w-auto"
+                class="w-full sm:w-auto"
                 :disabled="relationshipBusy"
                 @click="openDirectMessage"
               >
@@ -762,7 +757,7 @@ function followUser() {
                 v-if="showFollowAction && !isFollowing"
                 variant="default"
                 size="sm"
-                class="w-full rounded-full sm:w-auto"
+                class="w-full sm:w-auto"
                 :disabled="relationshipBusy"
                 @click="followUser"
               >
@@ -772,7 +767,7 @@ function followUser() {
                 v-else-if="showFollowAction"
                 variant="outline"
                 size="sm"
-                class="w-full rounded-full sm:w-auto"
+                class="w-full sm:w-auto"
                 :disabled="relationshipBusy"
                 @click="followUser"
               >
@@ -781,9 +776,9 @@ function followUser() {
               <DropdownMenu>
                 <DropdownMenuTrigger as-child>
                   <Button
-                    variant="ghost"
+                    variant="outline"
                     size="icon"
-                    class="h-8 w-8 shrink-0 rounded-full text-muted-foreground hover:bg-accent"
+                    class="h-8 w-8 shrink-0"
                   >
                     <MoreHorizontal class="h-4 w-4" />
                     <span class="sr-only">
@@ -850,7 +845,7 @@ function followUser() {
             <div class="grid flex-1 grid-cols-3 gap-2">
               <button
                 type="button"
-                class="bento-tile flex flex-col items-center gap-0.5 px-2 py-2.5 text-center transition-colors hover:bg-accent hover:text-accent-foreground"
+                class="flex flex-col items-center gap-0.5 rounded-lg border border-border/80 bg-background/60 px-2.5 py-2 text-center transition-colors hover:bg-accent hover:text-accent-foreground"
                 @click="openStatsDialog('followers')"
               >
                 <span class="tabular-nums text-lg font-semibold leading-tight">
@@ -862,7 +857,7 @@ function followUser() {
               </button>
               <button
                 type="button"
-                class="bento-tile flex flex-col items-center gap-0.5 px-2 py-2.5 text-center transition-colors hover:bg-accent hover:text-accent-foreground"
+                class="flex flex-col items-center gap-0.5 rounded-lg border border-border/80 bg-background/60 px-2.5 py-2 text-center transition-colors hover:bg-accent hover:text-accent-foreground"
                 @click="openStatsDialog('following')"
               >
                 <span class="tabular-nums text-lg font-semibold leading-tight">
@@ -875,7 +870,7 @@ function followUser() {
               <button
                 v-if="analyticsAvailable"
                 type="button"
-                class="bento-tile flex flex-col items-center gap-0.5 px-2 py-2.5 text-center transition-colors hover:bg-accent hover:text-accent-foreground"
+                class="flex flex-col items-center gap-0.5 rounded-lg border border-border/80 bg-background/60 px-2.5 py-2 text-center transition-colors hover:bg-accent hover:text-accent-foreground"
                 @click="openStatsDialog('likes')"
               >
                 <span class="tabular-nums text-lg font-semibold leading-tight">
@@ -913,12 +908,12 @@ function followUser() {
     class="mt-3 w-full min-w-0 max-w-full overflow-x-auto overscroll-x-contain py-1"
     @update:model-value="handleTabChange"
   >
-    <TabsList class="inline-flex h-auto min-w-full justify-start gap-1 rounded-full bg-secondary p-1 [--tab-inset:4px] [--tab-fill:var(--primary)] sm:min-w-0">
+    <TabsList variant="underline" class="gap-5">
       <TabsTrigger
         v-for="tab in accountTabs"
         :key="tab.to"
         :value="tab.name"
-        class="flex-none rounded-full border-0 px-3.5 py-1.5 text-[13.5px] font-medium text-muted-foreground transition-colors hover:text-foreground data-[state=active]:font-semibold data-[state=active]:text-primary-foreground dark:data-[state=active]:border-transparent dark:data-[state=active]:text-primary-foreground"
+        class="flex-none rounded-none px-1 py-2.5 text-[13.5px] font-medium"
       >
         {{ tab.name }}
       </TabsTrigger>
@@ -978,9 +973,9 @@ function followUser() {
             {{ likesError }}
           </p>
           <Button
-            variant="secondary"
+            variant="outline"
             size="sm"
-            class="h-8 rounded-full"
+            class="h-8"
             @click="loadLikesAnalytics"
           >
             <RefreshCw class="h-3.5 w-3.5" />
@@ -1065,9 +1060,9 @@ function followUser() {
                 {{ relationshipError }}
               </p>
               <Button
-                variant="secondary"
+                variant="outline"
                 size="sm"
-                class="h-8 rounded-full"
+                class="h-8"
                 @click="loadRelationshipUsers(true)"
               >
                 <RefreshCw class="h-3.5 w-3.5" />
@@ -1138,9 +1133,9 @@ function followUser() {
           class="flex justify-center"
         >
           <Button
-            variant="secondary"
+            variant="outline"
             size="sm"
-            class="h-8 rounded-full"
+            class="h-8"
             :disabled="relationshipLoading"
             @click="loadRelationshipUsers(false)"
           >

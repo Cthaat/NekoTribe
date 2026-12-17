@@ -57,7 +57,7 @@ function formatMegabytes(bytes: number): string {
 <template>
   <LiquidGlassSurface
     preset="island"
-    class="rounded-2xl border border-white/20 px-4 py-3 shadow-sm"
+    class="rounded-xl border border-border px-4 py-3 shadow-xs"
     role="status"
     aria-live="polite"
   >
@@ -115,9 +115,9 @@ function formatMegabytes(bytes: number): string {
 
     <div class="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-secondary/70">
       <div
-        class="h-full rounded-full motion-safe:transition-[width] motion-safe:duration-200 motion-reduce:transition-none"
+        class="h-full w-full origin-left rounded-full motion-safe:transition-transform motion-safe:duration-[var(--dur-fast)] motion-safe:ease-[var(--ease-emphasized)] motion-reduce:transition-none"
         :class="progress.stage === 'failed' ? 'bg-destructive' : 'bg-primary'"
-        :style="{ width: `${Math.max(2, Math.min(100, Math.round(progress.fraction * 100)))}%` }"
+        :style="{ transform: `scaleX(${Math.max(0.02, Math.min(1, progress.fraction))})` }"
       />
     </div>
 

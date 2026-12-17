@@ -467,21 +467,37 @@ function jumpToReply(event: MouseEvent, id: number) {
 
         <span class="mx-0.5 h-5 w-px bg-border" aria-hidden="true" />
 
-        <Tooltip>
-          <TooltipTrigger as-child>
-            <Button
-              variant="ghost"
-              size="icon"
-              class="size-8 text-muted-foreground hover:text-foreground"
-              :aria-label="t('chat.actions.addReaction')"
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <DropdownMenuTrigger as-child>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="size-8 text-muted-foreground hover:text-foreground"
+                  :aria-label="t('chat.actions.addReaction')"
+                >
+                  <Smile class="h-3.5 w-3.5" />
+                </Button>
+              </DropdownMenuTrigger>
+            </TooltipTrigger>
+            <TooltipContent side="top">
+              <p>{{ t('chat.actions.addReaction') }}</p>
+            </TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align="end" class="grid w-auto grid-cols-5 gap-0.5 p-1.5">
+            <button
+              v-for="emoji in ['👍', '❤️', '😂', '😮', '😢', '🎉', '🔥', '👏', '🙏', '💯']"
+              :key="emoji"
+              type="button"
+              class="inline-flex size-8 items-center justify-center rounded-md text-base transition-colors hover:bg-accent"
+              :aria-label="emoji"
+              @click="handleReaction(emoji)"
             >
-              <Smile class="h-3.5 w-3.5" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="top">
-            <p>{{ t('chat.actions.addReaction') }}</p>
-          </TooltipContent>
-        </Tooltip>
+              {{ emoji }}
+            </button>
+          </DropdownMenuContent>
+        </DropdownMenu>
 
         <Tooltip v-if="!hideReply">
           <TooltipTrigger as-child>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useEventListener, useMediaQuery, useVModel } from '@vueuse/core'
-import { computed, type HTMLAttributes, type Ref, ref } from 'vue'
+import { computed, type HTMLAttributes, onMounted, type Ref, ref, watch } from 'vue'
 import { cn } from '@/lib/utils'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { provideSidebarContext, SIDEBAR_COOKIE_MAX_AGE, SIDEBAR_COOKIE_NAME, SIDEBAR_KEYBOARD_SHORTCUT, SIDEBAR_WIDTH, SIDEBAR_WIDTH_ICON } from './utils'
@@ -18,7 +18,17 @@ const emits = defineEmits<{
   'update:open': [open: boolean]
 }>()
 
-const isMobile = useMediaQuery('(max-width: 768px)')
+const mediaIsMobile = useMediaQuery('(max-width: 768px)')
+const hydrated = ref(false)
+const isMobile = ref(false)
+
+watch([hydrated, mediaIsMobile], ([ready, mobile]) => {
+  isMobile.value = ready && mobile
+})
+
+onMounted(() => {
+  hydrated.value = true
+})
 const openMobile = ref(false)
 
 const open = useVModel(props, 'open', emits, {

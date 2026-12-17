@@ -11,14 +11,18 @@ const { t } = useAppLocale();
 
 <template>
   <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-background/70 backdrop-blur-md transition-opacity"
+    :class="
+      variant === 'inline'
+        ? 'flex items-center justify-center py-8'
+        : 'fixed inset-0 z-50 flex items-center justify-center bg-background/70 backdrop-blur-md transition-opacity duration-[var(--dur-fast)]'
+    "
     role="status"
     aria-live="polite"
   >
     <div
-      class="flex flex-col items-center gap-3 rounded-2xl border border-border/60 bg-card/95 px-8 py-6 shadow-xl"
+      class="flex flex-col items-center gap-3 rounded-xl border border-border/80 bg-card/95 px-7 py-5 shadow-[var(--elevated-surface-shadow)]"
     >
-      <Loader2 class="h-7 w-7 animate-spin text-primary" />
+      <Loader2 class="h-6 w-6 motion-safe:animate-spin text-foreground" aria-hidden="true" />
       <p class="text-sm font-medium text-foreground">
         {{ text || t('common.processing') }}
       </p>

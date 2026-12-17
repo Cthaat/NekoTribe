@@ -157,7 +157,7 @@ const reviewActions = [
 
 <template>
   <div
-    class="overflow-hidden rounded-[20px] bg-card shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:shadow-none"
+    class="overflow-hidden rounded-xl border bg-card shadow-[var(--card-surface-shadow)]"
   >
     <div
       class="flex flex-col items-start justify-between gap-3 px-4 pt-4 pb-2 sm:flex-row sm:items-center"

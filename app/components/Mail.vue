@@ -15,6 +15,7 @@ import {
 import { computed, ref, watch } from 'vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Dialog,
   DialogContent
@@ -299,7 +300,15 @@ const activePrimaryTab = computed<PrimaryTab>(() => {
   return 'all';
 });
 
+const mailTabOrder: readonly PrimaryTab[] = ['all', 'unread', 'mentions', 'system'];
+const mailTabTransition = ref<'tab-slide-forward' | 'tab-slide-back'>('tab-slide-forward');
+
 function selectPrimaryTab(tab: PrimaryTab) {
+  const prevIdx = mailTabOrder.indexOf(activePrimaryTab.value);
+  const nextIdx = mailTabOrder.indexOf(tab);
+  if (prevIdx >= 0 && nextIdx >= 0 && prevIdx !== nextIdx) {
+    mailTabTransition.value = nextIdx > prevIdx ? 'tab-slide-forward' : 'tab-slide-back';
+  }
   selectedMail.value = undefined;
   if (tab === 'unread') {
     currentView.value = 'inbox';
@@ -486,67 +495,68 @@ watch(
           v-if="!isCurrentTrashView"
           class="px-3 pb-2.5 sm:px-4"
         >
-          <div
-            role="tablist"
-            class="flex items-center gap-1 rounded-full bg-secondary p-1"
+          <Tabs
+            :model-value="activePrimaryTab"
+            class="w-full"
+            @update:model-value="v => selectPrimaryTab(String(v) as PrimaryTab)"
           >
-            <button
-              v-for="tab in ([
-                { key: 'all', label: t('mail.tabs.all') },
-                { key: 'unread', label: t('mail.tabs.unread') },
-                { key: 'mentions', label: t('mail.tabs.mentions') },
-                { key: 'system', label: t('mail.tabs.system') }
-              ] as const)"
-              :key="tab.key"
-              type="button"
-              role="tab"
-              :aria-selected="activePrimaryTab === tab.key"
-              class="flex-1 rounded-full py-1.5 text-center text-[13px] transition-all duration-200"
-              :class="
-                activePrimaryTab === tab.key && (currentView === 'inbox' || currentView === 'unread')
-                  ? 'bg-card font-semibold text-foreground shadow-xs dark:shadow-none'
-                  : 'font-medium text-muted-foreground hover:text-foreground'
-              "
-              @click="selectPrimaryTab(tab.key)"
+            <TabsList
+              :aria-label="t('mail.tabs.all')"
+              class="grid h-9 w-full grid-cols-4"
             >
-              <span>{{ tab.label }}</span>
-            </button>
-          </div>
+              <TabsTrigger
+                v-for="tab in ([
+                  { key: 'all', label: t('mail.tabs.all') },
+                  { key: 'unread', label: t('mail.tabs.unread') },
+                  { key: 'mentions', label: t('mail.tabs.mentions') },
+                  { key: 'system', label: t('mail.tabs.system') }
+                ] as const)"
+                :key="tab.key"
+                :value="tab.key"
+                class="text-[13px]"
+              >
+                <span>{{ tab.label }}</span>
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
         </div>
       </header>
 
       <UnreadSummaryBadges v-if="unreadSummaryEnabled && !isCurrentTrashView" />
 
       <!-- Stream Content -->
-      <MotionSkeletonSwap>
-      <div aria-busy="true" v-if="props.loading && displayList.length === 0" class="space-y-2.5 px-3 py-3 sm:px-4">
-        <div v-for="i in 4" :key="i" class="flex gap-3 rounded-[18px] bg-card px-4 py-3.5">
-          <Skeleton class="size-8 rounded-full" />
-          <div class="flex-1 space-y-2"><Skeleton class="h-4 w-1/3" /><Skeleton class="h-3 w-3/4" /></div>
+      <Transition :name="mailTabTransition" mode="out-in">
+        <div :key="activePrimaryTab" class="flex-1">
+          <MotionSkeletonSwap>
+            <div aria-busy="true" v-if="props.loading && displayList.length === 0" class="space-y-2.5 px-3 py-3 sm:px-4">
+              <div v-for="i in 4" :key="i" class="flex gap-3 rounded-xl border border-border/75 bg-card px-4 py-3.5 shadow-[var(--card-surface-shadow)]">
+                <Skeleton class="size-8 rounded-full" />
+                <div class="flex-1 space-y-2"><Skeleton class="h-4 w-1/3" /><Skeleton class="h-3 w-3/4" /></div>
+              </div>
+            </div>
+
+            <div
+              v-else-if="displayList.length === 0"
+              class="px-3 py-8 sm:px-4"
+            >
+              <AppEmptyState :title="t('common.empty')" compact />
+            </div>
+
+            <MailList
+              v-else
+              v-model:selected-mail="selectedMail"
+              :items="displayList"
+              :load-more="props.loadMore"
+              :is-trash-view="isCurrentTrashView"
+              @read-mail="handleReadMail"
+              @open-details="handleOpenDetails"
+              @set-read-status="emit('set-read-status', $event)"
+              @delete-mail="emit('delete-mail', $event)"
+              @restore-mail="emit('restore-mail', $event)"
+            />
+          </MotionSkeletonSwap>
         </div>
-      </div>
-
-      <div
-        v-else-if="displayList.length === 0"
-        class="px-3 py-8 sm:px-4"
-      >
-        <AppEmptyState :title="t('mail.display.noSelection')" compact />
-      </div>
-
-      <MailList
-        v-else
-        v-model:selected-mail="selectedMail"
-        :items="displayList"
-        :load-more="props.loadMore"
-        :is-trash-view="isCurrentTrashView"
-        @read-mail="handleReadMail"
-        @open-details="handleOpenDetails"
-        @set-read-status="emit('set-read-status', $event)"
-        @delete-mail="emit('delete-mail', $event)"
-        @restore-mail="emit('restore-mail', $event)"
-      />
-
-      </MotionSkeletonSwap>
+      </Transition>
 
       <!-- Detail Modal -->
       <Dialog v-model:open="isDetailOpen">

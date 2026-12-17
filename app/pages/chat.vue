@@ -63,6 +63,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import AppEmptyState from '@/components/app/AppEmptyState.vue';
 import { Textarea } from '@/components/ui/textarea';
 import type {
   Channel,
@@ -102,6 +104,7 @@ import {
 import type { ChatMessageFilters } from '@/api/v2/chat';
 import type { CallMode } from '@/api/v2/webrtc';
 import { getGroup } from '@/services/groups';
+import { v2RemoveGroupMember } from '@/api/v2/groups';
 import {
   buildChatChannelCategories,
   mapV2DirectConversationMember,
@@ -2023,6 +2026,20 @@ function openMemberProfile(userId: number): void {
   void navigateTo(localePath(`/user/${userId}/profile`));
 }
 
+async function handleKickMember(userId: number): Promise<void> {
+  const groupId = activeGroup.value?.id;
+  if (!groupId || !Number.isFinite(userId) || userId <= 0) return;
+  const current = captureChatOwner();
+  try {
+    await app.runWithContext(() => v2RemoveGroupMember(groupId, userId));
+    if (!current()) return;
+    members.value = members.value.filter(m => m.id !== userId);
+    toast.success(t('chat.actions.kick'));
+  } catch {
+    if (current()) toast.error(t('common.operationFailed'));
+  }
+}
+
 async function startChatCall(member: ChatMember, mode: CallMode): Promise<void> {
   if (member.id === currentUserId.value) return;
   const current = captureChatOwner();
@@ -2336,14 +2353,22 @@ watch([commandSearch, activeChannel, directConversationId, isLoading, realtime.o
 }, { immediate: true, flush: 'post' });
 
 const navTab = ref<'direct' | 'groups'>('direct');
+const navTabTransition = ref<'tab-slide-forward' | 'tab-slide-back'>('tab-slide-forward');
+
+function onNavTabChange(value: string | number) {
+  const next = String(value) === 'groups' ? 'groups' : 'direct';
+  if (next === navTab.value) return;
+  navTabTransition.value = next === 'groups' ? 'tab-slide-forward' : 'tab-slide-back';
+  navTab.value = next;
+}
 
 watch(
   [isDirectMessageStandalone, () => activeChannel.value?.id ?? null],
   ([dmOpen, channelId]) => {
     if (dmOpen) {
-      navTab.value = 'direct';
+      onNavTabChange('direct');
     } else if (channelId !== null && !dmOpen) {
-      navTab.value = 'groups';
+      onNavTabChange('groups');
     }
   }
 );
@@ -2417,7 +2442,7 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden md:flex-row md:gap-3">
+  <div class="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden md:flex-row">
     <Dialog :open="directDeleteTarget !== null" @update:open="open => { if (!open && !deletingDirect) closeDirectDelete() }">
       <DialogContent>
         <DialogHeader>
@@ -2432,35 +2457,31 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
     </Dialog>
     <div
       data-chat-nav-panel="true"
-      class="h-full w-full min-w-0 flex-shrink-0 flex-col overflow-hidden bg-card md:w-[330px] md:rounded-[20px]"
+      class="h-full w-full min-w-0 flex-shrink-0 flex-col overflow-hidden bg-background md:w-[320px] md:border-r md:border-border"
       :class="isMobileNavigationOpen ? 'flex' : 'hidden md:flex'"
     >
       <div class="flex h-full min-h-0 flex-col">
-        <div class="m-2.5 flex shrink-0 items-center gap-1.5">
-          <div class="grid min-w-0 flex-1 grid-cols-2 rounded-full bg-secondary p-1">
-            <button
-              type="button"
-              class="flex h-8 items-center justify-center rounded-full text-[13px] transition-all duration-200"
-              :class="navTab === 'direct' ? 'bg-card font-semibold text-foreground shadow-xs dark:shadow-none' : 'font-medium text-muted-foreground hover:text-foreground'"
-              @click="navTab = 'direct'"
-            >
-              {{ t('chat.directConversations.title') }}
-            </button>
-            <button
-              type="button"
-              class="flex h-8 items-center justify-center rounded-full text-[13px] transition-all duration-200"
-              :class="navTab === 'groups' ? 'bg-card font-semibold text-foreground shadow-xs dark:shadow-none' : 'font-medium text-muted-foreground hover:text-foreground'"
-              @click="navTab = 'groups'"
-            >
-              {{ t('nav.main.groups') }}
-            </button>
-          </div>
+        <div class="flex h-13 shrink-0 items-center gap-1.5 border-b border-border/70 px-3">
+          <Tabs
+            :model-value="navTab"
+            class="min-w-0 flex-1"
+            @update:model-value="onNavTabChange"
+          >
+            <TabsList class="grid h-8 w-full grid-cols-2">
+              <TabsTrigger value="direct" class="text-xs font-medium">
+                {{ t('chat.directConversations.title') }}
+              </TabsTrigger>
+              <TabsTrigger value="groups" class="text-xs font-medium">
+                {{ t('nav.main.groups') }}
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
           <template v-if="b22DiscoveryEnabled">
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               size="icon"
-              class="h-9 w-9 shrink-0 rounded-full"
+              class="size-8 shrink-0"
               :aria-label="t('b22.search.openAction')"
               @click="b22GlobalSearchOpen = true"
             >
@@ -2468,9 +2489,9 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
             </Button>
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               size="icon"
-              class="h-9 w-9 shrink-0 rounded-full"
+              class="size-8 shrink-0"
               :aria-label="t('b22.callHistory.openAction')"
               @click="b22CallHistoryOpen = true"
             >
@@ -2492,52 +2513,54 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
           <p role="status">{{ t('commandPalette.selectConversation') }}</p>
           <Button size="sm" variant="ghost" @click="commandSearch = null">{{ t('common.cancel') }}</Button>
         </div>
-        <div v-show="navTab === 'direct'" class="min-h-0 flex-1">
-          <ChatDirectConversationList
-            class="h-full"
-            :conversations="directConversations"
-            :active-conversation-id="directConversationId"
-            :is-loading="isLoadingDirectConversations"
-            :page="directListPage"
-            :has-next="hasMoreDirectConversations"
-            @change-page="(page: number) => loadDirectConversations(true, page)"
-            @select="handleSelectDirectConversation"
-            @view-profile="openMemberProfile"
-          />
-        </div>
-        <div v-show="navTab === 'groups'" class="flex min-h-0 flex-1 flex-col">
-          <p v-if="loadingGroupChannels" class="px-3 py-2 text-xs text-muted-foreground" role="status">
-            {{ t('common.loading') }}
-          </p>
-          <div v-else-if="channelLoadFailed" class="flex items-center justify-between gap-2 px-3 py-2">
-            <p class="text-xs text-destructive" role="alert">{{ t('chat.feedback.loadChannelsFailed') }}</p>
-            <Button size="sm" variant="outline" @click="retryGroupChannels">{{ t('common.retry') }}</Button>
+        <Transition :name="navTabTransition" mode="out-in">
+          <div v-if="navTab === 'direct'" key="direct" class="min-h-0 flex-1">
+            <ChatDirectConversationList
+              class="h-full"
+              :conversations="directConversations"
+              :active-conversation-id="directConversationId"
+              :is-loading="isLoadingDirectConversations"
+              :page="directListPage"
+              :has-next="hasMoreDirectConversations"
+              @change-page="(page: number) => loadDirectConversations(true, page)"
+              @select="handleSelectDirectConversation"
+              @view-profile="openMemberProfile"
+            />
           </div>
-          <ChatChannelList
-            class="flex-1"
-            :categories="channelCategories"
-            :active-channel-id="activeChannel?.id"
-            :group-name="activeGroup?.name"
-            :group-avatar="activeGroup?.avatar"
-            :groups="groups"
-            :has-more-groups="hasMoreGroups"
-            :loading-more-groups="isLoading || loadingMoreGroups"
-            :active-group-id="activeGroup?.id"
-            :can-manage="canManage"
-            :current-user-name="currentUserName"
-            @select-group="handleSelectGroup"
-            @load-more-groups="loadMoreGroups"
-            @select="handleSelectChannel"
-            @create-channel="handleCreateChannel"
-            @edit-channel="handleEditChannel"
-            @delete-channel="handleDeleteChannel"
-            @toggle-mute="handleToggleChannelMute"
-            :is-mute-pending="isMutePending"
-            @invite-members="openInviteDialog"
-            @notification-settings="openNotificationSettings"
-            @settings="openGroupSettings"
-          />
-        </div>
+          <div v-else key="groups" class="flex min-h-0 flex-1 flex-col">
+            <p v-if="loadingGroupChannels" class="px-3 py-2 text-xs text-muted-foreground" role="status">
+              {{ t('common.loading') }}
+            </p>
+            <div v-else-if="channelLoadFailed" class="flex items-center justify-between gap-2 px-3 py-2">
+              <p class="text-xs text-destructive" role="alert">{{ t('chat.feedback.loadChannelsFailed') }}</p>
+              <Button size="sm" variant="outline" @click="retryGroupChannels">{{ t('common.retry') }}</Button>
+            </div>
+            <ChatChannelList
+              class="flex-1"
+              :categories="channelCategories"
+              :active-channel-id="activeChannel?.id"
+              :group-name="activeGroup?.name"
+              :group-avatar="activeGroup?.avatar"
+              :groups="groups"
+              :has-more-groups="hasMoreGroups"
+              :loading-more-groups="isLoading || loadingMoreGroups"
+              :active-group-id="activeGroup?.id"
+              :can-manage="canManage"
+              :current-user-name="currentUserName"
+              @select-group="handleSelectGroup"
+              @load-more-groups="loadMoreGroups"
+              @select="handleSelectChannel"
+              @create-channel="handleCreateChannel"
+              @edit-channel="handleEditChannel"
+              @delete-channel="handleDeleteChannel"
+              @toggle-mute="handleToggleChannelMute"
+              :is-mute-pending="isMutePending"
+              @invite-members="openInviteDialog"
+              @notification-settings="openNotificationSettings"
+              @settings="openGroupSettings"
+            />
+          </div>
+        </Transition>
       </div>
     </div>
 
@@ -2956,17 +2979,12 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
 
         <ScrollArea class="max-h-[56vh] flex-1 px-5 py-4">
           <div class="grid gap-2 pr-2">
-            <div
+            <AppEmptyState
               v-if="chatChannels.length === 0"
-              class="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border/60 bg-muted/20 p-8 text-center text-sm text-muted-foreground"
-            >
-              <span
-                class="flex h-12 w-12 items-center justify-center rounded-full bg-muted/60 ring-1 ring-border/60"
-              >
-                <BellOff class="h-5 w-5" />
-              </span>
-              {{ t('chat.notifications.noChannels') }}
-            </div>
+              compact
+              :icon="BellOff"
+              :title="t('chat.notifications.noChannels')"
+            />
             <div
               v-for="channel in chatChannels"
               :key="channel.id"
@@ -3048,7 +3066,7 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
 
     <div
       data-chat-content-panel="true"
-      class="h-full min-h-0 flex-1 min-w-0 overflow-hidden bg-card md:rounded-[20px]"
+      class="h-full min-h-0 flex-1 min-w-0 overflow-hidden bg-background"
       :class="isMobileNavigationOpen ? 'hidden md:block' : 'block'"
     >
       <MotionMessageSkeleton v-if="isLoading && !activeChannel" />
@@ -3057,20 +3075,19 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
         class="flex h-full items-center justify-center p-6"
       >
         <div
-          class="flex max-w-md flex-col items-center gap-3 rounded-[20px] bg-rose-500/8 p-8 text-center"
+          class="flex max-w-md flex-col items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-8 text-center"
         >
           <span
-            class="flex h-12 w-12 items-center justify-center rounded-full bg-rose-500/12 text-rose-600 dark:text-rose-400"
+            class="flex size-12 items-center justify-center rounded-full bg-destructive/10 text-destructive"
           >
             <AlertTriangle class="h-5 w-5" />
           </span>
-          <p class="text-sm text-rose-700 dark:text-rose-200">
+          <p class="text-sm text-destructive">
             {{ errorMessage }}
           </p>
           <Button
-            variant="secondary"
+            variant="outline"
             size="sm"
-            class="h-8 rounded-full"
             @click="loadChat"
           >
             {{ t('common.refresh') }}
@@ -3082,18 +3099,38 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
         class="flex h-full items-center justify-center p-6"
       >
         <div
-          class="flex max-w-md flex-col items-center gap-3 rounded-[20px] bg-secondary/45 p-8 text-center text-sm text-muted-foreground"
+          class="flex max-w-md flex-col items-center gap-3 px-8 py-10 text-center"
         >
           <span
-            class="flex h-12 w-12 items-center justify-center rounded-full bg-card text-muted-foreground"
+            class="flex size-12 items-center justify-center rounded-2xl border border-border/70 bg-muted/45 text-muted-foreground"
+            aria-hidden="true"
           >
-            <Inbox class="h-5 w-5" />
+            <Inbox class="size-5" :stroke-width="1.75" />
           </span>
-          {{
-            navTab === 'direct' || directConversations.length > 0
-              ? t('chat.empty.selectDirectConversation')
-              : t('chat.empty.noGroups')
-          }}
+          <p class="text-sm font-medium text-foreground">
+            {{
+              navTab === 'direct' || directConversations.length > 0
+                ? t('chat.empty.selectDirectConversation')
+                : t('chat.empty.noGroups')
+            }}
+          </p>
+          <div class="mt-1 flex flex-wrap items-center justify-center gap-2">
+            <template v-if="navTab === 'direct'">
+              <Button variant="outline" size="sm" @click="navTab = 'groups'">
+                {{ t('nav.main.groups') }}
+              </Button>
+              <Button variant="ghost" size="sm" as-child>
+                <NuxtLink :to="localePath('/discover')">
+                  {{ t('nav.main.discover') }}
+                </NuxtLink>
+              </Button>
+            </template>
+            <Button v-else variant="outline" size="sm" as-child>
+              <NuxtLink :to="localePath('/groups/discover')">
+                {{ t('groups.tabs.discover') }}
+              </NuxtLink>
+            </Button>
+          </div>
         </div>
       </div>
       <template v-else>
@@ -3101,11 +3138,11 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
           v-if="isDirectMessageStandalone && directMessageStandaloneTarget"
           class="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
         >
-          <div class="flex items-center gap-3 bg-[var(--glass-bg)] px-4 py-3 backdrop-blur-md">
+          <div class="flex items-center gap-3 border-b border-border/70 bg-background/95 px-4 py-2.5">
             <Button
               variant="ghost"
               size="icon"
-              class="h-9 w-9 rounded-full"
+              class="size-8 rounded-md"
               @click="closeDirectMessageStandalone"
             >
               <ArrowLeft class="h-4 w-4" />
@@ -3290,6 +3327,7 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
           @direct-search="handleDirectSearch"
           @show-navigation="showMobileNavigation"
           @view-profile="openMemberProfile"
+          @kick-member="handleKickMember"
           @open-direct-message="handleOpenDirectMessage"
           @open-direct-message-standalone="handleOpenDirectMessageStandalone"
           :send-direct-message="handleSendDirectMessage"

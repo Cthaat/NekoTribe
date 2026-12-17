@@ -28,13 +28,10 @@ interface VersionConfig {
   buildNumber: string;
 }
 
-type Tone = 'primary' | 'sky' | 'emerald' | 'amber' | 'violet';
-
 interface FeatureCard {
   title: string;
   description: string;
   icon: LucideIcon;
-  tone: Tone;
   links?: { label: string; to: string }[];
 }
 
@@ -44,7 +41,6 @@ interface RelatedLink {
   url: string;
   external: boolean;
   icon: LucideIcon;
-  tone: Tone;
 }
 
 interface VersionCard {
@@ -59,46 +55,31 @@ const repositoryUrl = 'https://github.com/Cthaat/NekoTribe';
 const issuesUrl = `${repositoryUrl}/issues`;
 const docsUrl = `${repositoryUrl}/tree/master/docs`;
 
-const toneIconClassMap: Record<Tone, string> = {
-  primary: 'bg-primary/10 text-primary',
-  sky: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-  emerald:
-    'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-  amber: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-  violet:
-    'bg-violet-500/10 text-violet-600 dark:text-violet-400'
-};
-
 const features = computed<FeatureCard[]>(() => [
   {
     title: t('about.features.social.title'),
     description: t('about.features.social.description'),
-    icon: Sparkles,
-    tone: 'primary'
+    icon: Sparkles
   },
   {
     title: t('about.features.groups.title'),
     description: t('about.features.groups.description'),
-    icon: Users,
-    tone: 'sky'
+    icon: Users
   },
   {
     title: t('about.features.realtime.title'),
     description: t('about.features.realtime.description'),
-    icon: MessageSquare,
-    tone: 'emerald'
+    icon: MessageSquare
   },
   {
     title: t('about.features.safety.title'),
     description: t('about.features.safety.description'),
-    icon: ShieldCheck,
-    tone: 'amber'
+    icon: ShieldCheck
   },
   {
     title: t('about.features.ai.title'),
     description: t('about.features.ai.description'),
     icon: Bot,
-    tone: 'violet',
     links: [
       { label: t('aiKnowledge.title'), to: localePath('/ai/knowledge') },
       { label: t('aiWriting.title'), to: localePath('/ai/writing') }
@@ -112,32 +93,28 @@ const relatedLinks = computed<RelatedLink[]>(() => [
     description: t('about.links.repository.description'),
     url: repositoryUrl,
     external: true,
-    icon: Github,
-    tone: 'primary'
+    icon: Github
   },
   {
     title: t('about.links.docs.title'),
     description: t('about.links.docs.description'),
     url: docsUrl,
     external: true,
-    icon: BadgeCheck,
-    tone: 'emerald'
+    icon: BadgeCheck
   },
   {
     title: t('about.links.feedback.title'),
     description: t('about.links.feedback.description'),
     url: issuesUrl,
     external: true,
-    icon: RadioTower,
-    tone: 'amber'
+    icon: RadioTower
   },
   {
     title: t('about.links.groups.title'),
     description: t('about.links.groups.description'),
     url: localePath('/groups/discover'),
     external: false,
-    icon: Users,
-    tone: 'sky'
+    icon: Users
   }
 ]);
 
@@ -176,98 +153,102 @@ function handleRelatedLinkClick(
 </script>
 
 <template>
-  <main class="min-h-[calc(100dvh-4rem)]">
-    <div
-      class="mx-auto grid max-w-6xl gap-6 px-4 py-6 sm:px-6 lg:px-8"
-    >
-      <section class="bento-card grid gap-5 p-6 sm:p-8">
-        <span
-          class="inline-flex w-fit items-center gap-1.5 rounded-full bg-[var(--primary-soft)] px-3 py-1 text-[11px] font-semibold text-primary"
-        >
-          <Bot class="h-3.5 w-3.5" />
-          {{ t('about.badge') }}
-        </span>
+  <main class="min-h-0 flex-1">
+    <div class="mx-auto max-w-5xl space-y-12 px-4 py-8 sm:px-6 lg:px-8">
+      <!-- Editorial Hero -->
+      <section class="flex flex-col gap-6 border-b border-border pb-8 lg:flex-row lg:items-end lg:justify-between">
+        <div class="max-w-2xl space-y-3">
+          <p class="inline-flex items-center gap-1.5 text-xs font-medium tracking-[0.02em] text-muted-foreground">
+            <Bot class="size-3.5" aria-hidden="true" />
+            <span>{{ t('about.badge') }}</span>
+          </p>
+          <h1 class="font-editorial text-3xl font-medium leading-[1.16] tracking-[-0.02em] text-foreground sm:text-[40px]">
+            {{ t('about.title') }}
+          </h1>
+          <p class="text-[15px] leading-relaxed text-muted-foreground">
+            {{ t('about.description') }}
+          </p>
+        </div>
 
-        <div
-          class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between"
-        >
-          <div class="max-w-3xl grid gap-3">
-            <h1
-              class="text-3xl font-semibold tracking-tight sm:text-4xl"
+        <div class="flex flex-wrap gap-2">
+          <Button as-child size="default">
+            <a
+              :href="repositoryUrl"
+              target="_blank"
+              rel="noreferrer noopener"
             >
-              {{ t('about.title') }}
-            </h1>
-            <p class="text-sm leading-7 text-muted-foreground sm:text-base">
-              {{ t('about.description') }}
-            </p>
-          </div>
-
-          <div class="flex flex-wrap gap-2">
-            <Button as-child class="pressable h-10 rounded-full px-5 shadow-none">
-              <a
-                :href="repositoryUrl"
-                target="_blank"
-                rel="noreferrer noopener"
-              >
-                <Github class="h-4 w-4" />
-                {{ t('about.actions.repository') }}
-              </a>
-            </Button>
-            <Button
-              variant="secondary"
-              as-child
-              class="pressable h-10 rounded-full px-5 shadow-none"
-            >
-              <NuxtLink :to="localePath('/')">
-                {{ t('about.actions.backHome') }}
-              </NuxtLink>
-            </Button>
-          </div>
+              <Github class="h-4 w-4" aria-hidden="true" />
+              {{ t('about.actions.repository') }}
+            </a>
+          </Button>
+          <Button variant="outline" as-child size="default" class="shadow-none">
+            <NuxtLink :to="localePath('/')">
+              {{ t('about.actions.backHome') }}
+            </NuxtLink>
+          </Button>
         </div>
       </section>
 
-      <section class="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
-        <div
-          v-for="feature in features"
+      <!-- Shared 1px Hairline Capabilities Grid -->
+      <section class="bento-card overflow-hidden !rounded-lg !shadow-none">
+        <div class="grid divide-y divide-border sm:grid-cols-2 sm:divide-x xl:grid-cols-4">
+          <article
+            v-for="feature in features.filter(item => !item.links)"
+            :key="feature.title"
+            class="flex flex-col gap-2.5 p-6"
+          >
+            <div class="flex items-center gap-2.5">
+              <span class="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/50 text-foreground">
+                <component :is="feature.icon" class="size-4" aria-hidden="true" />
+              </span>
+              <h2 class="text-sm font-medium tracking-tight text-foreground">
+                {{ feature.title }}
+              </h2>
+            </div>
+            <p class="text-[13px] leading-relaxed text-muted-foreground">
+              {{ feature.description }}
+            </p>
+          </article>
+        </div>
+
+        <article
+          v-for="feature in features.filter(item => item.links)"
           :key="feature.title"
-          class="bento-card grid gap-3 p-5 transition-colors hover:bg-card/90"
-          :class="{ 'sm:col-span-2 xl:col-span-4': feature.links }"
+          class="flex flex-col justify-between gap-4 border-t border-border bg-muted/25 p-6 sm:flex-row sm:items-center"
         >
-          <div class="flex items-center gap-3">
-            <span
-              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl"
-              :class="toneIconClassMap[feature.tone]"
-            >
-              <component :is="feature.icon" class="h-4 w-4" />
-            </span>
-            <h3 class="text-sm font-semibold tracking-tight">
-              {{ feature.title }}
-            </h3>
+          <div class="max-w-2xl space-y-1.5">
+            <div class="flex items-center gap-2.5">
+              <span class="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-background text-foreground">
+                <component :is="feature.icon" class="size-4" aria-hidden="true" />
+              </span>
+              <h2 class="text-sm font-medium tracking-tight text-foreground">
+                {{ feature.title }}
+              </h2>
+            </div>
+            <p class="text-[13px] leading-relaxed text-muted-foreground">
+              {{ feature.description }}
+            </p>
           </div>
-          <p class="text-xs leading-6 text-muted-foreground">
-            {{ feature.description }}
-          </p>
-          <div v-if="feature.links" class="flex flex-wrap items-center gap-2">
+          <div class="flex shrink-0 flex-wrap items-center gap-2">
             <Button
               v-for="link in feature.links"
               :key="link.to"
               as-child
               size="sm"
-              variant="secondary"
-              class="pressable rounded-full px-4 shadow-none"
+              variant="outline"
+              class="shadow-none"
             >
               <NuxtLink :to="link.to">{{ link.label }}</NuxtLink>
             </Button>
           </div>
-        </div>
+        </article>
       </section>
 
-      <section
-        class="grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.65fr)]"
-      >
-        <div class="grid gap-3.5">
-          <div class="grid gap-1 px-1">
-            <h2 class="text-base font-semibold tracking-tight">
+      <!-- Related Links + Hairline Version Ledger -->
+      <section class="grid gap-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(300px,0.65fr)]">
+        <div class="space-y-4">
+          <div class="space-y-1">
+            <h2 class="font-editorial text-xl font-medium tracking-[-0.015em] text-foreground">
               {{ t('about.links.title') }}
             </h2>
             <p class="text-xs text-muted-foreground">
@@ -275,34 +256,30 @@ function handleRelatedLinkClick(
             </p>
           </div>
 
-          <div class="grid gap-3.5 sm:grid-cols-2">
+          <div class="grid overflow-hidden rounded-lg border border-border bg-background divide-y divide-border sm:grid-cols-2 sm:divide-x">
             <a
               v-for="link in relatedLinks"
               :key="link.title"
               :href="link.url"
               :target="link.external ? '_blank' : undefined"
-              :rel="
-                link.external ? 'noreferrer noopener' : undefined
-              "
-              class="bento-card pressable group grid gap-3 p-5 text-card-foreground transition-colors hover:bg-secondary/60"
+              :rel="link.external ? 'noreferrer noopener' : undefined"
+              class="group flex flex-col gap-2.5 p-5 text-card-foreground transition-colors duration-[var(--dur-fast)] hover:bg-muted/40"
               @click="handleRelatedLinkClick(link, $event)"
             >
               <div class="flex items-start justify-between gap-3">
-                <span
-                  class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl"
-                  :class="toneIconClassMap[link.tone]"
-                >
-                  <component :is="link.icon" class="h-4 w-4" />
+                <span class="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/50 text-foreground">
+                  <component :is="link.icon" class="size-4" aria-hidden="true" />
                 </span>
                 <ArrowUpRight
-                  class="h-4 w-4 text-muted-foreground transition-transform duration-200 ease-[var(--ease-spring)] group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+                  class="size-4 text-muted-foreground transition-transform duration-[var(--dur-fast)] ease-[var(--ease-emphasized)] group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+                  aria-hidden="true"
                 />
               </div>
-              <div class="grid gap-1">
-                <h3 class="text-sm font-semibold tracking-tight">
+              <div class="space-y-1">
+                <h3 class="text-sm font-medium tracking-tight text-foreground">
                   {{ link.title }}
                 </h3>
-                <p class="text-xs leading-6 text-muted-foreground">
+                <p class="text-xs leading-relaxed text-muted-foreground">
                   {{ link.description }}
                 </p>
               </div>
@@ -310,52 +287,49 @@ function handleRelatedLinkClick(
           </div>
         </div>
 
-        <div
-          class="bento-card grid h-fit gap-4 p-5"
-        >
-          <div class="grid gap-1">
-            <h2 class="text-base font-semibold tracking-tight">
+        <div class="space-y-4">
+          <div class="space-y-1">
+            <h2 class="font-editorial text-xl font-medium tracking-[-0.015em] text-foreground">
               {{ t('about.versions.title') }}
             </h2>
             <p class="text-xs text-muted-foreground">
               {{ t('about.versions.description') }}
             </p>
           </div>
-          <div class="grid gap-3">
+
+          <div class="bento-tile overflow-hidden !rounded-lg !bg-background divide-y divide-border">
             <div
               v-for="item in versions"
               :key="item.label"
-              class="bento-tile grid gap-3 p-3.5"
+              class="space-y-2.5 p-4"
             >
               <div class="flex items-start justify-between gap-3">
-                <div class="grid gap-0.5">
-                  <p class="text-sm font-semibold tracking-tight">
+                <div class="space-y-0.5">
+                  <p class="text-sm font-medium tracking-tight text-foreground">
                     {{ item.label }}
                   </p>
-                  <p class="text-[11px] text-muted-foreground">
+                  <p class="font-mono text-[11px] text-muted-foreground">
                     {{ item.config.serviceName }}
                   </p>
                 </div>
-                <span
-                  class="inline-flex items-center gap-1 rounded-full bg-[var(--primary-soft)] px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-primary"
-                >
+                <span class="inline-flex items-center rounded border border-border bg-muted/50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-foreground">
                   v{{ item.config.version }}
                 </span>
               </div>
               <dl class="grid grid-cols-2 gap-3 text-xs">
-                <div class="grid gap-0.5">
+                <div class="space-y-0.5">
                   <dt class="text-[11px] text-muted-foreground">
                     {{ t('about.versions.build') }}
                   </dt>
-                  <dd class="font-medium tabular-nums">
+                  <dd class="font-medium tabular-nums text-foreground">
                     {{ item.config.buildNumber }}
                   </dd>
                 </div>
-                <div class="grid gap-0.5">
+                <div class="space-y-0.5">
                   <dt class="text-[11px] text-muted-foreground">
                     {{ t('about.versions.releaseDate') }}
                   </dt>
-                  <dd class="font-medium tabular-nums">
+                  <dd class="font-medium tabular-nums text-foreground">
                     {{ releaseDateLabel(item.config.releaseDate) }}
                   </dd>
                 </div>
@@ -364,6 +338,8 @@ function handleRelatedLinkClick(
           </div>
         </div>
       </section>
+
+      <UserFeedbackSection />
     </div>
   </main>
 </template>

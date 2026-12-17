@@ -12,8 +12,8 @@ const ddl = calls => calls.filter(c => /^(CREATE|ALTER|DROP)\b/.test(c.sql));
 test('default plan does not read dotenv, load a driver or connect', async () => {
   let loaded = false; const output = [];
   const plan = await migrateDatabase({ root: '\0invalid-directory', env: { ORACLE_PASSWORD: 'do-not-print' }, loadDriver: () => { loaded = true; throw Error('connected'); }, output: s => output.push(s) });
-  assert.equal(loaded, false); assert.equal(plan.length, 25); assert(!output.join('').includes('do-not-print'));
-  assert.equal(plan.flatMap(f => f.steps).length, 89);
+  assert.equal(loaded, false); assert.equal(plan.length, 30); assert(!output.join('').includes('do-not-print'));
+  assert.equal(plan.flatMap(f => f.steps).length, 112);
 });
 test('the baseline prepares feedback and media access scope through explicit idempotent migrations', async () => {
   const db = schemaFixture({ baseline: true });
@@ -76,6 +76,11 @@ test('the baseline prepares feedback and media access scope through explicit ide
   assert((await checkSchema(db, 'post-revisions')).every(item => item.status === 'ready' && item.recorded));
   assert((await checkSchema(db, 'chat-threads')).every(item => item.status === 'ready' && item.recorded));
   assert((await checkSchema(db, 'call-history')).every(item => item.status === 'ready' && item.recorded));
+  assert((await checkSchema(db, 'group-knowledge-docs')).every(item => item.status === 'ready' && item.recorded));
+  assert((await checkSchema(db, 'ui-preferences')).every(item => item.status === 'ready' && item.recorded));
+  assert((await checkSchema(db, 'group-post-bookmarks')).every(item => item.status === 'ready' && item.recorded));
+  assert((await checkSchema(db, 'user-feedback')).every(item => item.status === 'ready' && item.recorded));
+  assert((await checkSchema(db, 'b31-persistence')).every(item => item.status === 'ready' && item.recorded));
   const ballots = db.state.tables.get('N_POST_POLL_BALLOTS');
   assert(ballots.constraints.some(item => item.CONSTRAINT_TYPE === 'P' && item.columns.join(',') === 'POLL_ID,USER_ID'));
   const media = db.state.tables.get('N_MEDIA_ASSETS');

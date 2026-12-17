@@ -452,7 +452,7 @@ const hasNoNotifications = computed(
 </script>
 
 <template>
-  <div class="flex min-h-[calc(100dvh-4rem)] flex-col">
+  <div class="flex min-h-0 flex-1 flex-col">
     <Mail
       :mails="mails"
       :nav-collapsed-size="4"

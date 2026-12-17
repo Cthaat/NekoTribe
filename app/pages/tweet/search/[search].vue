@@ -289,16 +289,22 @@ async function handleBookmarkTweet(
 </script>
 
 <template>
-  <div class="mx-auto min-h-screen w-full max-w-[640px] bg-transparent px-3 pb-10 sm:px-4">
-    <header class="sticky top-0 z-10 -mx-3 mb-3 bg-background/85 px-4 py-3 backdrop-blur-md sm:-mx-4">
-      <div class="flex items-center gap-3">
-        <NuxtLink
-          :to="localePath('/feed')"
-          class="pressable inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-card text-foreground shadow-[0_1px_3px_rgba(15,23,42,0.03)] transition-colors hover:bg-secondary dark:shadow-none"
-          :aria-label="t('common.back')"
+  <div class="mx-auto w-full max-w-3xl px-3 py-4 pb-10 sm:px-6">
+    <header class="mb-4 space-y-3">
+      <div class="flex items-center gap-2.5">
+        <Button
+          variant="ghost"
+          size="icon"
+          class="size-8 shrink-0"
+          as-child
         >
-          <ArrowLeft class="h-4.5 w-4.5" />
-        </NuxtLink>
+          <NuxtLink
+            :to="localePath('/')"
+            :aria-label="t('common.back')"
+          >
+            <ArrowLeft class="size-4" />
+          </NuxtLink>
+        </Button>
         <div class="min-w-0 flex-1">
           <h1 class="truncate text-lg font-semibold tracking-tight text-foreground">
             {{ tagName ? `#${tagName}` : currentSearchQuery() }}
@@ -309,20 +315,28 @@ async function handleBookmarkTweet(
         </div>
       </div>
 
-      <NuxtLink v-if="globalSearchEnabled"
-        :to="{ path: route.path, query: { ...route.query, scope: allResults ? undefined : 'all' } }"
-        class="mt-2 inline-block rounded-full bg-card px-3 py-1.5 text-sm font-medium text-primary hover:underline">
-        {{ t(allResults ? 'globalSearch.postsAction' : 'globalSearch.allResults') }}
-      </NuxtLink>
+      <Button
+        v-if="globalSearchEnabled"
+        variant="outline"
+        size="sm"
+        class="h-8 text-xs"
+        as-child
+      >
+        <NuxtLink
+          :to="{ path: route.path, query: { ...route.query, scope: allResults ? undefined : 'all' } }"
+        >
+          {{ t(allResults ? 'globalSearch.postsAction' : 'globalSearch.allResults') }}
+        </NuxtLink>
+      </Button>
 
-      <section v-if="matchingTags.length" class="mt-3" aria-labelledby="matching-tags-title">
+      <section v-if="matchingTags.length" aria-labelledby="matching-tags-title">
         <h2 id="matching-tags-title" class="mb-2 text-xs font-medium tracking-wide text-muted-foreground">
           {{ t('post.feed.matchingTags') }}
         </h2>
         <ul class="flex flex-wrap gap-2">
           <li v-for="tag in matchingTags" :key="tag.tag_id">
             <NuxtLink
-              class="inline-flex max-w-60 items-center gap-1 truncate rounded-full bg-card px-3 py-1 text-xs font-medium text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors hover:bg-[var(--primary-soft)] hover:text-primary dark:shadow-none"
+              class="inline-flex max-w-60 items-center gap-1 truncate rounded-md border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground shadow-xs transition-colors hover:bg-accent hover:text-primary"
               :to="localePath('/tweet/search/' + encodeURIComponent('#' + tag.name))"
             >
               <Hash class="h-3 w-3 shrink-0 text-primary" />
@@ -338,7 +352,7 @@ async function handleBookmarkTweet(
         :key="JSON.stringify([currentSearchQuery(), searchOwner])" :query="currentSearchQuery()" />
     </template>
     <div v-else class="space-y-3">
-      <section v-if="tagStats" class="rounded-[20px] bg-card p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:shadow-none" aria-labelledby="tag-analytics-title">
+      <section v-if="tagStats" class="rounded-xl border border-border bg-card p-4 shadow-xs" aria-labelledby="tag-analytics-title">
         <h2 id="tag-analytics-title" class="mb-3 text-xs font-medium tracking-wide text-muted-foreground">
           {{ t('post.tagAnalytics.title') }}
         </h2>
@@ -362,7 +376,7 @@ async function handleBookmarkTweet(
 
       <div
         v-else-if="feed.error"
-        class="flex flex-col items-center justify-center gap-3 rounded-[20px] bg-card py-12 text-center shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:shadow-none"
+        class="flex flex-col items-center justify-center gap-3 rounded-xl border border-border bg-card py-12 text-center shadow-xs"
       >
         <span
           class="flex h-12 w-12 items-center justify-center rounded-full bg-rose-500/10 text-rose-500"
@@ -377,7 +391,7 @@ async function handleBookmarkTweet(
             class="max-w-md whitespace-pre-wrap break-words text-xs text-muted-foreground"
           >{{ feed.error }}</p>
         </div>
-        <Button variant="secondary" @click="feed.refresh()">{{ t('common.retry') }}</Button>
+        <Button variant="outline" size="sm" @click="feed.refresh()">{{ t('common.retry') }}</Button>
       </div>
 
       <TweetList

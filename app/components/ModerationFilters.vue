@@ -193,7 +193,7 @@ const getOptionLabel = (
 </script>
 
 <template>
-  <div class="rounded-[18px] bg-card p-3">
+  <div class="rounded-xl border border-border bg-card p-2.5 shadow-xs">
     <div class="grid grid-cols-2 items-center gap-2 sm:grid-cols-3 lg:grid-cols-[minmax(11.25rem,1fr)_repeat(5,minmax(0,7.5rem))_auto]">
       <div class="relative col-span-2 min-w-0 sm:col-span-1">
         <Search
@@ -203,7 +203,7 @@ const getOptionLabel = (
           :model-value="localFilters.search"
           :placeholder="t('moderation.filters.searchPlaceholder')"
           :aria-label="t('moderation.filters.searchPlaceholder')"
-          class="h-8 rounded-full border-0 bg-secondary/75 pl-9 text-xs shadow-none"
+          class="h-8 rounded-md bg-background/60 pl-9 text-xs shadow-xs"
           @update:model-value="updateSearch"
         />
       </div>
@@ -212,19 +212,18 @@ const getOptionLabel = (
         :model-value="localFilters.status"
         @update:model-value="updateStatus"
       >
-        <SelectTrigger :aria-label="t('moderation.filters.statusPlaceholder')" class="h-8 w-full min-w-0 rounded-full border-0 bg-secondary/75 text-xs shadow-none">
+        <SelectTrigger :aria-label="t('moderation.filters.statusPlaceholder')" class="h-8 w-full min-w-0 rounded-md text-xs shadow-xs">
           <SelectValue
             :placeholder="
               t('moderation.filters.statusPlaceholder')
             "
           />
         </SelectTrigger>
-        <SelectContent class="rounded-2xl">
+        <SelectContent>
           <SelectItem
             v-for="option in statusOptions"
             :key="option.value"
             :value="option.value"
-            class="rounded-xl"
           >
             {{ t(option.labelKey) }}
           </SelectItem>
@@ -232,12 +231,12 @@ const getOptionLabel = (
       </Select>
 
       <Select :model-value="localFilters.priority" @update:model-value="updatePriority">
-        <SelectTrigger class="h-8 w-full min-w-0 rounded-full border-0 bg-secondary/75 text-xs shadow-none">
+        <SelectTrigger class="h-8 w-full min-w-0 rounded-md text-xs shadow-xs">
           <SelectValue />
         </SelectTrigger>
-        <SelectContent class="rounded-2xl">
-          <SelectItem value="all" class="rounded-xl">{{ t('moderation.filters.priorityAll') }}</SelectItem>
-          <SelectItem v-for="priority in ['low', 'normal', 'high', 'urgent']" :key="priority" :value="priority" class="rounded-xl">
+        <SelectContent>
+          <SelectItem value="all">{{ t('moderation.filters.priorityAll') }}</SelectItem>
+          <SelectItem v-for="priority in ['low', 'normal', 'high', 'urgent']" :key="priority" :value="priority">
             {{ t(`moderation.priority.${priority}`) }}
           </SelectItem>
         </SelectContent>
@@ -247,19 +246,18 @@ const getOptionLabel = (
         :model-value="localFilters.reportReason"
         @update:model-value="updateReportReason"
       >
-        <SelectTrigger class="h-8 w-full min-w-0 rounded-full border-0 bg-secondary/75 text-xs shadow-none">
+        <SelectTrigger class="h-8 w-full min-w-0 rounded-md text-xs shadow-xs">
           <SelectValue
             :placeholder="
               t('moderation.filters.reportReasonPlaceholder')
             "
           />
         </SelectTrigger>
-        <SelectContent class="rounded-2xl">
+        <SelectContent>
           <SelectItem
             v-for="option in reportReasonOptions"
             :key="option.value"
             :value="option.value"
-            class="rounded-xl"
           >
             {{ t(option.labelKey) }}
           </SelectItem>
@@ -270,19 +268,18 @@ const getOptionLabel = (
         :model-value="localFilters.dateRange"
         @update:model-value="updateDateRange"
       >
-        <SelectTrigger class="h-8 w-full min-w-0 rounded-full border-0 bg-secondary/75 text-xs shadow-none" :aria-label="t('moderation.filters.dateRangePlaceholder')">
+        <SelectTrigger class="h-8 w-full min-w-0 rounded-md text-xs shadow-xs" :aria-label="t('moderation.filters.dateRangePlaceholder')">
           <SelectValue
             :placeholder="
               t('moderation.filters.dateRangePlaceholder')
             "
           />
         </SelectTrigger>
-        <SelectContent class="rounded-2xl">
+        <SelectContent>
           <SelectItem
             v-for="option in dateRangeOptions"
             :key="option.value"
             :value="option.value"
-            class="rounded-xl"
           >
             {{ t(option.labelKey) }}
           </SelectItem>
@@ -293,17 +290,16 @@ const getOptionLabel = (
         :model-value="localFilters.sortBy"
         @update:model-value="updateSortBy"
       >
-        <SelectTrigger class="h-8 w-full min-w-0 rounded-full border-0 bg-secondary/75 text-xs shadow-none">
+        <SelectTrigger class="h-8 w-full min-w-0 rounded-md text-xs shadow-xs">
           <SelectValue
             :placeholder="t('moderation.filters.sortPlaceholder')"
           />
         </SelectTrigger>
-        <SelectContent class="rounded-2xl">
+        <SelectContent>
           <SelectItem
             v-for="option in sortOptions"
             :key="option.value"
             :value="option.value"
-            class="rounded-xl"
           >
             {{ t(option.labelKey) }}
           </SelectItem>
@@ -314,7 +310,7 @@ const getOptionLabel = (
         v-if="hasActiveFilters"
         variant="ghost"
         size="sm"
-        class="h-8 justify-self-start rounded-full text-muted-foreground"
+        class="h-8 justify-self-start rounded-md text-muted-foreground"
         @click="resetFilters"
       >
         <X class="h-4 w-4" />

@@ -1,8 +1,9 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import policy from '../../../specifications/requirements/ai-user-provider.json' with { type:'json' };
 
-export type UserProviderPreset = 'default' | 'provided';
-export const validUserProviderPreset = (value: unknown): value is UserProviderPreset => value === 'default' || value === 'provided';
+export type UserProviderPreset = 'default' | 'provided' | 'custom';
+export const validUserProviderPreset = (value: unknown): value is UserProviderPreset =>
+  value === 'default' || value === 'provided' || value === 'custom';
 export const validUserProviderModel = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(value);
 export const validUserProviderKey = (value: unknown): value is string =>

@@ -3,9 +3,6 @@ import { computed, ref, useId, watch } from 'vue';
 import { useEventListener } from '@vueuse/core';
 import { ArrowUpRight, Search } from 'lucide-vue-next';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { useSelectionRail } from '@/composables/useSelectionRail';
-import LiquidGlassLayer from '@/components/glass/LiquidGlassLayer.vue';
-import { CARD_SHADOW, SURFACE_OPTICS } from '@/lib/liquid-glass/constants';
 import { useCommandChatSearch } from '@/composables/useCommandChatSearch';
 import { authQueueFor } from '@/services/auth-request-queue';
 import { usePreferenceStore } from '@/stores/user';
@@ -21,11 +18,10 @@ const open = defineModel<boolean>('open', { required: true });
 const { t } = useAppLocale();
 const route = useRoute();
 const localePath = useLocalePath();
-const colorMode = useColorMode();
+const { toggleThemeWithTransition } = useThemeTransition();
 const preferences = usePreferenceStore();
 const auth = authQueueFor(useNuxtApp());
 const chatSearch = useCommandChatSearch();
-const { list, style: railStyle } = useSelectionRail('[aria-selected="true"]');
 const field = ref<HTMLInputElement>();
 const query = ref('');
 const selected = ref(0);
@@ -59,19 +55,16 @@ const commands = computed(() => {
     link('writing', '/ai/writing'),
     link('knowledge', '/ai/knowledge'),
     {
+      id: 'aiProvider',
+      label: t('aiUserProvider.title'),
+      run: () => { void navigateTo(localePath('/account/ai-provider')); }
+    },
+    {
       id: 'theme',
       label: t('commandPalette.theme'),
       run: () => {
-        const theme = document.documentElement.classList.contains('dark') ? 'light' : 'dark';
-        preferences.updatePreference('theme_mode', theme);
-        colorMode.preference = theme;
+        toggleThemeWithTransition();
       }
-    },
-    {
-      id: 'glass',
-      label: t('commandPalette.glass'),
-      run: () => preferences.updatePreference('glass_intensity',
-        preferences.preferences.glass_intensity === 'subtle' ? 'standard' : 'subtle')
     }
   ];
   if (!keyword) return navigation;
@@ -133,34 +126,18 @@ function restoreFocus(event: Event) {
   returnFocus?.focus({ preventScroll: true });
   returnFocus = null;
 }
-const paletteGlass = SURFACE_OPTICS.popover;
 </script>
 
 <template>
   <Dialog v-model:open="open">
     <DialogContent
-      data-glass-host=""
-      class="glass-command gap-2 !overflow-visible sm:max-w-xl"
+      class="gap-3 sm:max-w-lg"
       @open-auto-focus.prevent="field?.focus()"
       @close-auto-focus="restoreFocus"
     >
-      <LiquidGlassLayer
-        :material="paletteGlass.material"
-        :blur="paletteGlass.blur"
-        :tint="paletteGlass.tint"
-        :optics="paletteGlass.optics"
-        :swell="false"
-        :pull="false"
-      />
-      <span
-        aria-hidden="true"
-        data-glass-shadow=""
-        class="pointer-events-none absolute inset-0 rounded-[inherit]"
-        :style="{ zIndex: -2, boxShadow: CARD_SHADOW }"
-      />
-      <DialogTitle class="relative z-10">{{ t('commandPalette.title') }}</DialogTitle>
+      <DialogTitle>{{ t('commandPalette.title') }}</DialogTitle>
       <DialogDescription class="sr-only">{{ t('commandPalette.instructions') }}</DialogDescription>
-      <div class="relative z-10">
+      <div class="relative">
         <Search aria-hidden="true" class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <input
           ref="field"
@@ -175,19 +152,19 @@ const paletteGlass = SURFACE_OPTICS.popover;
           :placeholder="t('commandPalette.placeholder')"
           maxlength="100"
           autocomplete="off"
-          class="h-11 w-full rounded-full border border-input bg-background/65 pl-9 pr-4 focus-visible:outline-2 focus-visible:outline-ring"
+          class="flex h-10 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm shadow-xs transition-[color,box-shadow] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
           @keydown="navigateOptions"
         >
       </div>
-      <ul ref="list" :style="railStyle" :id="listId" role="listbox" :aria-label="t('commandPalette.title')" class="selection-rail relative z-10 isolate max-h-[50dvh] space-y-1 overflow-y-auto">
+      <ul :id="listId" role="listbox" :aria-label="t('commandPalette.title')" class="max-h-[50dvh] space-y-1 overflow-y-auto">
         <li
           v-for="(item, index) in commands"
           :id="optionId(item)"
           :key="item.id"
           role="option"
           :aria-selected="selected === index"
-          class="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm"
-          :class="selected === index ? 'text-accent-foreground' : undefined"
+          class="flex cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 text-sm transition-colors"
+          :class="selected === index ? 'bg-accent text-accent-foreground font-medium' : 'text-foreground hover:bg-accent/50'"
           @mousedown.prevent
           @click="execute(item)"
           @pointermove="selected = index"

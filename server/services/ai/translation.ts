@@ -10,6 +10,7 @@ import { approvedTranslationBinding, recheckTranslationBinding } from './transla
 import { configuredTranslationCacheKey, readTranslationCache, translationOutputBytes, writeTranslationCache } from './translation-cache';
 import { boundedTranslationText, readTranslationInput } from './translation-input';
 import { permitsTranslationLinks } from './translation-links';
+import { personalAiProvider } from './user-provider';
 
 function translationInstructions(source: string, target: string): string {
   return `Translate the user message from ${source} to ${target}.\n` +
@@ -56,10 +57,18 @@ export async function translateText(event: H3Event) {
     audit.stage = 'evidence';
     await requireCurrentSession(event, claims, signal);
     audit.stage = 'configuration';
-    const binding = await approvedTranslationBinding();
+    const deploymentBinding = await approvedTranslationBinding().catch(() => null);
+    let binding: (Awaited<ReturnType<typeof approvedTranslationBinding>> & { personal?: boolean }) | null = deploymentBinding;
+    if (!binding) {
+      const personal = await personalAiProvider(event, userId, 'writing', []);
+      if (personal?.kind === 'personal') {
+        binding = { selection: personal.selection, credential: personal.credential, digest: '', generation: undefined, personal: true };
+      }
+    }
+    if (!binding) v2ServiceUnavailable();
     audit.configRevision = binding.selection.configurationRevision;
     const redis: Redis | undefined = event.context.aiQuotaRedis;
-    const key = configuredTranslationCacheKey(input, userId, audit.configRevision, binding.generation);
+    const key = binding.personal ? null : configuredTranslationCacheKey(input, userId, audit.configRevision, binding.generation);
     signal.throwIfAborted();
     const value = redis && key ? await readTranslationCache(redis, key) : null;
     const cached = value !== null && permitsTranslationLinks(input.text, value) ? value : null;
@@ -75,7 +84,7 @@ export async function translateText(event: H3Event) {
       await requireAiModelQuota(event, userId, 1);
       signal.throwIfAborted();
       audit.stage = 'configuration';
-      await recheckTranslationBinding(binding);
+      if (!binding.personal) await recheckTranslationBinding(binding);
       signal.throwIfAborted();
       audit.stage = 'inference';
       const transport = new AiInferenceTransport(() => binding.credential);
@@ -92,7 +101,7 @@ export async function translateText(event: H3Event) {
       audit.stage = 'evidence';
       await requireCurrentSession(event, claims, signal);
       audit.stage = 'configuration';
-      await recheckTranslationBinding(binding);
+      if (!binding.personal) await recheckTranslationBinding(binding);
       signal.throwIfAborted();
     };
     await requireDeliveryApproval();

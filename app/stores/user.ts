@@ -94,6 +94,7 @@ const defaultPreferences: UserPreference = {
   // 主题相关
   theme_mode: 'system',
   glass_intensity: 'standard',
+  motion_feel: 'silky',
   font_size: 'normal',
   language: 'zh',
   // 隐私和安全
@@ -315,6 +316,13 @@ export const usePreferenceStore = defineStore(
       preferences.value.glass_intensity !== 'subtle'
     ) {
       preferences.value.glass_intensity = 'standard';
+    }
+    if (
+      preferences.value.motion_feel !== 'crisp' &&
+      preferences.value.motion_feel !== 'silky' &&
+      preferences.value.motion_feel !== 'springy'
+    ) {
+      preferences.value.motion_feel = 'silky';
     }
 
     // 4. 返回: 暴露出新增的 getters 和 actions

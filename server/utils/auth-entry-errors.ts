@@ -14,7 +14,13 @@ const publicMessages: Record<number, ReadonlySet<string>> = {
   429: new Set(['验证码发送过于频繁，请稍后重试', '验证码尝试次数已用完，请重新获取验证码']),
   500: new Set(['服务器内部错误']),
   501: new Set(['短信验证码暂不可用', '媒体存储暂不可用']),
-  503: new Set(['服务暂不可用，请稍后重试。', '媒体存储暂不可用'])
+  503: new Set([
+    '服务暂不可用，请稍后重试。',
+    '媒体存储暂不可用',
+    'AI 服务认证失败，请检查 API Key 是否有效',
+    'AI 模型不可用或端点路径错误，请检查 Base URL 与模型名称',
+    '无法连接到 AI 端点或请求超时，请检查 Base URL 与网络连通性'
+  ])
 };
 publicMessages[400] = new Set([...publicMessages[400]!, '会话参数错误', '会话用途错误', '群组参数错误', '会话标题错误', '会话标题过长', '消息参数错误', '消息内容错误', '分页参数错误', '写作会话上下文不可用', '知识会话上下文不可用', '知识检索参数错误']);
 publicMessages[400] = new Set([...publicMessages[400]!, 'new_email 不能为空', 'profile_visibility 参数错误', '请通过双因素认证设置流程修改 two_factor_enabled', 'ai_sentiment_model_id 长度不能超过 128', 'ai_sentiment_top_k 必须在 1 到 10 之间']);

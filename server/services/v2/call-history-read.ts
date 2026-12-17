@@ -19,7 +19,7 @@ export function callHistoryQuery(event: H3Event) {
 
 function mapCall(row: V2DbRecord) {
   const { CALL_ID: callId, CONVERSATION_ID: conversationId, PEER_ID: peerId, DIRECTION: direction,
-    MODE: mode, OUTCOME: outcome, INVITED_AT: invitedAt, ANSWERED_AT: answeredAt, ENDED_AT: endedAt } = row;
+    CALL_MODE: mode, OUTCOME: outcome, INVITED_AT: invitedAt, ANSWERED_AT: answeredAt, ENDED_AT: endedAt } = row;
   if (!isCallId(callId) || !chatPositiveId(conversationId) || !chatPositiveId(peerId) ||
       (direction !== 'incoming' && direction !== 'outgoing') || !isCallMode(mode) || !isCallOutcome(outcome) ||
       !isChatUtc(invitedAt) || !isChatUtc(endedAt) || (answeredAt !== null && !isChatUtc(answeredAt))) {
@@ -44,12 +44,12 @@ export async function v2ReadCallHistory(
                NLSSORT(:before_call_id, 'NLS_SORT=BINARY') AS before_key
         FROM dual
       )
-      SELECT page.call_id, page.conversation_id, page.peer_id, page.direction, page.mode, page.outcome,
+      SELECT page.call_id, page.conversation_id, page.peer_id, page.direction, page.call_mode, page.outcome,
              TO_CHAR(page.invited_at, '${chatUtcFormat}') AS invited_at,
              TO_CHAR(page.answered_at, '${chatUtcFormat}') AS answered_at,
              TO_CHAR(page.ended_at, '${chatUtcFormat}') AS ended_at
       FROM (
-        SELECT h.call_id, h.conversation_id, h.mode, h.outcome, h.invited_at, h.answered_at, h.ended_at,
+        SELECT h.call_id, h.conversation_id, h.call_mode, h.outcome, h.invited_at, h.answered_at, h.ended_at,
                CASE WHEN h.caller_id = :user_id THEN h.callee_id ELSE h.caller_id END AS peer_id,
                CASE WHEN h.caller_id = :user_id THEN 'outgoing' ELSE 'incoming' END AS direction,
                NLSSORT(h.call_id, 'NLS_SORT=BINARY') AS call_key

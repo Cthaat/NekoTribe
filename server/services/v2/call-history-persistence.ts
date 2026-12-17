@@ -44,7 +44,7 @@ function storedCall(connection: Connection, callId: string) {
   return v2One(connection, `
     SELECT TO_CHAR(conversation_id, '${idFormat}') AS conversation_id,
            TO_CHAR(caller_id, '${idFormat}') AS caller_id,
-           TO_CHAR(callee_id, '${idFormat}') AS callee_id, mode, outcome,
+           TO_CHAR(callee_id, '${idFormat}') AS callee_id, call_mode, outcome,
            TO_CHAR(invited_at, '${chatUtcFormat}') AS invited_at,
            TO_CHAR(answered_at, '${chatUtcFormat}') AS answered_at,
            TO_CHAR(ended_at, '${chatUtcFormat}') AS ended_at
@@ -54,7 +54,7 @@ function storedCall(connection: Connection, callId: string) {
 
 function sameCall(row: V2DbRecord, fact: CallTerminalFact): boolean {
   return row.CONVERSATION_ID === fact.conversationId && row.CALLER_ID === fact.callerId &&
-    row.CALLEE_ID === fact.calleeId && row.MODE === fact.mode && row.OUTCOME === fact.outcome &&
+    row.CALLEE_ID === fact.calleeId && row.CALL_MODE === fact.mode && row.OUTCOME === fact.outcome &&
     row.INVITED_AT === fact.invitedAt && row.ANSWERED_AT === fact.answeredAt && row.ENDED_AT === fact.endedAt;
 }
 
@@ -96,14 +96,14 @@ export function persistCallTerminal(connection: Connection, fact: CallTerminalFa
     if (existing) return 'already-recorded';
 
     const wrote = await v2Execute(connection, `
-      INSERT INTO n_call_history (call_id, conversation_id, caller_id, callee_id, mode, outcome,
+      INSERT INTO n_call_history (call_id, conversation_id, caller_id, callee_id, call_mode, outcome,
                                   invited_at, answered_at, ended_at)
-      VALUES (:call_id, TO_NUMBER(:conversation_id), TO_NUMBER(:caller_id), TO_NUMBER(:callee_id), :mode, :outcome,
+      VALUES (:call_id, TO_NUMBER(:conversation_id), TO_NUMBER(:caller_id), TO_NUMBER(:callee_id), :call_mode, :outcome,
               TO_TIMESTAMP(:invited_at, '${chatUtcFormat}'), TO_TIMESTAMP(:answered_at, '${chatUtcFormat}'),
               TO_TIMESTAMP(:ended_at, '${chatUtcFormat}'))
     `, {
       call_id: fact.callId, conversation_id: fact.conversationId, caller_id: fact.callerId, callee_id: fact.calleeId,
-      mode: fact.mode, outcome: fact.outcome, invited_at: fact.invitedAt, answered_at: fact.answeredAt, ended_at: fact.endedAt
+      call_mode: fact.mode, outcome: fact.outcome, invited_at: fact.invitedAt, answered_at: fact.answeredAt, ended_at: fact.endedAt
     }, false);
     if (wrote !== 1) throw new CallHistoryConflict();
     return 'recorded';

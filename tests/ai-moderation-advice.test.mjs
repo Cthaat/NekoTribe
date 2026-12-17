@@ -62,6 +62,7 @@ const stubs={
         capabilities:vision ? ['structured-output','vision'] : ['structured-output']};
     }
   }}`,
+  './user-provider':`export const personalWritingKeyReference='PERSONAL_WRITING_CREDENTIAL'; export const personalAiProvider=async()=>null;`,
   './inference-transport':`export class AiInferenceTransport {
     infer(model,input) {
       const e=globalThis.__moderationCase;

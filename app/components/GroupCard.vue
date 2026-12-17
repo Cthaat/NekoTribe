@@ -113,7 +113,7 @@ const handleSettings = () => {
 
 <template>
   <Card
-    class="group/card relative flex cursor-pointer flex-col overflow-hidden rounded-[20px] border-0 bg-card py-0 shadow-[0_1px_3px_rgba(15,23,42,0.03)] transition-all duration-200 ease-out hover:shadow-[0_2px_10px_rgba(15,23,42,0.05)] dark:shadow-none dark:hover:bg-[#171B21]"
+    class="group/card relative flex cursor-pointer flex-col overflow-hidden rounded-xl border border-border bg-card py-0 shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-foreground/20 hover:shadow-sm"
     @click="handleViewDetail"
   >
     <!-- Cover image (rendered only when coverImage is present) -->
@@ -193,15 +193,15 @@ const handleSettings = () => {
       </div>
       <div class="mb-2.5 flex items-center gap-3">
         <Avatar
-          class="h-12 w-12 shrink-0 rounded-[14px] border-0 bg-secondary"
+          class="h-12 w-12 shrink-0 rounded-lg border-0 bg-secondary"
         >
           <AvatarImage
             :src="group.avatar"
             :alt="group.name"
-            class="rounded-[14px] object-cover"
+            class="rounded-lg object-cover"
           />
           <AvatarFallback
-            class="rounded-[14px] bg-secondary text-base font-semibold uppercase text-muted-foreground"
+            class="rounded-lg bg-secondary text-base font-semibold uppercase text-muted-foreground"
           >
             {{ groupInitial }}
           </AvatarFallback>
@@ -235,7 +235,7 @@ const handleSettings = () => {
               <MoreHorizontal class="h-4 w-4" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" class="w-48 rounded-2xl border-0 shadow-md">
+          <DropdownMenuContent align="end" class="w-48 rounded-lg">
             <DropdownMenuItem @click.stop="handleViewDetail">
               <Eye class="mr-2 h-4 w-4" />
               {{ t('groups.actions.viewDetail') }}
@@ -265,15 +265,15 @@ const handleSettings = () => {
         <Badge
           v-if="group.category"
           variant="secondary"
-          class="rounded-full border-0 bg-secondary px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+          class="rounded-md px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
         >
           {{ group.category }}
         </Badge>
         <Badge
           v-for="tag in group.tags?.slice(0, 3)"
           :key="tag"
-          variant="secondary"
-          class="rounded-full border-0 bg-[var(--primary-soft)] px-2.5 py-0.5 text-[11px] font-medium text-primary"
+          variant="outline"
+          class="rounded-md px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
         >
           #{{ tag }}
         </Badge>
@@ -286,14 +286,9 @@ const handleSettings = () => {
     >
       <Button
         v-if="membershipAction"
-        variant="ghost"
+        :variant="membershipAction.event === 'leave' ? 'secondary' : 'outline'"
         size="sm"
-        class="pressable h-9 w-full rounded-full font-semibold transition-colors"
-        :class="
-          membershipAction.event === 'leave'
-            ? 'bg-secondary text-secondary-foreground hover:bg-secondary/80'
-            : 'bg-[var(--primary-soft)] text-primary hover:bg-primary hover:text-primary-foreground'
-        "
+        class="w-full"
         @click="handleJoinLeave"
       >
         <component
@@ -308,9 +303,9 @@ const handleSettings = () => {
       </Button>
       <Button
         v-else-if="group.isOwner"
-        variant="ghost"
+        variant="outline"
         size="sm"
-        class="pressable h-9 w-full rounded-full bg-secondary font-semibold text-secondary-foreground hover:bg-secondary/80"
+        class="w-full"
         @click="handleSettings"
       >
         <Settings class="h-3.5 w-3.5" />

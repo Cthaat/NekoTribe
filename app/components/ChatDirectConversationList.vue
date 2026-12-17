@@ -86,20 +86,19 @@ function formatConversationTime(value: string | undefined): string {
 
         <div
           v-else-if="!hasConversations"
-          class="mx-auto my-8 flex max-w-[15rem] flex-col items-center justify-center rounded-2xl bg-[var(--hover)] px-4 py-8 text-center"
+          class="mx-2 my-6 flex flex-col items-center justify-center px-4 py-12 text-center"
         >
-          <div class="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-primary/10 text-primary">
-            <MessageCircle class="h-5 w-5" />
+          <div class="mb-3 flex size-10 items-center justify-center rounded-xl border border-border/70 bg-muted/45 text-muted-foreground" aria-hidden="true">
+            <MessageCircle class="size-4" :stroke-width="1.75" />
           </div>
           <p class="text-xs leading-relaxed text-muted-foreground">
             {{ t('chat.directConversations.empty') }}
           </p>
-          <NuxtLink
-            :to="localePath('/?feed=trending')"
-            class="mt-4 inline-flex h-8 items-center rounded-full bg-primary px-4 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
-          >
-            {{ t('nav.main.discover') }}
-          </NuxtLink>
+          <Button variant="outline" size="sm" class="mt-4 h-8 text-xs" as-child>
+            <NuxtLink :to="localePath('/discover')">
+              {{ t('nav.main.discover') }}
+            </NuxtLink>
+          </Button>
         </div>
 
         <div v-else class="space-y-1">
@@ -108,11 +107,11 @@ function formatConversationTime(value: string | undefined): string {
             :key="conversation.conversation_id"
             role="button"
             tabindex="0"
-            class="group/conv relative flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors"
+            class="group/conv relative flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors"
             :class="[
               conversation.conversation_id === activeConversationId
-                ? 'bg-secondary text-foreground'
-                : 'text-foreground hover:bg-[var(--hover)]'
+                ? 'bg-accent text-accent-foreground'
+                : 'text-foreground hover:bg-accent/50'
             ]"
             @click="emit('select', conversation)"
             @keydown.enter.prevent="emit('select', conversation)"

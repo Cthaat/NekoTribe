@@ -13,9 +13,21 @@ const props = defineProps<{
 }>();
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
+const imgRef = ref<HTMLImageElement | null>(null);
 const loaded = ref(false);
 const errored = ref(false);
 const hasBlurHash = ref(false);
+
+function syncImageLoaded(): void {
+  const img = imgRef.value;
+  if (!img || !img.complete) return;
+  if (img.naturalWidth > 0) {
+    loaded.value = true;
+    errored.value = false;
+  } else {
+    errored.value = true;
+  }
+}
 
 async function renderBlurHash(): Promise<void> {
   const hash = props.blurhash;
@@ -38,26 +50,31 @@ async function renderBlurHash(): Promise<void> {
   ctx.putImageData(imageData, 0, 0);
 }
 
-onMounted(renderBlurHash);
+onMounted(() => {
+  void renderBlurHash();
+  syncImageLoaded();
+});
 
 watch(
   () => props.blurhash,
   () => {
-    renderBlurHash();
+    void renderBlurHash();
   }
 );
 
 watch(
   () => props.src,
-  () => {
+  async () => {
     loaded.value = false;
     errored.value = false;
+    await nextTick();
+    syncImageLoaded();
   }
 );
 </script>
 
 <template>
-  <div class="relative h-full w-full overflow-hidden bg-muted">
+  <div class="relative flex h-full w-full items-center justify-center overflow-hidden bg-muted/30">
     <canvas
       v-if="hasBlurHash"
       ref="canvasRef"
@@ -68,6 +85,7 @@ watch(
       :class="loaded && !errored ? 'opacity-0' : 'opacity-100'"
     />
     <img
+      ref="imgRef"
       :src="src"
       :alt="alt"
       :class="[
@@ -75,7 +93,7 @@ watch(
         hasBlurHash
           ? 'relative z-10 motion-safe:transition-opacity motion-safe:duration-300 motion-reduce:transition-none'
           : '',
-        hasBlurHash && !loaded ? 'opacity-0' : 'opacity-100'
+        hasBlurHash && !loaded && !errored ? 'opacity-0' : 'opacity-100'
       ]"
       @load="loaded = true"
       @error="errored = true"

@@ -21,6 +21,7 @@ import {
   v2ListHomeGroupActivity,
   v2ListGroups,
   v2ListMyGroupInvites,
+  v2ListMyGroupBookmarks,
   v2ListMyGroups,
   v2ListPopularGroups,
   v2MuteGroupMember,
@@ -29,6 +30,7 @@ import {
   v2RemoveGroupMember,
   v2RespondGroupInvite,
   v2SetGroupCommentLikeStatus,
+  v2SetGroupPostBookmarkStatus,
   v2SetGroupPostLikeStatus,
   v2SetGroupPostPinStatus,
   v2TransferGroupOwnership,
@@ -263,6 +265,10 @@ function mapV2PostToGroupPost(
     likeCount: post.likes_count,
     commentCount: post.comments_count,
     isLiked: post.is_liked_by_me,
+    isBookmarked: Boolean(post.is_bookmarked_by_me),
+    ...(post.group_name ? { groupName: post.group_name } : {}),
+    ...(post.group_slug ? { groupSlug: post.group_slug } : {}),
+    ...(post.bookmarked_at ? { bookmarkedAt: post.bookmarked_at } : {}),
     createdAt: post.created_at
   };
 }
@@ -770,6 +776,34 @@ export async function setGroupPostLikeStatus(
     postId,
     liked
   );
+}
+
+export async function setGroupPostBookmarkStatus(
+  groupId: number,
+  postId: number,
+  bookmarked: boolean
+) {
+  return await v2SetGroupPostBookmarkStatus(
+    groupId,
+    postId,
+    bookmarked
+  );
+}
+
+export async function listMyGroupBookmarks(
+  page = 1,
+  pageSize = 20,
+  signal?: AbortSignal
+): Promise<{ posts: GroupPost[]; total: number; hasNext: boolean }> {
+  const result = await v2ListMyGroupBookmarks(
+    { page, page_size: pageSize },
+    signal
+  );
+  return {
+    posts: result.items.map(mapV2PostToGroupPost),
+    total: result.meta?.total ?? result.items.length,
+    hasNext: Boolean(result.meta?.has_next)
+  };
 }
 
 export async function listGroupPostComments(

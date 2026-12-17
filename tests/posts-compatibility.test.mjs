@@ -113,6 +113,7 @@ function database({muted = false, revoked = false, expiredSession = false, failS
       const sql = raw.replace(/\s+/g, ' ').trim(); calls.push({sql, binds});
       if (raw === feedbackSql.schema) return { rows: [] };
       if (raw === markdownSql.read) return {rows: []};
+      if (sql.includes('FROM n_group_post_bookmarks')) return { rows: [] };
       if (raw === pollSql.read) {
         if (!installedPoll) throw Object.assign(new Error('missing poll tables'), {code:'ORA-00942'});
         return {rows: binds.post_id === 1 ? ['Morning', 'Evening'].map((text,index) => ({POLL_ID:75,

@@ -170,7 +170,7 @@ function handleRowClick(item: MailItem) {
         v-for="item in localItems"
         :key="item.id"
         :data-mail-id="item.id"
-        class="group relative flex cursor-pointer items-start gap-3 rounded-[18px] bg-card px-4 py-3.5 shadow-[0_1px_3px_rgba(15,23,42,0.03)] transition-colors duration-150 hover:bg-[var(--hover)] dark:shadow-none"
+        class="group relative flex cursor-pointer items-start gap-3 rounded-xl border border-border/75 bg-card px-4 py-3.5 shadow-[var(--card-surface-shadow)] transition-[background-color,border-color,transform] duration-150 hover:bg-[var(--hover)] active:scale-[0.995]"
         :class="[
           !item.read ? 'bg-primary/[0.04] dark:bg-primary/[0.08]' : ''
         ]"

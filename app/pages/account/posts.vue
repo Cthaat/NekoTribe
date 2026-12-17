@@ -18,6 +18,8 @@ import {
 } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
 import { Button } from '@/components/ui/button';
+import AppEmptyState from '@/components/app/AppEmptyState.vue';
+import AnimatedNumber from '@/components/motion/AnimatedNumber.vue';
 import PrivateMediaDownload from '@/components/PrivateMediaDownload.vue';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -696,29 +698,21 @@ onBeforeUnmount(() => {
             />
           </div>
 
-          <div
+          <AppEmptyState
             v-else-if="filteredPosts.length === 0"
-            class="flex min-h-[360px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border/60 bg-muted/10 px-6 py-12 text-center"
+            :icon="Inbox"
+            :title="t('account.posts.emptyTitle')"
+            :description="t('account.posts.emptyDescription')"
+            class="min-h-[360px]"
           >
-            <span
-              class="flex h-12 w-12 items-center justify-center rounded-full bg-muted/60 ring-1 ring-border/60"
-            >
-              <Inbox class="h-5 w-5 text-muted-foreground" />
-            </span>
-            <div class="text-sm font-medium">
-              {{ t('account.posts.emptyTitle') }}
-            </div>
-            <p class="max-w-sm text-xs text-muted-foreground">
-              {{ t('account.posts.emptyDescription') }}
-            </p>
             <Button
-              class="mt-2 h-9 rounded-md shadow-xs"
+              class="h-9 rounded-md shadow-xs"
               @click="createPost"
             >
               <Plus class="h-3.5 w-3.5" />
               {{ t('account.posts.create') }}
             </Button>
-          </div>
+          </AppEmptyState>
 
           <ScrollArea v-else class="h-[min(640px,calc(100dvh-16rem))] rounded-md">
             <div class="pr-3">
@@ -884,19 +878,13 @@ onBeforeUnmount(() => {
         </header>
 
         <div class="p-5">
-          <div
+          <AppEmptyState
             v-if="!selectedPost"
-            class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border/60 bg-muted/10 py-16 text-center"
-          >
-            <span
-              class="flex h-12 w-12 items-center justify-center rounded-full bg-muted/60 ring-1 ring-border/60"
-            >
-              <BarChart3 class="h-5 w-5 text-muted-foreground" />
-            </span>
-            <p class="text-sm text-muted-foreground">
-              {{ t('account.posts.noSelection') }}
-            </p>
-          </div>
+            compact
+            :icon="BarChart3"
+            :title="t('account.posts.noSelection')"
+            class="py-12"
+          />
 
           <div v-else class="grid gap-5">
             <div class="grid grid-cols-2 gap-3">
@@ -928,13 +916,14 @@ onBeforeUnmount(() => {
                   }
                 ]"
                 :key="metric.label"
-                class="grid gap-0.5 rounded-lg border border-border/60 bg-muted/20 p-3"
+                class="grid gap-0.5 rounded-lg border border-border/75 bg-muted/20 p-3"
               >
                 <div class="text-[11px] uppercase tracking-wider text-muted-foreground">
                   {{ metric.label }}
                 </div>
                 <div class="text-lg font-semibold tabular-nums">
-                  {{ metric.value }}
+                  <AnimatedNumber v-if="Number.isInteger(metric.value)" :value="metric.value" />
+                  <span v-else>{{ metric.value }}</span>
                 </div>
               </div>
             </div>

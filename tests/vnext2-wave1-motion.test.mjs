@@ -46,14 +46,13 @@ test('computeScrollMetrics clamps progress between 0 and 1 cleanly', () => {
   });
 });
 
-test('mobile dock scroll condensation keeps all links available', () => {
+test('mobile dock keeps all links available without visual hiding', () => {
   const dock = readText('app/components/MobileTabBar.vue');
-  const nav = dock.match(/<nav\s[\s\S]*?\n\s*>/)?.[0];
+  const nav = dock.match(/<nav\s[\s\S]*?>/)?.[0];
   assert.ok(nav);
-  assert.match(nav, /data-condensed/);
-  assert.match(nav, /focus-within:scale-100/);
+  assert.match(nav, /grid-cols-5/);
   assert.doesNotMatch(nav, /opacity-0|pointer-events-none|aria-hidden/);
-  assert.match(dock, /isHidden\.value && !prefersReducedMotion\.value/);
+  assert.match(dock, /aria-current=/);
 });
 
 test('updateScrollDirection applies threshold, hysteresis, and reveals near top or bottom', () => {
@@ -127,7 +126,7 @@ test('Wave 1 Track A new pages exist and sidebar/hashtags point to them', () => 
   }
 
   const sidebar = readText('app/components/AppSidebar.vue');
-  assert.match(sidebar, /localePath\('\/discover'\)/);
+  assert.match(sidebar, /url:\s*'\/discover'|localePath\('\/discover'\)/);
 
   const tweetContent = readText('app/components/TweetContent.vue');
   assert.match(tweetContent, /\/tags\/\$\{encodeURIComponent\(tag\)\}/);

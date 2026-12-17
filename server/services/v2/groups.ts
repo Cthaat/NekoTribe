@@ -3,6 +3,7 @@ import { hintUser, hintAudience } from './unread-hints';
 import { requirePublishAccess } from './moderation-publish-policy';
 import { attachPostPoll, readPollCreation, readPostPoll } from './post-polls';
 import { attachPostMarkdown, readPostMarkdown, readPostMarkdownInput } from './post-markdown';
+import { readGroupPostBookmarked } from './group-post-bookmarks';
 import mediaReferences from '../../../specifications/requirements/media-delete-references.json';
 import homeFeedSql from '../../../specifications/requirements/home-feed.json';
 import { managedPublicUrlToStorageKey } from '~/server/storage';
@@ -1461,6 +1462,7 @@ async function v2MapGroupPost(
   const postId = v2Number(row.POST_ID);
   const poll = await readPostPoll(connection, viewerId, 'group', postId, true);
   const markdown = await readPostMarkdown(connection, 'group', postId);
+  const bookmarked = await readGroupPostBookmarked(connection, viewerId, postId);
   return {
     ...(markdown === undefined ? {} : { markdown }),
     post_id: postId,
@@ -1479,6 +1481,7 @@ async function v2MapGroupPost(
     comments_count: v2Number(row.COMMENTS_COUNT),
     views_count: v2Number(row.VIEWS_COUNT),
     is_liked_by_me: v2Boolean(row.IS_LIKED_BY_ME),
+    is_bookmarked_by_me: bookmarked,
     created_at: v2DateString(row.CREATED_AT) || '',
     updated_at: v2DateString(row.UPDATED_AT) || ''
   };

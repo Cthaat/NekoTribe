@@ -90,7 +90,12 @@ function ratingPercent(row: AiFeedback, rating: typeof ratings[number]) {
           <h3 class="flex items-center gap-2 font-medium"><Gauge class="size-4" aria-hidden="true" />{{ label('quota') }}</h3>
           <template v-if="summary.global_quota.used_units != null && summary.global_quota.limit_units != null">
             <p class="text-2xl font-semibold tabular-nums">{{ summary.global_quota.used_units }} / {{ summary.global_quota.limit_units }}</p>
-            <progress class="w-full" :aria-label="label('quota')" :value="summary.global_quota.used_units" :max="summary.global_quota.limit_units" />
+            <progress
+              class="h-2 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-foreground [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-foreground"
+              :aria-label="label('quota')"
+              :value="summary.global_quota.used_units"
+              :max="summary.global_quota.limit_units"
+            />
             <p class="text-sm text-muted-foreground">{{ t('moderation.aiOps.window', { seconds: summary.global_quota.window_seconds }) }}</p>
           </template>
           <p v-else class="text-sm text-muted-foreground">{{ label('unavailable') }}</p>
@@ -98,7 +103,7 @@ function ratingPercent(row: AiFeedback, rating: typeof ratings[number]) {
         <section class="space-y-3 rounded-xl border bg-card p-4">
           <h3 class="flex items-center gap-2 font-medium"><Database class="size-4" aria-hidden="true" />{{ label('index') }}</h3>
           <dl v-if="summary.index" class="grid grid-cols-[auto_1fr] gap-2 text-sm">
-            <dt class="text-muted-foreground">{{ label('points') }}</dt><dd>{{ summary.index.point_count }}</dd>
+            <dt class="text-muted-foreground">{{ label('points') }}</dt><dd class="tabular-nums">{{ summary.index.point_count }}</dd>
             <dt class="text-muted-foreground">{{ label('phase') }}</dt><dd>{{ label(summary.index.phase ?? 'unavailable') }}</dd>
             <dt class="text-muted-foreground">{{ label('lastSuccess') }}</dt><dd>{{ time(summary.index.last_success_at) }}</dd>
             <dt class="text-muted-foreground">{{ label('nextSync') }}</dt><dd>{{ time(summary.index.next_at) }}</dd>

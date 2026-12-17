@@ -61,11 +61,11 @@ test('gallery closes to the currently displayed thumbnail at its live position',
   assert.equal(gallery.originRect('b'), null);
 });
 
-test('reduced optics and motion have independent fallbacks and content surfaces stay matte', () => {
+test('reduced motion turns off transitions and content surfaces stay matte', () => {
   const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
   const css = read('app/assets/css/tailwind.css');
-  assert.match(css, /@media \(prefers-reduced-transparency: reduce\)\s*\{\s*\.liquid-glass-active-pill[^}]*background-image: none/);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\[data-pressed='true'\] \.scrub-pill \{ transform: translateX\(var\(--scrub-x\)\); \}/);
+  assert.match(css, /--border:\s*oklch/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*transition-duration:\s*0s\s*!important/);
   assert.doesNotMatch(css.match(/\.bento-card\s*\{([^}]*)\}/)[1], /backdrop|--glass/);
   for (const name of ['TweetCard', 'GroupCard', 'GroupPostCard']) {
     const template = read('app/components/' + name + '.vue').split('<template>')[1];

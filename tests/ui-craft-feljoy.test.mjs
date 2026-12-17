@@ -89,7 +89,7 @@ test('PinInput group and slots propagate synchronized invalid state, rounded cel
   assert.match(groupVue, /otp-shake-active/);
   assert.match(groupVue, /gap-2/);
   assert.match(slotVue, /inject\(PIN_INPUT_INVALID_KEY/);
-  assert.match(slotVue, /rounded-\[10px\]/);
+  assert.match(slotVue, /rounded-md|rounded-\[10px\]/);
   assert.match(slotVue, /border-destructive/);
   assert.match(slotVue, /tabular-nums/);
 

@@ -11,7 +11,6 @@ import {
   Users
 } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
-import AppGlobalSearch from '@/components/AppGlobalSearch.vue';
 import AppEmptyState from '@/components/app/AppEmptyState.vue';
 import RetweetModal from '@/components/RetweetModal.vue';
 import TweetCardSkeleton from '@/components/TweetCardSkeleton.vue';
@@ -66,8 +65,9 @@ const numberFormatter = computed(
   () => new Intl.NumberFormat(locale.value === 'zh' ? 'zh-CN' : 'en-US')
 );
 
-function formatNumber(value: number): string {
-  return numberFormatter.value.format(value);
+function formatNumber(value: unknown): string {
+  const num = Number(value);
+  return Number.isFinite(num) ? numberFormatter.value.format(num) : '0';
 }
 
 async function loadSections(): Promise<void> {
@@ -165,12 +165,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-[920px] space-y-5 px-3 py-4 sm:px-5 sm:py-6">
-    <!-- Header & Search Hero -->
-    <section class="bento-card grid gap-4 p-5 sm:p-6">
+  <div class="mx-auto w-full max-w-6xl space-y-5 px-3 py-5 sm:px-6 sm:py-6">
+    <!-- Header Hero -->
+    <section class="bento-card p-4 sm:p-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-3">
-          <div class="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--primary-soft)] text-primary">
+          <div class="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/60 text-primary">
             <Compass class="size-5" />
           </div>
           <div>
@@ -185,9 +185,9 @@ onBeforeUnmount(() => {
 
         <div class="flex items-center gap-2">
           <Button
-            variant="secondary"
+            variant="outline"
             size="sm"
-            class="pressable rounded-full px-3.5"
+            class="h-8"
             @click="refreshAll"
           >
             <RefreshCw class="size-3.5" />
@@ -196,8 +196,8 @@ onBeforeUnmount(() => {
           <Button
             variant="ghost"
             size="sm"
+            class="h-8"
             as-child
-            class="pressable rounded-full px-3.5"
           >
             <NuxtLink :to="localePath('/?feed=trending')">
               <span>{{ t('discover.viewAllTrending') }}</span>
@@ -206,231 +206,241 @@ onBeforeUnmount(() => {
           </Button>
         </div>
       </div>
-
-      <AppGlobalSearch class="max-w-none" />
     </section>
 
-    <!-- Top Bento 2-column section: Trending Topics + Creators -->
-    <section class="grid gap-4 lg:grid-cols-12">
-      <!-- Trending Topics -->
-      <div class="bento-card flex flex-col gap-3.5 p-5 lg:col-span-7">
-        <div class="flex items-center justify-between gap-2">
-          <h2 class="flex items-center gap-2 text-sm font-semibold tracking-tight text-foreground">
-            <Hash class="size-4 text-primary" />
-            <span>{{ t('discover.trendingTags') }}</span>
+    <div class="grid gap-5 lg:grid-cols-12 lg:items-start">
+      <!-- Trending Posts Feed (Primary Column) -->
+      <section class="min-w-0 space-y-3 lg:col-span-8">
+        <div class="flex items-center justify-between px-0.5">
+          <h2 class="flex items-center gap-2 text-base font-semibold tracking-tight text-foreground">
+            <Flame class="size-4 text-primary" />
+            <span>{{ t('discover.trendingPosts') }}</span>
           </h2>
         </div>
 
-        <div v-if="!mounted || sectionLoading" class="flex flex-wrap gap-2">
-          <Skeleton v-for="i in 8" :key="i" class="h-8 w-24 rounded-full" />
-        </div>
-        <div v-else-if="tags.length" class="flex flex-wrap gap-2">
-          <NuxtLink
-            v-for="tag in tags"
-            :key="tag.tag_id"
-            :to="localePath(`/tags/${encodeURIComponent(tag.name)}`)"
-            class="bento-tile pressable inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-[var(--primary-soft)] hover:text-primary"
-          >
-            <span class="font-semibold text-primary">#</span>
-            <span class="max-w-[10rem] truncate">{{ tag.name }}</span>
-            <span class="rounded-full bg-card px-1.5 py-0.5 text-[10px] tabular-nums text-muted-foreground">
-              {{ formatNumber(tag.usage_count) }}
-            </span>
-          </NuxtLink>
-        </div>
-        <p v-else class="py-4 text-center text-xs text-muted-foreground">
-          {{ t('discover.emptyTags') }}
-        </p>
-      </div>
-
-      <!-- Suggested Creators -->
-      <div class="bento-card flex flex-col gap-3.5 p-5 lg:col-span-5">
-        <h2 class="flex items-center gap-2 text-sm font-semibold tracking-tight text-foreground">
-          <UserPlus class="size-4 text-primary" />
-          <span>{{ t('discover.recommendedUsers') }}</span>
-        </h2>
-
-        <div v-if="!mounted || sectionLoading" class="space-y-2.5">
-          <div v-for="i in 4" :key="i" class="flex items-center gap-3">
-            <Skeleton class="size-9 rounded-full" />
-            <div class="flex-1 space-y-1.5">
-              <Skeleton class="h-3.5 w-24" />
-              <Skeleton class="h-3 w-16" />
-            </div>
-            <Skeleton class="h-7 w-16 rounded-full" />
+        <Transition name="skeleton-crossfade" mode="out-in">
+          <div v-if="!mounted || trendingFeed.loading" key="loading" class="space-y-3">
+            <TweetCardSkeleton v-for="i in 4" :key="i" />
           </div>
-        </div>
-        <div v-else-if="recommendedUsers.length" class="space-y-2">
           <div
-            v-for="person in recommendedUsers"
-            :key="person.id"
-            class="bento-tile flex items-center justify-between gap-2.5 px-3 py-2.5"
+            v-else-if="trendingFeed.error"
+            key="error"
+            class="flex items-center justify-between gap-3 rounded-xl border bg-card px-4 py-4 shadow-xs"
           >
+            <p class="text-sm text-foreground">{{ t('post.feed.loadProblem') }}</p>
+            <Button variant="outline" size="sm" @click="trendingFeed.refresh()">
+              {{ t('common.retry') }}
+            </Button>
+          </div>
+          <AppEmptyState
+            v-else-if="trendingFeed.posts.length === 0"
+            key="empty"
+            :icon="Flame"
+            :title="t('discover.emptyPosts')"
+            compact
+          />
+          <TweetList
+            v-else
+            key="posts"
+            :tweets="trendingFeed.posts"
+            class="px-0 py-0"
+            @delete-tweet="actions.handleDeleteTweet"
+            @reply-tweet="actions.handleReplyTweet"
+            @retweet-tweet="actions.handleRetweetTweet"
+            @like-tweet="actions.handleLikeTweet"
+            @bookmark-tweet="actions.handleBookmarkTweet"
+          />
+        </Transition>
+
+        <div
+          v-if="!trendingFeed.loading && !trendingFeed.error && trendingFeed.totalPages > 1"
+          class="flex items-center justify-center gap-3 py-4"
+        >
+          <Button
+            variant="outline"
+            size="sm"
+            :disabled="trendingFeed.page === 1"
+            @click="goToPage(trendingFeed.page - 1)"
+          >
+            {{ t('common.prev') }}
+          </Button>
+          <span class="text-sm tabular-nums text-muted-foreground">
+            {{ trendingFeed.page }} / {{ trendingFeed.totalPages }}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            :disabled="trendingFeed.page >= trendingFeed.totalPages"
+            @click="goToPage(trendingFeed.page + 1)"
+          >
+            {{ t('common.next') }}
+          </Button>
+        </div>
+      </section>
+
+      <!-- Right Sticky Discovery Rail -->
+      <aside class="min-w-0 space-y-4 lg:sticky lg:top-20 lg:col-span-4">
+        <!-- Trending Topics -->
+        <section class="bento-card flex flex-col gap-3 p-4">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="flex items-center gap-2 text-sm font-semibold tracking-tight text-foreground">
+              <Hash class="size-4 text-primary" />
+              <span>{{ t('discover.trendingTags') }}</span>
+            </h2>
+          </div>
+
+          <div v-if="!mounted || sectionLoading" class="flex flex-wrap gap-2">
+            <Skeleton v-for="i in 6" :key="i" class="h-8 w-20 rounded-md" />
+          </div>
+          <div v-else-if="tags.length" class="flex flex-wrap gap-2">
             <NuxtLink
-              :to="localePath(`/user/${person.id}/profile`)"
-              class="flex min-w-0 flex-1 items-center gap-2.5"
+              v-for="tag in tags"
+              :key="tag.tag_id"
+              :to="localePath(`/tags/${encodeURIComponent(tag.name)}`)"
+              class="bento-tile pressable inline-flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+            >
+              <span class="font-semibold text-primary">#</span>
+              <span class="max-w-[9rem] truncate">{{ tag.name }}</span>
+              <span class="rounded-md border border-border/60 bg-background px-1.5 py-0.5 text-[10px] tabular-nums text-muted-foreground">
+                {{ formatNumber(tag.usage_count) }}
+              </span>
+            </NuxtLink>
+          </div>
+          <div
+            v-else
+            class="flex items-center justify-center gap-2 rounded-lg bg-muted/30 px-3 py-3.5 text-center text-xs text-muted-foreground"
+          >
+            <Hash class="size-3.5 text-muted-foreground/70" aria-hidden="true" />
+            <span>{{ t('discover.emptyTags') }}</span>
+          </div>
+        </section>
+
+        <!-- Suggested Creators -->
+        <section class="bento-card flex flex-col gap-3 p-4">
+          <h2 class="flex items-center gap-2 text-sm font-semibold tracking-tight text-foreground">
+            <UserPlus class="size-4 text-primary" />
+            <span>{{ t('discover.recommendedUsers') }}</span>
+          </h2>
+
+          <div v-if="!mounted || sectionLoading" class="space-y-2.5">
+            <div v-for="i in 3" :key="i" class="flex items-center gap-3">
+              <Skeleton class="size-9 rounded-full" />
+              <div class="flex-1 space-y-1.5">
+                <Skeleton class="h-3.5 w-24" />
+                <Skeleton class="h-3 w-16" />
+              </div>
+              <Skeleton class="h-7 w-16 rounded-md" />
+            </div>
+          </div>
+          <div v-else-if="recommendedUsers.length" class="space-y-2">
+            <div
+              v-for="person in recommendedUsers"
+              :key="person.id"
+              class="bento-tile flex items-center justify-between gap-2.5 px-3 py-2"
+            >
+              <NuxtLink
+                :to="localePath(`/user/${person.id}/profile`)"
+                class="flex min-w-0 flex-1 items-center gap-2.5"
+              >
+                <UserAvatar
+                  :src="person.avatarUrl"
+                  :name="person.name"
+                  :username="person.username"
+                  :seed="person.id"
+                  size="sm"
+                />
+                <div class="min-w-0">
+                  <p class="truncate text-xs font-semibold text-foreground">
+                    {{ person.name || person.username }}
+                  </p>
+                  <p class="truncate text-[11px] text-muted-foreground">
+                    @{{ person.username }}
+                  </p>
+                </div>
+              </NuxtLink>
+              <Button
+                v-if="!person.relationship.isSelf"
+                size="sm"
+                :variant="person.relationship.isFollowing ? 'secondary' : 'outline'"
+                class="h-7 shrink-0 px-2.5 text-xs"
+                :disabled="pendingFollowIds.has(person.id)"
+                @click="toggleFollow(person)"
+              >
+                <Check v-if="person.relationship.isFollowing" class="size-3" />
+                <span>{{
+                  person.relationship.isFollowing
+                    ? t('discover.following')
+                    : person.relationship.relation === 'requested'
+                      ? t('discover.requested')
+                      : t('discover.follow')
+                }}</span>
+              </Button>
+            </div>
+          </div>
+          <div
+            v-else
+            class="flex items-center justify-center gap-2 rounded-lg bg-muted/30 px-3 py-3.5 text-center text-xs text-muted-foreground"
+          >
+            <UserPlus class="size-3.5 text-muted-foreground/70" aria-hidden="true" />
+            <span>{{ t('discover.emptyUsers') }}</span>
+          </div>
+        </section>
+
+        <!-- Popular Groups Strip -->
+        <section class="bento-card flex flex-col gap-3 p-4">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="flex items-center gap-2 text-sm font-semibold tracking-tight text-foreground">
+              <Users class="size-4 text-primary" />
+              <span>{{ t('discover.popularGroups') }}</span>
+            </h2>
+            <NuxtLink
+              :to="localePath('/groups/discover')"
+              class="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+            >
+              <span>{{ t('discover.viewAllGroups') }}</span>
+              <ArrowRight class="size-3.5" />
+            </NuxtLink>
+          </div>
+
+          <div v-if="!mounted || sectionLoading" class="space-y-2">
+            <Skeleton v-for="i in 3" :key="i" class="h-16 rounded-lg" />
+          </div>
+          <div v-else-if="popularGroups.length" class="space-y-2">
+            <NuxtLink
+              v-for="group in popularGroups"
+              :key="group.id"
+              :to="group.slug ? localePath(`/groups/${encodeURIComponent(group.slug)}`) : localePath('/groups/discover')"
+              class="bento-tile pressable flex items-start gap-3 p-3 transition-colors hover:bg-accent"
             >
               <UserAvatar
-                :src="person.avatarUrl"
-                :name="person.name"
-                :username="person.username"
-                :seed="person.id"
-                size="sm"
+                :src="group.avatar"
+                :name="group.name"
+                :seed="group.id"
+                size="md"
               />
-              <div class="min-w-0">
-                <p class="truncate text-xs font-semibold text-foreground">
-                  {{ person.name || person.username }}
+              <div class="min-w-0 flex-1">
+                <p class="truncate text-sm font-semibold text-foreground">
+                  {{ group.name }}
                 </p>
-                <p class="truncate text-[11px] text-muted-foreground">
-                  @{{ person.username }}
+                <p class="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
+                  {{ group.description }}
+                </p>
+                <p class="mt-1 text-[11px] tabular-nums text-[var(--ink-tertiary)]">
+                  {{ t('discover.membersCount', { count: formatNumber(group.memberCount) }) }}
                 </p>
               </div>
             </NuxtLink>
-            <Button
-              v-if="!person.relationship.isSelf"
-              size="sm"
-              :variant="person.relationship.isFollowing ? 'secondary' : 'default'"
-              class="pressable h-7 shrink-0 rounded-full px-3 text-[11px]"
-              :disabled="pendingFollowIds.has(person.id)"
-              @click="toggleFollow(person)"
-            >
-              <Check v-if="person.relationship.isFollowing" class="size-3" />
-              <span>{{
-                person.relationship.isFollowing
-                  ? t('discover.following')
-                  : person.relationship.relation === 'requested'
-                    ? t('discover.requested')
-                    : t('discover.follow')
-              }}</span>
-            </Button>
           </div>
-        </div>
-        <p v-else class="py-4 text-center text-xs text-muted-foreground">
-          {{ t('discover.emptyUsers') }}
-        </p>
-      </div>
-    </section>
-
-    <!-- Popular Groups Strip -->
-    <section class="bento-card grid gap-3.5 p-5">
-      <div class="flex items-center justify-between gap-2">
-        <h2 class="flex items-center gap-2 text-sm font-semibold tracking-tight text-foreground">
-          <Users class="size-4 text-primary" />
-          <span>{{ t('discover.popularGroups') }}</span>
-        </h2>
-        <NuxtLink
-          :to="localePath('/groups/discover')"
-          class="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-        >
-          <span>{{ t('discover.viewAllGroups') }}</span>
-          <ArrowRight class="size-3.5" />
-        </NuxtLink>
-      </div>
-
-      <div v-if="!mounted || sectionLoading" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <Skeleton v-for="i in 3" :key="i" class="h-24 rounded-2xl" />
-      </div>
-      <div v-else-if="popularGroups.length" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <NuxtLink
-          v-for="group in popularGroups"
-          :key="group.id"
-          :to="group.slug ? localePath(`/groups/${encodeURIComponent(group.slug)}`) : localePath('/groups/discover')"
-          class="bento-tile pressable flex items-start gap-3 p-3.5 transition-colors hover:bg-accent"
-        >
-          <UserAvatar
-            :src="group.avatar"
-            :name="group.name"
-            :seed="group.id"
-            size="md"
-          />
-          <div class="min-w-0 flex-1">
-            <p class="truncate text-sm font-semibold text-foreground">
-              {{ group.name }}
-            </p>
-            <p class="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
-              {{ group.description }}
-            </p>
-            <p class="mt-1.5 text-[11px] tabular-nums text-[var(--ink-tertiary)]">
-              {{ t('discover.membersCount', { count: formatNumber(group.memberCount) }) }}
-            </p>
+          <div
+            v-else
+            class="flex items-center justify-center gap-2 rounded-lg bg-muted/30 px-3 py-3.5 text-center text-xs text-muted-foreground"
+          >
+            <Users class="size-3.5 text-muted-foreground/70" aria-hidden="true" />
+            <span>{{ t('discover.emptyGroups') }}</span>
           </div>
-        </NuxtLink>
-      </div>
-      <p v-else class="py-4 text-center text-xs text-muted-foreground">
-        {{ t('discover.emptyGroups') }}
-      </p>
-    </section>
-
-    <!-- Trending Posts Feed -->
-    <section class="space-y-3">
-      <div class="flex items-center justify-between px-1">
-        <h2 class="flex items-center gap-2 text-base font-semibold tracking-tight text-foreground">
-          <Flame class="size-4 text-primary" />
-          <span>{{ t('discover.trendingPosts') }}</span>
-        </h2>
-      </div>
-
-      <Transition name="skeleton-crossfade" mode="out-in">
-        <div v-if="!mounted || trendingFeed.loading" key="loading" class="space-y-3">
-          <TweetCardSkeleton v-for="i in 4" :key="i" />
-        </div>
-        <div
-          v-else-if="trendingFeed.error"
-          key="error"
-          class="bento-card flex items-center justify-between gap-3 px-4 py-4"
-        >
-          <p class="text-sm text-foreground">{{ t('post.feed.loadProblem') }}</p>
-          <Button variant="secondary" size="sm" class="rounded-full" @click="trendingFeed.refresh()">
-            {{ t('common.retry') }}
-          </Button>
-        </div>
-        <AppEmptyState
-          v-else-if="trendingFeed.posts.length === 0"
-          key="empty"
-          :icon="Flame"
-          :title="t('discover.emptyPosts')"
-          compact
-        />
-        <TweetList
-          v-else
-          key="posts"
-          :tweets="trendingFeed.posts"
-          class="px-0 py-0"
-          @delete-tweet="actions.handleDeleteTweet"
-          @reply-tweet="actions.handleReplyTweet"
-          @retweet-tweet="actions.handleRetweetTweet"
-          @like-tweet="actions.handleLikeTweet"
-          @bookmark-tweet="actions.handleBookmarkTweet"
-        />
-      </Transition>
-
-      <div
-        v-if="!trendingFeed.loading && !trendingFeed.error && trendingFeed.totalPages > 1"
-        class="flex items-center justify-center gap-3 py-4"
-      >
-        <Button
-          variant="secondary"
-          size="sm"
-          class="rounded-full"
-          :disabled="trendingFeed.page === 1"
-          @click="goToPage(trendingFeed.page - 1)"
-        >
-          {{ t('common.prev') }}
-        </Button>
-        <span class="text-sm tabular-nums text-muted-foreground">
-          {{ trendingFeed.page }} / {{ trendingFeed.totalPages }}
-        </span>
-        <Button
-          variant="secondary"
-          size="sm"
-          class="rounded-full"
-          :disabled="trendingFeed.page >= trendingFeed.totalPages"
-          @click="goToPage(trendingFeed.page + 1)"
-        >
-          {{ t('common.next') }}
-        </Button>
-      </div>
-    </section>
+        </section>
+      </aside>
+    </div>
 
     <RetweetModal
       v-if="selectedTweetForRetweet"

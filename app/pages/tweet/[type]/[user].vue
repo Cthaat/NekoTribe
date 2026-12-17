@@ -4,7 +4,9 @@ import {
   AlertTriangle,
   AtSign,
   Bookmark,
+  Cat,
   Compass,
+  PenLine,
   Sparkles
 } from 'lucide-vue-next';
 import { v2ListTimelinePosts, normalizePostTimelineType } from '@/services/posts';
@@ -12,6 +14,7 @@ import { usePostFeed } from '@/composables/usePostFeed';
 import AppEmptyState from '@/components/app/AppEmptyState.vue';
 import TweetList from '@/components/TweetList.vue';
 import TweetCardSkeleton from '@/components/TweetCardSkeleton.vue';
+import { Button } from '@/components/ui/button';
 import {
   Pagination,
   PaginationContent,
@@ -32,15 +35,56 @@ const hasMounted = ref(false);
 const timelineType = computed(() =>
   normalizePostTimelineType(String(route.params.type || 'home'))
 );
+const pageHeaderMeta = computed(() => {
+  if (timelineType.value === 'my_tweets') {
+    return {
+      icon: Cat,
+      title: t('nav.main.myTweets'),
+      showCompose: true
+    };
+  }
+  if (timelineType.value === 'mention') {
+    return {
+      icon: AtSign,
+      title: t('nav.main.mention'),
+      showCompose: false
+    };
+  }
+  if (timelineType.value === 'bookmark') {
+    return {
+      icon: Bookmark,
+      title: t('nav.main.bookmark'),
+      showCompose: false
+    };
+  }
+  return {
+    icon: Sparkles,
+    title: t('nav.main.tweet'),
+    showCompose: false
+  };
+});
 const emptyStateMeta = computed(() => {
+  if (timelineType.value === 'my_tweets') {
+    return {
+      icon: PenLine,
+      title: t('post.feed.emptyUserPosts'),
+      description: t('post.feed.emptyDescription'),
+      hint: '',
+      actionIcon: PenLine,
+      actionLabel: t('nav.main.post'),
+      actionTo: localePath('/meow')
+    };
+  }
+
   if (timelineType.value === 'mention') {
     return {
       icon: AtSign,
       title: t('post.feed.emptyMentionTitle'),
       description: t('post.feed.emptyMentionDescription'),
-      accent: 'from-sky-500/20 via-cyan-500/10 to-transparent',
+      hint: t('post.feed.emptyMentionHint'),
+      actionIcon: Compass,
       actionLabel: t('post.feed.emptyGoHome'),
-      actionTo: localePath(`/tweet/home/${requestedUserId.value}`)
+      actionTo: localePath('/')
     };
   }
 
@@ -49,9 +93,10 @@ const emptyStateMeta = computed(() => {
       icon: Bookmark,
       title: t('post.feed.emptyBookmarkTitle'),
       description: t('post.feed.emptyBookmarkDescription'),
-      accent: 'from-amber-500/20 via-orange-500/10 to-transparent',
+      hint: t('post.feed.emptyBookmarkHint'),
+      actionIcon: Compass,
       actionLabel: t('post.feed.emptyExplore'),
-      actionTo: localePath(`/tweet/home/${requestedUserId.value}`)
+      actionTo: localePath('/')
     };
   }
 
@@ -59,9 +104,10 @@ const emptyStateMeta = computed(() => {
     icon: Sparkles,
     title: t('post.feed.emptyTitle'),
     description: t('post.feed.emptyDescription'),
-    accent: 'from-zinc-500/20 via-transparent to-transparent',
+    hint: '',
+    actionIcon: Compass,
     actionLabel: t('post.feed.emptyExplore'),
-    actionTo: localePath(`/tweet/home/${requestedUserId.value}`)
+    actionTo: localePath('/')
   };
 });
 const requestedUserId = computed(() =>
@@ -106,8 +152,30 @@ const {
 </script>
 
 <template>
-  <div class="pt-2">
-    <div class="bg-background p-4 sm:p-10">
+  <div class="mx-auto w-full max-w-3xl min-w-0 px-3 py-5 sm:px-6 sm:py-6">
+    <div class="mb-5 flex items-center justify-between gap-3 rounded-xl border border-border/80 bg-card px-4 py-3 shadow-[var(--card-surface-shadow)]">
+      <div class="flex min-w-0 items-center gap-3">
+        <span class="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/60 text-foreground">
+          <component :is="pageHeaderMeta.icon" class="size-4" />
+        </span>
+        <div class="min-w-0">
+          <h1 class="truncate text-base font-semibold tracking-tight text-foreground">
+            {{ pageHeaderMeta.title }}
+          </h1>
+          <p class="truncate text-xs text-muted-foreground tabular-nums">
+            {{ t('post.feed.total', { count: feed.total }) }}
+          </p>
+        </div>
+      </div>
+      <Button v-if="pageHeaderMeta.showCompose" size="sm" as-child>
+        <NuxtLink :to="localePath('/meow')">
+          <PenLine class="size-3.5" />
+          <span>{{ t('nav.main.post') }}</span>
+        </NuxtLink>
+      </Button>
+    </div>
+
+    <div class="min-w-0">
       <div v-if="!hasMounted || feed.loading" class="space-y-4">
         <TweetCardSkeleton
           v-for="i in 5"
@@ -117,7 +185,7 @@ const {
 
       <div
         v-else-if="feed.error"
-        class="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-rose-500/30 bg-rose-50/30 py-12 text-center dark:bg-rose-950/20"
+        class="flex flex-col items-center justify-center gap-3 rounded-xl border border-destructive/30 bg-destructive/5 py-12 text-center"
       >
         <span
           class="flex h-12 w-12 items-center justify-center rounded-full bg-rose-500/10 ring-1 ring-rose-500/20"
@@ -149,23 +217,21 @@ const {
         :title="emptyStateMeta.title"
         :description="emptyStateMeta.description"
         :icon="emptyStateMeta.icon"
-        class="border-border/60 bg-gradient-to-b from-background to-muted/20 shadow-sm"
+        class="max-w-none"
       >
         <div class="mt-4 flex flex-col items-center gap-3">
-          <div class="rounded-full border border-dashed border-border/70 bg-background/80 px-4 py-2 text-xs text-muted-foreground">
-            {{
-              timelineType === 'mention'
-                ? t('post.feed.emptyMentionHint')
-                : t('post.feed.emptyBookmarkHint')
-            }}
-          </div>
-          <NuxtLink
-            :to="emptyStateMeta.actionTo"
-            class="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm transition-transform hover:-translate-y-0.5"
+          <div
+            v-if="emptyStateMeta.hint"
+            class="rounded-lg border border-border/70 bg-muted/30 px-4 py-2 text-xs text-muted-foreground"
           >
-            <Compass class="h-4 w-4" />
-            {{ emptyStateMeta.actionLabel }}
-          </NuxtLink>
+            {{ emptyStateMeta.hint }}
+          </div>
+          <Button size="sm" as-child>
+            <NuxtLink :to="emptyStateMeta.actionTo">
+              <component :is="emptyStateMeta.actionIcon" class="size-4" />
+              <span>{{ emptyStateMeta.actionLabel }}</span>
+            </NuxtLink>
+          </Button>
         </div>
       </AppEmptyState>
 

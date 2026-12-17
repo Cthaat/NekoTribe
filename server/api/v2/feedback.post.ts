@@ -1,0 +1,5 @@
+import { v2CreateUserFeedback } from '~/server/services/v2/user-feedback';
+import { defineV2Handler } from '~/server/utils/v2';
+import { safeAuthEntry } from '~/server/utils/auth-entry-errors';
+
+export default defineV2Handler(safeAuthEntry(v2CreateUserFeedback));

@@ -90,6 +90,10 @@ export interface GroupPost {
   likeCount: number;
   commentCount: number;
   isLiked?: boolean;
+  isBookmarked?: boolean;
+  groupName?: string;
+  groupSlug?: string;
+  bookmarkedAt?: string;
   createdAt: string;
 }
 

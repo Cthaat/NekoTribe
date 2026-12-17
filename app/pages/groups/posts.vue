@@ -868,90 +868,85 @@ async function openRouteTarget() {
 
 <template>
   <div class="grid gap-5">
-    <section
-      class="grid gap-4 rounded-xl border border-border/60 bg-card p-5 shadow-none"
-    >
-      <div
-        class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"
-      >
-        <div class="flex items-start gap-3 min-w-0">
-          <span
-            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
-          >
-            <FileText class="h-4 w-4" />
-          </span>
-          <div class="min-w-0 grid gap-0.5">
-            <h2 class="text-sm font-semibold tracking-tight">
-              {{ t('groups.posts.title') }}
-            </h2>
-            <p class="text-xs text-muted-foreground">
-              {{ t('groups.posts.description') }}
-            </p>
-          </div>
-        </div>
-
-        <div class="flex flex-col gap-2 sm:flex-row">
-          <Button
-            v-if="selectedGroup && canPublish(selectedGroup)"
-            :disabled="loading"
-            @click="composerGroup = selectedGroup"
-          >
-            {{ t('groups.posts.manualPublish') }}
-          </Button>
-          <Select v-model="selectedGroupId">
-            <SelectTrigger class="h-9 w-full shadow-xs sm:w-[220px]">
-              <SelectValue
-                :placeholder="t('groups.posts.groupPlaceholder')"
-              />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">
-                {{ t('groups.posts.allGroups') }}
-              </SelectItem>
-              <SelectItem
-                v-for="group in groups"
-                :key="group.id"
-                :value="String(group.id)"
-              >
-                {{ group.name }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Select v-model="selectedType">
-            <SelectTrigger class="h-9 w-full shadow-xs sm:w-[160px]">
-              <SelectValue
-                :placeholder="t('groups.posts.typePlaceholder')"
-              />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem
-                v-for="option in typeOptions"
-                :key="option.value"
-                :value="option.value"
-              >
-                {{ t(option.labelKey) }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Button
-            variant="outline"
-            class="h-9 rounded-md shadow-xs"
-            :disabled="loading"
-            @click="handleRefresh"
-          >
-            <RefreshCw
-              :class="[
-                'h-3.5 w-3.5',
-                { 'animate-spin': loading }
-              ]"
-            />
-            {{ t('common.refresh') }}
-          </Button>
-        </div>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
+        <span class="tabular-nums">
+          {{ t('groups.posts.total', { count: total }) }}
+        </span>
+        <span
+          v-if="selectedGroup"
+          class="inline-flex items-center gap-1 rounded-md border border-border/70 bg-muted/40 px-2 py-0.5 text-[11px] font-medium text-foreground"
+        >
+          <Users class="size-3 text-primary" />
+          {{ selectedGroup.name }}
+        </span>
       </div>
-    </section>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <Button
+          v-if="selectedGroup && canPublish(selectedGroup)"
+          size="sm"
+          class="h-8 text-xs"
+          :disabled="loading"
+          @click="composerGroup = selectedGroup"
+        >
+          {{ t('groups.posts.manualPublish') }}
+        </Button>
+        <Select v-model="selectedGroupId">
+          <SelectTrigger class="h-8 w-full text-xs shadow-xs sm:w-[190px]">
+            <SelectValue
+              :placeholder="t('groups.posts.groupPlaceholder')"
+            />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">
+              {{ t('groups.posts.allGroups') }}
+            </SelectItem>
+            <SelectItem
+              v-for="group in groups"
+              :key="group.id"
+              :value="String(group.id)"
+            >
+              {{ group.name }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
+
+        <Select v-model="selectedType">
+          <SelectTrigger class="h-8 w-full text-xs shadow-xs sm:w-[140px]">
+            <SelectValue
+              :placeholder="t('groups.posts.typePlaceholder')"
+            />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem
+              v-for="option in typeOptions"
+              :key="option.value"
+              :value="option.value"
+            >
+              {{ t(option.labelKey) }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
+
+        <Button
+          variant="outline"
+          size="icon"
+          class="size-8"
+          :aria-label="t('common.refresh')"
+          :title="t('common.refresh')"
+          :disabled="loading"
+          @click="handleRefresh"
+        >
+          <RefreshCw
+            :class="[
+              'size-3.5',
+              { 'animate-spin': loading }
+            ]"
+          />
+        </Button>
+      </div>
+    </div>
 
     <Dialog :open="composerGroup !== null" @update:open="open => { if (!open) closeComposer() }">
       <DialogContent v-if="composerGroup">
@@ -1008,23 +1003,6 @@ async function openRouteTarget() {
       </DialogContent>
     </Dialog>
 
-    <div
-      class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
-    >
-      <span
-        class="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground"
-      >
-        {{ t('groups.posts.total', { count: total }) }}
-      </span>
-      <span
-        v-if="selectedGroup"
-        class="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary"
-      >
-        <Users class="h-3 w-3" />
-        {{ selectedGroup.name }}
-      </span>
-    </div>
-
     <div v-if="loading" class="grid gap-3">
       <div
         v-for="index in 3"
@@ -1063,7 +1041,13 @@ async function openRouteTarget() {
       :icon="Users"
       :title="t('groups.posts.noGroupsTitle')"
       :description="t('groups.posts.noGroupsDescription')"
-    />
+    >
+      <Button variant="outline" size="sm" as-child>
+        <NuxtLink :to="localePath('/groups/discover')">
+          {{ t('groups.tabs.discover') }}
+        </NuxtLink>
+      </Button>
+    </AppEmptyState>
 
     <AppEmptyState
       v-else-if="posts.length === 0"

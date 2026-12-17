@@ -53,7 +53,7 @@ function handleBookmarkTweet(
 </script>
 
 <template>
-  <TransitionGroup name="w3-list" tag="div" class="relative mx-3 space-y-3 py-2 sm:mx-0">
+  <TransitionGroup name="w3-list" tag="div" class="relative space-y-3 py-2">
     <div v-for="tweet in props.tweets" :key="tweet.id">
       <TweetCard
         @delete-tweet="handleDeleteTweet"
