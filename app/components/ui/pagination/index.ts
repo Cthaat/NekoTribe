@@ -1,3 +1,5 @@
+// 分页器（Pagination）UI 原语聚合导出入口
+// 统一暴露根容器、列表容器、页码项、省略符及首/末/上/下一页导航按钮组件
 export { default as Pagination } from './Pagination.vue'
 export { default as PaginationContent } from './PaginationContent.vue'
 export { default as PaginationEllipsis } from './PaginationEllipsis.vue'

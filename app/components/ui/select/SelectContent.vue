@@ -1,3 +1,9 @@
+<!--
+  下拉选择器弹出列表面板（SelectContent），基于 Reka UI `SelectPortal`、`SelectContent` 与 `SelectViewport` 封装。
+  默认使用 `position="popper"` 浮层定位并自动对齐触发器宽高变量（`--reka-select-trigger-width/height`），
+  视觉采用 NekoTribe Liquid Glass 玻璃态浮层（`liquid-glass-popover`、20px 圆角、无边框与移动端最大宽度约束），
+  内置顶部/底部滚动指示按钮并关闭默认属性继承以将 `$attrs` 透传到 Portal 内的内容节点。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { reactiveOmit } from '@vueuse/core'
@@ -12,18 +18,22 @@ import {
 import { cn } from '@/lib/utils'
 import { SelectScrollDownButton, SelectScrollUpButton } from '.'
 
+// 关闭根节点自动属性继承，确保透传属性直接落到 Portal 内部的 SelectContent 元素上
 defineOptions({
   inheritAttrs: false,
 })
 
+// 默认启用 popper 相对定位模式，避免覆盖式弹窗在长列表下错位，同时允许外部追加样式类
 const props = withDefaults(
   defineProps<SelectContentProps & { class?: HTMLAttributes['class'] }>(),
   {
     position: 'popper',
   },
 )
+// 转发浮层关闭与键盘交互事件（escapeKeyDown、pointerDownOutside 等）
 const emits = defineEmits<SelectContentEmits>()
 
+// 剥离 class 后统一转发其余定位参数与事件给底层 SelectContent
 const delegatedProps = reactiveOmit(props, 'class')
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)

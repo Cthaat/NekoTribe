@@ -1,3 +1,7 @@
+<!--
+  嵌套子菜单弹出面板（MenubarSubContent），基于 Reka UI `MenubarPortal` 与 `MenubarSubContent` 封装。
+  通过 Portal 脱离父级裁剪渲染，自带开合淡入/缩放与方向滑入动画，并完整转发浮层定位 props 与交互事件。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { reactiveOmit } from '@vueuse/core'
@@ -10,9 +14,11 @@ import {
 } from 'reka-ui'
 import { cn } from '@/lib/utils'
 
+// 接收子菜单面板定位/边界配置与自定义 class，并转发关闭/聚焦等事件
 const props = defineProps<MenubarSubContentProps & { class?: HTMLAttributes['class'] }>()
 const emits = defineEmits<MenubarSubContentEmits>()
 
+// 剥离 class 后统一转发其余 props 与 emits
 const delegatedProps = reactiveOmit(props, 'class')
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)

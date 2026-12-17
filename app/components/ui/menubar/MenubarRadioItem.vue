@@ -1,3 +1,8 @@
+<!--
+  菜单栏单选项（MenubarRadioItem），基于 Reka UI `MenubarRadioItem` 与 `MenubarItemIndicator` 封装。
+  必须在 `MenubarRadioGroup` 内使用；左侧预留绝对定位指示区，仅在当前项被选中时通过 `MenubarItemIndicator`
+  渲染实心圆点图标，右侧默认插槽呈现选项标签内容。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { reactiveOmit } from '@vueuse/core'
@@ -11,9 +16,11 @@ import {
 } from 'reka-ui'
 import { cn } from '@/lib/utils'
 
+// 接收单选项值、禁用态及自定义样式类，并转发选中事件
 const props = defineProps<MenubarRadioItemProps & { class?: HTMLAttributes['class'] }>()
 const emits = defineEmits<MenubarRadioItemEmits>()
 
+// 剥离 class 后转发其余状态与事件绑定到底层 Reka UI 单选项
 const delegatedProps = reactiveOmit(props, 'class')
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)

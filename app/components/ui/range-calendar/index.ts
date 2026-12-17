@@ -1,3 +1,5 @@
+// 日期区间日历（RangeCalendar）UI 原语聚合导出入口
+// 暴露组装后的区间日历主组件及标题栏、翻页按钮、月份网格、单元格与触发器全套底层原语
 export { default as RangeCalendar } from './RangeCalendar.vue'
 export { default as RangeCalendarCell } from './RangeCalendarCell.vue'
 export { default as RangeCalendarCellTrigger } from './RangeCalendarCellTrigger.vue'

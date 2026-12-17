@@ -1,3 +1,8 @@
+<!--
+  菜单栏普通操作项（MenubarItem），基于 Reka UI `MenubarItem` 封装。
+  扩展了 `inset`（左侧缩进对齐带图标/复选框的菜单项）和 `variant`（default / destructive 危险态），
+  分别映射为 `data-inset` 与 `data-variant` 属性驱动样式，并完整转发点击选中事件与键盘导航状态。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { reactiveOmit } from '@vueuse/core'
@@ -9,14 +14,17 @@ import {
 } from 'reka-ui'
 import { cn } from '@/lib/utils'
 
+// 扩展样式类、缩进对齐标志与语义变体，其余参数交由 Reka UI 控制禁用及选中行为
 const props = defineProps<MenubarItemProps & {
   class?: HTMLAttributes['class']
   inset?: boolean
   variant?: 'default' | 'destructive'
 }>()
 
+// 透传底层菜单项的 select 等交互事件
 const emits = defineEmits<MenubarItemEmits>()
 
+// 剥离仅用于当前组件视觉与 data 属性控制的字段后再转发 props 与 emits
 const delegatedProps = reactiveOmit(props, 'class', 'inset', 'variant')
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 </script>

@@ -1,3 +1,5 @@
+// 菜单栏（Menubar）UI 原语聚合导出入口
+// 统一暴露根容器、触发器、弹出面板、普通/复选/单选菜单项、分组标签、分割线、快捷键与嵌套子菜单全套子组件
 export { default as Menubar } from './Menubar.vue'
 export { default as MenubarCheckboxItem } from './MenubarCheckboxItem.vue'
 export { default as MenubarContent } from './MenubarContent.vue'

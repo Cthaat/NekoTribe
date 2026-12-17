@@ -1,3 +1,8 @@
+<!--
+  区间日历日期触发按钮（RangeCalendarCellTrigger），基于 Reka UI `RangeCalendarCellTrigger` 封装。
+  默认以原生 `<button>` 渲染并复用 `buttonVariants({ variant: 'ghost' })`，
+  依据 Reka UI 注入的数据状态属性精细区分：今日高亮、区间起止端点主题色实心填充、跨月灰显、禁用半透明及不可选删除线。
+-->
 <script lang="ts" setup>
 import type { HTMLAttributes } from 'vue'
 import { reactiveOmit } from '@vueuse/core'
@@ -5,10 +10,12 @@ import { RangeCalendarCellTrigger, type RangeCalendarCellTriggerProps, useForwar
 import { cn } from '@/lib/utils'
 import { buttonVariants } from '@/components/ui/button'
 
+// 接收当前日期 day、所属月份 month 与样式类，默认渲染为语义化 button 元素
 const props = withDefaults(defineProps<RangeCalendarCellTriggerProps & { class?: HTMLAttributes['class'] }>(), {
   as: 'button',
 })
 
+// 剥离 class 后转发其余日期触发器属性给底层组件
 const delegatedProps = reactiveOmit(props, 'class')
 
 const forwardedProps = useForwardProps(delegatedProps)

@@ -1,3 +1,8 @@
+<!--
+  线性进度条组件（Progress），基于 Reka UI `ProgressRoot` 与 `ProgressIndicator` 封装。
+  接收百分比进度 `modelValue`（0~100，默认 0），通过水平位移 `translateX(-(100 - value)%)` 驱动填充条，
+  以合成层变换代替宽度回流，并提供 Reka UI 原生 `role="progressbar"` 无障碍语义。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { reactiveOmit } from '@vueuse/core'
@@ -8,6 +13,7 @@ import {
 } from 'reka-ui'
 import { cn } from '@/lib/utils'
 
+// 接收 Reka UI 进度条属性（modelValue、max、getValueLabel 等），默认进度归零
 const props = withDefaults(
   defineProps<ProgressRootProps & { class?: HTMLAttributes['class'] }>(),
   {
@@ -15,6 +21,7 @@ const props = withDefaults(
   },
 )
 
+// 剥离 class，仅将语义及范围属性透传给 ProgressRoot
 const delegatedProps = reactiveOmit(props, 'class')
 </script>
 

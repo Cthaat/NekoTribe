@@ -1,3 +1,8 @@
+<!--
+  可拖拽面板分割手柄（ResizableHandle），基于 Reka UI `SplitterResizeHandle` 封装。
+  在 1px 分割线外通过 `after:` 伪元素扩展可点击热区以改善指针抓取手感；
+  自动响应 `data-[orientation=vertical]` 切换横/竖布局及旋转手柄图标，传入 `withHandle` 时在中心渲染握持胶囊。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { reactiveOmit } from '@vueuse/core'
@@ -5,9 +10,12 @@ import { GripVertical } from 'lucide-vue-next'
 import { SplitterResizeHandle, type SplitterResizeHandleEmits, type SplitterResizeHandleProps, useForwardPropsEmits } from 'reka-ui'
 import { cn } from '@/lib/utils'
 
+// 扩展自定义样式类与可见拖拽握柄开关 withHandle，其余参数交由 Reka UI 控制禁用及拖拽行为
 const props = defineProps<SplitterResizeHandleProps & { class?: HTMLAttributes['class'], withHandle?: boolean }>()
+// 转发拖拽中状态变更事件（如 dragging）
 const emits = defineEmits<SplitterResizeHandleEmits>()
 
+// 剥离样式及握柄开关字段后转发剩余 props 与 emits
 const delegatedProps = reactiveOmit(props, 'class', 'withHandle')
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 </script>

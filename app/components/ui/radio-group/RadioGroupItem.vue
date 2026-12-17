@@ -1,3 +1,8 @@
+<!--
+  单个圆形单选框（RadioGroupItem），基于 Reka UI `RadioGroupItem` 与 `RadioGroupIndicator` 封装。
+  内置聚焦高亮环、表单错误态（`aria-invalid`）与禁用态样式；选中时通过 `RadioGroupIndicator`
+  在圆环几何中心渲染主题色实心圆点（`CircleIcon`）。
+-->
 <script setup lang="ts">
 import type { RadioGroupItemProps } from 'reka-ui'
 import type { HTMLAttributes } from 'vue'
@@ -11,8 +16,10 @@ import {
 } from 'reka-ui'
 import { cn } from '@/lib/utils'
 
+// 接收单选项 value、disabled 等属性及外部扩展样式类
 const props = defineProps<RadioGroupItemProps & { class?: HTMLAttributes['class'] }>()
 
+// 剥离 class 并响应式转发剩余属性给底层 RadioGroupItem
 const delegatedProps = reactiveOmit(props, 'class')
 
 const forwardedProps = useForwardProps(delegatedProps)

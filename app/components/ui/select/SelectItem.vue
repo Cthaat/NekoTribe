@@ -1,3 +1,8 @@
+<!--
+  下拉列表单个可选项（SelectItem），基于 Reka UI `SelectItem`、`SelectItemIndicator` 与 `SelectItemText` 封装。
+  右侧预留绝对定位对勾指示区（选中时展示 `Check` 图标），默认插槽自动包裹在 `SelectItemText` 内，
+  以便 Reka UI 将选中项纯文本正确回显至 `SelectValue` 触发器显示区。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { reactiveOmit } from '@vueuse/core'
@@ -11,8 +16,10 @@ import {
 } from 'reka-ui'
 import { cn } from '@/lib/utils'
 
+// 接收选项值 value、disabled、textValue 等 Reka UI 属性与外部样式类
 const props = defineProps<SelectItemProps & { class?: HTMLAttributes['class'] }>()
 
+// 剥离 class 并响应式转发剩余选项状态属性给底层 SelectItem
 const delegatedProps = reactiveOmit(props, 'class')
 
 const forwardedProps = useForwardProps(delegatedProps)
