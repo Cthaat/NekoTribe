@@ -3,11 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_exception.dart';
 import '../../../shared/i18n/app_localizations.dart';
+import '../../../shared/motion/animated_count.dart';
 import '../../../shared/providers/providers.dart';
 import '../../../shared/theme/tokens.dart';
 import '../../../shared/widgets/glass/liquid_glass_overlays.dart';
-import '../../../shared/widgets/glass/liquid_glass_surface.dart';
-import '../../../shared/widgets/glass/liquid_glass_tokens.dart';
 import '../../../shared/widgets/status_views.dart';
 import '../data/b21_bookmarks_revisions_api.dart';
 
@@ -168,9 +167,14 @@ class _B21BookmarkCollectionsBarState
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-      child: LiquidGlassSurface(
-        preset: LiquidGlassPreset.floatingIsland,
-        borderRadius: BorderRadius.circular(AppRadius.card),
+      child: Container(
+        decoration: BoxDecoration(
+          color: scheme.surface,
+          borderRadius: BorderRadius.circular(AppRadius.inner),
+          border: Border.all(
+            color: scheme.outlineVariant.withValues(alpha: 0.7),
+          ),
+        ),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(
@@ -259,7 +263,10 @@ class _B21BookmarkCollectionsBarState
                       ChoiceChip(
                         key: Key('b21-filter-collection-${item.collectionId}'),
                         avatar: Icon(b21IconForKey(item.iconKey), size: 16),
-                        label: Text('${item.name} (${item.itemCount})'),
+                        label: AnimatedCount(
+                          count: item.itemCount,
+                          format: (n) => '${item.name} ($n)',
+                        ),
                         selected: selectedId == item.collectionId,
                         onSelected: (_) => widget.onFilterChanged(
                           B21BookmarkFilter.collection(item.collectionId),

@@ -25,8 +25,8 @@ class FloatingContextHud extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final reduced = AppMotion.reduced(context);
-    final duration = reduced ? Duration.zero : const Duration(milliseconds: 200);
+    final duration = AppMotion.baseOf(context);
+    final curve = AppMotion.curveOf(context);
     final scheme = Theme.of(context).colorScheme;
 
     return IgnorePointer(
@@ -34,11 +34,11 @@ class FloatingContextHud extends StatelessWidget {
       child: AnimatedSlide(
         offset: visible ? Offset.zero : const Offset(0, 0.35),
         duration: duration,
-        curve: AppMotion.glideCurve,
+        curve: curve,
         child: AnimatedOpacity(
           opacity: visible ? 1 : 0,
           duration: duration,
-          curve: AppMotion.glideCurve,
+          curve: curve,
           child: LiquidGlassSurface(
             preset: LiquidGlassPreset.floatingIsland,
             borderRadius: BorderRadius.circular(AppRadius.pill),

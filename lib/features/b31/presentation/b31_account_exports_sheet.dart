@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/i18n/app_localizations.dart';
 import '../../../shared/providers/providers.dart';
 import '../../../shared/theme/tokens.dart';
+import '../../../shared/widgets/glass/liquid_glass_bars.dart';
 import '../../../shared/widgets/glass/liquid_glass_overlays.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../data/b31_client_api.dart';
@@ -146,16 +147,15 @@ class _B31AccountExportsSheetState
               ],
             ),
             const SizedBox(height: 8),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'json', label: Text('JSON')),
-                ButtonSegment(value: 'markdown', label: Text('Markdown')),
-                ButtonSegment(value: 'zip', label: Text('ZIP')),
+            LiquidGlassSegmentedControl<String>(
+              height: 38,
+              selected: _format,
+              options: const [
+                ('json', 'JSON'),
+                ('markdown', 'Markdown'),
+                ('zip', 'ZIP'),
               ],
-              selected: {_format},
-              onSelectionChanged: (sel) {
-                setState(() => _format = sel.first);
-              },
+              onSelect: (next) => setState(() => _format = next),
             ),
             const SizedBox(height: 12),
             FilledButton(

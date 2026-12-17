@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/i18n/app_localizations.dart';
+import '../../../shared/motion/spring_pro_widgets.dart';
+import '../../../shared/motion/theme_reveal.dart';
 import '../../../shared/theme/app_theme.dart';
 import '../../../shared/theme/theme_color_picker.dart';
 import '../../../shared/theme/tokens.dart';
@@ -25,6 +27,7 @@ class AppearanceScreen extends ConsumerStatefulWidget {
 class _AppearanceScreenState extends ConsumerState<AppearanceScreen> {
   String _studioTab = 'optics';
   int _studioPulseCount = 0;
+  String _motionPreviewTab = 'one';
 
   @override
   Widget build(BuildContext context) {
@@ -107,46 +110,18 @@ class _AppearanceScreenState extends ConsumerState<AppearanceScreen> {
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 420),
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(AppRadius.canvas),
+                        borderRadius: BorderRadius.circular(AppRadius.inner),
                         child: Container(
                           decoration: ShapeDecoration(
                             color: social.surfaceSubtle,
                             shape: RoundedSuperellipseBorder(
                               borderRadius: BorderRadius.circular(
-                                AppRadius.canvas,
+                                AppRadius.inner,
                               ),
                             ),
                           ),
                           child: Stack(
                             children: [
-                              Positioned(
-                                top: -28,
-                                left: -24,
-                                child: Container(
-                                  width: 128,
-                                  height: 128,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: scheme.primary.withValues(
-                                      alpha: 0.24,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              Positioned(
-                                top: 68,
-                                right: -22,
-                                child: Container(
-                                  width: 112,
-                                  height: 112,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: const Color(
-                                      0xFF38BDF8,
-                                    ).withValues(alpha: 0.22),
-                                  ),
-                                ),
-                              ),
                               Padding(
                                 padding: const EdgeInsets.all(14),
                                 child: Column(
@@ -538,6 +513,28 @@ class _AppearanceScreenState extends ConsumerState<AppearanceScreen> {
                       selected: themePreference.mode,
                       onSelected: (mode) =>
                           ref.read(themeProvider.notifier).setMode(mode),
+                      onSelectedWithOrigin: (mode, origin) {
+                        void switchMode() {
+                          ref.read(themeProvider.notifier).setMode(mode);
+                        }
+
+                        final scope = ThemeRevealScope.maybeOf(context);
+                        final targetIsDark = mode == ThemeMode.dark ||
+                            (mode == ThemeMode.system &&
+                                MediaQuery.platformBrightnessOf(context) ==
+                                    Brightness.dark);
+                        if (scope != null) {
+                          scope.reveal(
+                            origin,
+                            switchMode,
+                            shrink: targetIsDark,
+                            forceAnimate: true,
+                            reducedMotion: AppMotion.reduced(context),
+                          );
+                        } else {
+                          switchMode();
+                        }
+                      },
                       options: [
                         _TonalSegmentOption(
                           value: ThemeMode.system,
@@ -669,6 +666,199 @@ class _AppearanceScreenState extends ConsumerState<AppearanceScreen> {
                   ),
                 ],
               ),
+              SettingsGroup(
+                title: l10n.t('appearance.motion_feel.title'),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l10n.t('appearance.motion_feel.desc'),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            final wide = constraints.maxWidth >= 680;
+                            final cards = [
+                              for (final feel in MotionFeel.values)
+                                _MotionFeelOptionCard(
+                                  feel: feel,
+                                  selected: themePreference.motionFeel == feel,
+                                  title: l10n.t(
+                                    'appearance.motion_feel.${feel.name}',
+                                  ),
+                                  tag: l10n.t(
+                                    'appearance.motion_feel.${feel.name}_tag',
+                                  ),
+                                  description: l10n.t(
+                                    'appearance.motion_feel.${feel.name}_desc',
+                                  ),
+                                  onTap: () => ref
+                                      .read(themeProvider.notifier)
+                                      .setMotionFeel(feel),
+                                ),
+                            ];
+                            if (wide) {
+                              return Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (var i = 0; i < cards.length; i++) ...[
+                                    if (i > 0) const SizedBox(width: 10),
+                                    Expanded(child: cards[i]),
+                                  ],
+                                ],
+                              );
+                            }
+                            return Column(
+                              children: [
+                                for (var i = 0; i < cards.length; i++) ...[
+                                  if (i > 0) const SizedBox(height: 8),
+                                  cards[i],
+                                ],
+                              ],
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: scheme.surface,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: scheme.outlineVariant),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                l10n.t('appearance.motion_feel.try_hint'),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              SpringSegmentedControl<String>(
+                                value: _motionPreviewTab,
+                                onChanged: (v) =>
+                                    setState(() => _motionPreviewTab = v),
+                                options: [
+                                  SpringSegmentOption(
+                                    value: 'one',
+                                    label: l10n.t(
+                                      'appearance.motion_feel.sample_1',
+                                    ),
+                                  ),
+                                  SpringSegmentOption(
+                                    value: 'two',
+                                    label: l10n.t(
+                                      'appearance.motion_feel.sample_2',
+                                    ),
+                                  ),
+                                  SpringSegmentOption(
+                                    value: 'three',
+                                    label: l10n.t(
+                                      'appearance.motion_feel.sample_3',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MotionFeelOptionCard extends StatelessWidget {
+  const _MotionFeelOptionCard({
+    required this.feel,
+    required this.selected,
+    required this.title,
+    required this.tag,
+    required this.description,
+    required this.onTap,
+  });
+
+  final MotionFeel feel;
+  final bool selected;
+  final String title;
+  final String tag;
+  final String description;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: AnimatedContainer(
+          duration: AppMotion.fastOf(context),
+          curve: AppMotion.curveOf(context),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: selected
+                ? scheme.onSurface.withValues(alpha: 0.045)
+                : scheme.surface,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected ? scheme.onSurface : scheme.outlineVariant,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 6,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                  Text(
+                    tag,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 5),
+              Text(
+                description,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.45,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
             ],
           ),
         ),
@@ -694,17 +884,24 @@ class _TonalSegmentedControl<T> extends StatelessWidget {
     required this.selected,
     required this.options,
     required this.onSelected,
+    this.onSelectedWithOrigin,
   });
 
   final T selected;
   final List<_TonalSegmentOption<T>> options;
   final ValueChanged<T> onSelected;
+  final void Function(T value, Offset globalOrigin)? onSelectedWithOrigin;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final social = SocialColors.of(context);
+    final selectedIndex = options.indexWhere((o) => o.value == selected);
+    final activeIndex = selectedIndex < 0 ? 0 : selectedIndex;
+    final dur = AppMotion.baseOf(context);
+    final curve = AppMotion.curveOf(context);
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(4),
@@ -712,69 +909,111 @@ class _TonalSegmentedControl<T> extends StatelessWidget {
         color: social.surfaceSubtle,
         borderRadius: BorderRadius.circular(AppRadius.pill),
       ),
-      child: Row(
-        children: [
-          for (final option in options)
-            Expanded(
-              child: Semantics(
-                button: true,
-                selected: option.value == selected,
-                child: AnimatedContainer(
-                  duration: AppMotion.resolve(context, AppMotion.fast),
-                  curve: AppMotion.glideCurve,
-                  decoration: BoxDecoration(
-                    color: option.value == selected
-                        ? social.surfaceCard
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                  ),
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(AppRadius.pill),
-                      onTap: () => onSelected(option.value),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 9,
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            if (option.icon != null) ...[
-                              Icon(
-                                option.icon,
-                                size: 16,
-                                color: option.value == selected
-                                    ? scheme.onSurface
-                                    : scheme.onSurfaceVariant,
-                              ),
-                              const SizedBox(width: 6),
-                            ],
-                            Flexible(
-                              child: Text(
-                                option.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelLarge?.copyWith(
-                                  fontWeight: option.value == selected
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
-                                  color: option.value == selected
-                                      ? scheme.onSurface
-                                      : scheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final count = options.isEmpty ? 1 : options.length;
+          final slotWidth = constraints.maxWidth / count;
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween<double>(end: activeIndex * slotWidth),
+                    duration: dur,
+                    curve: curve,
+                    builder: (context, offsetX, child) => Transform.translate(
+                      offset: Offset(offsetX, 0),
+                      child: child,
+                    ),
+                    child: Container(
+                      width: slotWidth,
+                      decoration: BoxDecoration(
+                        color: social.surfaceCard,
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+              Row(
+                children: [
+                  for (final option in options)
+                    Expanded(
+                      child: Semantics(
+                        button: true,
+                        selected: option.value == selected,
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: Builder(
+                            builder: (itemContext) => InkWell(
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.pill,
+                              ),
+                              onTap: () {
+                                final handler = onSelectedWithOrigin;
+                                if (handler != null) {
+                                  final box =
+                                      itemContext.findRenderObject()
+                                          as RenderBox?;
+                                  final origin = box != null && box.hasSize
+                                      ? box.localToGlobal(
+                                          box.size.center(Offset.zero),
+                                        )
+                                      : Offset.zero;
+                                  handler(option.value, origin);
+                                } else {
+                                  onSelected(option.value);
+                                }
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 9,
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    if (option.icon != null) ...[
+                                      Icon(
+                                        option.icon,
+                                        size: 16,
+                                        color: option.value == selected
+                                            ? scheme.onSurface
+                                            : scheme.onSurfaceVariant,
+                                      ),
+                                      const SizedBox(width: 6),
+                                    ],
+                                    Flexible(
+                                      child: Text(
+                                        option.label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.labelLarge
+                                            ?.copyWith(
+                                              fontWeight:
+                                                  option.value == selected
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w500,
+                                              color: option.value == selected
+                                                  ? scheme.onSurface
+                                                  : scheme.onSurfaceVariant,
+                                            ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
       ),
     );
   }

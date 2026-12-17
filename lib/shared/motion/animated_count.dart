@@ -48,8 +48,8 @@ class _AnimatedCountState extends State<AnimatedCount> {
     final increasing = widget.count >= _previous;
 
     return AnimatedSwitcher(
-      duration: reduced ? Duration.zero : const Duration(milliseconds: 180),
-      switchInCurve: AppMotion.glideCurve,
+      duration: AppMotion.baseOf(context),
+      switchInCurve: AppMotion.curveOf(context),
       switchOutCurve: AppMotion.standardCurve,
       transitionBuilder: (child, animation) {
         if (reduced) return FadeTransition(opacity: animation, child: child);

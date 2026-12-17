@@ -448,27 +448,34 @@ class _PostCardState extends ConsumerState<PostCard> {
         PostMarkdownBody(source: source),
       ] else if (_post.content.isNotEmpty) ...[
         const SizedBox(height: 8),
-        AnimatedSize(
-          duration: AppMotion.resolve(context, AppMotion.base),
-          curve: AppMotion.emphasizedDecelerate,
-          alignment: Alignment.topLeft,
-          child: (!expandPlainText && _isLongPlainText && !_expandedText)
-              ? Text(
-                  _post.content,
-                  maxLines: 8,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    fontSize: bodyFontSize,
-                    height: expandPlainText ? 1.65 : 1.62,
-                  ),
-                )
-              : SelectableText(
-                  _post.content,
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    fontSize: bodyFontSize,
-                    height: expandPlainText ? 1.65 : 1.62,
-                  ),
-                ),
+        Builder(
+          builder: (context) {
+            final textChild =
+                (!expandPlainText && _isLongPlainText && !_expandedText)
+                ? Text(
+                    _post.content,
+                    maxLines: 8,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      fontSize: bodyFontSize,
+                      height: expandPlainText ? 1.65 : 1.62,
+                    ),
+                  )
+                : SelectableText(
+                    _post.content,
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      fontSize: bodyFontSize,
+                      height: expandPlainText ? 1.65 : 1.62,
+                    ),
+                  );
+            if (AppMotion.reduced(context)) return textChild;
+            return AnimatedSize(
+              duration: AppMotion.baseOf(context),
+              curve: AppMotion.curveOf(context),
+              alignment: Alignment.topLeft,
+              child: textChild,
+            );
+          },
         ),
         if (!expandPlainText && _isLongPlainText)
           Padding(
@@ -1314,7 +1321,8 @@ class _ActionButtonState extends State<_ActionButton> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 AnimatedContainer(
-                  duration: AppMotion.fast,
+                  duration: AppMotion.fastOf(context),
+                  curve: AppMotion.curveOf(context),
                   width: 28,
                   height: 28,
                   decoration: BoxDecoration(

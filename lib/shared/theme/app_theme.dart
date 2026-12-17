@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,6 +31,7 @@ class AppThemePreference {
     required this.seedColor,
     this.fontSize = AppFontSize.normal,
     this.glassIntensity = LiquidGlassIntensity.standard,
+    this.motionFeel = MotionFeel.silky,
     this.compactMode = false,
   });
 
@@ -36,6 +39,7 @@ class AppThemePreference {
   final Color seedColor;
   final AppFontSize fontSize;
   final LiquidGlassIntensity glassIntensity;
+  final MotionFeel motionFeel;
   final bool compactMode;
 
   AppThemePreference copyWith({
@@ -43,6 +47,7 @@ class AppThemePreference {
     Color? seedColor,
     AppFontSize? fontSize,
     LiquidGlassIntensity? glassIntensity,
+    MotionFeel? motionFeel,
     bool? compactMode,
   }) {
     return AppThemePreference(
@@ -50,6 +55,7 @@ class AppThemePreference {
       seedColor: seedColor ?? this.seedColor,
       fontSize: fontSize ?? this.fontSize,
       glassIntensity: glassIntensity ?? this.glassIntensity,
+      motionFeel: motionFeel ?? this.motionFeel,
       compactMode: compactMode ?? this.compactMode,
     );
   }
@@ -61,6 +67,81 @@ class ThemeController extends StateNotifier<AppThemePreference> {
   }
 
   late final Future<void> loaded;
+  Future<void> Function(Map<String, dynamic> payload)? _remotePatch;
+  Timer? _syncDebounce;
+  bool _applyingRemote = false;
+
+  void setRemoteSync(
+    Future<void> Function(Map<String, dynamic> payload)? patch,
+  ) {
+    _remotePatch = patch;
+    if (patch == null) {
+      _syncDebounce?.cancel();
+      _syncDebounce = null;
+    }
+  }
+
+  Future<void> applyRemotePreferences({
+    String? themeMode,
+    String? fontSize,
+    bool? compactMode,
+    String? motionFeel,
+    String? glassIntensity,
+  }) async {
+    await loaded;
+    if (!mounted) return;
+    final nextMode = themeMode != null ? _parseMode(themeMode) : state.mode;
+    final nextFont = fontSize != null ? _parseFontSize(fontSize) : state.fontSize;
+    final nextCompact = compactMode ?? state.compactMode;
+    final nextMotion =
+        motionFeel != null ? MotionFeel.parse(motionFeel) : state.motionFeel;
+    final nextGlass = glassIntensity != null
+        ? (glassIntensity == LiquidGlassIntensity.subtle.name
+              ? LiquidGlassIntensity.subtle
+              : LiquidGlassIntensity.standard)
+        : state.glassIntensity;
+    _applyingRemote = true;
+    try {
+      state = state.copyWith(
+        mode: nextMode,
+        fontSize: nextFont,
+        compactMode: nextCompact,
+        motionFeel: nextMotion,
+        glassIntensity: nextGlass,
+      );
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(StorageKeys.themeMode, nextMode.name);
+      await prefs.setString(StorageKeys.fontSize, nextFont.name);
+      await prefs.setBool(StorageKeys.compactMode, nextCompact);
+      await prefs.setString(StorageKeys.motionFeel, nextMotion.name);
+      await prefs.setString(StorageKeys.liquidGlassIntensity, nextGlass.name);
+    } finally {
+      _applyingRemote = false;
+    }
+  }
+
+  void _scheduleRemotePatch() {
+    if (_applyingRemote || _remotePatch == null) return;
+    _syncDebounce?.cancel();
+    final payload = <String, dynamic>{
+      'theme_mode': state.mode.name,
+      'font_size': state.fontSize.name,
+      'compact_mode': state.compactMode,
+      'motion_feel': state.motionFeel.name,
+      'glass_intensity': state.glassIntensity.name,
+    };
+    _syncDebounce = Timer(const Duration(milliseconds: 150), () {
+      final sender = _remotePatch;
+      if (sender == null || !mounted) return;
+      unawaited(sender(payload).catchError((Object _) {}));
+    });
+  }
+
+  @override
+  void dispose() {
+    _syncDebounce?.cancel();
+    super.dispose();
+  }
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -72,12 +153,16 @@ class ThemeController extends StateNotifier<AppThemePreference> {
             LiquidGlassIntensity.subtle.name
         ? LiquidGlassIntensity.subtle
         : LiquidGlassIntensity.standard;
+    final motionFeel = MotionFeel.parse(
+      prefs.getString(StorageKeys.motionFeel),
+    );
     if (!mounted) return;
     state = AppThemePreference(
       mode: mode,
       seedColor: seedColor,
       fontSize: fontSize,
       glassIntensity: glassIntensity,
+      motionFeel: motionFeel,
       compactMode: prefs.getBool(StorageKeys.compactMode) ?? false,
     );
   }
@@ -93,12 +178,14 @@ class ThemeController extends StateNotifier<AppThemePreference> {
     state = state.copyWith(mode: mode);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(StorageKeys.themeMode, mode.name);
+    _scheduleRemotePatch();
   }
 
   Future<void> setFontSize(AppFontSize fontSize) async {
     state = state.copyWith(fontSize: fontSize);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(StorageKeys.fontSize, fontSize.name);
+    _scheduleRemotePatch();
   }
 
   Future<void> setGlassIntensity(LiquidGlassIntensity intensity) async {
@@ -107,6 +194,16 @@ class ThemeController extends StateNotifier<AppThemePreference> {
     state = state.copyWith(glassIntensity: intensity);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(StorageKeys.liquidGlassIntensity, intensity.name);
+    _scheduleRemotePatch();
+  }
+
+  Future<void> setMotionFeel(MotionFeel feel) async {
+    await loaded;
+    if (!mounted) return;
+    state = state.copyWith(motionFeel: feel);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(StorageKeys.motionFeel, feel.name);
+    _scheduleRemotePatch();
   }
 
   Future<void> setCompactMode(bool value) async {
@@ -115,6 +212,7 @@ class ThemeController extends StateNotifier<AppThemePreference> {
     state = state.copyWith(compactMode: value);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(StorageKeys.compactMode, value);
+    _scheduleRemotePatch();
   }
 
   Future<void> setSeedColor(Color color) async {
@@ -194,12 +292,14 @@ class AppTheme {
     Color seedColor = defaultSeedColor,
     LiquidGlassIntensity glassIntensity = LiquidGlassIntensity.standard,
     bool compact = false,
+    MotionFeel motionFeel = MotionFeel.silky,
   ]) {
     return _theme(
       Brightness.light,
       seedColor,
       glassIntensity,
       compact: compact,
+      motionFeel: motionFeel,
     );
   }
 
@@ -207,8 +307,15 @@ class AppTheme {
     Color seedColor = defaultSeedColor,
     LiquidGlassIntensity glassIntensity = LiquidGlassIntensity.standard,
     bool compact = false,
+    MotionFeel motionFeel = MotionFeel.silky,
   ]) {
-    return _theme(Brightness.dark, seedColor, glassIntensity, compact: compact);
+    return _theme(
+      Brightness.dark,
+      seedColor,
+      glassIntensity,
+      compact: compact,
+      motionFeel: motionFeel,
+    );
   }
 
   static bool _isDefaultBlue(Color seedColor) {
@@ -237,6 +344,7 @@ class AppTheme {
     Color seedColor,
     LiquidGlassIntensity glassIntensity, {
     bool compact = false,
+    MotionFeel motionFeel = MotionFeel.silky,
   }) {
     final isDark = brightness == Brightness.dark;
     final resolvedPrimary = _resolvePrimary(seedColor, isDark);
@@ -315,7 +423,7 @@ class AppTheme {
       hoverColor: buttonHover,
       focusColor: buttonFocus,
       highlightColor: buttonPress,
-      extensions: [social],
+      extensions: [social, MotionFeelTheme.forFeel(motionFeel)],
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
           TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
@@ -352,6 +460,10 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         shape: RoundedSuperellipseBorder(
           borderRadius: BorderRadius.circular(AppRadius.card),
+          side: BorderSide(
+            color: isDark ? Colors.white.withValues(alpha: 0.09) : const Color(0x140F172A),
+            width: 1,
+          ),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
@@ -374,11 +486,15 @@ class AppTheme {
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: BorderSide.none,
+          borderSide: BorderSide(
+            color: isDark ? Colors.white.withValues(alpha: 0.09) : const Color(0x140F172A),
+          ),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: BorderSide.none,
+          borderSide: BorderSide(
+            color: isDark ? Colors.white.withValues(alpha: 0.09) : const Color(0x140F172A),
+          ),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.md),
@@ -481,6 +597,10 @@ class AppTheme {
         elevation: 0,
         shape: RoundedSuperellipseBorder(
           borderRadius: BorderRadius.circular(AppRadius.canvas),
+          side: BorderSide(
+            color: isDark ? Colors.white.withValues(alpha: 0.10) : const Color(0x140F172A),
+            width: 1,
+          ),
         ),
         titleTextStyle: textTheme.titleLarge?.copyWith(
           fontWeight: FontWeight.w600,
@@ -601,6 +721,10 @@ class AppTheme {
         elevation: isDark ? 0 : 4,
         shape: RoundedSuperellipseBorder(
           borderRadius: BorderRadius.circular(AppRadius.tile),
+          side: BorderSide(
+            color: isDark ? Colors.white.withValues(alpha: 0.10) : const Color(0x140F172A),
+            width: 1,
+          ),
         ),
         textStyle: textTheme.bodyMedium,
       ),

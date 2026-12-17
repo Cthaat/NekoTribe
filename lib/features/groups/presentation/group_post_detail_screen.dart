@@ -351,6 +351,17 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
         current.copyWith(isLikedByMe: state.liked, likesCount: state.count);
   });
 
+  Future<void> _toggleBookmark() => _mutatePost((post) async {
+    final marked = await ref
+        .read(groupsApiProvider)
+        .setGroupPostBookmarkStatus(
+          groupId: post.groupId,
+          postId: post.postId,
+          bookmarked: !post.isBookmarkedByMe,
+        );
+    return (V2GroupPost current) => current.copyWith(isBookmarkedByMe: marked);
+  });
+
   Future<void> _mutatePost(
     Future<V2GroupPost Function(V2GroupPost)> Function(V2GroupPost) mutate,
   ) async {
@@ -818,6 +829,27 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
                                   icon: Icons.mode_comment_outlined,
                                   label: '${_post!.commentsCount}',
                                   semanticLabel: l10n.t('post.stats.comments'),
+                                ),
+                                const SizedBox(width: 20),
+                                _PostMetric(
+                                  icon: _post!.isBookmarkedByMe
+                                      ? Icons.bookmark
+                                      : Icons.bookmark_border,
+                                  label: l10n.t(
+                                    _post!.isBookmarkedByMe
+                                        ? 'common.unbookmark'
+                                        : 'common.bookmark',
+                                  ),
+                                  semanticLabel: l10n.t(
+                                    _post!.isBookmarkedByMe
+                                        ? 'common.unbookmark'
+                                        : 'common.bookmark',
+                                  ),
+                                  active: _post!.isBookmarkedByMe,
+                                  activeColor: theme.colorScheme.primary,
+                                  onTap: _postMutationPending
+                                      ? null
+                                      : _toggleBookmark,
                                 ),
                                 const SizedBox(width: 20),
                                 _PostMetric(

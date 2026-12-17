@@ -11,6 +11,7 @@ import 'features/calls/presentation/call_widgets.dart';
 import 'features/notifications/data/unread_summary.dart';
 import 'features/notifications/presentation/unread_summary_controller.dart';
 import 'shared/i18n/app_localizations.dart';
+import 'shared/motion/theme_reveal.dart';
 import 'shared/providers/providers.dart';
 import 'shared/routing/app_router.dart';
 import 'shared/theme/app_theme.dart';
@@ -66,46 +67,51 @@ class NekoTribeApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (unreadSummaryEnabled) ref.watch(unreadSummaryProvider.notifier);
+    ref.watch(uiPreferencesSyncProvider);
     final router = ref.watch(routerProvider);
     final theme = ref.watch(themeProvider);
     final locale = ref.watch(localeProvider);
-    return MaterialApp.router(
-      title: 'NekoTribe',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(
-        theme.seedColor,
-        theme.glassIntensity,
-        theme.compactMode,
+    return ThemeRevealScope(
+      builder: (context, isRevealing) => MaterialApp.router(
+        title: 'NekoTribe',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(
+          theme.seedColor,
+          theme.glassIntensity,
+          theme.compactMode,
+          theme.motionFeel,
+        ),
+        darkTheme: AppTheme.dark(
+          theme.seedColor,
+          theme.glassIntensity,
+          theme.compactMode,
+          theme.motionFeel,
+        ),
+        themeMode: theme.mode,
+        themeAnimationDuration: isRevealing ? Duration.zero : AppMotion.base,
+        themeAnimationCurve: AppMotion.emphasizedDecelerate,
+        locale: locale,
+        supportedLocales: AppLocalizations.supported,
+        localizationsDelegates: const [
+          AppLocalizationsDelegate(),
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        builder: (context, child) {
+          final mq = MediaQuery.of(context);
+          return MediaQuery(
+            data: mq.copyWith(
+              textScaler: TextScaler.linear(theme.fontSize.scale),
+            ),
+            child: DesktopWindowFrame(
+              enabled: isDesktopWindowFrameSupported,
+              child: CallOverlay(child: child ?? const SizedBox.shrink()),
+            ),
+          );
+        },
+        routerConfig: router,
       ),
-      darkTheme: AppTheme.dark(
-        theme.seedColor,
-        theme.glassIntensity,
-        theme.compactMode,
-      ),
-      themeMode: theme.mode,
-      themeAnimationDuration: AppMotion.base,
-      themeAnimationCurve: AppMotion.emphasizedDecelerate,
-      locale: locale,
-      supportedLocales: AppLocalizations.supported,
-      localizationsDelegates: const [
-        AppLocalizationsDelegate(),
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      builder: (context, child) {
-        final mq = MediaQuery.of(context);
-        return MediaQuery(
-          data: mq.copyWith(
-            textScaler: TextScaler.linear(theme.fontSize.scale),
-          ),
-          child: DesktopWindowFrame(
-            enabled: isDesktopWindowFrameSupported,
-            child: CallOverlay(child: child ?? const SizedBox.shrink()),
-          ),
-        );
-      },
-      routerConfig: router,
     );
   }
 }

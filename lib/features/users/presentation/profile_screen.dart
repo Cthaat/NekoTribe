@@ -50,6 +50,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
   int _scope = 0;
   bool _relationshipBusy = false;
   bool _locallyBlocked = false;
+  List<V2PublicUser> _mutualFollowing = const [];
+  int _mutualFollowingTotal = 0;
   late final _tabs = TabController(length: 3, vsync: this);
   final _headerScroll = ScrollController();
 
@@ -95,6 +97,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
       _locallyBlocked = false;
       _user = null;
       _posts = [];
+      _mutualFollowing = const [];
+      _mutualFollowingTotal = 0;
       _error = null;
       _postsError = null;
       _loadingPosts = false;
@@ -147,13 +151,34 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
         _user = user;
         _loading = false;
       });
-      await _loadPosts();
+      await Future.wait([_loadPosts(), _loadMutualFollowing(user, scope)]);
     } catch (e) {
       if (!_isCurrent(scope)) return;
       setState(() {
         _error = e;
         _loading = false;
       });
+    }
+  }
+
+  Future<void> _loadMutualFollowing(V2PublicUser user, int scope) async {
+    if (user.relationship.isSelf ||
+        user.relationship.isBlocked ||
+        user.relationship.isBlocking ||
+        !ref.read(authSessionProvider).isAuthenticated) {
+      return;
+    }
+    try {
+      final res = await ref
+          .read(usersApiProvider)
+          .getMutualFollowing(user.userId, page: 1, size: 3);
+      if (!_isCurrent(scope)) return;
+      setState(() {
+        _mutualFollowing = res.items;
+        _mutualFollowingTotal = res.total > 0 ? res.total : res.items.length;
+      });
+    } catch (_) {
+      // Mutual-following strip is optional social context.
     }
   }
 
@@ -543,6 +568,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                     onMessage: _relationshipBusy ? null : _openDirectMessage,
                     onEditProfile: () => context.push('/account/profile'),
                     restricted: _restricted,
+                    mutualFollowing: _mutualFollowing,
+                    mutualFollowingTotal: _mutualFollowingTotal,
                   ),
                 ),
                 tabHeader: SliverPersistentHeader(
@@ -688,6 +715,8 @@ class _ProfileHeader extends StatelessWidget {
     required this.onMessage,
     required this.onEditProfile,
     required this.restricted,
+    this.mutualFollowing = const [],
+    this.mutualFollowingTotal = 0,
   });
 
   final V2PublicUser user;
@@ -695,6 +724,8 @@ class _ProfileHeader extends StatelessWidget {
   final VoidCallback? onMessage;
   final VoidCallback onEditProfile;
   final bool restricted;
+  final List<V2PublicUser> mutualFollowing;
+  final int mutualFollowingTotal;
 
   @override
   Widget build(BuildContext context) {
@@ -914,6 +945,43 @@ class _ProfileHeader extends StatelessWidget {
                       ),
                     ],
                   ),
+                  if (mutualFollowing.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: theme.dividerColor),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.people_outline,
+                            size: 14,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '${l10n.t('profile.mutual_following').replaceAll('{count}', '$mutualFollowingTotal')}: '
+                              '${mutualFollowing.map((u) => u.displayName.trim().isEmpty ? u.username : u.displayName).join(', ')}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -964,47 +1032,57 @@ class _FollowButtonState extends State<_FollowButton> {
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: SpringPop(value: widget.isFollowing, from: .94, child: AnimatedSize(
-        duration: AppMotion.resolve(context, AppMotion.glide),
-        curve: AppMotion.glideCurve,
-        child: widget.isFollowing
-            ? FilledButton.tonal(
-                onPressed: widget.onTap == null ? null : _handleTap,
-                style: FilledButton.styleFrom(
-                  shape: const StadiumBorder(),
-                  elevation: 0,
-                  foregroundColor: showUnfollow
-                      ? scheme.error
-                      : scheme.onSurface,
-                  backgroundColor: showUnfollow
-                      ? scheme.error.withValues(alpha: 0.10)
-                      : scheme.surfaceContainer,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 10,
-                  ),
-                ),
-                child: Text(
-                  showUnfollow ? widget.unfollowLabel : widget.followingLabel,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-              )
-            : FilledButton(
-                onPressed: widget.onTap == null ? null : _handleTap,
-                style: FilledButton.styleFrom(
-                  shape: const StadiumBorder(),
-                  elevation: 0,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 10,
-                  ),
-                ),
-                child: Text(
-                  widget.followLabel,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-              ),
-      )),
+      child: SpringPop(
+        value: widget.isFollowing,
+        from: .94,
+        child: Builder(
+          builder: (context) {
+            final button = widget.isFollowing
+                ? FilledButton.tonal(
+                    onPressed: widget.onTap == null ? null : _handleTap,
+                    style: FilledButton.styleFrom(
+                      shape: const StadiumBorder(),
+                      elevation: 0,
+                      foregroundColor: showUnfollow
+                          ? scheme.error
+                          : scheme.onSurface,
+                      backgroundColor: showUnfollow
+                          ? scheme.error.withValues(alpha: 0.10)
+                          : scheme.surfaceContainer,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 10,
+                      ),
+                    ),
+                    child: Text(
+                      showUnfollow ? widget.unfollowLabel : widget.followingLabel,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  )
+                : FilledButton(
+                    onPressed: widget.onTap == null ? null : _handleTap,
+                    style: FilledButton.styleFrom(
+                      shape: const StadiumBorder(),
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 10,
+                      ),
+                    ),
+                    child: Text(
+                      widget.followLabel,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  );
+            if (AppMotion.reduced(context)) return button;
+            return AnimatedSize(
+              duration: AppMotion.baseOf(context),
+              curve: AppMotion.curveOf(context),
+              child: button,
+            );
+          },
+        ),
+      ),
     );
   }
 }

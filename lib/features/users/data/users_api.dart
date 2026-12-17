@@ -396,6 +396,18 @@ class UsersApi {
     );
   }
 
+  Future<PagedResult<V2PublicUser>> getMutualFollowing(
+    int userId, {
+    int page = 1,
+    int size = 3,
+  }) {
+    return _client.requestPaged<V2PublicUser>(
+      '${ApiPaths.users}/$userId/mutual-following',
+      query: {'page': page, 'page_size': size},
+      decodeItem: (item) => V2PublicUser.fromJson(toMap(item)),
+    );
+  }
+
   Future<PagedResult<V2PublicUser>> searchUsers(
     String query, {
     int page = 1,

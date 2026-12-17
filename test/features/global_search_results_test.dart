@@ -112,6 +112,22 @@ class _PendingSearch implements GlobalSearchApi {
     if (cursor == null && firstPage != null) return Future.value(firstPage!);
     return response.future;
   }
+
+  @override
+  Future<List<String>> getSearchHistory({int limit = 6}) async => const [];
+
+  @override
+  Future<void> deleteSearchHistory({String? query, bool clear = false}) async {}
+
+  @override
+  Future<List<String>> getSuggestions(String query, {int limit = 6}) async =>
+      const [];
+
+  @override
+  Future<List<({String term, int count})>> getTrending({
+    String window = '24h',
+    int limit = 6,
+  }) async => const [];
 }
 
 Widget _screen(TokenStore store, GlobalSearchApi api) => ProviderScope(

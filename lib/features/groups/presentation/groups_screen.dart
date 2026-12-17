@@ -1427,17 +1427,30 @@ class _GroupSocialCard extends StatelessWidget {
                               : social.primarySoft,
                           borderRadius: BorderRadius.circular(AppRadius.pill),
                         ),
-                        child: Text(
-                          g.membership.isMember
-                              ? '${l10n.t('group.joined_check')} ✓'
-                              : l10n.t('group.join'),
-                          style: TextStyle(
-                            color: g.membership.isMember
-                                ? scheme.onSurfaceVariant
-                                : scheme.primary,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              g.membership.isMember
+                                  ? l10n.t('group.joined_check')
+                                  : l10n.t('group.join'),
+                              style: TextStyle(
+                                color: g.membership.isMember
+                                    ? scheme.onSurfaceVariant
+                                    : scheme.primary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            if (g.membership.isMember) ...[
+                              const SizedBox(width: 3),
+                              Icon(
+                                Icons.check_rounded,
+                                size: 13,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     ],

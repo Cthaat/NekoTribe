@@ -61,7 +61,7 @@ class _PressableState extends State<Pressable>
     final velocity = _controller.velocity;
     _controller.animateWith(
       SpringSimulation(
-        AppMotion.liquidSnapSpring,
+        AppMotion.springOf(context),
         _controller.value,
         pressed ? widget.scale : 1.0,
         velocity,

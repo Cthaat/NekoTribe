@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/i18n/app_localizations.dart';
 import '../../../shared/providers/providers.dart';
 import '../../../shared/theme/tokens.dart';
+import '../../../shared/widgets/glass/liquid_glass_bars.dart';
 import '../../../shared/widgets/glass/liquid_glass_overlays.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../data/b23_ai_reading_api.dart';
@@ -477,16 +478,17 @@ class _B23ChannelDigestSheetState
               ],
             ),
             const SizedBox(height: 8),
-            SegmentedButton<int>(
-              segments: const [
-                ButtonSegment(value: 10, label: Text('10')),
-                ButtonSegment(value: 20, label: Text('20')),
-                ButtonSegment(value: 30, label: Text('30')),
-                ButtonSegment(value: 50, label: Text('50')),
+            LiquidGlassSegmentedControl<int>(
+              height: 38,
+              selected: _limit,
+              options: const [
+                (10, '10'),
+                (20, '20'),
+                (30, '30'),
+                (50, '50'),
               ],
-              selected: {_limit},
-              onSelectionChanged: (selected) {
-                setState(() => _limit = selected.first);
+              onSelect: (next) {
+                setState(() => _limit = next);
                 unawaited(_load());
               },
             ),

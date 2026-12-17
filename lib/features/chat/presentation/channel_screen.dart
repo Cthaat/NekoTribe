@@ -698,10 +698,14 @@ class _ChannelScreenState extends ConsumerState<ChannelScreen> {
   void _scrollToBottom() {
     if (!_scroll.hasClients) return;
     // reverse:true — offset 0 is the newest messages.
+    if (AppMotion.reduced(context)) {
+      _scroll.jumpTo(0);
+      return;
+    }
     _scroll.animateTo(
       0,
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeOut,
+      duration: AppMotion.baseOf(context),
+      curve: AppMotion.curveOf(context),
     );
   }
 

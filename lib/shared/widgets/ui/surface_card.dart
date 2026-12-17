@@ -39,10 +39,13 @@ class SurfaceCard extends StatelessWidget {
             )
           : isDark
           ? BorderSide(
-              color: Colors.white.withValues(alpha: 0.055),
-              width: 0.8,
+              color: Colors.white.withValues(alpha: 0.085),
+              width: 1,
             )
-          : BorderSide.none,
+          : const BorderSide(
+              color: Color(0x140F172A),
+              width: 1,
+            ),
     );
     final resolvedColor =
         color ?? (selected ? social.primarySoft : social.surfaceCard);
@@ -51,13 +54,13 @@ class SurfaceCard extends StatelessWidget {
         ? const <BoxShadow>[]
         : const <BoxShadow>[
             BoxShadow(
-              color: Color(0x080F172A),
-              blurRadius: 8,
-              offset: Offset(0, 2),
+              color: Color(0x0A0F172A),
+              blurRadius: 10,
+              offset: Offset(0, 3),
             ),
             BoxShadow(
-              color: Color(0x050F172A),
-              blurRadius: 1,
+              color: Color(0x060F172A),
+              blurRadius: 2,
               offset: Offset(0, 1),
             ),
           ];
@@ -69,7 +72,15 @@ class SurfaceCard extends StatelessWidget {
         shadows: shadows,
       ),
       clipBehavior: Clip.antiAlias,
-      child: Padding(padding: padding, child: child),
+      child: CustomPaint(
+        foregroundPainter: _SpecularTopPainter(
+          radius: radius,
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.075)
+              : Colors.white.withValues(alpha: 0.72),
+        ),
+        child: Padding(padding: padding, child: child),
+      ),
     );
     final interactive = onTap == null ? card : Pressable(
       onTap: onTap,
@@ -79,4 +90,37 @@ class SurfaceCard extends StatelessWidget {
     );
     return margin == null ? interactive : Padding(padding: margin!, child: interactive);
   }
+}
+
+class _SpecularTopPainter extends CustomPainter {
+  const _SpecularTopPainter({required this.radius, required this.color});
+
+  final double radius;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final inset = (radius * 0.45).clamp(8.0, size.width / 3);
+    if (size.width <= inset * 2) return;
+    final rect = Rect.fromLTWH(inset, 0.5, size.width - inset * 2, 1);
+    final paint = Paint()
+      ..shader = LinearGradient(
+        colors: [
+          color.withValues(alpha: 0),
+          color,
+          color.withValues(alpha: 0),
+        ],
+      ).createShader(rect)
+      ..strokeWidth = 1
+      ..style = PaintingStyle.stroke;
+    canvas.drawLine(
+      Offset(inset, 1),
+      Offset(size.width - inset, 1),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_SpecularTopPainter old) =>
+      old.radius != radius || old.color != color;
 }

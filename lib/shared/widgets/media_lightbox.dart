@@ -269,6 +269,7 @@ class _MediaLightboxOverlayState extends State<_MediaLightboxOverlay>
                             style: theme.textTheme.labelMedium?.copyWith(
                               color: Colors.white,
                               fontWeight: FontWeight.w600,
+                              fontFeatures: const [FontFeature.tabularFigures()],
                             ),
                           ),
                         ),

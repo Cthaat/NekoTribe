@@ -38,18 +38,27 @@ class SettingsGroup extends StatelessWidget {
               borderRadius: BorderRadius.circular(AppRadius.card),
               side: isDark
                   ? BorderSide(
-                      color: Colors.white.withValues(alpha: 0.055),
-                      width: 0.8,
+                      color: Colors.white.withValues(alpha: 0.085),
+                      width: 1,
                     )
-                  : BorderSide.none,
+                  : const BorderSide(
+                      color: Color(0x140F172A),
+                      width: 1,
+                    ),
             ),
             shadows: isDark
-                ? const <BoxShadow>[]
+                ? const <BoxShadow>[
+                    BoxShadow(
+                      color: Color(0x3D000000),
+                      blurRadius: 6,
+                      offset: Offset(0, 2),
+                    ),
+                  ]
                 : const <BoxShadow>[
                     BoxShadow(
-                      color: Color(0x080F172A),
-                      blurRadius: 8,
-                      offset: Offset(0, 2),
+                      color: Color(0x0A0F172A),
+                      blurRadius: 10,
+                      offset: Offset(0, 3),
                     ),
                   ],
           ),

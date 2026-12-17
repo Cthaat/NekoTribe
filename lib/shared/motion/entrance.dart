@@ -41,8 +41,12 @@ class _StaggeredEntranceState extends State<StaggeredEntrance>
     final list = Scrollable.maybeOf(context);
     if (list != null && !(_seenByList[list] ??= <int>{}).add(widget.index)) return;
     final wait = AppMotion.staggerStep * widget.index;
-    final duration = AppMotion.base + wait;
-    _interval = Interval(wait.inMicroseconds / duration.inMicroseconds, 1, curve: AppMotion.emphasizedDecelerate);
+    final duration = AppMotion.baseOf(context) + wait;
+    _interval = Interval(
+      wait.inMicroseconds / duration.inMicroseconds,
+      1,
+      curve: AppMotion.curveOf(context),
+    );
     _controller = AnimationController(vsync: this, duration: duration)..forward();
   }
 
@@ -86,7 +90,9 @@ class _SpringPopState extends State<SpringPop> with SingleTickerProviderStateMix
   void didUpdateWidget(SpringPop oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.value != oldWidget.value && !AppMotion.reduced(context)) {
-      _scale.animateWith(SpringSimulation(AppMotion.liquidSnapSpring, widget.from, 1, 0));
+      _scale.animateWith(
+        SpringSimulation(AppMotion.springOf(context), widget.from, 1, 0),
+      );
     }
   }
 

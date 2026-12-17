@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/api_response.dart';
 import '../../../shared/i18n/app_localizations.dart';
+import '../../../shared/motion/directional_switcher.dart';
 import '../../../shared/providers/providers.dart';
 import '../../../shared/theme/tokens.dart';
 import '../../../shared/widgets/app_avatar.dart';
@@ -16,6 +17,7 @@ import '../../../shared/widgets/safe_back_button.dart';
 import '../../../shared/widgets/status_views.dart';
 import '../../../shared/widgets/ui/floating_context_hud.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
+import '../../../shared/widgets/ui/tactile_tab_bar.dart';
 import '../../ai/presentation/moderation_advice_dialog.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../notifications/data/unread_summary.dart';
@@ -103,8 +105,6 @@ class _ModerationScreenState extends ConsumerState<ModerationScreen>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final social = SocialColors.of(context);
     return Scaffold(
       backgroundColor: social.surfaceBase,
@@ -115,43 +115,18 @@ class _ModerationScreenState extends ConsumerState<ModerationScreen>
         scrolledUnderElevation: 0,
         title: Text(l10n.t('moderation.title')),
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(52),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: social.surfaceSubtle,
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                ),
-                child: TabBar(
-                  controller: _tabController,
-                  isScrollable: true,
-                  tabAlignment: TabAlignment.start,
-                  labelColor: scheme.onSurface,
-                  unselectedLabelColor: scheme.onSurfaceVariant,
-                  labelStyle: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                  unselectedLabelStyle: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w500,
-                  ),
-                  dividerColor: Colors.transparent,
-                  tabs: [
-                    Tab(height: 32, text: l10n.t('moderation.tabs.overview')),
-                    Tab(height: 32, text: l10n.t('moderation.tabs.content')),
-                    Tab(height: 32, text: l10n.t('moderation.tabs.reports')),
-                    Tab(height: 32, text: l10n.t('moderation.tabs.users')),
-                    Tab(height: 32, text: l10n.t('moderation.tabs.appeals')),
-                    Tab(height: 32, text: l10n.t('moderation.tabs.settings')),
-                    Tab(height: 32, text: l10n.t('moderation.aiOps.title')),
-                  ],
-                ),
-              ),
-            ),
+          preferredSize: const Size.fromHeight(50),
+          child: TactileScrollableTabBar(
+            controller: _tabController,
+            labels: [
+              l10n.t('moderation.tabs.overview'),
+              l10n.t('moderation.tabs.content'),
+              l10n.t('moderation.tabs.reports'),
+              l10n.t('moderation.tabs.users'),
+              l10n.t('moderation.tabs.appeals'),
+              l10n.t('moderation.tabs.settings'),
+              l10n.t('moderation.aiOps.title'),
+            ],
           ),
         ),
       ),
@@ -1315,28 +1290,30 @@ class _ReportsTabState extends ConsumerState<_ReportsTab>
       children: [
         Padding(
           padding: const EdgeInsets.all(12),
-          child: SegmentedButton<String>(
-            selected: {_status},
-            showSelectedIcon: false,
-            onSelectionChanged: (s) {
-              setState(() => _status = s.first);
-              _load();
-            },
-            segments: [
-              ButtonSegment(
-                value: 'pending',
-                label: Text(l10n.t('moderation.reports.filter.open')),
-              ),
-              ButtonSegment(
-                value: 'resolved',
-                label: Text(l10n.t('moderation.reports.filter.resolved')),
-              ),
-            ],
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: LiquidGlassSegmentedControl<String>(
+              height: 38,
+              selected: _status,
+              options: [
+                ('pending', l10n.t('moderation.reports.filter.open')),
+                ('resolved', l10n.t('moderation.reports.filter.resolved')),
+              ],
+              onSelect: (next) {
+                if (next == _status) return;
+                setState(() => _status = next);
+                _load();
+              },
+            ),
           ),
         ),
         Expanded(
-          child: _loading
-              ? const LoadingView()
+          child: DirectionalTabSwitcher(
+            index: _status == 'resolved' ? 1 : 0,
+            child: KeyedSubtree(
+              key: ValueKey<String>(_status),
+              child: _loading
+                  ? const LoadingView()
               : _error != null
               ? ErrorView(error: _error!, onRetry: _load)
               : _items.isEmpty
@@ -1494,6 +1471,8 @@ class _ReportsTabState extends ConsumerState<_ReportsTab>
                     },
                   ),
                 ),
+            ),
+          ),
         ),
       ],
     );

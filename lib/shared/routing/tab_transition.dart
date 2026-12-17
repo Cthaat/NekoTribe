@@ -74,10 +74,7 @@ CustomTransitionPage<void> buildDirectionalTabPage(
   TabTransitionTracker tracker,
   Widget child,
 ) {
-  final duration = AppMotion.resolve(
-    context,
-    const Duration(milliseconds: 280),
-  );
+  final duration = AppMotion.slowOf(context);
   return CustomTransitionPage<void>(
     key: state.pageKey,
     transitionDuration: duration,
@@ -94,7 +91,7 @@ CustomTransitionPage<void> buildDirectionalTabPage(
       final active = covered ? secondaryAnimation : animation;
       final reversing = active.status == AnimationStatus.reverse;
       final outgoing = covered != reversing;
-      final progress = AppMotion.glideCurve.transform(
+      final progress = AppMotion.curveOf(context).transform(
         reversing ? 1 - active.value : active.value,
       );
       return _TabTransitionFrame(

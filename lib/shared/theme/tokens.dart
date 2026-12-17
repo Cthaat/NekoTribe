@@ -27,6 +27,137 @@ abstract final class AppGap {
   static const double xl = 24.0;
 }
 
+/// Global user-selectable spring motion feel curve (synced with Nuxt `data-motion-feel`).
+enum MotionFeel {
+  crisp,
+  silky,
+  springy;
+
+  static MotionFeel parse(String? raw) {
+    return MotionFeel.values.firstWhere(
+      (e) => e.name == raw,
+      orElse: () => MotionFeel.silky,
+    );
+  }
+}
+
+/// ThemeExtension broadcasting the active global motion feel across the Flutter tree.
+class MotionFeelTheme extends ThemeExtension<MotionFeelTheme> {
+  const MotionFeelTheme({
+    required this.feel,
+    required this.spring,
+    required this.curve,
+    required this.fast,
+    required this.base,
+    required this.slow,
+  });
+
+  final MotionFeel feel;
+  final SpringDescription spring;
+  final Curve curve;
+  final Duration fast;
+  final Duration base;
+  final Duration slow;
+
+  static const MotionFeelTheme crisp = MotionFeelTheme(
+    feel: MotionFeel.crisp,
+    spring: SpringDescription(mass: 0.9, stiffness: 500, damping: 42),
+    curve: Cubic(0.2, 1.0, 0.32, 1.0),
+    fast: Duration(milliseconds: 120),
+    base: Duration(milliseconds: 160),
+    slow: Duration(milliseconds: 220),
+  );
+
+  static const MotionFeelTheme silky = MotionFeelTheme(
+    feel: MotionFeel.silky,
+    spring: SpringDescription(mass: 0.95, stiffness: 280, damping: 30),
+    curve: Cubic(0.22, 1.0, 0.36, 1.0),
+    fast: Duration(milliseconds: 150),
+    base: Duration(milliseconds: 220),
+    slow: Duration(milliseconds: 320),
+  );
+
+  static const MotionFeelTheme springy = MotionFeelTheme(
+    feel: MotionFeel.springy,
+    spring: SpringDescription(mass: 0.9, stiffness: 330, damping: 22),
+    curve: Cubic(0.2, 1.12, 0.32, 1.0),
+    fast: Duration(milliseconds: 160),
+    base: Duration(milliseconds: 240),
+    slow: Duration(milliseconds: 340),
+  );
+
+  static MotionFeelTheme forFeel(MotionFeel feel) {
+    switch (feel) {
+      case MotionFeel.crisp:
+        return crisp;
+      case MotionFeel.silky:
+        return silky;
+      case MotionFeel.springy:
+        return springy;
+    }
+  }
+
+  static MotionFeelTheme of(BuildContext context) {
+    return Theme.of(context).extension<MotionFeelTheme>() ?? silky;
+  }
+
+  @override
+  MotionFeelTheme copyWith({
+    MotionFeel? feel,
+    SpringDescription? spring,
+    Curve? curve,
+    Duration? fast,
+    Duration? base,
+    Duration? slow,
+  }) {
+    return MotionFeelTheme(
+      feel: feel ?? this.feel,
+      spring: spring ?? this.spring,
+      curve: curve ?? this.curve,
+      fast: fast ?? this.fast,
+      base: base ?? this.base,
+      slow: slow ?? this.slow,
+    );
+  }
+
+  @override
+  MotionFeelTheme lerp(ThemeExtension<MotionFeelTheme>? other, double t) {
+    if (other is! MotionFeelTheme) return this;
+    return t < 0.5 ? this : other;
+  }
+}
+
+/// Editorial serif stack matching Nuxt `--font-editorial` with offline-safe system fallbacks.
+abstract final class AppEditorialType {
+  static const String fontFamily = 'Georgia';
+  static const List<String> fallback = [
+    'Source Serif 4',
+    'Noto Serif SC',
+    'Songti SC',
+    'STSong',
+    'Times New Roman',
+    'serif',
+  ];
+
+  static TextStyle style({
+    required double fontSize,
+    required Color color,
+    FontWeight fontWeight = FontWeight.w500,
+    double height = 1.2,
+    double letterSpacing = -0.3,
+  }) {
+    return TextStyle(
+      fontFamily: fontFamily,
+      fontFamilyFallback: fallback,
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      height: height,
+      letterSpacing: letterSpacing,
+      color: color,
+    );
+  }
+}
+
 /// Critical-damping / glide motion tokens (`zeta ~= 0.88`, minimal overshoot).
 abstract final class AppMotion {
   static const Duration micro = Duration(milliseconds: 120);
@@ -69,6 +200,24 @@ abstract final class AppMotion {
 
   static Duration resolve(BuildContext context, Duration duration) =>
       reduced(context) ? Duration.zero : duration;
+
+  static MotionFeelTheme feelOf(BuildContext context) =>
+      MotionFeelTheme.of(context);
+
+  static SpringDescription springOf(BuildContext context) =>
+      MotionFeelTheme.of(context).spring;
+
+  static Curve curveOf(BuildContext context) =>
+      MotionFeelTheme.of(context).curve;
+
+  static Duration fastOf(BuildContext context) =>
+      resolve(context, MotionFeelTheme.of(context).fast);
+
+  static Duration baseOf(BuildContext context) =>
+      resolve(context, MotionFeelTheme.of(context).base);
+
+  static Duration slowOf(BuildContext context) =>
+      resolve(context, MotionFeelTheme.of(context).slow);
 }
 
 /// Quiet Tonal Bento palette extension (`L0 -> L1 -> L2 -> L3` + semantics).

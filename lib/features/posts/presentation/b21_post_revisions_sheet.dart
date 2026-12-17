@@ -6,8 +6,6 @@ import '../../../shared/i18n/app_localizations.dart';
 import '../../../shared/providers/providers.dart';
 import '../../../shared/theme/tokens.dart';
 import '../../../shared/widgets/glass/liquid_glass_overlays.dart';
-import '../../../shared/widgets/glass/liquid_glass_surface.dart';
-import '../../../shared/widgets/glass/liquid_glass_tokens.dart';
 import '../../../shared/widgets/status_views.dart';
 import '../data/b21_bookmarks_revisions_api.dart';
 
@@ -175,9 +173,14 @@ class _B21PostRevisionsSheetContentState
                     );
                   }
                   final rev = _revisions[index];
-                  return LiquidGlassSurface(
-                    preset: LiquidGlassPreset.floatingIsland,
-                    borderRadius: BorderRadius.circular(AppRadius.inner),
+                  return Container(
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(AppRadius.inner),
+                      border: Border.all(
+                        color: scheme.outlineVariant.withValues(alpha: 0.65),
+                      ),
+                    ),
                     child: Padding(
                       padding: const EdgeInsets.all(12),
                       child: Column(

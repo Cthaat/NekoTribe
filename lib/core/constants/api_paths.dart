@@ -36,6 +36,7 @@ class ApiPaths {
   static const String usersMeEmail = '/api/v2/users/me/email';
   static const String usersMeAvatar = '/api/v2/users/me/avatar';
   static const String usersMeSettings = '/api/v2/users/me/settings';
+  static const String usersMeUiPreferences = '/api/v2/users/me/ui-preferences';
   static const String usersMeBlocks = '/api/v2/users/me/blocks';
   static const String usersMeMutes = '/api/v2/users/me/mutes';
   static const String usersMePosts = '/api/v2/users/me/posts';
@@ -46,6 +47,7 @@ class ApiPaths {
   static const String usersMeGitHubFlows = '$usersMeGitHub/flows';
   static const String usersMeLikes = '/api/v2/users/me/likes';
   static const String usersMeBookmarks = '/api/v2/users/me/bookmarks';
+  static const String usersMeGroupBookmarks = '/api/v2/users/me/group-bookmarks';
   static const String usersMeGroups = '/api/v2/users/me/groups';
   static const String usersMeGroupInvites = '/api/v2/users/me/group-invites';
   static const String usersMeStatements = '/api/v2/users/me/account-statements';
@@ -68,6 +70,8 @@ class ApiPaths {
   static const String reports = '/api/v2/reports';
   static const String recommendationsFeedback =
       '/api/v2/recommendations/feedback';
+  static const String feedback = '/api/v2/feedback';
+  static const String usersMeFeedback = '/api/v2/users/me/feedback';
 
   // Media
   static const String media = '/api/v2/media';

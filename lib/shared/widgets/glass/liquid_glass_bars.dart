@@ -601,6 +601,9 @@ class LiquidGlassSegmentedControl<T> extends StatefulWidget {
     required this.onSelect,
     this.height = 40,
     this.tabController,
+    this.enabled = true,
+    this.hasSelection = true,
+    this.optionKeys,
   });
 
   final List<(T, String)> options;
@@ -608,6 +611,9 @@ class LiquidGlassSegmentedControl<T> extends StatefulWidget {
   final ValueChanged<T> onSelect;
   final double height;
   final TabController? tabController;
+  final bool enabled;
+  final bool hasSelection;
+  final Map<T, Key>? optionKeys;
 
   @override
   State<LiquidGlassSegmentedControl<T>> createState() => _SegmentState<T>();
@@ -615,17 +621,24 @@ class LiquidGlassSegmentedControl<T> extends StatefulWidget {
 
 class _SegmentState<T> extends State<LiquidGlassSegmentedControl<T>> with TickerProviderStateMixin {
   int get _selected => math.max(0, widget.options.indexWhere((o) => o.$1 == widget.selected));
-  late final _position = AnimationController.unbounded(vsync: this, value: _selected.toDouble());
-  late final _lift = AnimationController.unbounded(vsync: this);
-  late final _speed = AnimationController.unbounded(vsync: this);
-  late final _motion = Listenable.merge([_position, _lift, _speed]);
+  late final AnimationController _position;
+  late final AnimationController _hoverPosition;
+  late final AnimationController _lift;
+  late final AnimationController _speed;
+  late final Listenable _motion;
   int? _dragIndex;
+  int? _hoverIndex;
   Duration? _lastSample;
   bool _reduced = false;
 
   @override
   void initState() {
     super.initState();
+    _position = AnimationController.unbounded(vsync: this, value: _selected.toDouble());
+    _hoverPosition = AnimationController.unbounded(vsync: this, value: _selected.toDouble());
+    _lift = AnimationController.unbounded(vsync: this);
+    _speed = AnimationController.unbounded(vsync: this);
+    _motion = Listenable.merge([_position, _hoverPosition, _lift, _speed]);
     widget.tabController?.animation?.addListener(_pageMoved);
   }
 
@@ -673,9 +686,23 @@ class _SegmentState<T> extends State<LiquidGlassSegmentedControl<T>> with Ticker
   void dispose() {
     widget.tabController?.animation?.removeListener(_pageMoved);
     _position.dispose();
+    _hoverPosition.dispose();
     _lift.dispose();
     _speed.dispose();
     super.dispose();
+  }
+
+  void _setHover(int? index) {
+    if (!mounted || _hoverIndex == index) return;
+    final wasNull = _hoverIndex == null;
+    setState(() => _hoverIndex = index);
+    if (index != null) {
+      if (wasNull || _reduced) {
+        _hoverPosition.value = index.toDouble();
+      } else {
+        _spring(_hoverPosition, index.toDouble(), AppMotion.dampedSpring, _hoverPosition.velocity);
+      }
+    }
   }
 
   void _spring(AnimationController c, double target, SpringDescription spring, [double velocity = 0]) {
@@ -719,64 +746,105 @@ class _SegmentState<T> extends State<LiquidGlassSegmentedControl<T>> with Ticker
   @override
   Widget build(BuildContext context) {
     if (widget.options.isEmpty) return const SizedBox.shrink();
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
     final radius = BorderRadius.circular(widget.height / 2);
-    return Container(
+    final interactive = widget.enabled;
+    final track = Container(
       height: widget.height, padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(color: SocialColors.of(context).surfaceSubtle, borderRadius: radius),
+      decoration: BoxDecoration(
+        color: SocialColors.of(context).surfaceSubtle,
+        borderRadius: radius,
+        border: Border.all(
+          color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0x140F172A),
+          width: 1,
+        ),
+      ),
       child: LayoutBuilder(builder: (context, bounds) {
         final width = bounds.maxWidth / widget.options.length;
         final rtl = Directionality.of(context) == TextDirection.rtl;
         double slot(double dx) => (rtl ? bounds.maxWidth - dx : dx) / width - .5;
         if (width <= 0) return const SizedBox.shrink();
         return Listener(
-          onPointerDown: (_) => _spring(_lift, _reduced ? 0 : 1, AppMotion.liquidLensSpring),
-          onPointerUp: (_) => _spring(_lift, 0, AppMotion.liquidLensSpring),
-          onPointerCancel: (_) => _spring(_lift, 0, AppMotion.liquidLensSpring),
+          onPointerDown: interactive ? (_) => _spring(_lift, _reduced ? 0 : 1, AppMotion.liquidLensSpring) : null,
+          onPointerUp: interactive ? (_) => _spring(_lift, 0, AppMotion.liquidLensSpring) : null,
+          onPointerCancel: interactive ? (_) => _spring(_lift, 0, AppMotion.liquidLensSpring) : null,
           child: GestureDetector(
           excludeFromSemantics: true,
-          onHorizontalDragStart: (e) => _track(slot(e.localPosition.dx), e.sourceTimeStamp),
-          onHorizontalDragUpdate: (e) => _track(slot(e.localPosition.dx), e.sourceTimeStamp),
-          onHorizontalDragEnd: (e) => _release((rtl ? -1 : 1) * (e.primaryVelocity ?? 0) / width),
-          onHorizontalDragCancel: () => _release(0, true),
+          onHorizontalDragStart: interactive ? (e) => _track(slot(e.localPosition.dx), e.sourceTimeStamp) : null,
+          onHorizontalDragUpdate: interactive ? (e) => _track(slot(e.localPosition.dx), e.sourceTimeStamp) : null,
+          onHorizontalDragEnd: interactive ? (e) => _release((rtl ? -1 : 1) * (e.primaryVelocity ?? 0) / width) : null,
+          onHorizontalDragCancel: interactive ? () => _release(0, true) : null,
           child: AnimatedBuilder(animation: _motion, builder: (context, _) {
             final speed = _dragIndex == null ? _position.velocity : _speed.value;
             final stretch = _reduced ? 1.0 : 1 + (.022 * speed.abs()).clamp(0, .16);
             final lift = 1 + .06 * _lift.value;
             final progress = _lift.value.clamp(0.0, 1.0);
+            final hovered = _hoverIndex;
+            final showHover = interactive &&
+                hovered != null &&
+                !_reduced &&
+                _dragIndex == null &&
+                (!widget.hasSelection || hovered != _selected);
             return Stack(clipBehavior: Clip.none, fit: StackFit.expand, children: [
-              PositionedDirectional(start: width * _position.value, top: 0, bottom: 0, width: width,
-                child: Transform.scale(key: const ValueKey('segment-lens'), scaleX: lift * stretch,
-                  scaleY: lift / stretch, child: CustomPaint(
-                    foregroundPainter: _LiquidLensPainter(progress, (speed * .04 * (rtl ? -1 : 1)).clamp(-.35, .35),
-                      MediaQuery.highContrastOf(context)),
-                    child: LiquidGlassSurface(preset: LiquidGlassPreset.pillIndicator, blurEnabled: false,
-                      lensProgress: progress, borderRadius: BorderRadius.circular((widget.height - 6) / 2),
-                      child: const SizedBox.expand()),
-                  )),
-              ),
+              if (showHover)
+                PositionedDirectional(
+                  key: const ValueKey('segment-hover-pill'),
+                  start: width * _hoverPosition.value,
+                  top: 0,
+                  bottom: 0,
+                  width: width,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: scheme.onSurface.withValues(alpha: isDark ? 0.08 : 0.055),
+                      borderRadius: BorderRadius.circular((widget.height - 6) / 2),
+                    ),
+                  ),
+                ),
+              if (widget.hasSelection)
+                PositionedDirectional(start: width * _position.value, top: 0, bottom: 0, width: width,
+                  child: Transform.scale(key: const ValueKey('segment-lens'), scaleX: lift * stretch,
+                    scaleY: lift / stretch, child: CustomPaint(
+                      foregroundPainter: _LiquidLensPainter(progress, (speed * .04 * (rtl ? -1 : 1)).clamp(-.35, .35),
+                        MediaQuery.highContrastOf(context)),
+                      child: LiquidGlassSurface(preset: LiquidGlassPreset.pillIndicator, blurEnabled: false,
+                        lensProgress: progress, borderRadius: BorderRadius.circular((widget.height - 6) / 2),
+                        child: const SizedBox.expand()),
+                    )),
+                ),
               Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 for (final (i, option) in widget.options.indexed)
-                  Expanded(child: Semantics(selected: i == _selected, child: TextButton(
-                    style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4),
-                      minimumSize: Size.zero, shape: const StadiumBorder(), splashFactory: NoSplash.splashFactory,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-                    onPressed: () {
-                      if (i != _selected) HapticFeedback.selectionClick();
-                      widget.onSelect(option.$1);
-                    },
-                    child: Text(option.$2, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: Color.lerp(scheme.onSurfaceVariant, scheme.primary,
-                          (1 - (_position.value - i).abs()).clamp(0, 1)),
+                  Expanded(
+                    child: MouseRegion(
+                      cursor: interactive ? SystemMouseCursors.click : SystemMouseCursors.basic,
+                      onEnter: interactive ? (_) => _setHover(i) : null,
+                      onExit: interactive ? (_) { if (_hoverIndex == i) _setHover(null); } : null,
+                      child: Semantics(selected: widget.hasSelection && i == _selected, child: TextButton(
+                        style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4),
+                          minimumSize: Size.zero, shape: const StadiumBorder(), splashFactory: NoSplash.splashFactory,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                        onPressed: interactive ? () {
+                          if (!widget.hasSelection || i != _selected) HapticFeedback.selectionClick();
+                          widget.onSelect(option.$1);
+                        } : null,
+                        child: Text(option.$2, key: widget.optionKeys?[option.$1], maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: widget.hasSelection
+                                ? Color.lerp(scheme.onSurfaceVariant, scheme.primary,
+                                    (1 - (_position.value - i).abs()).clamp(0, 1))
+                                : scheme.onSurfaceVariant,
+                          )),
                       )),
-                  ))),
+                    ),
+                  ),
               ]),
             ]);
           }),
         ));
       }),
     );
+    return interactive ? track : Opacity(opacity: 0.55, child: track);
   }
 }
 

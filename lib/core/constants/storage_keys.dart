@@ -18,6 +18,7 @@ class StorageKeys {
   static const String fontSize = 'nekotribe.font_size';
   static const String compactMode = 'nekotribe.compact_mode';
   static const String liquidGlassIntensity = 'nekotribe.liquid_glass_intensity';
+  static const String motionFeel = 'nekotribe.motion_feel';
   static const String locale = 'nekotribe.locale';
   static const String draftPost = 'nekotribe.draft_post';
 

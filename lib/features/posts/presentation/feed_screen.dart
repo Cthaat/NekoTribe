@@ -323,6 +323,49 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
     }
   }
 
+  Future<void> _bookmarkGroupPost(
+    _FeedTabState<V2GroupPost> state,
+    V2GroupPost post,
+  ) async {
+    const tab = _HomeFeedTab.groups;
+    final key = _groupKey(post);
+    if (!_isCurrent(tab, state) ||
+        _pendingGroupLikes.contains(key) ||
+        !requireAuthenticatedAction(context, ref)) {
+      return;
+    }
+    setState(() => _pendingGroupLikes.add(key));
+    try {
+      final marked = await ref
+          .read(groupsApiProvider)
+          .setGroupPostBookmarkStatus(
+            groupId: post.groupId,
+            postId: post.postId,
+            bookmarked: !post.isBookmarkedByMe,
+          );
+      if (!_isCurrent(tab, state)) return;
+      final index = state.items.indexWhere((item) => _groupKey(item) == key);
+      if (index >= 0) {
+        setState(
+          () => state.items[index] = state.items[index].copyWith(
+            isBookmarkedByMe: marked,
+          ),
+        );
+      }
+    } catch (error) {
+      if (!_isCurrent(tab, state)) return;
+      if (_selected == tab) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(ErrorView.describe(context, error))),
+        );
+      }
+    } finally {
+      if (_isCurrent(tab, state)) {
+        setState(() => _pendingGroupLikes.remove(key));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -631,6 +674,9 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
             onLike: _pendingGroupLikes.contains(_groupKey(post))
                 ? null
                 : () => _likeGroupPost(state, post),
+            onBookmark: _pendingGroupLikes.contains(_groupKey(post))
+                ? null
+                : () => _bookmarkGroupPost(state, post),
             onReport: () => showReportDialog(
               context,
               ref,

@@ -11,6 +11,7 @@ import '../../features/notifications/presentation/unread_summary_controller.dart
 import '../../features/realtime/data/realtime_service.dart';
 import '../i18n/app_localizations.dart';
 import '../motion/animated_count.dart';
+import '../motion/theme_reveal.dart';
 import '../providers/providers.dart';
 import '../theme/tokens.dart';
 import '../widgets/glass/liquid_glass_bars.dart';
@@ -231,7 +232,7 @@ class _AppShellState extends ConsumerState<AppShell> {
           location.startsWith('/account/') ||
           location == '/settings' ||
           location.startsWith('/settings/');
-      final isMoreSelected = _isMoreLocation(location);
+      final isMoreSelected = !isProfileSelected && _isMoreLocation(location);
       final selectedPrimaryIndex = isProfileSelected || isMoreSelected
           ? -1
           : _indexFor(location, AppShell._desktopPrimaryTabs, fallback: -1);
@@ -404,31 +405,28 @@ class _SideNav extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _Brand(extended: extended),
+                  if (extended)
+                    Row(
+                      children: [
+                        Expanded(child: _Brand(extended: true)),
+                        const ThemeToggleButton(),
+                      ],
+                    )
+                  else ...[
+                    _Brand(extended: false),
+                    const SizedBox(height: 6),
+                    const Center(child: ThemeToggleButton()),
+                  ],
                   const SizedBox(height: 14),
-                  Stack(children: [
-                    Positioned.fill(child: _RailSelection(
-                      index: moreSelected ? tabs.length : currentIndex,
-                    )),
-                    Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        for (var i = 0; i < tabs.length; i++)
-                          _NavItem(
-                            icon: tabs[i].$2,
-                            selectedIcon: tabs[i].$3,
-                            label: labelFor(tabs[i].$4),
-                            selected: i == currentIndex,
-                            extended: extended,
-                            badgeCount: _badgeFor(tabs[i].$1),
-                            onTap: () => GoRouter.of(context).go(tabs[i].$1),
-                          ),
-                        _MoreNavMenu(
-                          extended: extended,
-                          selected: moreSelected,
-                          routes: moreRoutes,
-                          labelFor: labelFor,
-                        ),
-                    ]),
-                  ]),
+                  _RailMenuStack(
+                    tabs: tabs,
+                    currentIndex: currentIndex,
+                    moreSelected: moreSelected,
+                    extended: extended,
+                    badgeFor: _badgeFor,
+                    labelFor: labelFor,
+                    moreRoutes: moreRoutes,
+                  ),
                   const SizedBox(height: 14),
                   if (extended)
                     SizedBox(
@@ -483,6 +481,150 @@ class _SideNav extends StatelessWidget {
             onOpenSettings: () => GoRouter.of(context).go('/settings'),
           ),
         ],
+    );
+  }
+}
+
+class _RailMenuStack extends StatefulWidget {
+  const _RailMenuStack({
+    required this.tabs,
+    required this.currentIndex,
+    required this.moreSelected,
+    required this.extended,
+    required this.badgeFor,
+    required this.labelFor,
+    required this.moreRoutes,
+  });
+
+  final List<(String, IconData, IconData, String)> tabs;
+  final int currentIndex;
+  final bool moreSelected;
+  final bool extended;
+  final int? Function(String) badgeFor;
+  final String Function(String) labelFor;
+  final List<(String, IconData, String)> moreRoutes;
+
+  @override
+  State<_RailMenuStack> createState() => _RailMenuStackState();
+}
+
+class _RailMenuStackState extends State<_RailMenuStack>
+    with SingleTickerProviderStateMixin {
+  int? _hoverIndex;
+  bool _reduced = false;
+  late final AnimationController _hoverPosition;
+
+  @override
+  void initState() {
+    super.initState();
+    _hoverPosition = AnimationController.unbounded(vsync: this, value: 0);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduced = AppMotion.reduced(context);
+  }
+
+  @override
+  void dispose() {
+    _hoverPosition.dispose();
+    super.dispose();
+  }
+
+  void _setHover(int? index) {
+    if (!mounted || _hoverIndex == index) return;
+    final wasNull = _hoverIndex == null;
+    setState(() => _hoverIndex = index);
+    if (index != null) {
+      if (wasNull || _reduced) {
+        _hoverPosition.value = index.toDouble();
+      } else {
+        _hoverPosition.animateWith(
+          SpringSimulation(
+            AppMotion.dampedSpring,
+            _hoverPosition.value,
+            index.toDouble(),
+            _hoverPosition.velocity,
+            snapToEnd: true,
+          ),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final activeIndex =
+        widget.moreSelected ? widget.tabs.length : widget.currentIndex;
+    final showHover = _hoverIndex != null &&
+        _hoverIndex != activeIndex &&
+        !_reduced;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hoverColor = Theme.of(context).colorScheme.onSurface.withValues(
+      alpha: isDark ? 0.065 : 0.045,
+    );
+
+    return Stack(
+      children: [
+        if (showHover)
+          Positioned.fill(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: AnimatedBuilder(
+                animation: _hoverPosition,
+                builder: (context, child) => Transform.translate(
+                  offset: Offset(0, 2.0 + 46.0 * _hoverPosition.value),
+                  child: child,
+                ),
+                child: Container(
+                  key: const ValueKey('rail-hover-pill'),
+                  height: 42,
+                  decoration: ShapeDecoration(
+                    shape: const StadiumBorder(),
+                    color: hoverColor,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        Positioned.fill(
+          child: _RailSelection(index: activeIndex),
+        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < widget.tabs.length; i++)
+              MouseRegion(
+                onEnter: (_) => _setHover(i),
+                onExit: (_) {
+                  if (_hoverIndex == i) _setHover(null);
+                },
+                child: _NavItem(
+                  icon: widget.tabs[i].$2,
+                  selectedIcon: widget.tabs[i].$3,
+                  label: widget.labelFor(widget.tabs[i].$4),
+                  selected: i == widget.currentIndex,
+                  extended: widget.extended,
+                  badgeCount: widget.badgeFor(widget.tabs[i].$1),
+                  onTap: () => GoRouter.of(context).go(widget.tabs[i].$1),
+                ),
+              ),
+            MouseRegion(
+              onEnter: (_) => _setHover(widget.tabs.length),
+              onExit: (_) {
+                if (_hoverIndex == widget.tabs.length) _setHover(null);
+              },
+              child: _MoreNavMenu(
+                extended: widget.extended,
+                selected: widget.moreSelected,
+                routes: widget.moreRoutes,
+                labelFor: widget.labelFor,
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
