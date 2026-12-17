@@ -1,3 +1,9 @@
+<!--
+  标签话题聚合页（/tags/[tag]）：
+  - 解析路由中的话题标签并展示话题头信息、带标签快捷发帖入口及 5 项热度分析指标（帖子、作者、浏览、点赞、互动分）。
+  - 通过 usePostFeed 与 useTimelinePostActions 驱动分页标签帖子流与点赞/收藏/回复/转发/删除互动。
+  - 监听认证队列与登录态变更，在标签切换、翻页或身份切换时同步作废旧请求并安全刷新。
+-->
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
@@ -34,18 +40,21 @@ const auth = authQueueFor(app);
 const preferences = usePreferenceStore();
 
 const hasMounted = ref(false);
+// 认证队列触发身份变更时自增，用于驱动统计与帖子流失效重拉
 const authChange = ref(0);
 const tagStats = ref<V2TagAnalytics | null>(null);
 const tagStatsRetry = ref(0);
 const tagStatsFailed = ref(false);
 let stopAuth: (() => void) | undefined;
 
+// 规范化路由参数中的标签名：兼容数组参数并剔除前导 `#` 与首尾空白
 const rawTag = computed(() => {
   const value = route.params.tag;
   const text = Array.isArray(value) ? String(value[0] ?? '') : typeof value === 'string' ? value : '';
   return text.replace(/^#+/, '').trim();
 });
 
+// 将后端标签分析指标按当前界面语言格式化为千分位/两位小数展示项
 const tagMetrics = computed(() => {
   const stats = tagStats.value;
   if (!stats) return [];
@@ -61,6 +70,7 @@ const tagMetrics = computed(() => {
   ];
 });
 
+// 标签帖子分页数据流，通过 runWithContext 确保异步调用保持 Nuxt 上下文
 const feed = usePostFeed({
   debugName: 'tag-topic',
   pageSize: 15,
@@ -68,10 +78,12 @@ const feed = usePostFeed({
     app.runWithContext(() => v2ListTagPosts(rawTag.value, page, pageSize))
 });
 
+// 绑定标签、页码与身份版本作为互动作用域键，防止跨页/切号后的异步互动误写当前列表
 const scopeKey = computed(() => `${rawTag.value}:${feed.page}:${authChange.value}`);
 const actions = useTimelinePostActions(feed, () => scopeKey.value);
 const { isRetweetModalOpen, selectedTweetForRetweet, isSubmittingRetweet } = actions;
 
+// 拉取标签分析统计：使用 sync flush + onCleanup 取消过期响应；404 视为暂无统计而不显示重试错误
 watch(
   [hasMounted, rawTag, () => preferences.isLoggedIn, authChange, tagStatsRetry],
   async ([mounted, name, loggedIn], _, onCleanup) => {
@@ -92,6 +104,7 @@ watch(
   { flush: 'sync' }
 );
 
+// 页码变化时加载对应分页（依赖已挂载、有效标签、已登录且无身份切换）
 watch(
   () => feed.page,
   () => {
@@ -102,6 +115,7 @@ watch(
   { flush: 'sync' }
 );
 
+// 标签名、身份版本或登录态变化时重置帖子流：非第 1 页仅归零页码交由上方页码监听器接力刷新，避免重复请求
 watch(
   [rawTag, authChange, () => preferences.isLoggedIn],
   () => {
@@ -118,6 +132,7 @@ watch(
   { flush: 'sync' }
 );
 
+// 挂载后订阅身份队列并触发首屏数据拉取
 onMounted(() => {
   stopAuth = auth.subscribe(() => { authChange.value++; });
   hasMounted.value = true;
@@ -126,6 +141,7 @@ onMounted(() => {
   }
 });
 
+// 卸载前清理认证订阅并作废未完成的列表请求
 onBeforeUnmount(() => {
   stopAuth?.();
   feed.invalidate();
@@ -135,6 +151,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="mx-auto w-full max-w-[640px] space-y-4 px-3 py-4 pb-10 sm:px-0">
     <!-- Topic Header Card -->
+    <!-- 话题头部卡片：返回发现页、标签标题、带当前标签发帖入口与统计分析面板 -->
     <section class="bento-card grid gap-4 p-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex min-w-0 items-center gap-3">
@@ -172,6 +189,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <!-- 标签分析指标网格（加载失败且非 404 时提供手动重试按钮） -->
       <dl v-if="tagStats" class="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
         <div
           v-for="metric in tagMetrics"
@@ -197,6 +215,7 @@ onBeforeUnmount(() => {
     </section>
 
     <!-- Topic Feed -->
+    <!-- 标签帖子流主视图：在骨架屏、错误重试、帖子列表与空状态之间过渡切换 -->
     <Transition name="skeleton-crossfade" mode="out-in">
       <div v-if="!hasMounted || feed.loading" key="loading" class="space-y-3">
         <TweetCardSkeleton v-for="i in 5" :key="i" />
@@ -238,6 +257,7 @@ onBeforeUnmount(() => {
       />
     </Transition>
 
+    <!-- 分页导航控件 -->
     <Pagination
       v-if="!feed.loading && !feed.error && feed.total > 0"
       v-model:page="feed.page"
@@ -260,6 +280,7 @@ onBeforeUnmount(() => {
       </PaginationContent>
     </Pagination>
 
+    <!-- 引用/转发编辑器弹窗 -->
     <RetweetModal
       v-if="selectedTweetForRetweet"
       v-model:open="isRetweetModalOpen"

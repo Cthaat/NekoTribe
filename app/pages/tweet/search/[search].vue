@@ -1,3 +1,9 @@
+<!--
+  搜索结果页（/tweet/search/[search]）：
+  - 支持双检索模式：当启用 globalSearchEnabled 且 query.scope=all 时展示跨资源全局搜索组件 GlobalSearchResults；否则进入传统帖子/话题搜索流。
+  - 在传统搜索模式下，以 `#` 开头自动识别为标签检索（展示标签分析统计并按登录态拉取标签帖流），普通关键词则并行拉取相关标签推荐。
+  - 通过 authQueueFor 与 viewRevision 管控身份切换、翻页与关键词切换时的请求取消和乐观转发回滚安全。
+-->
 <script lang="ts" setup>
 import { beginRepost } from '@/utils/optimistic-repost';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -40,6 +46,7 @@ const { t, locale } = useAppLocale();
 const app = useNuxtApp();
 const auth = authQueueFor(app);
 const preferences = usePreferenceStore();
+// 全局搜索功能开关与当前展示模式判断；进入全局模式时将 legacyQuery 置空以暂停传统帖子流请求
 const globalSearchEnabled = String(useRuntimeConfig().public.globalSearchEnabled) === 'true';
 const allResults = computed(() => globalSearchEnabled && route.query.scope === 'all');
 const legacyQuery = computed(() => allResults.value ? '' : currentSearchQuery());
@@ -49,6 +56,7 @@ const selectedTweetForRetweet = ref<PostVM | null>(null);
 const isSubmittingRetweet = ref(false);
 const hasMounted = ref(false);
 const authChange = ref(0);
+// 全局搜索组件的会话归属标识：仅在已登录且非身份切换期间有效，切号时随 revision 变化触发重建
 const searchOwner = computed(() => {
   const revision = authChange.value;
   return preferences.isLoggedIn && !auth.isIdentityChanging ? revision : null;
@@ -58,8 +66,10 @@ const matchingTags = ref<V2TagItem[]>([]);
 const tagStatsRetry = ref(0);
 const tagStatsFailed = ref(false);
 let stopAuth: (() => void) | undefined;
+// 视图操作版本号，用于作废翻页/换词/切号前的在途互动回调
 let viewRevision = 0;
 
+/** 递增操作版本号并关闭转发弹窗，防止旧搜索结果上的异步互动污染新视图 */
 function invalidatePostActions(): void {
   viewRevision++;
   isRetweetModalOpen.value = false;
@@ -67,17 +77,20 @@ function invalidatePostActions(): void {
   isSubmittingRetweet.value = false;
 }
 
+/** 从动态路由参数中提取原始搜索词 */
 function currentSearchQuery(): string {
   const value = route.params.search;
   if (Array.isArray(value)) return String(value[0] ?? '');
   return typeof value === 'string' ? value : '';
 }
 
+// 当处于传统模式且搜索词以 `#` 开头时提取标签名，用于切换至标签检索视图
 const tagName = computed(() => {
   const keyword = legacyQuery.value;
   return keyword.startsWith('#') ? keyword.slice(1).trim() : '';
 });
 
+// 普通关键词检索时异步联想匹配标签；通过 AbortController 及时中止过期请求，失败静默降级不影响主列表
 watch([hasMounted, legacyQuery, () => preferences.isLoggedIn, authChange],
   async ([mounted, query, loggedIn], _, onCleanup) => {
     matchingTags.value = [];
@@ -94,6 +107,7 @@ watch([hasMounted, legacyQuery, () => preferences.isLoggedIn, authChange],
   }, { flush: 'sync' }
 );
 
+// 将标签分析统计转换为按当前 locale 格式化的指标条目
 const tagMetrics = computed(() => {
   const stats = tagStats.value;
   if (!stats) return [];
@@ -107,6 +121,7 @@ const tagMetrics = computed(() => {
   }).map(([key, value]) => ({ key, value: format.format(value) }));
 });
 
+// 仅在 `#标签` 检索且已登录时加载标签分析数据；404 表示尚无统计数据，不标记为失败重试态
 watch([hasMounted, tagName, () => preferences.isLoggedIn, authChange, tagStatsRetry],
   async ([mounted, name, loggedIn], _, onCleanup) => {
     tagStats.value = null;
@@ -125,6 +140,7 @@ watch([hasMounted, tagName, () => preferences.isLoggedIn, authChange, tagStatsRe
   }, { flush: 'sync' }
 );
 
+// 帖子搜索分页流：`#标签` 且已登录时调用标签专用接口，其余情况回退关键词全文搜索
 const feed = usePostFeed({
   debugName: 'tweet-search',
   pageSize: 15,
@@ -147,6 +163,7 @@ onBeforeUnmount(() => {
   feed.invalidate();
 });
 
+// 翻页时使旧页交互回调失效并刷新对应分页
 watch(
   () => feed.page,
   () => {
@@ -156,6 +173,7 @@ watch(
   { flush: 'sync' }
 );
 
+// 搜索词、身份版本或登录态变化时重置流：若不在第 1 页则仅重置页码，交由页码 watcher 触发单次刷新
 watch(
   [legacyQuery, authChange, () => preferences.isLoggedIn],
   () => {
@@ -171,6 +189,7 @@ watch(
   { flush: 'sync' }
 );
 
+/** 删除搜索结果中的帖子，并通过 viewRevision 校验确保结果仍属于当前视图 */
 async function handleDeleteTweet(tweetId: number) {
   const revision = viewRevision;
   try {
@@ -188,16 +207,22 @@ async function handleDeleteTweet(tweetId: number) {
   }
 }
 
+/** 跳转至帖子详情页并自动打开回复编辑器（使用 replace 避免历史栈冗余） */
 function handleReplyTweet(tweet: PostVM) {
   const detailPage = localePath(`/tweet/${tweet.id}?reply=1`);
   return navigateTo(detailPage, { replace: true });
 }
 
+/** 打开目标帖子的转发/引用弹窗 */
 function handleRetweetTweet(tweet: PostVM) {
   selectedTweetForRetweet.value = tweet;
   isRetweetModalOpen.value = true;
 }
 
+/**
+ * 提交转发：先通过 beginRepost 执行乐观计数更新并保留回滚函数，
+ * 失败时自动回滚并区分服务端未确认异常（UnconfirmedRetweetError）给出提示。
+ */
 async function handleSubmitRetweet({
   content,
   originalTweetId
@@ -235,6 +260,7 @@ async function handleSubmitRetweet({
   }
 }
 
+/** 切换帖子点赞状态并原地补丁更新列表项的点赞态与计数 */
 async function handleLikeTweet(
   tweet: PostVM,
   action: 'like' | 'unlike'
@@ -262,6 +288,7 @@ async function handleLikeTweet(
   }
 }
 
+/** 切换帖子收藏状态，并通过可选 settle 回调向触发卡片回传最终持久化状态 */
 async function handleBookmarkTweet(
   tweet: PostVM,
   action: 'mark' | 'unmark', settle?: (saved?: boolean) => void
@@ -290,6 +317,7 @@ async function handleBookmarkTweet(
 
 <template>
   <div class="mx-auto min-h-screen w-full max-w-[640px] bg-transparent px-3 pb-10 sm:px-4">
+    <!-- 吸顶搜索页顶栏：返回主时间线、关键词标题、全局/帖子模式切换与匹配标签推荐 -->
     <header class="sticky top-0 z-10 -mx-3 mb-3 bg-background/85 px-4 py-3 backdrop-blur-md sm:-mx-4">
       <div class="flex items-center gap-3">
         <NuxtLink
@@ -315,6 +343,7 @@ async function handleBookmarkTweet(
         {{ t(allResults ? 'globalSearch.postsAction' : 'globalSearch.allResults') }}
       </NuxtLink>
 
+      <!-- 匹配的相关话题标签快捷跳转 -->
       <section v-if="matchingTags.length" class="mt-3" aria-labelledby="matching-tags-title">
         <h2 id="matching-tags-title" class="mb-2 text-xs font-medium tracking-wide text-muted-foreground">
           {{ t('post.feed.matchingTags') }}
@@ -333,11 +362,13 @@ async function handleBookmarkTweet(
       </section>
     </header>
 
+    <!-- 搜索结果主体：全局综合搜索视图与传统帖子/标签搜索视图互斥展示 -->
     <template v-if="allResults">
       <GlobalSearchResults v-if="hasMounted && searchOwner !== null"
         :key="JSON.stringify([currentSearchQuery(), searchOwner])" :query="currentSearchQuery()" />
     </template>
     <div v-else class="space-y-3">
+      <!-- `#标签` 检索专属分析卡片（加载失败且非 404 时显示重试按钮） -->
       <section v-if="tagStats" class="rounded-[20px] bg-card p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:shadow-none" aria-labelledby="tag-analytics-title">
         <h2 id="tag-analytics-title" class="mb-3 text-xs font-medium tracking-wide text-muted-foreground">
           {{ t('post.tagAnalytics.title') }}
@@ -353,6 +384,7 @@ async function handleBookmarkTweet(
         {{ t('post.tagAnalytics.retry') }}
       </button>
 
+      <!-- 帖子搜索结果四态区：骨架屏 / 错误重试 / 帖子列表 / 搜索空态 -->
       <div v-if="!hasMounted || feed.loading" class="space-y-3">
         <TweetCardSkeleton
           v-for="i in 5"
@@ -396,6 +428,7 @@ async function handleBookmarkTweet(
         :description="t('post.feed.searchEmptyDescription')"
       />
 
+      <!-- 引用/转发弹窗 -->
       <RetweetModal
         v-if="selectedTweetForRetweet"
         v-model:open="isRetweetModalOpen"
@@ -405,6 +438,7 @@ async function handleBookmarkTweet(
       />
     </div>
 
+    <!-- 传统搜索模式分页器 -->
     <Pagination
       v-if="!allResults && !feed.loading && !feed.error && feed.total > 0"
       v-model:page="feed.page"

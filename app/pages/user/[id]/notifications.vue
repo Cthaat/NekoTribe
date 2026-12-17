@@ -1,3 +1,9 @@
+<!--
+  用户通知收件箱页（/user/[id]/notifications）：
+  - 借助 useNotificationMailbox 拉取分页通知流，并将后端 NotificationVM 适配映射为邮件式视图组件 Mail.vue 所需的 MailItem 模型。
+  - 支持按通知类型、仅看未读与回收站状态筛选，以及单条/批量标记已读、删除、恢复等写操作。
+  - 统一解析多类型通知（私信、群组邀请、群组帖评、普通帖评、关注、登录安全告警）的跳转目标、内容摘录与安全设备详情。
+-->
 <script setup lang="ts">
 import Mail from '@/components/Mail.vue';
 import { ref, watch, computed, onMounted } from 'vue';
@@ -24,6 +30,7 @@ import type {
 const { t } = useAppLocale();
 const route = useRoute();
 const localePath = useLocalePath();
+// 从路由查询参数恢复初始筛选条件（通知类型与仅看未读）
 const type = ref<string>(
   (route.query.type as string) || 'all'
 );
@@ -31,6 +38,7 @@ const unreadOnly = ref(
   (route.query.unreadOnly as string) === 'true'
 );
 const showDeleted = ref(false);
+// 标记当前页已读批处理锁，防止重复提交
 const markingListed = ref(false);
 
 const mailbox = useNotificationMailbox({
@@ -44,10 +52,12 @@ onMounted(() => {
   mailbox.refresh();
 });
 
+// 筛选维度变更时回到第 1 页并重新拉取列表
 watch([type, unreadOnly, showDeleted], () => {
   mailbox.resetAndRefresh();
 });
 
+// 翻页时加载对应分页数据
 watch(
   mailbox.page,
   () => {
@@ -56,6 +66,11 @@ watch(
   { immediate: false }
 );
 
+/**
+ * 统一封装通知写操作：
+ * 先通过 captureOwner 锁定当前认证账号归属，请求返回后仅在会话未切换时刷新收件箱并弹出反馈；
+ * 即使请求失败也会刷新列表，确保本地 UI 与服务端真实状态对齐。
+ */
 async function updateMailbox(change: () => Promise<unknown>, success?: string, failure?: string) {
   const sameOwner = mailbox.captureOwner();
   if (!sameOwner()) return;
@@ -71,10 +86,12 @@ async function updateMailbox(change: () => Promise<unknown>, success?: string, f
   }
 }
 
+/** 打开邮件详情时静默将该通知标记为已读 */
 function handleReadMail(mailId: string) {
   return updateMailbox(() => v2SetNotificationReadStatus(Number(mailId), { read: true }));
 }
 
+/** 显式切换单条通知的已读/未读状态并给出 toast 反馈 */
 function handleSetMailReadStatus({ mailId, read }: { mailId: string; read: boolean }) {
   return updateMailbox(
     () => v2SetNotificationReadStatus(Number(mailId), { read }),
@@ -83,6 +100,7 @@ function handleSetMailReadStatus({ mailId, read }: { mailId: string; read: boole
   );
 }
 
+/** 一键将当前账号下全部未读通知标记为已读 */
 function handleMarkAllRead() {
   return updateMailbox(
     () => v2BatchSetNotificationReadStatus({ read: true }),
@@ -91,6 +109,12 @@ function handleMarkAllRead() {
   );
 }
 
+/**
+ * 批量标记当前列表中可见未读通知为已读：
+ * - 回收站视图下禁用；
+ * - 将传入 ID 与当前列表内“未读且未删除”的通知集合求交去重；
+ * - 按每批 1000 条分片提交，并在每片前检查会话归属防止切号续发。
+ */
 async function handleMarkListedRead(mailIds: string[]) {
   if (showDeleted.value || markingListed.value) return;
   const allowed = new Set(mailbox.notifications.value.filter(item => !item.read && !item.deletedAt).map(item => item.id));
@@ -110,10 +134,12 @@ async function handleMarkListedRead(mailIds: string[]) {
   }
 }
 
+/** 手动触发收件箱重置并刷新 */
 function handleRefresh() {
   mailbox.resetAndRefresh();
 }
 
+/** 响应 Mail 组件发出的筛选变更事件，交由上方 watcher 触发重置刷新 */
 function handleFilterChange(filters: {
   type: string;
   unreadOnly: boolean;
@@ -124,6 +150,7 @@ function handleFilterChange(filters: {
   showDeleted.value = filters.showDeleted;
 }
 
+/** 软删除指定通知至回收站 */
 function handleDeleteMail(mailId: string) {
   return updateMailbox(
     () => v2DeleteNotification(Number(mailId)),
@@ -132,6 +159,7 @@ function handleDeleteMail(mailId: string) {
   );
 }
 
+/** 从回收站恢复已删除的通知 */
 function handleRestoreMail(mailId: string) {
   return updateMailbox(
     () => v2RestoreNotification(Number(mailId)),
@@ -142,6 +170,7 @@ function handleRestoreMail(mailId: string) {
 
 type NotificationMetadata = { [key: string]: V2Json };
 
+/** 安全提取通知 metadata 字典，过滤 null、原始值与数组类型 */
 function metadataRecord(
   notification: NotificationVM
 ): NotificationMetadata {
@@ -156,6 +185,7 @@ function metadataRecord(
   return {};
 }
 
+/** 安全读取 metadata 中的字符串值（数字与布尔值转为字符串，其余返回空串） */
 function metadataString(
   metadata: NotificationMetadata,
   key: string
@@ -171,6 +201,7 @@ function metadataString(
   return '';
 }
 
+/** 安全解析 metadata 中的有限数值字段，非法值统一返回 null */
 function metadataNumber(
   metadata: NotificationMetadata,
   key: string
@@ -184,6 +215,7 @@ function metadataNumber(
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+/** 将通知类型码（兼容连字符）映射为本地化展示标签 */
 function typeLabel(typeValue: string): string {
   const key = typeValue.replace(/-/g, '_');
   if (
@@ -204,6 +236,7 @@ function typeLabel(typeValue: string): string {
   return typeValue;
 }
 
+/** 将通知优先级映射为本地化标签 */
 function priorityLabel(priority: string): string {
   if (['low', 'normal', 'high', 'urgent'].includes(priority)) {
     return t(`mail.priority.${priority}`);
@@ -211,10 +244,16 @@ function priorityLabel(priority: string): string {
   return priority;
 }
 
+/** 折叠连续空白字符用于单行/紧凑摘要展示 */
 function compactText(value: string): string {
   return value.replace(/\s+/g, ' ').trim();
 }
 
+/**
+ * 按业务优先级解析通知关联资源的目标站内路由：
+ * 私信会话 -> 群组邀请（校验 metadata.invite_id 与 resourceId 一致性）-> 群组帖/评 ->
+ * 普通帖子/评论 -> 目标用户主页 -> 登录告警安全会话页。
+ */
 function resourceHref(
   notification: NotificationVM,
   metadata: NotificationMetadata
@@ -229,6 +268,7 @@ function resourceHref(
   if (notification.type === 'group_invite' || notification.resourceType === 'group_invite') {
     const cited = notificationTargetId(metadata.invite_id);
     const resource = notification.resourceType === 'group_invite' ? notificationTargetId(notification.resourceId) : null;
+    // 若 metadata 与 resourceId 同时存在且数值冲突，放弃精确聚焦以防指向错误邀请
     const invite = cited !== null && resource !== null && cited !== resource ? null : cited ?? resource;
     return localePath({ path: '/groups/invites', query: invite === null ? {} : { invite: String(invite) } });
   }
@@ -265,6 +305,7 @@ function resourceHref(
   return null;
 }
 
+/** 根据通知类型与资源类型返回主操作按钮文案（查看会话/主页/安全会话/评论/邀请/帖子） */
 function primaryActionLabel(notification: NotificationVM): string {
   if (notification.type === 'direct_message' || notification.resourceType === 'direct_message') {
     return t('mail.actions.viewConversation');
@@ -284,6 +325,7 @@ function primaryActionLabel(notification: NotificationVM): string {
   return t('mail.actions.viewTweet');
 }
 
+/** 构造预览卡片数据；文本经压缩为空时返回 null 避免渲染空卡片 */
 function buildPreview(
   title: string,
   text: string,
@@ -298,6 +340,10 @@ function buildPreview(
   };
 }
 
+/**
+ * 编排通知详情页的主/副两级上下文摘录预览：
+ * 优先展示互动摘录（评论/回复/引用/转发）作为主预览，原帖或父评论顺位填充副预览。
+ */
 function previewsForNotification(
   notification: NotificationVM,
   metadata: NotificationMetadata,
@@ -343,6 +389,7 @@ function previewsForNotification(
   };
 }
 
+/** 提取通知右侧详情面板的结构化元信息键值对（帖子/评论 ID、设备、IP、解析后的 UA 与资源标识） */
 function detailsForNotification(
   notification: NotificationVM,
   metadata: NotificationMetadata
@@ -397,6 +444,7 @@ function detailsForNotification(
   return details;
 }
 
+/** 将后端 NotificationVM 转换为 Mail.vue 消费的 MailItem，并格式化安全类通知正文与 UA */
 function mapNotificationToMail(
   notification: NotificationVM
 ): MailItem {
@@ -442,6 +490,7 @@ function mapNotificationToMail(
   };
 }
 
+// 响应式映射后的收件箱邮件列表
 const mails = computed(() =>
   mailbox.notifications.value.map(mapNotificationToMail)
 );
@@ -453,6 +502,7 @@ const hasNoNotifications = computed(
 
 <template>
   <div class="flex min-h-[calc(100dvh-4rem)] flex-col">
+    <!-- 邮件式通知中心主视图：承载侧栏筛选、列表无限加载与详情操作 -->
     <Mail
       :mails="mails"
       :nav-collapsed-size="4"
@@ -470,6 +520,7 @@ const hasNoNotifications = computed(
       @filter-change="handleFilterChange"
     />
 
+    <!-- 首屏无数据且请求异常时的底部错误提示 -->
     <div
       v-if="mailbox.error.value && hasNoNotifications"
       class="px-6 py-4 text-sm text-destructive"

@@ -1,3 +1,9 @@
+<!--
+  审核后台用户管理页（/moderation/users）：
+  - 提供按关键词、账号状态与排序条件筛选用户列表及增量分页加载能力。
+  - 支持对列表内用户执行封禁/解封（ban/unban）与禁言/解除禁言（mute/unmute），并原地刷新单条状态。
+  - 通过 authQueueFor 订阅身份队列版本号，在账号切换或页面卸载时即时作废在途请求并清空敏感列表，防止跨会话数据串扰。
+-->
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue';
 import { useNuxtApp } from '#app';
@@ -36,9 +42,11 @@ import {
 import type { ModerationUserVM } from '@/types/moderation';
 
 const { t } = useAppLocale();
+// 绑定当前认证会话版本号，用于拦截身份切换或页面销毁后的陈旧异步回调
 const queue = authQueueFor(useNuxtApp());
 const owner = queue.revision;
 let disposed = false;
+// 单调递增的列表请求序号，确保并发筛选/翻页场景下仅最后一次请求生效
 let request = 0;
 const current = () => !disposed && !queue.isIdentityChanging && queue.revision === owner;
 
@@ -53,23 +61,31 @@ const filters = ref({
   sort: 'newest'
 });
 
+// 状态徽章与限制徽章共用的基础样式类
 const PILL_BASE =
   'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium';
 
+/** 根据账号活跃状态返回绿色（正常）或红色（封禁/停用）徽章样式 */
 function statusPillClass(active: boolean): string {
   return active
     ? `${PILL_BASE} border-emerald-200/60 bg-emerald-100/60 text-emerald-700 dark:border-emerald-900/40 dark:bg-emerald-950/40 dark:text-emerald-300`
     : `${PILL_BASE} border-rose-200/60 bg-rose-100/60 text-rose-700 dark:border-rose-900/40 dark:bg-rose-950/40 dark:text-rose-300`;
 }
 
+/** 返回账号受限状态（如禁言）的琥珀色警示徽章样式 */
 function restrictionPillClass(): string {
   return `${PILL_BASE} border-amber-200/60 bg-amber-100/60 text-amber-700 dark:border-amber-900/40 dark:bg-amber-950/40 dark:text-amber-300`;
 }
 
+/** 提取用户头像兜底首字母，优先显示昵称，其次回退用户名 */
 function initials(user: ModerationUserVM): string {
   return (user.name || user.username || '?').slice(0, 1).toUpperCase();
 }
 
+/**
+ * 加载审核用户列表。
+ * @param reset 为 true 时回到第 1 页并允许覆盖在途分页请求；为 false 时追加下一页并防重复触发。
+ */
 async function loadUsers(reset = true): Promise<void> {
   if (!current() || (!reset && loading.value)) return;
   const revision = ++request;
@@ -83,6 +99,7 @@ async function loadUsers(reset = true): Promise<void> {
       page: nextPage,
       pageSize
     });
+    // 若期间会话失效或已发起更新的请求，丢弃过期响应
     if (!current() || revision !== request) return;
     users.value = reset
       ? result.items
@@ -96,10 +113,15 @@ async function loadUsers(reset = true): Promise<void> {
         error instanceof Error ? error.message : undefined
     });
   } finally {
+    // 仅由当前最新请求收尾 loading，避免旧请求提前关闭新请求的加载态
     if (current() && revision === request) loading.value = false;
   }
 }
 
+/**
+ * 对目标用户执行审核处分（封禁/解封/禁言/解除禁言）。
+ * 成功后按用户 ID 原地替换列表条目，避免整表刷新重置滚动位置与分页进度。
+ */
 async function applyUserAction(
   user: ModerationUserVM,
   action: 'ban' | 'unban' | 'mute' | 'unmute'
@@ -122,6 +144,7 @@ async function applyUserAction(
   }
 }
 
+// 任一搜索词、状态或排序筛选变化时，重置分页并重新拉取首屏数据
 watch(
   filters,
   () => {
@@ -132,6 +155,7 @@ watch(
 
 let unsubscribe: (() => void) | undefined;
 onMounted(() => {
+  // 订阅身份切换队列：一旦当前页面不再归属最新认证会话，立即作废在途请求并清空列表数据
   unsubscribe = queue.subscribe(() => {
     if (current()) return;
     request++;
@@ -150,6 +174,7 @@ onUnmounted(() => {
 
 <template>
   <div class="grid gap-4">
+    <!-- 筛选与刷新工具栏：关键词搜索、账号状态过滤、排序维度与手动刷新 -->
     <section
       class="grid gap-3 rounded-xl border border-border/60 bg-card p-4 shadow-none sm:flex sm:flex-wrap sm:items-center"
     >
@@ -195,6 +220,7 @@ onUnmounted(() => {
       </Button>
     </section>
 
+    <!-- 用户列表主区域：首屏骨架屏 / 空状态 / 审核用户卡片列表 -->
     <div v-if="loading && users.length === 0" class="grid gap-3">
       <div
         v-for="item in 4"
@@ -225,6 +251,7 @@ onUnmounted(() => {
         :key="user.id"
         class="grid gap-4 rounded-xl border border-border/60 bg-card p-5 shadow-none transition-all hover:border-border hover:shadow-md"
       >
+        <!-- 账号基础资料与状态/限制徽章 -->
         <header class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div class="flex min-w-0 items-center gap-3">
             <Avatar class="h-11 w-11 shrink-0 ring-1 ring-border">
@@ -263,6 +290,7 @@ onUnmounted(() => {
           </div>
         </header>
 
+        <!-- 关键治理指标：粉丝、帖子、获赞与被举报数（举报数 > 0 高亮警示） -->
         <div
           class="grid gap-3 rounded-lg border border-border/60 bg-muted/20 p-3 text-sm sm:grid-cols-4"
         >
@@ -299,6 +327,7 @@ onUnmounted(() => {
           </div>
         </div>
 
+        <!-- 审核处置动作栏：按当前状态互斥切换封禁/解封与禁言/解除禁言 -->
         <div class="flex flex-wrap gap-2 border-t border-border/60 pt-3">
           <Button
             v-if="user.active"
@@ -344,6 +373,7 @@ onUnmounted(() => {
       </article>
     </template>
 
+    <!-- 增量分页加载更多入口 -->
     <div v-if="hasNext" class="flex justify-center pt-1">
       <Button
         variant="outline"

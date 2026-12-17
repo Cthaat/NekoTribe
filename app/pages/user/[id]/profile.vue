@@ -1,3 +1,9 @@
+<!--
+  用户个人主页（/user/[id]/profile）：
+  - 展示目标用户的资料头卡片（在线状态、粉丝/关注统计、关注与屏蔽/拉黑控制）、置顶帖管理与胶囊分栏（帖子 / 回复 / 媒体）。
+  - 通过 authQueueFor 与多组单调递增请求计数器（profile/tweets/pin/relationship）隔离账号切换、路由跳转与并发写操作竞态。
+  - 拉取资料成功后并发加载用户帖子分页与置顶帖，并在第 1 页置顶提升、非第 1 页去重展示。
+-->
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, computed, watch } from 'vue';
 import { useNuxtApp } from '#app';
@@ -41,6 +47,7 @@ const app = useNuxtApp();
 const queue = authQueueFor(app);
 const preferenceStore = usePreferenceStore();
 
+/** AccountHeaderCard 组件所需的用户主页头信息视图模型 */
 interface AccountHeaderUser {
   id: number;
   name: string;
@@ -93,6 +100,7 @@ const localizedAccountTabs = computed(() => {
   }));
 });
 const activeTab = ref('Overview');
+// 主页内容分栏顺序及胶囊滑动高亮条的位置/宽度计算
 const profilePostTab = ref<'posts' | 'replies' | 'media'>('posts');
 const profileTabOrder: Array<'posts' | 'replies' | 'media'> = ['posts', 'replies', 'media'];
 const profileTabPillStyle = computed(() => {
@@ -104,6 +112,7 @@ const profileTabPillStyle = computed(() => {
   };
 });
 
+// 严格解析路由中的目标用户 ID：仅接受 1~16 位非零开头安全正整数，非法时回退 0
 const userId = computed(() => {
   const raw = route.params.id;
   if (typeof raw !== 'string' || !/^[1-9][0-9]{0,15}$/.test(raw) || raw.trim() !== raw) return 0;
@@ -116,21 +125,27 @@ const blockedByTarget = ref(false);
 const changingIdentity = ref(queue.isIdentityChanging);
 const profileLoading = ref(true);
 const profileError = ref(false);
+// 仅当身份稳定且已加载的资料 ID 与当前路由匹配时认为主页就绪
 const profileReady = computed(() => !changingIdentity.value && user.value.id > 0 && user.value.id === userId.value);
+// 仅允许已登录用户对“非本人”主页执行拉黑/屏蔽等可见性控制
 const visibilityEnabled = computed(() => !changingIdentity.value && user.value.id === userId.value &&
   userId.value > 0 && preferenceStore.preferences.user.id > 0 && preferenceStore.preferences.user.id !== userId.value);
 const blockDialogOpen = ref(false);
+// 拉黑二次确认弹窗挂起的意图快照，绑定发起时的目标用户与认证版本，防止切号/切人后误拉黑
 let blockIntent: { id: number; name: string; revision: number } | null = null;
 const blockName = ref('');
 let disposed = false;
+// 四类异步操作独立版本号，防止乱序响应覆盖最新状态
 let profileLoad = 0;
 let tweetsLoad = 0;
 let pinLoad = 0;
 let relationshipIntent = 0;
 let observedRevision = queue.revision;
+// 校验异步回调返回时组件未销毁、身份未切换、目标用户与认证版本仍与发起时一致
 const isCurrent = (id: number, revision: number) => !disposed && !queue.isIdentityChanging &&
   userId.value === id && queue.revision === revision;
 
+/** 切换目标用户或认证会话版本变更时，全量重置关系态、资料、置顶帖与分页列表 */
 function resetRelationship(): void {
   relationshipIntent++;
   user.value.point = 0;
@@ -158,6 +173,7 @@ function resetRelationship(): void {
   page.value = 1;
 }
 
+// 订阅认证队列：版本改变时立即清空旧会话数据；切换稳定后自动按新身份重新拉取主页
 const unsubscribe = queue.subscribe(() => {
   const settled = changingIdentity.value && !queue.isIdentityChanging;
   const changed = observedRevision !== queue.revision;
@@ -170,9 +186,11 @@ const unsubscribe = queue.subscribe(() => {
     void refreshProfilePage();
   }
 });
+// 弹窗关闭即销毁挂起的拉黑意图，避免残留状态
 watch(blockDialogOpen, (open) => {
   if (!open) blockIntent = null;
 }, { flush: 'sync' });
+// 动态路由切换至其他用户主页时同步清空现场并重拉资料
 watch(userId, () => {
   resetRelationship();
   void refreshProfilePage();
@@ -184,8 +202,10 @@ const pageSize = ref(10);
 const fullTweets = ref<PostVM[]>([]);
 const pinnedTweet = ref<PostVM | null>(null);
 const profilePinPending = ref(false);
+// 仅本人登录访问自己主页时允许设置或取消主页置顶帖
 const canManageProfilePin = computed(() => profileReady.value && preferenceStore.isLoggedIn &&
   preferenceStore.preferences.user.id === userId.value);
+// 合成最终展示的帖子列表：双方未拉黑时在第 1 页将置顶帖提至首位、其余页去重剔除，再按当前分栏过滤
 const visibleProfileTweets = computed(() => {
   const pin = pinnedTweet.value;
   const base = !pin || blockedByViewer.value || blockedByTarget.value
@@ -210,6 +230,7 @@ const totalPages = computed(() =>
   Math.max(1, Math.ceil(totalTweetsCount.value / pageSize.value))
 );
 
+/** 拉取目标用户公开资料与双方关注/拉黑关系，返回布尔值供上层决定是否继续加载帖子与置顶 */
 async function loadUserProfile(): Promise<boolean> {
   const id = userId.value;
   const revision = queue.revision;
@@ -253,6 +274,7 @@ async function loadUserProfile(): Promise<boolean> {
   }
 }
 
+/** 按当前页码拉取用户发布的帖子列表，使用 tweetsLoad 与页码校验屏蔽乱序响应 */
 async function loadTweets() {
   const id = userId.value;
   const revision = queue.revision;
@@ -285,10 +307,12 @@ async function loadTweets() {
   }
 }
 
+// 页码变化时重新拉取对应页帖子
 watch(page, () => {
   void loadTweets();
 });
 
+/** 查询目标用户的主页置顶帖；拉取失败时静默降级为无置顶，不影响主帖流展示 */
 async function loadPinnedTweet() {
   const id = userId.value, revision = queue.revision, load = ++pinLoad;
   if (!profileReady.value || !isCurrent(id,revision)) return;
@@ -301,10 +325,12 @@ async function loadPinnedTweet() {
   }
 }
 
+/** 切换本人主页置顶帖：校验作者归属与提交锁，设为置顶后跳回第 1 页使置顶立即置首可见 */
 async function handleToggleProfilePin(tweet: PostVM) {
   const id = userId.value, revision = queue.revision;
   if (!canManageProfilePin.value || tweet.author.id !== id || profilePinPending.value || !isCurrent(id,revision)) return;
   const clear = pinnedTweet.value?.id === tweet.id;
+  // 递增 pinLoad 压制任何并发中的置顶查询覆盖本次操作结果
   pinLoad++;
   profilePinPending.value = true;
   try {
@@ -320,6 +346,7 @@ async function handleToggleProfilePin(tweet: PostVM) {
   }
 }
 
+/** 刷新个人主页全量数据：先拉取资料，成功后再并发加载帖子流与置顶帖 */
 async function refreshProfilePage(): Promise<void> {
   if (!await loadUserProfile()) return;
   await Promise.all([
@@ -332,6 +359,7 @@ onMounted(() => {
   void refreshProfilePage();
 });
 
+/** 删除主页帖子，并同步清理置顶引用与扣减总帖数 */
 async function handleDeleteTweet(tweetId: number) {
   try {
     await v2DeletePost(tweetId);
@@ -349,21 +377,25 @@ async function handleDeleteTweet(tweetId: number) {
   }
 }
 
+/** 主页点击回复跳转至帖子详情页 */
 function handleReplyTweet(tweet: PostVM) {
   const detailPage = localePath(`/tweet/${tweet.id}`);
   return navigateTo(detailPage);
 }
 
+/** 主页点击转发跳转至帖子详情页 */
 function handleRetweetTweet(tweet: PostVM) {
   const detailPage = localePath(`/tweet/${tweet.id}`);
   return navigateTo(detailPage);
 }
 
+/** 同步修补普通列表与置顶槽位中的同 ID 帖子，保持两处互动计数一致 */
 function updateProfileTweet(id: number, update: (tweet: PostVM) => PostVM) {
   fullTweets.value = fullTweets.value.map(tweet => tweet.id === id ? update(tweet) : tweet);
   if (pinnedTweet.value?.id === id) pinnedTweet.value = update(pinnedTweet.value);
 }
 
+/** 切换帖子点赞状态并原地更新列表与置顶帖状态 */
 async function handleLikeTweet(
   tweet: PostVM,
   action: 'like' | 'unlike'
@@ -389,6 +421,7 @@ async function handleLikeTweet(
   }
 }
 
+/** 切换帖子收藏状态，校验页面归属后同步卡片并通过 settle 回调通知子组件 */
 async function handleBookmarkTweet(
   tweet: PostVM,
   action: 'mark' | 'unmark', settle?: (saved?: boolean) => void
@@ -414,6 +447,7 @@ async function handleBookmarkTweet(
   }
 }
 
+/** 边界校验翻页并在客户端平滑滚动回顶部 */
 function goToPage(newPage: number) {
   if (newPage >= 1 && newPage <= totalPages.value) {
     page.value = newPage;
@@ -423,6 +457,11 @@ function goToPage(newPage: number) {
   }
 }
 
+/**
+ * 关注或取消关注目标用户：
+ * 存在任意方向拉黑关系或关系操作在途时拒绝执行；
+ * 成功后递增 profileLoad 防止并发资料请求回写旧关系，并更新关注态与粉丝数。
+ */
 async function followUser(targetUser: AccountHeaderUser, active: string) {
   const id = targetUser.id, revision = queue.revision, name = targetUser.name;
   if (id <= 0 || !isCurrent(id, revision) || relationshipBusy.value || blockedByViewer.value || blockedByTarget.value) return;
@@ -455,6 +494,7 @@ async function followUser(targetUser: AccountHeaderUser, active: string) {
   }
 }
 
+/** 发起用户可见性管控（拉黑 / 永久屏蔽 / 屏蔽 24 小时）：拉黑需先经确认弹窗，屏蔽直接生效 */
 function startVisibility(action: 'block' | 'mute' | 'muteDay'): void {
   if (!visibilityEnabled.value || relationshipBusy.value) return;
   const target = { id: user.value.id, revision: queue.revision, name: user.value.name };
@@ -467,6 +507,7 @@ function startVisibility(action: 'block' | 'mute' | 'muteDay'): void {
   void applyVisibility(target, action);
 }
 
+/** 确认弹窗提交拉黑，消费并清空暂存的 blockIntent */
 function confirmBlock(): void {
   const target = blockIntent;
   blockIntent = null;
@@ -474,6 +515,11 @@ function confirmBlock(): void {
   if (target) void applyVisibility(target, 'block');
 }
 
+/**
+ * 执行拉黑或屏蔽接口：
+ * - `muteDay` 计算 24 小时后的 ISO 过期时间；
+ * - 拉黑成功后立即清空置顶帖、重置关注态并重拉资料以同步后端受限视图。
+ */
 async function applyVisibility(target: { id: number; revision: number }, action: 'block' | 'mute' | 'muteDay') {
   if (!visibilityEnabled.value || relationshipBusy.value || !isCurrent(target.id, target.revision)) return;
   const intent = ++relationshipIntent;
@@ -502,6 +548,7 @@ async function applyVisibility(target: { id: number; revision: number }, action:
 
 <template>
   <div class="min-w-0">
+    <!-- 吸顶个人主页顶栏：返回按钮、用户昵称与发帖总数 -->
     <header
       class="sticky top-0 z-20 flex h-14 items-center gap-3 bg-background/90 px-3 backdrop-blur-xl sm:px-0"
     >
@@ -523,6 +570,7 @@ async function applyVisibility(target: { id: number; revision: number }, action:
       </div>
     </header>
 
+    <!-- 个人主页三态平滑切换：骨架屏 / 加载错误重试 / 资料头与帖子流 -->
     <MotionSkeletonSwap>
     <div aria-busy="true" v-if="profileLoading && !profileReady" class="space-y-3 px-3 pt-2 sm:px-0">
       <div class="overflow-hidden rounded-[20px] bg-card">
@@ -546,6 +594,7 @@ async function applyVisibility(target: { id: number; revision: number }, action:
     </div>
 
     <div v-else-if="profileReady">
+      <!-- 用户头部资料卡片（含关注与屏蔽/拉黑菜单入口） -->
       <div class="px-3 pt-1 sm:px-0">
         <AccountHeaderCard
           social-mode
@@ -563,6 +612,7 @@ async function applyVisibility(target: { id: number; revision: number }, action:
         />
       </div>
 
+      <!-- 拉黑二次确认弹窗 -->
       <Dialog v-model:open="blockDialogOpen">
         <DialogContent>
           <DialogHeader>
@@ -577,6 +627,7 @@ async function applyVisibility(target: { id: number; revision: number }, action:
       </Dialog>
 
       <!-- Capsule Segmented Tabs (Posts / Replies / Media) -->
+      <!-- 吸顶胶囊分段切换栏（帖子 / 回复 / 媒体），滑块由 profileTabPillStyle 驱动 -->
       <div
         class="sticky top-14 z-10 bg-background/75 px-3 py-2.5 backdrop-blur-xl sm:px-0"
         role="tablist"
@@ -602,6 +653,7 @@ async function applyVisibility(target: { id: number; revision: number }, action:
         </div>
       </div>
 
+      <!-- 用户帖子流区域：骨架屏 / 加载失败 / 帖子列表（含置顶操作）/ 空状态与底部分页器 -->
       <section class="pb-10">
         <div v-if="tweetsLoading" class="space-y-3 px-3 py-2 sm:px-0">
           <TweetCardSkeleton v-for="i in 4" :key="i" />
