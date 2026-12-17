@@ -1,3 +1,6 @@
+// 移动端响应式检查脚本：提供静态源码规则校验（默认模式）与基于 CDP 的无头浏览器实测模式（--browser）。
+// 静态模式校验全局样式、布局、聊天页及弹窗/抽屉组件的防溢出与响应式契约；
+// 浏览器模式启动独立无头 Chrome/Edge，按视口×路由矩阵验证横向溢出、聊天双面板显隐与高度不变量，并支持登录态与截图输出。
 import {
   existsSync,
   mkdirSync,
@@ -8,11 +11,13 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 
+// 解析仓库根目录，移除 Windows 环境下 URL.pathname 可能带有的前导斜杠（如 /C:/...）
 const repoRoot = new URL('..', import.meta.url).pathname.replace(
   /^\/([A-Za-z]:\/)/,
   '$1'
 );
 
+// 静态检查契约：声明各核心样式/布局/组件必须保留的防溢出与响应式类名，以及聊天页禁止回退的旧版固定高度类名
 const staticExpectations = [
   {
     file: 'app/assets/css/tailwind.css',
@@ -70,6 +75,7 @@ const staticExpectations = [
   }
 ];
 
+// 未通过 --routes 指定时默认检查的公开认证页路由
 const defaultRoutes = [
   '/zh/auth/login',
   '/zh/auth/sign-up',
@@ -77,6 +83,7 @@ const defaultRoutes = [
   '/zh/auth/terms'
 ];
 
+// --mock-auth 模式或 --login 补全前端偏好 Cookie 时使用的默认用户偏好与模拟账号结构
 const mockPreferenceCookie = {
   theme_mode: 'system',
   font_size: 'normal',
@@ -131,26 +138,34 @@ const mockPreferenceCookie = {
   authSession: null
 };
 
+// 移动端代表性视口矩阵（覆盖小屏 iPhone SE/Mini 到大屏 Pro Max 宽度）
 const defaultViewports = [
   [375, 812],
   [390, 844],
   [430, 932]
 ];
 
+// 桌面端对照视口矩阵（--desktop 模式下使用）
 const desktopViewports = [
   [1280, 720],
   [1440, 900]
 ];
 
+/** 判断命令行参数中是否包含指定布尔开关 */
 function hasFlag(name) {
   return process.argv.includes(name);
 }
 
+/** 读取指定命令行标志后紧随的参数值，缺失时回退到默认值 */
 function valueAfter(name, fallback) {
   const index = process.argv.indexOf(name);
   return index === -1 ? fallback : process.argv[index + 1] ?? fallback;
 }
 
+/**
+ * 执行静态源码契约检查：逐一核验目标文件包含必选响应式 token 且不含禁用回归 token。
+ * 发现任意违规时打印详情并将进程退出码设为 1。
+ */
 function runStaticChecks() {
   const failures = [];
 
@@ -181,6 +196,7 @@ function runStaticChecks() {
   console.log('Mobile responsive static checks passed.');
 }
 
+/** 按环境变量 CHROME_PATH 与 Windows 常见安装路径查找 Chrome/Edge 可执行文件 */
 function chromePath() {
   const candidates = [
     process.env.CHROME_PATH,
@@ -199,6 +215,7 @@ function chromePath() {
   return found;
 }
 
+/** 轮询远程调试接口 /json/version，等待无头浏览器调试端口就绪，超时则抛出异常 */
 async function waitForDebuggingPort(port, timeoutMs = 8000) {
   const startedAt = Date.now();
   while (Date.now() - startedAt < timeoutMs) {
@@ -212,11 +229,16 @@ async function waitForDebuggingPort(port, timeoutMs = 8000) {
   throw new Error(`Chrome remote debugging port ${port} did not become ready.`);
 }
 
+/**
+ * 建立轻量级 Chrome DevTools Protocol (CDP) WebSocket 客户端。
+ * 维护递增请求 ID 与待决 Promise 映射表，将协议层响应或错误精准分发回对应调用方。
+ */
 function connect(wsUrl) {
   const socket = new WebSocket(wsUrl);
   let id = 0;
   const pending = new Map();
 
+  // 按响应消息 id 唤醒对应挂起请求，忽略无 id 的浏览器事件推送
   socket.onmessage = event => {
     const message = JSON.parse(event.data);
     if (!message.id || !pending.has(message.id)) return;
@@ -250,6 +272,10 @@ function connect(wsUrl) {
   });
 }
 
+/**
+ * 带重试机制执行 CDP Runtime.evaluate：页面导航或水合重建上下文期间可能短时抛出
+ * "Cannot find default execution context"，仅对该瞬态错误间隔 500ms 重试。
+ */
 async function evaluateWithRetry(cdp, params, attempts = 6) {
   let lastError;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -270,6 +296,7 @@ async function evaluateWithRetry(cdp, params, attempts = 6) {
   throw lastError;
 }
 
+/** 通过 DevTools HTTP 接口新建浏览器标签页并返回目标调试元信息 */
 async function openTab(port, url) {
   const response = await fetch(
     `http://127.0.0.1:${port}/json/new?${encodeURIComponent(url)}`,
@@ -281,6 +308,10 @@ async function openTab(port, url) {
   return response.json();
 }
 
+/**
+ * 创建隔离的 CDP 页面会话：在导航前阻断 /_ws 实时连接并覆盖 window.WebSocket 为静默桩，
+ * 防止实时重连或推送通知干扰布局测量，同时应用目标视口尺寸与移动端/桌面端 User-Agent。
+ */
 async function createCdpPage(
   port,
   viewport = defaultViewports[0],
@@ -291,6 +322,7 @@ async function createCdpPage(
   const [width, height] = viewport;
   await cdp.send('Page.enable');
   await cdp.send('Network.enable');
+  // 从网络层拦截实时 WebSocket 端点，配合下方脚本注入彻底关闭检查期间的实时链路
   await cdp.send('Network.setBlockedURLs', {
     urls: ['*://*/_ws*', 'ws://*/_ws*', 'wss://*/_ws*']
   });
@@ -349,6 +381,7 @@ async function createCdpPage(
   return cdp;
 }
 
+/** 将登录接口返回的蛇形用户 DTO 映射为前端偏好与鉴权 Cookie 约定的驼峰结构 */
 function mapLoginUserForCookie(dto) {
   return {
     id: dto.user_id,
@@ -383,11 +416,13 @@ function mapLoginUserForCookie(dto) {
   };
 }
 
+/** 将合并为单字符串的 Set-Cookie 响应头拆分为独立条目，前瞻排除 Expires 日期中的逗号 */
 function splitSetCookie(header) {
   if (!header) return [];
   return header.split(/,(?=\s*[^;,=\s]+=[^;,]*)/g);
 }
 
+/** 解析单条 Set-Cookie 字符串，提取供 CDP Network.setCookie 使用的键值与安全属性 */
 function parseSetCookie(setCookie) {
   const [pair = '', ...attributes] = setCookie.split(';');
   const equalsIndex = pair.indexOf('=');
@@ -417,6 +452,10 @@ function parseSetCookie(setCookie) {
   return cookie.name ? cookie : null;
 }
 
+/**
+ * 使用环境变量中的测试账号调用 /api/v2/auth/tokens 完成真实登录。
+ * 校验响应成功且未触发 2FA 后，提取认证 Cookie 并构造前端偏好与会话 Cookie。
+ */
 async function performApiLogin(baseUrl) {
   const account = process.env.NEKOTRIBE_TEST_ACCOUNT;
   const password = process.env.NEKOTRIBE_TEST_PASSWORD;
@@ -452,6 +491,7 @@ async function performApiLogin(baseUrl) {
     throw new Error('API login requires two-factor verification.');
   }
 
+  // 优先使用 Undici 原生 getSetCookie() 保留多条同名头，兼容不支持该方法的运行时回退到正则拆分
   const setCookies =
     typeof response.headers.getSetCookie === 'function'
       ? response.headers.getSetCookie()
@@ -472,6 +512,7 @@ async function performApiLogin(baseUrl) {
   return { cookies, preferenceCookie };
 }
 
+/** 在页面导航前通过 CDP 注入真实登录 Cookie 或模拟鉴权偏好 Cookie */
 async function applyAuthState(cdp, baseUrl, authState, useMockAuth) {
   const url = baseUrl.replace(/\/$/, '');
 
@@ -503,6 +544,7 @@ async function applyAuthState(cdp, baseUrl, authState, useMockAuth) {
   }
 }
 
+/** 将路由路径与视口宽高规范化为跨平台安全的截图文件名 */
 function safeScreenshotName(route, width, height) {
   const cleanRoute = route
     .replace(/^\/+/, '')
@@ -511,6 +553,12 @@ function safeScreenshotName(route, width, height) {
   return `${cleanRoute || 'root'}-${width}x${height}.png`;
 }
 
+/**
+ * 无头浏览器响应式实测主流程：
+ * 拉起独立临时数据目录的 Chrome/Edge，按视口×路由逐页注入鉴权并巡检以下不变量：
+ * 1) 非浏览器连接错误页；2) 页面无横向滚动溢出及非内部滚动容器越界元素；
+ * 3) /chat 页桌面端导航栏高度充足，且移动端导航与内容面板不会同时叠显。
+ */
 async function runBrowserChecks() {
   const baseUrl = valueAfter('--url', 'http://[::1]:3000');
   const routes = valueAfter('--routes', defaultRoutes.join(','))
@@ -549,6 +597,7 @@ async function runBrowserChecks() {
   try {
     await waitForDebuggingPort(port);
     const authState = useLogin ? await performApiLogin(baseUrl) : null;
+    // 真实登录模式下强制校验服务端下发了 access_token，避免后续误测未登录态页面
     if (useLogin) {
       const hasAccessCookie = authState.cookies.some(
         cookie => cookie.name === 'access_token'
@@ -568,6 +617,7 @@ async function runBrowserChecks() {
           await cdp.send('Page.navigate', { url });
           await new Promise(resolve => setTimeout(resolve, 2500));
 
+          // 可选触发聊天页首个频道点击，用于验证移动端从导航切换至消息内容面板后的布局
           if (openFirstChatChannel && route.endsWith('/chat')) {
             await evaluateWithRetry(cdp, {
               returnByValue: true,
@@ -581,6 +631,7 @@ async function runBrowserChecks() {
             await new Promise(resolve => setTimeout(resolve, 1000));
           }
 
+          // 在目标页面上下文中采样视口宽度、越界元素（排除合法横向滚动容器/SVG/Toaster）及聊天面板显隐与高度
           const result = await evaluateWithRetry(cdp, {
             returnByValue: true,
             expression: `(() => {
@@ -679,6 +730,7 @@ async function runBrowserChecks() {
             })()`
           });
 
+          // 汇总错误页、横向溢出、聊天栏过短及移动端双面板堆叠等违规项
           const value = result.result.value;
           const scrollWidth = Math.max(
             value.documentScrollWidth,
@@ -747,6 +799,7 @@ async function runBrowserChecks() {
   );
 }
 
+// 脚本入口：显式传入 --browser 时运行无头浏览器实测，否则仅执行快速静态源码检查
 if (hasFlag('--browser')) {
   await runBrowserChecks();
 } else {

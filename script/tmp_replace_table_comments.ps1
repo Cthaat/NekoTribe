@@ -1,6 +1,10 @@
+# 一次性 SQL 表注释中文化维护脚本：批量重写 doc/neko_tribe-oracle-v2.sql 中的 COMMENT ON TABLE 语句。
+# 按 $tableMap 字典将核心业务表注释统一替换为规范中文表名（未收录的表保留原表名），
+# 写回 UTF-8 文件后检查是否还残留未替换的“...业务表”占位注释。
 $path='c:\Code\NekoTribe\doc\neko_tribe-oracle-v2.sql'
 $raw=Get-Content -LiteralPath $path -Raw
 
+# 全量已知表名（小写键）到中文表注释的静态映射表
 $tableMap=@{
 'n_users'='用户主表'
 'n_user_stats'='用户统计表'
@@ -36,6 +40,7 @@ $tableMap=@{
 'n_group_comment_likes'='群组评论点赞表'
 }
 
+# 逐行匹配 Oracle 表注释语句，忽略大小写查表替换；未命中映射时保留原表名避免写入空注释
 $updated=[regex]::Replace($raw,'(?im)^\s*COMMENT\s+ON\s+TABLE\s+([A-Za-z0-9_]+)\s+IS\s+''[^'']*''\s*;',{ param($m)
   $table=$m.Groups[1].Value
   $k=$table.ToLower()
@@ -47,6 +52,7 @@ $updated=[regex]::Replace($raw,'(?im)^\s*COMMENT\s+ON\s+TABLE\s+([A-Za-z0-9_]+)\
   return "COMMENT ON TABLE $table IS '$desc';"
 })
 
+# 写回更新后的 SQL 文件并统计剩余“业务表”占位注释数量，用于确认替换完整度
 Set-Content -LiteralPath $path -Value $updated -Encoding UTF8
 
 $remain=[regex]::Matches($updated,"(?im)^\s*COMMENT\s+ON\s+TABLE\s+[A-Za-z0-9_]+\s+IS\s+'[^']*业务表';").Count

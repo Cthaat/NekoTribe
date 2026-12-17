@@ -1,3 +1,5 @@
+// 跨后端对比（parity）与性能基准（benchmark）报告生成器：
+// 将上游执行器产出的已归一化/脱敏结果渲染为可读 Markdown 表格报告，并与原始 JSON 一并以 0o600 权限落盘。
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
@@ -14,27 +16,32 @@ const workloads = {
 const unavailable = 'Unavailable';
 const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 });
 
+/** 渲染标准 GFM 表格（自动对所有单元格执行换行清理与 Markdown 特殊字符转义） */
 function table(headers, rows) {
   const row = (values) => `| ${values.map(cell).join(' | ')} |`;
   return [row(headers), row(headers.map(() => '---')), ...rows.map(row)].join('\n');
 }
 
+/** 清洗并转义单个表格单元，防止控制符或管道/反引号破坏表格结构 */
 function cell(value) {
   return String(value ?? unavailable)
     .replace(/[\r\n\t]/g, ' ')
     .replace(/[\\|`*_[\]<>]/g, '\\$&');
 }
 
+/** 将三态布尔结果（true / false / 其他）映射为人类可读结论标签 */
 function verdict(passed) {
   if (passed === true) return 'Passed';
   if (passed === false) return 'Failed';
   return unavailable;
 }
 
+/** 格式化有限数值（最多保留 3 位小数），缺失或 NaN/Infinity 统一显示 Unavailable */
 function measurement(value) {
   return Number.isFinite(value) ? numberFormat.format(value) : unavailable;
 }
 
+/** 将单条一致性差异对象的非空诊断字段拼接为紧凑单行摘要 */
 function differenceDetails(difference) {
   return [
     difference.reason,
@@ -47,6 +54,7 @@ function differenceDetails(difference) {
   ].filter(Boolean).join(' · ') || unavailable;
 }
 
+/** 渲染行为一致性（parity）Markdown 报告，涵盖总览、三端结果、差异明细、单步证据与清理记录 */
 function parityMarkdown(result) {
   const differences = result.differences ?? [];
   const targetRows = [];
@@ -103,6 +111,7 @@ function parityMarkdown(result) {
   ].join('\n\n') + '\n';
 }
 
+/** 渲染性能基准（benchmark）Markdown 报告，涵盖配置参数、就绪冷启动/峰值 RSS 与 7 项工作负载统计表 */
 function benchmarkMarkdown(result) {
   const settings = result.settings ?? {};
   const targetRows = [];
@@ -152,6 +161,7 @@ function benchmarkMarkdown(result) {
   ].join('\n\n') + '\n';
 }
 
+/** 按报告类型并发将 `<kind>.json` 与 `<kind>.md` 写入目标目录（自动建目录并限制权限为 0o600） */
 export async function writeReports(outDir, kind, result) {
   const render = kind === 'parity' ? parityMarkdown : kind === 'benchmark' ? benchmarkMarkdown : null;
   if (!render) throw new Error('Unknown comparison report kind.');

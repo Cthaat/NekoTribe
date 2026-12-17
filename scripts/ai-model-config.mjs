@@ -1,3 +1,6 @@
+// AI 模型路由配置运维 CLI（需使用 node --experimental-strip-types 运行）。
+// 支持配置校验（check/list/diff）、四角色端到端推理探活（probe）、基于排他目录锁与乐观修订号检查的原子发布/绑定/回滚
+// （publish/bind/rollback/rollback-last 及 *-checked 先探活后发布变体），以及线上各后端生效修订号与可用性轮询验证（verify-active）。
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readdir, rename, rm, rmdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -9,10 +12,15 @@ import { MAX_STORED_MODEL_REVISION, parseModelConfigBytes, readModelConfigFile }
 import groupDraft from '../specifications/requirements/ai-group-draft.json' with { type: 'json' };
 import { requestJson } from './knowledge-index/http.mjs';
 
+// 支持绑定的四个 AI 业务角色与十进制安全修订号格式校验（0 或不超过 15 位的正整数）
 const [command, ...args] = process.argv.slice(2);
 const roles = ['knowledge', 'writing', 'agent', 'moderation'];
 const validRevision = value => typeof value === 'string' && /^(?:0|[1-9][0-9]{0,14})$/.test(value) && value.trim() === value;
 
+/**
+ * 原子写入配置文件：先以独占模式（wx, 0o600）写入同目录随机临时文件并 fsync 落盘，
+ * 再通过 rename 原子替换目标路径，避免并发读取方看到半写入或截断的配置字节流。
+ */
 async function writeAtomically(target, bytes) {
   const temp = `${target}.${randomUUID()}.tmp`;
   const file = await open(temp, 'wx', 0o600);
@@ -29,6 +37,10 @@ async function writeAtomically(target, bytes) {
   }
 }
 
+/**
+ * 将当前生效配置归档到 `<target>.history/<revision>.json`。
+ * 若该修订号历史文件已存在，要求必须为普通文件且字节内容完全一致，否则视为历史冲突中止发布。
+ */
 async function archiveCurrent(directory, current) {
   await mkdir(directory, { mode: 0o700 }).catch(error => {
     if (error.code !== 'EEXIST') throw error;
@@ -48,6 +60,10 @@ async function archiveCurrent(directory, current) {
   }
 }
 
+/**
+ * 从 `.history` 目录查找小于当前修订号的最大历史快照，核验文件类型与内部 revision 自洽后，
+ * 调用 restoreRevision 生成递增版本号的回滚候选配置。
+ */
 async function restorePrevious(directory, current) {
   const info = await lstat(directory).catch(error => {
     if (error.code === 'ENOENT') return null;
@@ -69,11 +85,13 @@ async function restorePrevious(directory, current) {
   return restoreRevision(previous, current);
 }
 
+/** 将旧快照内容封装为 `current.revision + 1` 的新修订配置，保持修订号严格单调递增不复用 */
 function restoreRevision(previous, current) {
   if (previous.revision >= current.revision) throw Error('ROLLBACK_REQUIRES_OLDER_CONFIGURATION');
   return nextRevision(JSON.parse(previous.bytes.toString('utf8')), current.revision);
 }
 
+/** 读取当前生效配置并执行乐观并发校验，确保其修订号与调用方传入的 expectedRevision 一致 */
 async function readActive(target, expectedRevision) {
   const current = await readModelConfigFile(target).catch(error => {
     if (error.code === 'ENOENT') return null;
@@ -83,6 +101,10 @@ async function readActive(target, expectedRevision) {
   return current;
 }
 
+/**
+ * 受排他目录锁（`<target>.lock`）保护的配置发布事务：
+ * 加锁 -> 复核现网修订号 -> 由回调生成候选配置 -> 校验修订号严格递增 -> 归档旧版 -> 原子落盘 -> 释放锁。
+ */
 async function publish(target, expectedRevision, chooseCandidate) {
   const lock = `${target}.lock`;
   try {
@@ -105,6 +127,7 @@ async function publish(target, expectedRevision, chooseCandidate) {
   }
 }
 
+/** 发布已预先通过探活的候选快照，持锁期间额外比对原始字节防止并发篡改 */
 function publishSnapshot(target, original, candidate) {
   return publish(target, original?.revision ?? 0, current => {
     if (original && !current.bytes.equals(original.bytes)) throw Error('STALE_CONFIGURATION');
@@ -112,11 +135,13 @@ function publishSnapshot(target, original, candidate) {
   });
 }
 
+/** 校验未达修订号上限后生成 `revision + 1` 配置并通过模型配置解析器做结构合法性复检 */
 function nextRevision(configuration, revision) {
   if (revision >= MAX_STORED_MODEL_REVISION) throw Error('REVISION_LIMIT');
   return parseModelConfigBytes(Buffer.from(JSON.stringify({ ...configuration, revision: revision + 1 }) + '\n'));
 }
 
+/** 解析命令行中的 `<role> <profile>` 参数对，拒绝未知角色与重复角色 */
 function parseBindings(values) {
   const bindings = new Map();
   for (let index = 0; index < values.length; index += 2) {
@@ -128,6 +153,7 @@ function parseBindings(values) {
   return bindings;
 }
 
+/** 计算角色绑定差异：无实际变更时原样返回以实现幂等，否则生成递增修订号的候选配置及受影响角色列表 */
 function bind(current, bindings) {
   const configuration = JSON.parse(current.bytes.toString('utf8'));
   const changes = [...bindings].filter(([role, profile]) => configuration.bindings[role] !== profile);
@@ -139,6 +165,7 @@ function bind(current, bindings) {
   };
 }
 
+// 各角色在线探活使用的固定测试夹具（审核 JSON Schema、群组工具定义及知识引用源）
 const probeSchema = {
   type: 'object',
   properties: { status: { type: 'string', enum: ['ready'] } },
@@ -149,6 +176,13 @@ const probeTool = groupDraft.tools.find(tool => tool.name === groupDraft.require
 const probeSearchTerm = 'neko-probe';
 const probeCitation = {kind:'group_post', id:1, version:'a'.repeat(64)};
 
+/**
+ * 针对单个 AI 角色执行契约级真实推理探活：
+ * - knowledge：校验严格引用归因解析与精确答案提取；
+ * - moderation：校验 responseSchema 约束下的单字段 JSON 输出；
+ * - agent：校验两轮工具调用闭环（精准传参 + 消费工具结果）；
+ * - writing：校验基础纯文本响应连通性。
+ */
 async function probeRole(transport, selection) {
   if (selection.role === 'knowledge') {
     const result = await transport.infer(selection, {
@@ -194,6 +228,7 @@ async function probeRole(transport, selection) {
   return result.finishReason === 'stop' && Boolean(result.text.trim());
 }
 
+/** 依次探活指定角色集合，将传输层已知错误码与非预期输出统一归纳为结构化探活结果 */
 async function probeModels({router}, purposes = roles) {
   const transport = new AiInferenceTransport(name => process.env[name]);
   const results = [];
@@ -209,6 +244,7 @@ async function probeModels({router}, purposes = roles) {
   return results;
 }
 
+/** 输出配置修订号、角色绑定关系及各模型档案的能力摘要（不含密钥明文） */
 function listModels({bytes, revision}) {
   const {bindings, models} = JSON.parse(bytes.toString('utf8'));
   return {
@@ -221,6 +257,7 @@ function listModels({bytes, revision}) {
   };
 }
 
+/** 对比现网配置与候选配置在四个角色上的路由解析差异，列出每个角色发生变更的字段名 */
 function compareModels(active, candidate) {
   const fields = ['profileId', 'providerId', 'adapter', 'baseUrl', 'model', 'modelVersion',
     'apiKeyEnv', 'capabilities', 'contextWindowTokens', 'maxOutputTokens'];
@@ -238,6 +275,7 @@ function compareModels(active, candidate) {
   return { command: 'diff', activeRevision: active.revision, candidateRevision: candidate.revision, results };
 }
 
+/** *-checked 变更发布公共流程：无变更时跳过探活，任一受影响角色探活失败则置退出码 1 且不落盘 */
 async function probeAndPublishChange(target, original, candidate, purposes) {
   const results = candidate === original ? [] : await probeModels(candidate, purposes);
   if (results.some(result => !result.ok)) {
@@ -249,6 +287,10 @@ async function probeAndPublishChange(target, original, candidate, purposes) {
   console.info(JSON.stringify({command, revision, results}));
 }
 
+/**
+ * 轮询验证一个或多个后端实例的 `/api/v2/ai/availability` 端点是否已加载期望修订号。
+ * 安全约束：必须配置 NEKO_AI_STATUS_TOKEN；远程端点强制 HTTPS（仅本地回环允许 HTTP）且禁止凭据/查询串/锚点。
+ */
 async function verifyActive(expectedRevision, {addresses, waitMs, requiredRoles}) {
   const token = process.env.NEKO_AI_STATUS_TOKEN;
   if (!token || !/^[A-Za-z0-9._~-]{1,8192}$/.test(token)) throw Error('STATUS_TOKEN_REQUIRED');
@@ -262,6 +304,7 @@ async function verifyActive(expectedRevision, {addresses, waitMs, requiredRoles}
     url.pathname = url.pathname.replace(/\/+$/, '') + '/api/v2/ai/availability';
     return url;
   });
+  // 单实例状态检测：校验响应信封、修订号范围与匹配度，并按需核对各推理角色就绪标志（agent 对应接口的 group 字段）
   const check = async (endpoint, index, timeout) => {
     const target = index + 1;
     try {
@@ -289,6 +332,7 @@ async function verifyActive(expectedRevision, {addresses, waitMs, requiredRoles}
       return { target, ok: false, code: 'STATUS_UNAVAILABLE' };
     }
   };
+  // 在截止时间窗口内以 500ms 间隔轮询；若全部达标、端点协议不兼容或已有更高修订号覆盖则立即提前退出
   const deadline = performance.now() + waitMs;
   let results;
   do {
@@ -303,18 +347,21 @@ async function verifyActive(expectedRevision, {addresses, waitMs, requiredRoles}
   if (results.some(result => !result.ok)) process.exitCode = 1;
 }
 
+/** 解析逗号分隔的 AI 角色列表，拒绝未知角色或重复项 */
 function parseRoles(value) {
   const requested = value.split(',');
   if (requested.some(role => !roles.includes(role)) || new Set(requested).size !== requested.length) return null;
   return requested;
 }
 
+/** 解析 probe 子命令的可选 --roles 选项，省略时默认探活全部四个角色 */
 function parseProbeRoles(options) {
   if (!options.length) return roles;
   if (options.length !== 2 || options[0] !== '--roles') return null;
   return parseRoles(options[1]);
 }
 
+/** 解析 verify-active 的后端地址列表与可选 --wait-ms（1..60000）/ --require-ready 标志 */
 function parseVerifyOptions(values) {
   const firstOption = values.findIndex(value => value.startsWith('--'));
   const addresses = firstOption === -1 ? values : values.slice(0, firstOption);
@@ -335,6 +382,7 @@ function parseVerifyOptions(values) {
   return { addresses, waitMs, requiredRoles };
 }
 
+// 按子命令严格校验位置参数与选项组合，不合法时输出用法并以退出码 2 结束
 const [first, second, third] = args;
 const inspecting = ['check', 'list'].includes(command) && args.length === 1 && first;
 const probing = command === 'probe' && first && parseProbeRoles(args.slice(1));
@@ -412,6 +460,7 @@ if (!inspecting && !probing && !comparing && !publishing && !binding && !restori
       }
     }
   } catch (error) {
+    // 将异常收敛为预定义运维错误码或通用 MODEL_CONFIG_IO_ERROR，避免向控制台暴露敏感凭据或底层路径
     const codes = new Set(['INVALID_CONFIGURATION', 'PUBLICATION_BUSY', 'STALE_CONFIGURATION', 'REVISION_REUSED',
       'REVISION_LIMIT', 'UNKNOWN_ROLE', 'DUPLICATE_ROLE', 'ROLLBACK_REQUIRES_OLDER_CONFIGURATION', 'NO_PREVIOUS_CONFIGURATION',
       'CONFIGURATION_HISTORY_CONFLICT', 'STATUS_TOKEN_REQUIRED', 'INVALID_STATUS_ENDPOINT']);

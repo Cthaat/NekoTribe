@@ -1,6 +1,10 @@
+# 一次性 SQL 列注释中文化维护脚本：批量重写 doc/neko_tribe-oracle-v2.sql 中的 COMMENT ON COLUMN 语句。
+# 替换优先级：表+列精确映射（$tableColMap） > 通用列名映射（$colMap） > ID 字段规则推导（Convert-IdDesc） > "<列名> 字段" 兜底。
+# 写回 UTF-8 文件后输出仍残留兜底占位注释的数量，便于核对人工补全范围。
 $path='c:\Code\NekoTribe\doc\neko_tribe-oracle-v2.sql'
 $raw=Get-Content -LiteralPath $path -Raw
 
+# 通用列名到中文描述的字典（不区分所属表，适用于语义一致的公共字段）
 $colMap=@{
 'access_jti'='访问令牌唯一标识（JTI）'
 'access_token_expires_at'='访问令牌过期时间'
@@ -120,6 +124,7 @@ $colMap=@{
 'width'='宽度'
 }
 
+# 特定“表名.列名”精确映射字典：优先级高于 $colMap，用于补充各表专属枚举值与业务语义
 $tableColMap=@{
 'n_users.user_id'='用户主键ID'
 'n_users.status'='账户状态（active/disabled/suspended/pending）'
@@ -137,6 +142,7 @@ $tableColMap=@{
 'n_posts.post_type'='帖子类型（post/reply/repost/quote）'
 }
 
+# 根据外键/主键类列名推导中文含义：优先匹配已知 ID 列，未枚举但以 _id 结尾时回退生成 "<前缀> ID"
 function Convert-IdDesc([string]$col){
   switch ($col) {
     'user_id' { return '用户ID' }
@@ -189,9 +195,11 @@ function Convert-IdDesc([string]$col){
   }
 }
 
+# 逐行匹配 Oracle 列注释 DDL 并按“表+列 -> 通用列 -> ID 推导 -> 兜底占位”顺序重写注释文本
 $updated=[regex]::Replace($raw,'(?im)^\s*COMMENT\s+ON\s+COLUMN\s+([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)\s+IS\s+''[^'']*''\s*;',{ param($m)
   $table=$m.Groups[1].Value
   $col=$m.Groups[2].Value
+  # 统一转为小写键以兼容 SQL 中大小写混写的标识符
   $k=($table+'.'+$col).ToLower()
   $ck=$col.ToLower()
 
@@ -205,6 +213,7 @@ $updated=[regex]::Replace($raw,'(?im)^\s*COMMENT\s+ON\s+COLUMN\s+([A-Za-z0-9_]+)
   return "COMMENT ON COLUMN $table.$col IS '$desc';"
 })
 
+# 将更新后的 DDL 以 UTF-8 写回原脚本，并统计仍未精准覆盖的泛型“... 字段”占位注释数
 Set-Content -LiteralPath $path -Value $updated -Encoding UTF8
 
 $left=[regex]::Matches($updated,"COMMENT ON COLUMN [^\r\n]+ IS '[^']*字段';").Count

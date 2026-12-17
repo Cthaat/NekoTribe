@@ -1,3 +1,6 @@
+// 单后端 7 项性能基准工作负载执行器：覆盖动态流读取、公开资料读取、发帖、点赞、会话刷新、WebSocket 广播与 AI 写作生成。
+// 遵循“夹具预备与测试数据清理均在计时窗口之外”的测量原则，按固定并发度采集成功样本的 QPS 及 P50/P95/P99 延迟，
+// 并在各阶段及主流程 finally 中回收产生的帖子、点赞、AI 会话、聊天消息及测试会话。
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import WebSocket from 'ws';
@@ -11,11 +14,13 @@ const workloadNames = ['feed', 'profile', 'createPost', 'likePost', 'refresh', '
 const uuidPattern = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const badReceipt = () => new Error('The benchmark operation did not return the expected receipt.');
 
+/** 校验后端返回的资源主键为安全正整数，否则抛出统一的回执异常 */
 function id(value) {
   if (!Number.isSafeInteger(value) || value <= 0) throw badReceipt();
   return value;
 }
 
+/** 构造绑定目标后端、超时与可选 Bearer Token 的 JSON 信封请求器（强制 HTTP 200 且 code === 200） */
 function makeRequest(target, timeoutMs, token) {
   return async (method, path, body) => {
     const envelope = expectStatus(await requestJson(target, { method, path, body, token, timeoutMs }));
@@ -24,6 +29,7 @@ function makeRequest(target, timeoutMs, token) {
   };
 }
 
+/** 按固定并发工作协程数分片步进执行 count 次异步任务（worker 编号稳定分配，便于按协程持有独立会话） */
 async function concurrent(count, concurrency, work) {
   const workers = Math.min(count, concurrency);
   await Promise.all(Array.from({ length: workers }, async (_, worker) => {
@@ -31,6 +37,7 @@ async function concurrent(count, concurrency, work) {
   }));
 }
 
+/** 对成功样本延迟数组排序并计算 QPS（成功数/总墙钟耗时）及向上取整索引对应的 P50/P95/P99 分位数 */
 function summarize(samples, elapsedMs, latencies = []) {
   latencies.sort((a, b) => a - b);
   const percentile = fraction => latencies.length ? latencies[Math.ceil(fraction * latencies.length) - 1] : null;
@@ -46,6 +53,7 @@ function summarize(samples, elapsedMs, latencies = []) {
   };
 }
 
+/** 在计时窗口内并发执行压测操作：支持操作自定义返回端到端耗时（如 WS 收到帧时刻），异常样本仅计入 errors */
 async function measure({ requests, concurrency }, operation) {
   const latencies = [];
   const phaseStarted = performance.now();
@@ -61,6 +69,7 @@ async function measure({ requests, concurrency }, operation) {
   return summarize(requests, performance.now() - phaseStarted, latencies);
 }
 
+/** 在计时窗口外并发预备压测夹具；单条预备失败留空位，由对应压测样本判定失败 */
 async function prepare(count, concurrency, provision) {
   const fixtures = Array(count);
   await concurrent(count, concurrency, async index => {
@@ -70,6 +79,7 @@ async function prepare(count, concurrency, provision) {
   return fixtures;
 }
 
+/** 在计时窗口外并发清理已创建的测试资源，返回清理失败次数供报告汇总 */
 async function cleanup(fixtures, concurrency, remove) {
   const list = [...fixtures].filter(value => value !== undefined);
   let cleanupErrors = 0;
@@ -80,6 +90,7 @@ async function cleanup(fixtures, concurrency, remove) {
   return cleanupErrors;
 }
 
+/** 发帖与点赞工作负载：like=false 直接压测发帖；like=true 先预建公开帖再压测点赞，结束后逆序清理点赞与帖子 */
 async function postWorkload(request, options, label, like) {
   const postIds = new Set();
   const create = async index => {
@@ -108,6 +119,10 @@ async function postWorkload(request, options, label, like) {
   return result;
 }
 
+/**
+ * 会话刷新工作负载：为每个并发 worker 独立登录专属会话避免刷新令牌并发竞态，
+ * 每次刷新验证返回了全新的 access_token 与 refresh_token 后更新本地滚动凭据，最后按 sessionId 统一撤销。
+ */
 async function refreshWorkload(target, request, options, primarySessionId) {
   const workers = Math.min(options.requests, options.concurrency);
   const sessionIds = new Set([primarySessionId]);
@@ -136,6 +151,10 @@ async function refreshWorkload(target, request, options, primarySessionId) {
   return result;
 }
 
+/**
+ * AI 写作生成工作负载：预备阶段为每个样本创建 writing 会话并写入固定用户消息，
+ * 压测窗口仅测量 POST /generate 生成助手回复的耗时，校验序号递增与 UUID 消息 ID 后删除全部测试会话。
+ */
 async function writingWorkload(request, options, label) {
   const conversationIds = new Set();
   const prepared = await prepare(options.requests, options.concurrency, async index => {
@@ -169,6 +188,10 @@ async function writingWorkload(request, options, label) {
   return result;
 }
 
+/**
+ * 基准测试专用 WebSocket 广播订阅器：携带 Bearer Token 连接 `/_ws`，
+ * 在收到 JSON 文本帧时立即记录高精度时间戳 `receivedAt` 并分发给匹配的等待器；连接关闭或出错时全部失败唤醒。
+ */
 class BroadcastSocket {
   constructor(baseUrl, accessToken, timeoutMs) {
     const url = new URL('/_ws', baseUrl);
@@ -196,6 +219,7 @@ class BroadcastSocket {
     this.socket.on('error', abandon);
   }
 
+  /** 注册带超时与主动取消能力的条件等待器；若连接已关闭则立即返回 null */
   wait(matches) {
     let finish;
     const promise = new Promise(resolve => {
@@ -212,6 +236,7 @@ class BroadcastSocket {
     return { promise, cancel: () => finish(null) };
   }
 
+  /** 等待服务端连接确认帧后发送入频道指令，并等待 `chat_channel_ready` 确认频道订阅就绪 */
   async join(channel, userId) {
     const welcome = await this.wait(frame => frame?.type === 'system_notification' &&
       frame.data?.message === 'WebSocket connected' && frame.data?.user_id === userId).promise;
@@ -231,6 +256,10 @@ class BroadcastSocket {
   }
 }
 
+/**
+ * WebSocket 广播工作负载：先订阅目标聊天频道，压测窗口内通过 REST 发消息并等待匹配 `message_id` 的广播帧抵达，
+ * 计算从发起 REST 到收到 WS 帧的端到端耗时；利用 `earlyReceipts` 缓存规避“WS 帧早于 REST 响应到达”的乱序竞态。
+ */
 async function broadcastWorkload(target, session, request, options, label) {
   let subscriber;
   let result = summarize(options.requests, 0);
@@ -278,6 +307,10 @@ async function broadcastWorkload(target, session, request, options, label) {
   }
 }
 
+/**
+ * 顺序运行单个后端的全部 7 项基准工作负载。
+ * 登录失败时直接为 7 项返回零成功摘要；结束后无论成功或异常均通过 DELETE 撤销主会话并汇总清理错误。
+ */
 export async function runWorkloads(target, options) {
   let session;
   try { session = await login(target, options.timeoutMs); }

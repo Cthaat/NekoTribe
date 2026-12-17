@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// 交互式 Git 发布标签自动化脚本：引导校验工作区与 `<service>/vX.Y.Z` 标签格式，
+// 创建并推送本地/远程标签以触发上游 GitHub Actions 自动更新版本配置、README 徽章并生成 Release。
 
 import { execSync } from 'child_process';
 import readline from 'readline';
@@ -23,6 +25,7 @@ function execCommand(command, silent = false) {
     });
     return result;
   } catch (error) {
+    // 失败时立即终止整个交互发布流程，防止在脏状态或前序 Git 命令报错后继续推送标签
     console.error(`❌ 执行命令失败: ${command}`);
     console.error(error.message);
     process.exit(1);
@@ -142,6 +145,7 @@ async function main() {
       continue;
     }
 
+    // 允许覆盖时先删本地标签，再容错删除远程标签（远程尚未推送过时忽略失败）
     if (tagExists(tagName)) {
       console.log('❌ 标签已存在');
       const overwrite = await askQuestion('是否覆盖现有标签? (y/N): ');
@@ -175,6 +179,7 @@ async function main() {
   try {
     console.log('\n🏷️  创建标签...');
 
+    // 有描述信息时创建附注标签（-a），否则创建轻量标签
     // 创建标签
     if (tagMessage) {
       execCommand(`git tag -a "${tagName}" -m "${tagMessage}"`);

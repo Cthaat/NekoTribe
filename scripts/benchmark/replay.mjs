@@ -1,8 +1,12 @@
+// 三后端（nuxt / go / rust）行为一致性回放引擎：
+// 读取 specifications/scenarios/backend-comparison.json 场景，并发在三个隔离后端上执行认证/发帖/点赞/刷新/删帖步骤，
+// 配合只读 Oracle 状态探针验证持久化副作用；随后回收测试数据、脱敏并归一化响应体，按 JSON Pointer 汇总跨端差异。
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { requestJson } from './http.mjs';
 import { openOracleState, positiveId, readTokenClaims } from './oracle-state.mjs';
 
+// 归一化替换符号及路径/属性访问辅助工具（own 避免原型链穿透，snake 用于统一识别驼峰/蛇形敏感键）
 const names = ['nuxt', 'go', 'rust'];
 const scenarioUrl = new URL('../../specifications/scenarios/backend-comparison.json', import.meta.url);
 const redacted = '[redacted]';
@@ -12,6 +16,7 @@ const snake = value => value.replace(/([a-z\d])([A-Z])/gu, '$1_$2').toLowerCase(
 const field = (object, path) => path.split('.').reduce((value, key) => own(value, key) ? value[key] : undefined, object);
 const replacePaths = (path, vars) => path.replace(/\{([A-Za-z]+)\}/gu, (_, key) => encodeURIComponent(vars[key]));
 
+/** 递归将场景请求体模板中以 `$` 开头的占位字符串替换为当前回放上下文变量值 */
 function bodyFrom(template, vars) {
   if (typeof template === 'string' && template.startsWith('$')) return vars[template.slice(1)];
   if (Array.isArray(template)) return template.map(item => bodyFrom(item, vars));
@@ -21,11 +26,16 @@ function bodyFrom(template, vars) {
   return template;
 }
 
+/** 校验 JWT 载荷中的 userId、sessionId 与令牌类型（access/refresh）与当前会话一致 */
 function tokenFor(token, userId, sessionId, type) {
   const claims = readTokenClaims(token);
   return claims?.userId === userId && claims.sessionId === sessionId && claims.type === type;
 }
 
+/**
+ * 按步骤的 capture 映射从响应体提取后续变量，并立即执行类型与 JWT 归属校验。
+ * 登录步骤会额外保存 originalAccessToken，供刷新步骤的 sessionRotated 探针比对新旧令牌差异。
+ */
 function captures(step, body, vars) {
   const values = Object.fromEntries(Object.entries(step.capture ?? {}).map(([key, path]) => [key, field(body, path)]));
   if (step.probe === 'sessionActive') {
@@ -44,6 +54,7 @@ function captures(step, body, vars) {
   return true;
 }
 
+/** 检查步骤依赖的前置数据库归属证明（会话已激活、令牌已轮转、帖子已建库），未就绪时跳过请求以免级联误测 */
 function ready(step, state) {
   const { vars, sessionOwned, postOwned } = state;
   if ((step.auth || step.path.includes('/tokens/current')) && !sessionOwned) return false;
@@ -52,6 +63,10 @@ function ready(step, state) {
   return true;
 }
 
+/**
+ * 执行并记录单个场景步骤：发 HTTP 请求、按预期状态码捕获变量，并触发对应的只读 Oracle 状态探针。
+ * 登录步骤注入唯一 X-Device-Info 标记，发帖步骤传输失败时置 postTransportFailed 以指导清理阶段反查数据库。
+ */
 async function observe(step, context) {
   const { target, vars, db, timeoutMs, request } = context;
   const observation = { id: step.id, status: null, body: null, probe: null };
@@ -94,6 +109,7 @@ async function observe(step, context) {
   return observation;
 }
 
+/** 回收本次回放创建的测试帖：若未确认删除且发帖阶段未拿到 postId，则经 Oracle 按唯一内容反查后调用删除并复核 */
 async function cleanupPost(context) {
   const { target, vars, db, timeoutMs, request, postTransportFailed } = context;
   if (context.postDeleted) return true;
@@ -106,6 +122,7 @@ async function cleanupPost(context) {
   return response.status === 200 && await db.assert('postDeleted', { ...vars, postId }) === true;
 }
 
+/** 注销本次回放创建的认证会话（优先提交轮转后的 refresh_token），并通过 sessionRevoked 探针确认撤销落库 */
 async function cleanupSession(context) {
   const { target, vars, db, timeoutMs, request } = context;
   if (!context.sessionOwned) return false;
@@ -116,6 +133,7 @@ async function cleanupSession(context) {
   return response.status === 200 && await db.assert('sessionRevoked', vars) === true;
 }
 
+/** 统一包装清理动作，将未确认与抛出异常归纳为结构化 cleanup 记录 */
 async function clean(action, operation) {
   try {
     return await operation() ? { action, passed: true } : { action, passed: false, reason: 'cleanup-unconfirmed' };
@@ -124,6 +142,7 @@ async function clean(action, operation) {
   }
 }
 
+/** 针对单个后端执行完整回放：生成本次唯一帖子与会话标记、建立只读 Oracle 连接、顺序执行场景并在 finally 中强制清理 */
 async function runTarget(target, scenario, { timeoutMs, request, oracle }) {
   const vars = {
     account: target?.account,
@@ -159,6 +178,7 @@ async function runTarget(target, scenario, { timeoutMs, request, oracle }) {
   return { result, vars };
 }
 
+/** 严格校验 ISO-8601 时间戳格式及真实公历日期（含闰年 2 月天数校验），避免普通字符串误归一化为 $timestamp */
 function validTimestamp(value) {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u.exec(value);
   if (!match || !Number.isFinite(Date.parse(value))) return false;
@@ -168,6 +188,7 @@ function validTimestamp(value) {
     day <= [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
 }
 
+/** 遮蔽文本中的已知敏感凭据（长度 ≥ 6 的秘密做子串全量替换，短秘密仅精确匹配替换防误伤普通词） */
 function redact(value, secrets) {
   let normalized = value;
   for (const secret of secrets) {
@@ -177,6 +198,10 @@ function redact(value, secrets) {
   return normalized;
 }
 
+/**
+ * 递归脱敏并归一化单步响应体，确保跨后端对比仅关注语义结构而非动态值或密文：
+ * 敏感字段名/数据库驱动错误码/堆栈置 `[redacted]`，动态 userId/postId/sessionId/postContent/时间戳置固定符号。
+ */
 function normalize(value, vars, secrets, key = '') {
   if (Array.isArray(value)) return value.map(item => normalize(item, vars, secrets, key));
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(
@@ -194,6 +219,7 @@ function normalize(value, vars, secrets, key = '') {
   return redact(value, secrets);
 }
 
+/** 按字典序深度比对两个归一化 JSON 值，返回首个差异的 RFC 6901 JSON Pointer 路径及期望/实际值 */
 function firstDifference(left, right, path = '') {
   if (left === right) return null;
   if (left && right && typeof left === 'object' && typeof right === 'object' && Array.isArray(left) === Array.isArray(right)) {
@@ -213,6 +239,10 @@ function firstDifference(left, right, path = '') {
   return { path: path || '/', expected: left, actual: right };
 }
 
+/**
+ * 汇总全量一致性差异：包含目标级缺失与清理失败、每步的 HTTP 状态码/Oracle 探针不达标，
+ * 以及以首个返回有效状态码的后端为参考基准进行的跨后端状态码与响应体结构比对。
+ */
 function differencesFor(scenario, targets) {
   const differences = [];
   for (const [target, result] of Object.entries(targets)) {
@@ -250,6 +280,10 @@ function differencesFor(scenario, targets) {
   return differences;
 }
 
+/**
+ * 一致性回放主入口（支持注入 requestJson / openOracleState 便于单元测试）。
+ * 并发回放三端 -> 按长度降序汇总所有秘密以防止短子串先替换破坏长秘密匹配 -> 归一化响应并汇总差异。
+ */
 export async function runReplay(targets, { timeoutMs }, dependencies = {}) {
   const scenario = JSON.parse(await readFile(scenarioUrl, 'utf8'));
   if (scenario.id !== 'BACKEND-COMPARISON' || scenario.revision !== 1 || !Array.isArray(scenario.cases)) {

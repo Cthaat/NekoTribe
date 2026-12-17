@@ -1,3 +1,5 @@
+// 基准测试托管后端进程管理器：负责独占启动目标后端、测量冷启动至 /api/ready 就绪耗时、
+// 周期性采样进程峰值常驻内存（RSS，MiB）、执行外部压测回调并在结束时可靠回收子进程。
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
@@ -7,6 +9,7 @@ import { requestJson } from './http.mjs';
 
 const exec = promisify(execFile);
 
+/** 读取指定 PID 当前常驻内存（MiB）：Linux 读 /proc/<pid>/status 的 VmRSS，Windows 查 WorkingSet64 */
 async function readRss(pid) {
   if (process.platform === 'linux') {
     const status = await readFile(`/proc/${pid}/status`, 'utf8');
@@ -24,6 +27,7 @@ async function readRss(pid) {
   return null;
 }
 
+/** 优雅终止托管子进程：先发送默认终止信号等待 5s，超时未退出则升级 SIGKILL 再等待 2s */
 async function closeChild(child) {
   if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
   const exited = once(child, 'exit').then(() => true, () => true);
@@ -38,8 +42,15 @@ async function closeChild(child) {
   }
 }
 
+/**
+ * 托管启动单个后端并运行压测套件：
+ * 1) 预检目标地址无现存服务，防止误测外部进程或污染启动时间；
+ * 2) 启动子进程并开启 1s 定时 RSS 采样（单飞行防重入）；
+ * 3) 轮询 `/api/ready` 直至 200 记录 startupMs，执行 `run(target, settings)`，最后确保清理定时器与子进程。
+ */
 export async function benchmarkProcess(target, settings, run) {
   const { launch, baseUrl } = target;
+  // 启动前先探测 /api/ready，若端口已有响应则立即拒测，确保本次测量完全归属新建托管进程
   let preexisting = false;
   try {
     const result = await fetch(new URL('/api/ready', baseUrl), {
@@ -65,6 +76,7 @@ export async function benchmarkProcess(target, settings, run) {
   let workloads = {};
   let error;
   let reading;
+  // 单飞行采样器：防止前一次 PowerShell/proc 采样未完成时定时器重入导致并发堆积
   const sample = () => {
     if (!reading && child.pid) {
       reading = readRss(child.pid).then(value => {
@@ -75,6 +87,7 @@ export async function benchmarkProcess(target, settings, run) {
   };
   const timer = setInterval(sample, 1000);
   try {
+    // 轮询 /api/ready 等待服务进入就绪状态，同时检测子进程是否提前异常退出或超时
     while (!failed && child.exitCode === null && child.signalCode === null &&
            performance.now() - started < settings.startupTimeoutMs) {
       const status = await requestJson(target, { path: '/api/ready', timeoutMs: Math.min(settings.timeoutMs, 1000) })
@@ -97,6 +110,7 @@ export async function benchmarkProcess(target, settings, run) {
   } catch {
     error = 'Backend workload could not be completed.';
   } finally {
+    // 先停定时器并等待在途 RSS 采样结束，再关闭被测子进程，避免残留子进程或采样报错
     clearInterval(timer);
     await reading;
     await closeChild(child);
