@@ -1,3 +1,8 @@
+<!--
+  账户可见性（拉黑 / 静音）管理面板：支持在“已拉黑（blocks）”与“已静音（mutes）”列表之间切换，
+  分页展示被屏蔽用户及其静音过期时间，并支持解除拉黑/静音与尾页删空后的自动页码回退；
+  通过 authQueueFor 的 owner revision 防止会话切换后的异步响应写回旧面板。
+-->
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useNuxtApp } from '#app';
@@ -9,6 +14,7 @@ import { listUserVisibility, setUserVisibility, type VisibilityKind, type Visibi
 const { t, locale } = useAppLocale();
 const localePath = useLocalePath();
 const queue = authQueueFor(useNuxtApp());
+// 绑定挂载时的认证代际，配合 disposed 标志拦截失效会话的异步回调
 const owner = queue.revision;
 const kind = ref<VisibilityKind>('blocks');
 const users = ref<VisibilityUser[]>([]);
@@ -16,15 +22,21 @@ const page = ref(1);
 const pageSize = 20;
 const total = ref(0);
 const loading = ref(false);
+// 记录当前正在解除屏蔽的目标用户 ID，避免并发重复提交或切换页签
 const removing = ref<number | null>(null);
 const error = ref(false);
 const removalError = ref(false);
 const lastPage = computed(() => Math.max(1, Math.ceil(total.value / pageSize)));
 let disposed = false;
 
+/** 校验组件仍存活且当前认证身份未发生变更 */
 const isCurrent = () => !disposed && !queue.isIdentityChanging && queue.revision === owner;
 onUnmounted(() => { disposed = true; });
 
+/**
+ * 加载指定页码的拉黑或静音用户列表。
+ * 若因解除操作导致总页数缩减、请求页越界，则自动回退到新的最大有效页再拉取一次。
+ */
 async function load(next: number): Promise<void> {
   if (loading.value || !isCurrent()) return;
   loading.value = true;
@@ -32,6 +44,7 @@ async function load(next: number): Promise<void> {
   try {
     let result = await listUserVisibility(kind.value, next, pageSize);
     if (!isCurrent()) return;
+    // 当前页超出最新总页数时回退至末页重查，防止删光尾页后出现空白页
     const max = Math.max(1, Math.ceil((result.meta?.total ?? 0) / pageSize));
     if (next > max) {
       next = max;
@@ -48,6 +61,7 @@ async function load(next: number): Promise<void> {
   }
 }
 
+/** 切换列表类别（拉黑/静音）并清空分页状态后从第 1 页重新加载 */
 function selectKind(next: VisibilityKind): void {
   if (!isCurrent() || loading.value || removing.value !== null || next === kind.value) return;
   kind.value = next;
@@ -58,6 +72,7 @@ function selectKind(next: VisibilityKind): void {
   void load(1);
 }
 
+/** 解除对目标用户的拉黑或静音，成功后按当前页码刷新（若页码越界由 load 自动回退） */
 async function remove(target: number): Promise<void> {
   if (!isCurrent() || loading.value || removing.value !== null) return;
   removing.value = target;
@@ -73,6 +88,7 @@ async function remove(target: number): Promise<void> {
   }
 }
 
+/** 格式化静音到期时间；无到期时间表示永久静音 */
 function muteDuration(expiry?: string | null): string {
   if (!expiry) return t('visibility.permanent');
   return t('visibility.until', { date: new Intl.DateTimeFormat(locale.value, {
@@ -86,6 +102,7 @@ onMounted(() => { void load(1); });
 <template>
   <section class="grid gap-4 rounded-xl border border-border/60 bg-card p-4 sm:p-6">
     <h2 class="text-lg font-semibold">{{ t('visibility.title') }}</h2>
+    <!-- 类别切换按钮组：已拉黑 / 已静音 -->
     <div class="flex flex-wrap gap-2" role="group" :aria-label="t('visibility.title')">
       <Button
         v-for="tab in (['blocks', 'mutes'] as const)"
@@ -98,6 +115,7 @@ onMounted(() => { void load(1); });
       >{{ t(`visibility.${tab}`) }}</Button>
     </div>
     <p v-if="removalError" role="alert" class="text-sm text-destructive">{{ t('common.operationFailed') }}</p>
+    <!-- 列表主体：依次处理加载态、错误重试、空提示与用户条目 -->
     <p v-if="loading" role="status" class="text-sm text-muted-foreground">{{ t('visibility.loading') }}</p>
     <div v-else-if="error" role="alert" class="flex flex-wrap items-center gap-2 text-sm">
       <span>{{ t('visibility.loadFailed') }}</span>
@@ -124,6 +142,7 @@ onMounted(() => { void load(1); });
         </Button>
       </li>
     </ul>
+    <!-- 多页分页控制 -->
     <div v-if="lastPage > 1" class="flex flex-wrap items-center gap-2">
       <Button size="sm" variant="outline" :disabled="page <= 1 || loading || removing !== null" @click="load(page - 1)">{{ t('visibility.previous') }}</Button>
       <span class="text-sm tabular-nums">{{ page }} / {{ lastPage }}</span>

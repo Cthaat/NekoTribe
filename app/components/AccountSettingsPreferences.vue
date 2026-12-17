@@ -1,3 +1,8 @@
+<!--
+  账户偏好设置表单组件：管理隐私可见性、在线状态、陌生人私信、站内/桌面/邮件通知及登录告警。
+  采用服务端快照差量补丁（settingsPatch）提交变更，保存失败时进入 saveUncertain 状态以防覆盖未知服务端状态；
+  所有异步读写均绑定挂载时的 ownerRevision，配合 AccountSessionGate 隔离跨账号数据污染。
+-->
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted } from 'vue';
 import { useNuxtApp } from '#app';
@@ -31,15 +36,18 @@ import { toast } from 'vue-sonner';
 
 const { t } = useAppLocale();
 
+// 加载/保存状态、服务端基准快照与错误/不确定态标记
 const loading = ref(false);
 const saving = ref(false);
 const snapshot = ref<AccountSettingsVM | null>(null);
 const statusFailed = ref(false);
+// 当 PATCH 请求失败时无法确定服务端是否已落库，置为 true 并清空 snapshot，要求用户刷新后再编辑
 const saveUncertain = ref(false);
 const queue = authQueueFor(useNuxtApp());
 const account = usePreferenceStore();
 const ownerRevision = queue.revision;
 let disposed = false;
+/** 校验组件未卸载且仍属于挂载时的同一认证会话，防止切号后回写表单或误提交 */
 function isCurrent(): boolean {
   return !disposed && !queue.isIdentityChanging && queue.revision === ownerRevision;
 }
@@ -49,6 +57,7 @@ onUnmounted(() => {
   if (typeof window !== 'undefined') window.removeEventListener('focus', readDesktopState);
 });
 
+// 远端账户偏好字段与本地浏览器桌面通知权限/开关状态
 const loginAlerts = ref(true);
 const profileVisibility = ref('');
 const showOnlineStatus = ref(true);
@@ -60,12 +69,14 @@ const desktopChanging = ref(false);
 const desktopPermission = ref<NotificationPermission | 'unsupported' | null>(null);
 const desktopFailed = ref(false);
 
+/** 读取当前浏览器 Notification 权限及本账号在本地存储中的桌面通知开关（窗口聚焦时也会同步） */
 function readDesktopState() {
   if (!isCurrent()) return;
   desktopPermission.value = desktopNotificationsSupported() ? window.Notification.permission : 'unsupported';
   desktopEnabled.value = desktopNotificationsEnabled(account.preferences.user.id);
 }
 
+/** 切换浏览器桌面通知：开启前按需申请 Notification 权限，授权后持久化按用户隔离的本地开关 */
 async function toggleDesktopNotifications() {
   if (!isCurrent() || desktopChanging.value || !desktopNotificationsSupported()) return;
   const userId = account.preferences.user.id;
@@ -75,6 +86,7 @@ async function toggleDesktopNotifications() {
   try {
     const permission = enable && window.Notification.permission === 'default'
       ? await window.Notification.requestPermission() : window.Notification.permission;
+    // 权限弹窗异步等待期间若发生切号或卸载，则放弃写入
     if (!isCurrent() || account.preferences.user.id !== userId) return;
     desktopPermission.value = permission;
     if (enable && permission !== 'granted') return;
@@ -87,6 +99,7 @@ async function toggleDesktopNotifications() {
   }
 }
 
+/** 将服务端返回的设置同步到表单字段，并更新基准快照用于后续脏检查 */
 function applySettings(settings: AccountSettingsVM): void {
   loginAlerts.value = settings.loginAlerts;
   profileVisibility.value = settings.profileVisibility;
@@ -97,6 +110,7 @@ function applySettings(settings: AccountSettingsVM): void {
   snapshot.value = { ...settings };
 }
 
+/** 计算当前表单与基准快照的差量补丁；无快照或 profileVisibility 非法时返回 null 禁止提交 */
 function settingsPatch(): UpdateAccountSettingsFormVM | null {
   const previous = snapshot.value;
   if (!previous) return null;
@@ -112,11 +126,13 @@ function settingsPatch(): UpdateAccountSettingsFormVM | null {
   }
   return patch;
 }
+/** 仅在空闲态且存在合法差量变更时启用保存按钮 */
 const canSave = computed(() => {
   const patch = settingsPatch();
   return !loading.value && !saving.value && patch !== null && Object.keys(patch).length > 0;
 });
 
+/** 从服务端拉取账户设置快照，成功后清除可能残留的 saveUncertain 警告 */
 async function loadSettings(): Promise<void> {
   if (!isCurrent() || loading.value || saving.value) return;
   loading.value = true;
@@ -136,6 +152,7 @@ async function loadSettings(): Promise<void> {
   }
 }
 
+/** 仅提交差量变更字段至服务端；失败时清空快照并进入不确定态，引导用户刷新确认 */
 async function saveSettings(): Promise<void> {
   if (!isCurrent() || loading.value || saving.value) return;
   const patch = settingsPatch();
@@ -159,12 +176,14 @@ async function saveSettings(): Promise<void> {
 onMounted(() => {
   void loadSettings();
   readDesktopState();
+  // 用户可能在浏览器设置页修改了通知权限，切回标签页时自动重新同步权限状态
   window.addEventListener('focus', readDesktopState);
 });
 </script>
 
 <template>
   <div class="grid gap-4">
+    <!-- 顶部操作栏：标题说明、手动刷新与差量保存按钮 -->
     <section class="grid gap-4 rounded-2xl bg-[var(--hover)]/80 p-5 sm:p-6">
       <header
         class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
@@ -216,6 +235,7 @@ onMounted(() => {
     <p v-else-if="saveUncertain" role="alert" class="text-sm text-destructive">{{ t('account.settings.feedback.saveUncertain') }}</p>
     <template v-if="snapshot">
 
+    <!-- 隐私设置分区：主页可见性、在线状态与陌生人私信 -->
     <section class="grid gap-3 rounded-2xl bg-[var(--hover)]/80 p-5 sm:p-6">
       <header class="flex items-center gap-3 pb-1">
         <span
@@ -283,6 +303,7 @@ onMounted(() => {
       </div>
     </section>
 
+    <!-- 通知设置分区：推送通知、浏览器桌面通知与邮件通知 -->
     <section class="grid gap-3 rounded-2xl bg-[var(--hover)]/80 p-5 sm:p-6">
       <header class="flex items-center gap-3 pb-1">
         <span
@@ -339,6 +360,7 @@ onMounted(() => {
       </div>
     </section>
 
+    <!-- 安全与其他设置分区：异常/新设备登录提醒 -->
     <section class="grid gap-3 rounded-2xl bg-[var(--hover)]/80 p-5 sm:p-6">
       <header class="flex items-center gap-3 pb-1">
         <span

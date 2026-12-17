@@ -1,3 +1,9 @@
+<!--
+  全局搜索栏与下拉联想面板：支持回车跳转帖子全文搜索、250ms 防抖的实时用户搜索、
+  已登录态下的推荐用户展示，以及基于 localStorage 的最近搜索词管理（最多保留 6 条）。
+  同时双向同步 /tweet/search/:search 路由参数与 ?people= 深链，并通过自增请求序号和 authQueueFor
+  确保身份切换或登出后不会展示旧账号的用户检索结果。
+-->
 <script setup lang="ts">
 import {
   computed,
@@ -26,6 +32,7 @@ import { authQueueFor } from '@/services/auth-request-queue';
 import { usePreferenceStore } from '@/stores/user';
 import type { PublicUserVM } from '@/types/users';
 
+/** 触发远端用户联想搜索所需的最小关键词长度 */
 const MIN_QUERY_LENGTH = 2;
 
 const { t, locale } = useAppLocale();
@@ -34,18 +41,22 @@ const route = useRoute();
 const queue = authQueueFor(useNuxtApp());
 const preferences = usePreferenceStore();
 const identityChanging = ref(queue.isIdentityChanging);
+/** 仅在认证稳定且存在有效用户 ID 时允许请求用户检索与推荐列表 */
 const signedIn = computed(() => !identityChanging.value && preferences.preferences.user.id > 0);
 
+// 搜索框状态、浮层可见性、推荐模式标记与 DOM 锚点引用
 const searchQuery = ref('');
 const users = ref<PublicUserVM[]>([]);
 const isPopoverOpen = ref(false);
 const isSearchingUsers = ref(false);
 const searchError = ref('');
+// 标记当前输入变化来自路由回填，避免从搜索结果页同步关键词时意外弹出联想浮层
 const isSyncingRouteSearch = ref(false);
 const showingRecommendations = ref(false);
 const resultList = ref<HTMLElement | null>(null);
 const anchorContainerRef = ref<HTMLElement | null>(null);
 
+// 防抖定时器与请求序列号，用于丢弃竞态返回的历史用户检索结果
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 let searchRequestId = 0;
 
@@ -60,9 +71,11 @@ const numberFormatter = computed(
     )
 );
 
+// 最近搜索词持久化键与本地历史状态（容错屏蔽无痕/禁用 localStorage 异常）
 const RECENT_SEARCHES_KEY = 'nekotribe.recentSearches';
 const recentSearches = ref<string[]>([]);
 
+/** 从 localStorage 读取并清洗最近搜索记录，最多保留 6 条有效字符串 */
 function loadRecentSearches(): void {
   try {
     if (typeof localStorage === 'undefined') return;
@@ -80,6 +93,7 @@ function loadRecentSearches(): void {
   }
 }
 
+/** 将本次搜索词置顶去重并写入 localStorage（上限 6 条） */
 function saveRecentSearch(query: string): void {
   const q = query.trim();
   if (!q) return;
@@ -126,6 +140,10 @@ function formatCount(value: number): string {
   return numberFormatter.value.format(value);
 }
 
+/**
+ * 执行远端用户检索或拉取推荐用户（query === null 时拉取推荐列表）。
+ * 通过 requestId 与 queue.revision 双重校验阻断过期请求和跨会话写入。
+ */
 async function runUserSearch(
   query: string | null,
   requestId: number,
@@ -153,6 +171,7 @@ async function runUserSearch(
   }
 }
 
+/** 取消防抖并递增请求序号，使在途请求失效同时清空列表与错误态 */
 function resetUserResults(): void {
   clearSearchTimer();
   searchRequestId++;
@@ -162,6 +181,7 @@ function resetUserResults(): void {
   searchError.value = '';
 }
 
+/** 切换推荐用户浮层：已处于推荐打开态时再次点击则收起，否则重置并拉取推荐用户 */
 function showRecommendations(): void {
   if (!signedIn.value || queue.isIdentityChanging || trimmedQuery.value) return;
   loadRecentSearches();
@@ -176,11 +196,13 @@ function showRecommendations(): void {
   void runUserSearch(null, searchRequestId, queue.revision);
 }
 
+/** 关闭搜索浮层；若当前展示的是推荐列表则同步清空缓存状态 */
 function closeSearch(): void {
   isPopoverOpen.value = false;
   if (showingRecommendations.value) resetUserResults();
 }
 
+/** 提交帖子全文搜索：记录搜索历史、关闭浮层并导航至搜索结果页 */
 function submitPostSearch(): void {
   const query = trimmedQuery.value;
   if (!query) return;
@@ -191,6 +213,7 @@ function submitPostSearch(): void {
   );
 }
 
+/** 跳转到选中的用户主页；校验该条目仍属于当前有效结果集，防止切号瞬间的陈旧点击 */
 function openUserProfile(user: PublicUserVM): void {
   if (!signedIn.value || queue.isIdentityChanging || !users.value.includes(user)) return;
   closeSearch();
@@ -198,6 +221,7 @@ function openUserProfile(user: PublicUserVM): void {
   void navigateTo(localePath(`/user/${user.id}/profile`));
 }
 
+/** 在输入框按向下方向键时，将键盘焦点移至结果列表中的第一个用户按钮 */
 function focusFirstUser(event: KeyboardEvent): void {
   const first = resultList.value?.querySelector('button');
   if (!isPopoverOpen.value || !first) return;
@@ -205,6 +229,11 @@ function focusFirstUser(event: KeyboardEvent): void {
   first.focus();
 }
 
+/**
+ * 搜索框聚焦或点击处理：
+ * - 空输入且存在本地历史记录时展开历史与推荐用户面板
+ * - 已有输入且达到最小长度但结果为空时补发一次用户联想查询
+ */
 function handleFocus(): void {
   loadRecentSearches();
   if (!trimmedQuery.value) {
@@ -231,6 +260,7 @@ function handlePopoverOpenChange(open: boolean): void {
   if (!open) closeSearch();
 }
 
+/** 拦截发生在输入框容器内部的指针/焦点外部事件，避免点击搜索框或内部按钮导致 Popover 误关闭 */
 function handlePopoverInteractOutside(event: {
   target: EventTarget | null;
   preventDefault: () => void;
@@ -245,6 +275,7 @@ function handlePopoverInteractOutside(event: {
   }
 }
 
+/** 从 /tweet/search/:search 路由参数提取当前搜索词 */
 function routeSearchQuery(): string {
   if (!route.path.includes('/tweet/search/')) return '';
   const value = route.params.search;
@@ -252,6 +283,7 @@ function routeSearchQuery(): string {
   return typeof value === 'string' ? value : '';
 }
 
+// 同步监听输入变化：立即作废旧检索，满足长度且已登录时开启 250ms 防抖拉取用户列表
 watch(
   searchQuery,
   value => {
@@ -276,6 +308,7 @@ watch(
   }, { flush: 'sync' }
 );
 
+// 当路由进入帖子搜索页时将 URL 关键词静默回填到输入框，不主动弹出联想浮层
 watch(
   [() => route.path, () => route.params.search],
   () => {
@@ -290,6 +323,7 @@ watch(
   { immediate: true }
 );
 
+/** 响应外部（如命令面板）通过 ?people=<keyword> 传入的找人深链，自动填充并聚焦触发联想 */
 function openPeopleSearch(value: unknown): void {
   if (typeof value !== 'string') return;
   const keyword = value.trim().slice(0, 100);
@@ -304,6 +338,7 @@ function openPeopleSearch(value: unknown): void {
 onMounted(() => openPeopleSearch(route.query.people));
 watch(() => route.query.people, openPeopleSearch);
 
+// 监听认证代际与登录态：账号切换或登出时立刻清空用户检索结果并关闭浮层
 let observedOwner = queue.revision;
 const stopObserving = queue.subscribe(() => {
   identityChanging.value = queue.isIdentityChanging;
@@ -378,6 +413,7 @@ onBeforeUnmount(() => {
       </div>
     </PopoverAnchor>
 
+    <!-- 搜索联想与推荐用户下拉浮层（禁止自动抢占输入框焦点） -->
     <PopoverContent
       align="start"
       class="w-[min(32rem,calc(100vw-2rem))] overflow-hidden rounded-[20px] border-0 p-0"
@@ -386,6 +422,7 @@ onBeforeUnmount(() => {
       @pointer-down-outside="handlePopoverInteractOutside"
       @focus-outside="handlePopoverInteractOutside"
     >
+      <!-- 最近搜索词胶囊区（仅在空输入推荐面板且存在历史记录时显示） -->
       <div
         v-if="showingRecommendations && recentSearches.length > 0"
         class="bg-secondary/40 px-3.5 py-2.5"
@@ -436,6 +473,7 @@ onBeforeUnmount(() => {
         </kbd>
       </div>
 
+      <!-- 用户检索/推荐区状态分支：输入不足 / 未登录 / 加载骨架 / 错误 / 空态 / 用户列表 -->
       <div
         v-if="!showingRecommendations && !canSearchUsers"
         class="flex flex-col items-center justify-center gap-1.5 px-4 py-10 text-center"

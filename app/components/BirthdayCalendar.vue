@@ -1,3 +1,8 @@
+<!--
+  生日选择日历组件：基于 Reka UI CalendarRoot 封装，提供年份与月份快速下拉跳转
+  （默认可选范围为当前年份往前推 100 年，无初值时默认定位到 18 年前的 1 月 1 日），
+  并通过 @internationalized/date 的 DateValue 与父级表单执行受控双向同步。
+-->
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue';
 import {
@@ -37,13 +42,16 @@ const emit = defineEmits<{
 const { locale } = useAppLocale();
 
 const todayDate = today(getLocalTimeZone());
+// 默认年份区间为 [今年 - 100, 今年]，支持通过 props 覆盖边界
 const maxYear = computed(() => props.maxYear ?? todayDate.year);
 const minYear = computed(() => props.minYear ?? todayDate.year - 100);
 
+// 日历当前展示的基准年月；未传入初始生日时默认定位至 18 年前以减少翻年操作
 const placeholder = shallowRef<DateValue>(
   props.modelValue ?? new CalendarDate(todayDate.year - 18, 1, 1)
 );
 
+// 外部受控值更新时，将日历视图同步定位到对应年月
 watch(
   () => props.modelValue,
   value => {
@@ -51,6 +59,7 @@ watch(
   }
 );
 
+/** 降序生成可选年份列表（最新年份排在顶部） */
 const years = computed(() => {
   const result: number[] = [];
   for (let y = maxYear.value; y >= minYear.value; y--) result.push(y);
@@ -65,6 +74,7 @@ const monthFormatter = computed(
     )
 );
 
+/** 按当前应用语言生成 1~12 月的本地化月份选项 */
 const months = computed(() =>
   Array.from({ length: 12 }, (_, i) => ({
     value: i + 1,
@@ -72,6 +82,7 @@ const months = computed(() =>
   }))
 );
 
+/** 切换展示年份：保留当前月份并更新日历 placeholder */
 function onYearChange(value: AcceptableValue): void {
   if (typeof value !== 'string' && typeof value !== 'number') return;
   const year = Number(value);
@@ -79,6 +90,7 @@ function onYearChange(value: AcceptableValue): void {
   placeholder.value = placeholder.value.set({ year });
 }
 
+/** 切换展示月份：显式将 day 归置为 1 号，避免 31 号切到小月/二月产生日期溢出 */
 function onMonthChange(value: AcceptableValue): void {
   if (typeof value !== 'string' && typeof value !== 'number') return;
   const month = Number(value);
@@ -96,6 +108,7 @@ function onMonthChange(value: AcceptableValue): void {
     @update:model-value="emit('update:modelValue', $event as DateValue | undefined)"
     @update:placeholder="placeholder = $event"
   >
+    <!-- 顶部月份与年份快捷下拉选择器 -->
     <div
       class="flex items-center justify-center gap-2 border-b border-border/60 pb-3"
     >
@@ -140,6 +153,7 @@ function onMonthChange(value: AcceptableValue): void {
       </Select>
     </div>
 
+    <!-- 月历网格主体 -->
     <div
       class="flex flex-col gap-y-4 sm:flex-row sm:gap-x-4 sm:gap-y-0"
     >

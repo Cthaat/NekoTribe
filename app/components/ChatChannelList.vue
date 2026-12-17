@@ -1,3 +1,8 @@
+<!--
+  群组聊天侧边频道列表组件：采用三段式布局（顶部群组切换与管理菜单、中部可折叠分类频道列表、底部当前用户在线状态栏）。
+  纯受控展示并向上透传选择群组/频道、分页加载更多群组、创建/编辑/删除频道及静音切换事件，
+  当前仅允许点击进入文本（text）与公告（announcement）频道，静音状态下隐藏未读红点计数。
+-->
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import {
@@ -53,6 +58,7 @@ export interface Channel {
   lastMessageTime?: string;
 }
 
+/** 频道分类分组结构，包含归属频道列表及初始折叠标记 */
 export interface ChannelCategory {
   id: number;
   name: string;
@@ -60,12 +66,20 @@ export interface ChannelCategory {
   isCollapsed?: boolean;
 }
 
+/** 顶部群组切换菜单中的单个群组摘要项 */
 export interface ChannelListGroup {
   id: number;
   name: string;
   unreadCount?: number;
 }
 
+/**
+ * 组件入参：
+ * - categories / activeChannelId: 频道分类树与当前激活频道 ID
+ * - canManage: 是否展示创建/编辑/删除频道与群组设置入口
+ * - isMutePending: 判断指定频道的静音切换请求是否仍在执行，防止连点重复提交
+ * - groups / hasMoreGroups / loadingMoreGroups / activeGroupId: 顶部群组切换列表与分页状态
+ */
 const props = defineProps<{
   categories: ChannelCategory[];
   activeChannelId?: number;
@@ -80,6 +94,7 @@ const props = defineProps<{
   activeGroupId?: number;
 }>();
 
+/** 所有业务副作用均通过事件交由父级聊天页面协调处理 */
 const emit = defineEmits<{
   (e: 'select', channel: Channel): void;
   (e: 'select-group', groupId: number): void;
@@ -129,6 +144,7 @@ const isCollapsed = (categoryId: number) => {
 };
 
 // 选择频道
+/** 仅允许进入文本与公告类频道；语音/视频频道目前仅作占位展示不触发切换 */
 const selectChannel = (channel: Channel) => {
   if (
     channel.type === 'text' ||
@@ -146,6 +162,7 @@ const currentUserInitials = computed(() => {
 
 <template>
   <div class="flex h-full min-h-0 flex-col overflow-hidden bg-transparent">
+    <!-- 顶部群组下拉切换器与群组级操作菜单（邀请成员/新建频道/群设置/通知设置） -->
     <div class="shrink-0 p-2">
       <DropdownMenu>
         <DropdownMenuTrigger as-child>
@@ -216,6 +233,7 @@ const currentUserInitials = computed(() => {
       </DropdownMenu>
     </div>
 
+    <!-- 中部可滚动频道分类树：每个分类支持展开折叠，每个频道行内嵌静音与管理菜单 -->
     <ScrollArea class="min-h-0 flex-1">
       <div class="p-2">
         <div
@@ -355,6 +373,7 @@ const currentUserInitials = computed(() => {
       </div>
     </ScrollArea>
 
+    <!-- 底部当前用户头像、在线状态与快捷设置入口 -->
     <div
       class="shrink-0 p-2"
     >

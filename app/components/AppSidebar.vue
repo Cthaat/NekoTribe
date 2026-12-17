@@ -1,3 +1,8 @@
+<!--
+  应用左侧主导航侧边栏组件：在中等视口收缩为纯图标栏、大屏展开为图文导航，
+  集成品牌入口、主功能路由（含滑动选中导轨）、“更多”二级功能菜单（AI/审核/账户管理）、
+  快捷发帖按钮，以及底部的语言/主题切换与个人账户菜单（含防竞态登出处理）。
+-->
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import {
@@ -41,9 +46,11 @@ const localePath = useLocalePath();
 const route = useRoute();
 const { t } = useAppLocale();
 const preferences = usePreferenceStore();
+// 侧边栏选中态滑动导轨，追踪带有 data-current 属性的激活导航项
 const { list, style: railStyle } = useSelectionRail('[data-current]');
 const loggingOut = ref(false);
 
+// 当前登录用户展示信息，未完善昵称或未登录时降级为回退文案
 const user = computed(() => preferences.preferences.user);
 const signedIn = computed(() => preferences.isLoggedIn);
 const userId = computed(() => user.value.id);
@@ -56,6 +63,11 @@ const subtitle = computed(() =>
     : (user.value.email || t('nav.user.fallbackEmail'))
 );
 
+/**
+ * 主导航配置项：
+ * - home 与 discover 按 query.feed === 'trending' 区分热门流归属
+ * - notifications / profile 根据登录状态动态决定跳转目标或引导登录
+ */
 const primaryNav = computed(() => [
   {
     key: 'home',
@@ -118,6 +130,7 @@ const primaryNav = computed(() => [
   }
 ]);
 
+/** 当前路由命中 AI、内容审核或账户二级子页时，高亮“更多”菜单触发器 */
 const isMoreActive = computed(() =>
   route.path.includes('/ai/') ||
   route.path.includes('/moderation') ||
@@ -127,10 +140,12 @@ const isMoreActive = computed(() =>
   route.path.includes('/account/posts')
 );
 
+/** 统一包装带多语言前缀的路由跳转 */
 function go(path: string): void {
   void navigateTo(localePath(path));
 }
 
+/** 退出当前会话：校验返回的认证代际仍有效后再提示并跳转登录页，防止并发登出竞态 */
 async function handleLogout(): Promise<void> {
   if (loggingOut.value) return;
   loggingOut.value = true;

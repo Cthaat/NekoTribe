@@ -1,3 +1,8 @@
+<!--
+  账户头部资料卡组件：支持两种展示模式（socialMode 公开个人主页模式与 /account/* 账户管理模式），
+  负责展示头像、在线状态、关注/私信/拉黑静音操作、活跃度进度条与子路由 Tab 导航，
+  并提供粉丝/关注分页列表及点赞互动分析弹窗；通过 authQueueFor 与自增序号防止身份切换时的陈旧数据回写。
+-->
 <script setup lang="ts">
 import {
   computed,
@@ -77,9 +82,11 @@ const queue = authQueueFor(useNuxtApp());
 const { t, locale } = useAppLocale();
 const localePath = useLocalePath();
 
+/** 徽章/标签胶囊的公共样式基类 */
 const PILL_BASE =
   'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium';
 
+/** 头部资料卡所需的用户展示数据模型 */
 interface UserData {
   id: number;
   name: string;
@@ -102,11 +109,19 @@ interface UserData {
   lastSeenAt: string | null;
 }
 
+/** 账户管理模式下的子页面 Tab 路由项 */
 interface TabItem {
   name: string;
   to: string;
 }
 
+/**
+ * 组件入参：
+ * - user / accountTabs: 目标用户资料及管理页签列表
+ * - interactionBlocked / relationshipBusy / visibilityActions / blockedByViewer: 屏蔽与关系操作并发控制
+ * - analyticsAvailable: 是否允许查看点赞分析弹窗
+ * - socialMode: true 时渲染公开社交主页头图布局，false 时渲染账户管理卡片与底部 Tab
+ */
 const props = defineProps({
   user: {
     type: Object as PropType<UserData>,
@@ -126,6 +141,7 @@ const props = defineProps({
 
 const followHovered = ref(false);
 
+/** 上报头像变更、关注/取关、手动刷新及拉黑/静音等可见性操作，由父级统一协调远端状态 */
 const emit = defineEmits<{
   (e: 'update:user', user: UserData): void;
   (
@@ -137,10 +153,12 @@ const emit = defineEmits<{
   (e: 'visibility', action: 'block' | 'mute' | 'muteDay'): void;
 }>();
 
+/** 统计弹窗的三种视图类型：粉丝列表、关注列表、点赞互动分析 */
 type StatsDialogType = 'followers' | 'following' | 'likes';
 
 const STATS_PAGE_SIZE = 20;
 
+// 统计弹窗的开关状态、关系分页数据与点赞分析加载状态
 const statsDialogOpen = ref(false);
 const activeStatsType =
   ref<StatsDialogType>('followers');
@@ -154,6 +172,7 @@ const likesAnalytics = ref<UserAnalyticsVM | null>(null);
 const likesLoading = ref(false);
 const likesError = ref<string | null>(null);
 
+/** 接收 AvatarUploader 上传后的新头像路径，克隆 user 后回传给父组件更新 */
 const handleAvatarUpdate = (
   newAvatarRelativePath: string
 ) => {
@@ -167,8 +186,10 @@ const avatarUploaderProps = computed(() => ({
   avatar: props.user.avatar
 }));
 
+/** 活跃积分进度条的封顶基线，用于将原始积分归一化到 0~100 区间 */
 const MAX_POSSIBLE_SCORE = 3000;
 
+/** 将用户积分线性映射并钳制在 [0, 100]，供活跃度 Progress 组件渲染 */
 const normalizedScore = computed(() => {
   const originalScore = props.user.point;
   const minScore = 0;
@@ -193,10 +214,12 @@ const currentUserId = computed(
   () => preferenceStore.preferences.user.id
 );
 
+/** 判断当前展示的主页是否属于已登录用户本人，用于控制编辑资料/私信/关注/敏感统计项展示 */
 const isSelfProfile = computed(() => {
   return props.user.id > 0 && props.user.id === currentUserId.value;
 });
 
+// 点赞分析请求的自增版本号，用于丢弃过期异步响应；切换目标用户、登录态或屏蔽状态时同步失效
 let likesLoad = 0;
 function clearLikesAnalytics() {
   likesLoad++;
@@ -205,8 +228,10 @@ function clearLikesAnalytics() {
   likesLoading.value = false;
   if (activeStatsType.value === 'likes') statsDialogOpen.value = false;
 }
+// 使用 sync flush 保证关键上下文变更当帧即清空私密分析数据，避免闪现旧用户的指标
 watch(() => [props.user.id, currentUserId.value, props.interactionBlocked, props.analyticsAvailable], clearLikesAnalytics, { flush: 'sync' });
 let likesRevision = queue.revision;
+// 订阅认证请求队列：账号切换或登出导致 revision 变化时立即清理分析缓存并关闭弹窗
 const unsubscribeLikes = queue.subscribe(() => {
   if (queue.revision !== likesRevision || queue.isIdentityChanging) clearLikesAnalytics();
   likesRevision = queue.revision;
@@ -233,6 +258,7 @@ const statsDialogDescription = computed(() => {
   return t('account.stats.likesDescription');
 });
 
+/** 组装点赞分析弹窗的指标卡片；“主动点赞数”与“发表评论数”仅对本人主页可见 */
 const likesStatItems = computed(() => {
   const analytics = likesAnalytics.value;
 
@@ -333,6 +359,7 @@ function openPublicProfile(): void {
   openUserProfile(props.user.id);
 }
 
+/** 复制公开主页完整链接到剪贴板，并在客户端环境下弹出成功或失败提示 */
 async function copyProfileLink(): Promise<void> {
   if (!import.meta.client || props.user.id <= 0) return;
 
@@ -360,11 +387,16 @@ function goToAccountSecurity(): void {
   void navigateTo(localePath('account-security'));
 }
 
+/** 跳转至与目标用户的私信会话；屏蔽本人、关系拉黑或操作进行中状态 */
 function openDirectMessage(): void {
   if (props.user.id <= 0 || isSelfProfile.value || props.interactionBlocked || props.relationshipBusy) return;
   void navigateTo(localePath(`/chat?dm=${props.user.id}`));
 }
 
+/**
+ * 分页加载目标用户的粉丝或关注列表。
+ * @param reset 为 true 时从第 1 页重新拉取并覆盖列表，为 false 时追加下一页
+ */
 async function loadRelationshipUsers(
   reset = true
 ): Promise<void> {
@@ -401,6 +433,7 @@ async function loadRelationshipUsers(
   }
 }
 
+/** 拉取用户点赞互动统计；通过递增 load 令牌校验响应归属，防止切换用户或身份变更后污染状态 */
 async function loadLikesAnalytics(): Promise<void> {
   const id = props.user.id;
   if (id <= 0 || !props.analyticsAvailable || likesLoading.value || queue.isIdentityChanging) return;
@@ -411,6 +444,7 @@ async function loadLikesAnalytics(): Promise<void> {
 
   try {
     const analytics = await v2GetUserAnalytics(id);
+    // 仅当本次请求仍为最新加载批次时才写入状态
     if (load === likesLoad) likesAnalytics.value = analytics;
   } catch {
     if (load === likesLoad) likesError.value = t('account.stats.loadFailed');
@@ -419,6 +453,7 @@ async function loadLikesAnalytics(): Promise<void> {
   }
 }
 
+/** 打开统计弹窗并按类型触发对应数据源的初始化加载 */
 function openStatsDialog(type: StatsDialogType): void {
   activeStatsType.value = type;
   statsDialogOpen.value = true;
@@ -428,6 +463,7 @@ function openStatsDialog(type: StatsDialogType): void {
     return;
   }
 
+  // 切换至粉丝/关注视图前清空旧分页缓存，避免短暂展示上一个类型的列表
   relationshipUsers.value = [];
   relationshipTotal.value = 0;
   relationshipPage.value = 1;
@@ -435,6 +471,7 @@ function openStatsDialog(type: StatsDialogType): void {
   void loadRelationshipUsers(true);
 }
 
+/** 去除路径末尾斜杠以统一路由匹配判断 */
 function normalizePath(path: string): string {
   return path.replace(/\/+$/, '') || '/';
 }
@@ -443,6 +480,7 @@ function isTabActive(tab: TabItem): boolean {
   return normalizePath(route.path) === normalizePath(tab.to);
 }
 
+/** 根据当前路由同步高亮对应的账户管理页签 */
 function syncActiveTabFromRoute(): void {
   const active = props.accountTabs.find(isTabActive);
   if (active) {
@@ -454,6 +492,7 @@ function selectTab(tab: TabItem): void {
   tabValue.value = tab.name;
 }
 
+/** 处理 Tab 切换：更新选中模型并导航至目标子路由 */
 function handleTabChange(value: string | number): void {
   const selectedName = String(value);
   const selectedTab = props.accountTabs.find(
@@ -465,6 +504,7 @@ function handleTabChange(value: string | number): void {
 }
 
 const isFollowing = computed(() => props.user.follow === 'follow');
+/** 仅在查看他人主页且未被屏蔽交互时展示关注与私信按钮 */
 const showFollowAction = computed(() => {
   return props.user.id > 0 && props.user.id !== currentUserId.value && !props.interactionBlocked;
 });
@@ -475,6 +515,7 @@ watch(
   { immediate: true }
 );
 
+/** 触发关注或取消关注事件；内置防重入与防关注自身校验 */
 function followUser() {
   if (props.interactionBlocked || props.relationshipBusy) return;
   if (
@@ -907,6 +948,7 @@ function followUser() {
       </div>
     </div>
   </section>
+  <!-- 账户管理模式下的横向子路由导航页签 -->
   <Tabs
     v-if="!socialMode && accountTabs.length > 0"
     :model-value="tabValue"
@@ -925,6 +967,7 @@ function followUser() {
     </TabsList>
   </Tabs>
 
+  <!-- 粉丝 / 关注 / 点赞互动统计详情弹窗 -->
   <Dialog
     :open="statsDialogOpen"
     @update:open="statsDialogOpen = $event"

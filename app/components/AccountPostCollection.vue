@@ -1,3 +1,8 @@
+<!--
+  账户帖子合集组件：复用于“我的点赞（likes）”与“我的书签（bookmarks）”两个个人集合页面。
+  依托 usePostFeed 管理分页拉取，在书签模式下支持 B21 收藏夹筛选；
+  通过 authQueueFor 的 revision 与 identityChanging 守卫，确保账号切换或卸载后丢弃所有在途互动结果。
+-->
 <script setup lang="ts">
 import { beginRepost } from '@/utils/optimistic-repost';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -44,6 +49,7 @@ import {
   v2UnbookmarkPost
 } from '@/services/posts';
 
+/** kind 决定当前合集数据源与文案前缀：'likes' 表示点赞列表，'bookmarks' 表示书签列表 */
 const props = defineProps<{ kind: 'likes' | 'bookmarks' }>();
 const { t } = useAppLocale();
 const localePath = useLocalePath();
@@ -51,10 +57,12 @@ const app = useNuxtApp();
 const auth = authQueueFor(app);
 const account = usePreferenceStore();
 const identityChanging = ref(auth.isIdentityChanging);
+/** 仅当已登录且当前未处于身份切换过渡期时，才允许触发列表加载与帖子互动 */
 const active = computed(() => account.isLoggedIn && !identityChanging.value);
 const label = computed(() => `account.${props.kind}`);
 const icon = computed(() => props.kind === 'likes' ? Heart : Bookmark);
 
+// B21 书签收藏夹特性开关及筛选状态（仅 bookmarks 模式生效）
 const runtimeConfig = useRuntimeConfig();
 const b21Enabled = computed(() =>
   isB21BookmarksRevisionsEnabled(runtimeConfig.public.b21BookmarksRevisionsEnabled)
@@ -62,14 +70,22 @@ const b21Enabled = computed(() =>
 const selectedCollectionFilter = ref<B21BookmarkFilter>('all');
 const collectionsBarRef = ref<InstanceType<typeof BookmarkCollectionsBar> | null>(null);
 
+// 列表排序、转发弹窗与挂载生命周期状态
 const sort = ref<V2PostSort>('newest');
 const isRetweetModalOpen = ref(false);
 const selectedTweetForRetweet = ref<PostVM | null>(null);
 const isSubmittingRetweet = ref(false);
 const hasMounted = ref(false);
 let unsubscribe: (() => void) | undefined;
+/** 校验异步回调返回时组件仍存活、会话有效且认证代际未发生变化 */
 const current = (revision: number) => hasMounted.value && active.value && revision === auth.revision;
 
+/**
+ * 帖子分页 Feed 实例：
+ * - likes 模式按排序拉取个人点赞列表
+ * - bookmarks 模式在开启 B21 且选中具体收藏夹时走分收藏夹接口并转换为 PostVM，否则走默认书签接口
+ * 使用 app.runWithContext 确保异步分页请求内可访问 Nuxt 上下文。
+ */
 const feed = usePostFeed({
   debugName: `account-${props.kind}`,
   pageSize: 12,
@@ -100,11 +116,13 @@ const summaryText = computed(() =>
   t(`${label.value}.summary`, { count: feed.total })
 );
 
+/** 回到第 1 页并在会话激活状态下重新拉取数据 */
 function refreshFirstPage(): void {
   feed.page = 1;
   if (active.value) void feed.refresh();
 }
 
+/** 翻页跳转：校验激活状态、并发加载态与页码边界 */
 function changePage(page: number): void {
   if (!active.value || feed.loading || page < 1 || page > feed.totalPages) return;
   feed.page = page;
@@ -113,6 +131,7 @@ function changePage(page: number): void {
 
 onMounted(() => {
   hasMounted.value = true;
+  // 监听身份切换队列：一旦账号变更，立即作废旧 Feed、关闭转发弹窗并重置收藏夹筛选后重新加载
   unsubscribe = auth.subscribe(() => {
     identityChanging.value = auth.isIdentityChanging;
     feed.invalidate();
@@ -126,6 +145,7 @@ onMounted(() => {
 
 watch(sort, refreshFirstPage);
 watch(selectedCollectionFilter, refreshFirstPage);
+// 登录态变化时同步清理或重新拉取（身份切换过渡期交由 auth.subscribe 统一处理）
 watch(() => account.isLoggedIn, loggedIn => {
   if (!loggedIn) feed.invalidate();
   if (hasMounted.value && !auth.isIdentityChanging) refreshFirstPage();
@@ -136,6 +156,7 @@ onBeforeUnmount(() => {
   feed.invalidate();
 });
 
+/** 删除帖子成功后重刷第 1 页；通过 revision 防止跨会话误提示 */
 async function handleDeleteTweet(tweetId: number): Promise<void> {
   const revision = auth.revision;
   if (!current(revision)) return;
@@ -161,6 +182,7 @@ function handleRetweetTweet(tweet: PostVM): void {
   isRetweetModalOpen.value = true;
 }
 
+/** 提交转发：先通过 beginRepost 执行乐观计数更新，失败或未确认时回滚并按错误类型提示 */
 async function handleSubmitRetweet({
   content,
   originalTweetId
@@ -198,6 +220,7 @@ async function handleSubmitRetweet({
   }
 }
 
+/** 处理点赞/取消点赞；若当前处于“我的点赞”集合且取消点赞，则刷新列表移除该条目 */
 async function handleLikeTweet(
   tweet: PostVM,
   action: 'like' | 'unlike'
@@ -230,6 +253,10 @@ async function handleLikeTweet(
   }
 }
 
+/**
+ * 处理书签收藏/取消收藏，并通过 settle 回调通知子卡片按钮解除挂起态。
+ * 在“我的书签”模式下取消收藏时，同步刷新帖子列表与 B21 收藏夹统计栏。
+ */
 async function handleBookmarkTweet(
   tweet: PostVM,
   action: 'mark' | 'unmark', settle?: (saved?: boolean) => void
@@ -265,6 +292,7 @@ async function handleBookmarkTweet(
 
 <template>
   <div class="grid gap-4">
+    <!-- 顶部标题、排序/刷新控件、总数摘要及书签收藏夹筛选栏 -->
     <section
       class="grid gap-4 rounded-xl border border-border/60 bg-card p-5 shadow-none sm:p-6"
     >
@@ -334,6 +362,7 @@ async function handleBookmarkTweet(
       />
     </section>
 
+    <!-- 列表主体：依次呈现加载骨架、错误态、帖子列表与空状态 -->
     <div
       v-if="feed.loading"
       class="grid gap-3"
@@ -379,6 +408,7 @@ async function handleBookmarkTweet(
         {{ t(`${label}.emptyDescription`) }}
       </p>
     </div>
+    <!-- 多页分页控制条 -->
     <div v-if="feed.totalPages > 1" class="flex items-center justify-between gap-3">
       <Button variant="outline" :disabled="feed.loading || feed.page <= 1" @click="changePage(feed.page - 1)">
         {{ t('common.prev') }}
@@ -390,6 +420,7 @@ async function handleBookmarkTweet(
     </div>
   </div>
 
+  <!-- 转发编辑弹窗（按选中帖子懒挂载） -->
   <RetweetModal
     v-if="selectedTweetForRetweet"
     v-model:open="isRetweetModalOpen"

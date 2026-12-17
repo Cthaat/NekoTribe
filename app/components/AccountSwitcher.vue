@@ -1,3 +1,7 @@
+<!--
+  侧边栏账号切换下拉组件：基于 Select 展示可选邮箱账号列表，
+  支持折叠态（仅显示图标）与展开态（图标 + 标签），默认选中首条账号记录。
+-->
 <script lang="ts" setup>
 import { Icon } from '@iconify/vue';
 import { computed, ref } from 'vue';
@@ -10,6 +14,7 @@ import {
   SelectValue
 } from '@/components/ui/select';
 
+/** 组件入参：isCollapsed 控制侧边栏折叠时的紧凑图标展示，accounts 为可切换的账号项集合 */
 interface AccountSwitcherProps {
   isCollapsed: boolean;
   accounts: {
@@ -22,6 +27,7 @@ interface AccountSwitcherProps {
 const props = defineProps<AccountSwitcherProps>();
 const { t } = useAppLocale();
 
+// 默认以首个账号的 email 作为初始选中值，并派生对应的完整展示数据
 const selectedEmail = ref<string>(
   props.accounts[0]?.email ?? ''
 );
