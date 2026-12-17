@@ -1,3 +1,9 @@
+<!--
+  审核策略设置子页（/moderation/settings）：
+  动态拉取后端审核配置项清单（ModerationSettingVM[]），按 valueType 渲染布尔开关或数值/文本输入框，
+  并在提交保存时通过基线快照 previous 仅增量回传发生修改的配置项。
+  依托 authQueueFor 修订号监听账号切换，一旦身份变化立即清空配置并阻断过期的读写回调。
+-->
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue';
 import { useNuxtApp } from '#app';
@@ -16,6 +22,7 @@ import type { ModerationSettingVM } from '@/types/moderation';
 
 const { t } = useAppLocale();
 const queue = authQueueFor(useNuxtApp());
+// 锁定初始认证修订号，确保组件卸载或账号切换后拦截所有异步配置读写
 const owner = queue.revision;
 const current = () => !disposed && !queue.isIdentityChanging && queue.revision === owner;
 let disposed = false;
@@ -23,21 +30,26 @@ let disposed = false;
 const settings = ref<ModerationSettingVM[]>([]);
 const loading = ref(false);
 const saving = ref(false);
+// 保存服务端最近一次确认的 key -> value 基线快照，用于提交时计算增量变更集
 let previous = new Map<string, string>();
 
+// 同步更新界面配置项列表及服务端基线快照
 function replaceSettings(items: ModerationSettingVM[]) {
   settings.value = items;
   previous = new Map(items.map(item => [item.key, item.value]));
 }
 
+// 兼容后端字符串格式的布尔值（'true' 或 '1' 视为开启）
 function boolValue(value: string): boolean {
   return value === 'true' || value === '1';
 }
 
+// 将开关布尔状态回写为后端约定的字符串格式
 function updateBool(setting: ModerationSettingVM, value: boolean): void {
   setting.value = value ? 'true' : 'false';
 }
 
+// 按配置项 key 映射本地化标题与说明文案
 function settingLabel(setting: ModerationSettingVM): string {
   return t(`moderation.settings.definitions.${setting.key}.label`);
 }
@@ -46,6 +58,7 @@ function settingDescription(setting: ModerationSettingVM): string {
   return t(`moderation.settings.definitions.${setting.key}.description`);
 }
 
+// 加载全部审核系统配置并建立初始快照
 async function loadSettings(): Promise<void> {
   if (!current()) return;
   loading.value = true;
@@ -63,6 +76,7 @@ async function loadSettings(): Promise<void> {
   }
 }
 
+// 仅筛选与基线快照存在差异的配置项进行增量提交，无变更时直接返回避免冗余请求
 async function saveSettings(): Promise<void> {
   if (!current() || loading.value || saving.value) return;
   const changed = settings.value.filter(item => previous.get(item.key) !== item.value);
@@ -84,6 +98,7 @@ async function saveSettings(): Promise<void> {
   }
 }
 
+// 挂载时订阅认证队列（身份失效立即清空配置数据）并拉取初始设置；卸载时标记 disposed 并退订
 let unsubscribe: (() => void) | undefined;
 onMounted(() => {
   unsubscribe = queue.subscribe(() => {
@@ -102,6 +117,7 @@ onUnmounted(() => {
 
 <template>
   <div class="grid gap-4">
+    <!-- 审核设置页头与增量保存提交按钮 -->
     <section
       class="flex flex-col gap-3 rounded-xl border border-border/60 bg-card p-5 shadow-none sm:flex-row sm:items-center sm:justify-between"
     >

@@ -1,3 +1,10 @@
+<!--
+  已加入群组聚合帖子流页（/groups/posts）：
+  汇聚展示用户已加入群组的帖子，支持按群组与帖子类型筛选、分页加载、
+  完整发帖编辑器（纯文本/Markdown、投票、多图附件、公告、草稿箱）、帖子互动（点赞/置顶/删除/举报/分享）、
+  评论弹窗（排序、分页、嵌套回复、单条引用定位）以及向 AI 写作页移交公开群帖讨论摘要。
+  支持通过 ?group=&post=&comment=&source=knowledge&report=1&comments=1 深链打开指定目标，并全链路隔离跨账号/过期请求。
+-->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
@@ -71,6 +78,7 @@ const router = useRouter();
 const app = useNuxtApp();
 const preferenceStore = usePreferenceStore();
 
+// 列表筛选、分页状态及各类弹窗/异步任务控制器
 const pageSize = 10;
 const selectedGroupId = ref('all');
 const selectedType = ref<V2GroupPostListType>('all');
@@ -84,12 +92,15 @@ const loadingMore = ref(false);
 const error = ref<string | null>(null);
 const commentDialogOpen = ref(false);
 const commentPost = ref<GroupPost | null>(null);
+// 当从 AI 知识引用跳转携带 ?comment=<id> 时，记录被定位的单条评论 ID
 const citedComment = ref<number>();
+// 递增序号分别隔离评论拉取、评论视图实例、帖子列表拉取和路由深链解析的并发竞态
 let commentRequest = 0;
 const commentView = ref(0);
 let pendingCommentView: number | undefined;
 let postRequest = 0;
 let routeTargetRequest = 0;
+// 单帖写操作互斥集与单条评论点赞互斥集
 const pendingPostMutations = ref(new Set<number>());
 const pendingCommentLikes = ref(new Set<number>());
 let unsubscribe: (() => void) | undefined;
@@ -101,11 +112,13 @@ const commentOrder = ['newest', 'oldest', 'popular'] as const;
 const commentSort = ref<(typeof commentOrder)[number]>('newest');
 const commentsPage = ref(0);
 const commentsHasNext = ref(false);
+// 举报弹窗状态
 const reportDialogOpen = ref(false);
 const reportPost = ref<GroupPost | null>(null);
 const reportReason = ref<V2ModerationReportReason>('spam');
 const reportDescription = ref('');
 const isSubmittingReport = ref(false);
+// 手动发帖弹窗状态（含 Markdown、投票、公告、多图附件及草稿 ID）
 const composerGroup = ref<Group | null>(null);
 const composeContent = ref('');
 const composePoll = ref<PostPollDraft | null>(null);
@@ -118,6 +131,7 @@ let attachmentRequest: AbortController | undefined;
 const uploadingAttachment = ref(false);
 const attachments = ref<Array<{ url: string; name: string }>>([]);
 const publishing = ref(false);
+// 按 UTF-8 字节实时校验正文长度（纯文本上限 4000 字节，Markdown 上限为 maxMarkdownBytes）与投票合法性
 const composeBytes = computed(() => markdownBytes(composeMarkdown.value ? composeContent.value : composeContent.value.trim()));
 const composeLimit = computed(() => composeMarkdown.value ? maxMarkdownBytes : 4000);
 const markdownReady = computed(() => !composeMarkdown.value || validMarkdownBody(composeContent.value));
@@ -165,11 +179,13 @@ const selectedGroup = computed(() => {
   return groups.value.find(group => group.id === id) ?? null;
 });
 
+// 仅活跃的群主、管理员或版主允许勾选发布群公告
 function canPublishAnnouncement(group: Group): boolean {
   return group.membershipStatus === 'active' &&
     ['owner', 'admin', 'moderator'].some(role => role === group.membershipRole);
 }
 
+// 关闭发帖弹窗并中止正在进行的上传/发布请求，同时重置所有编辑态字段与草稿关联
 function closeComposer(): void {
   attachmentRequest?.abort();
   attachmentRequest = undefined;
@@ -187,6 +203,7 @@ function closeComposer(): void {
   savedDraftId.value = null;
 }
 
+// 上传单张群帖配图：校验文件 MIME、上传回执 URL 安全性及逗号分隔总字节上限（2000 字节）
 async function attachGroupImage(event: Event): Promise<void> {
   const input = event.currentTarget as HTMLInputElement;
   const file = input.files?.[0];
@@ -212,6 +229,7 @@ async function attachGroupImage(event: Event): Promise<void> {
     const media = await v2UploadMedia(form, controller.signal);
     if (!current()) return;
     const url = media.public_url?.trim();
+    // 校验返回为合法图片 URL（禁止逗号及协议相对路径 //），防止后续序列化异常或 XSS 风险
     if (media.media_type !== 'image' || !url || url.includes(',') ||
         !/^(?:https?:\/\/[^/]+|\/(?!\/))/i.test(url)) {
       throw Error('Invalid group image receipt');
@@ -233,6 +251,7 @@ async function attachGroupImage(event: Event): Promise<void> {
   }
 }
 
+// 从草稿箱恢复指定群组草稿到当前编辑器（校验 draft 归属当前打开的群组）
 function resumeGroupDraft(draft: V2PostDraft) {
   const {payload} = draft;
   if (payload.group_id === null || payload.group_id !== composerGroup.value?.id || publishing.value) return;
@@ -244,6 +263,7 @@ function resumeGroupDraft(draft: V2PostDraft) {
   attachments.value = (payload.media_urls ?? []).map((url,index) => ({url,name:t('post.drafts.attachment',{index:index+1})}));
 }
 
+// 提交群帖（保存草稿或直接发布）：若存在已保存草稿 ID，则先同步保存草稿再调用发布草稿接口以清理草稿记录
 async function submitGroupPost(purpose: 'publish' | 'save'): Promise<void> {
   const group = composerGroup.value;
   if (!group || selectedGroup.value?.id !== group.id || !canPublish(selectedGroup.value) ||
@@ -285,6 +305,7 @@ async function submitGroupPost(purpose: 'publish' | 'save'): Promise<void> {
     await app.runWithContext(refreshPosts);
   } catch {
     if (current()) {
+      // 无草稿上下文的直接发布失败时关闭编辑器，避免重复提交不确定状态；草稿模式则保留编辑内容供重试
       if (purpose === 'publish' && savedDraftId.value === null) closeComposer();
       toast.error(t(purpose === 'save' ? 'post.drafts.saveFailed' : 'groups.posts.manualPublishFailed'));
     }
@@ -296,6 +317,7 @@ async function submitGroupPost(purpose: 'publish' | 'save'): Promise<void> {
   }
 }
 
+// 不可变更新列表中的单条群帖状态
 function patchPost(
   postId: number,
   updater: (post: GroupPost) => GroupPost
@@ -305,6 +327,7 @@ function patchPost(
   );
 }
 
+// 拉取或追加下一页已加入群组的聚合帖子流；通过 postRequest 与 authRevision 淘汰过期的筛选/翻页响应
 async function loadPosts(append: boolean): Promise<void> {
   if (authQueueFor(app).isIdentityChanging) return;
   const owner = preferenceStore.authRevision();
@@ -373,17 +396,20 @@ async function handleRefresh(): Promise<void> {
   }
 }
 
+// 识别后端 404 错误，用于互动目标已被删除时自动清理本地残留条目
 function isNotFound(caught: unknown): boolean {
   return typeof caught === 'object' && caught !== null &&
     'statusCode' in caught && caught.statusCode === 404;
 }
 
+// 从当前列表移除指定帖子并递减总数
 function removePost(postId: number): void {
   if (!posts.value.some(post => post.id === postId)) return;
   posts.value = posts.value.filter(post => post.id !== postId);
   total.value = Math.max(total.value - 1, 0);
 }
 
+// 统一封装帖子级写操作（点赞/置顶/删除）：提供单帖互斥锁、修订号校验、404 自动剔除及置顶筛选联动
 async function mutatePost(
   postId: number,
   errorKey: string,
@@ -400,6 +426,7 @@ async function mutatePost(
   try {
     const update = await mutate(post.group.id, post);
     if (!valid()) return;
+    // updater 返回 null 表示删除操作：本地移除后刷新列表以补齐分页
     if (!update) {
       removePost(postId);
       toast.success(t('groups.post.feedback.deleted'));
@@ -411,6 +438,7 @@ async function mutatePost(
       return;
     }
     patchPost(postId, update);
+    // 处于“仅看置顶”筛选且取消置顶时，立即将该帖移出当前视图
     if (selectedType.value === 'pinned' &&
         posts.value.some(item => item.id === postId && !item.isPinned)) {
       removePost(postId);
@@ -470,6 +498,7 @@ async function handleShare(postId: number): Promise<void> {
   }
 }
 
+// 分页加载群帖评论（或单条引用评论定位），返回后过滤归属 postId 并按评论 ID 去重合并
 async function loadCommentsForPost(
   post: GroupPost,
   append = false
@@ -523,6 +552,7 @@ async function handleComment(postId: number): Promise<void> {
   if (post) await openCommentPost(post);
 }
 
+// 打开评论弹窗并推进 commentView 强制重建 CommentSection，支持可选单条引用评论定位
 async function openCommentPost(post: GroupPost, commentId?: number): Promise<void> {
   if (!post?.group) return;
   commentView.value++;
@@ -534,6 +564,7 @@ async function openCommentPost(post: GroupPost, commentId?: number): Promise<voi
   await loadCommentsForPost(post);
 }
 
+// 切换评论排序方式（最新/最早/热门）并重新拉取首屏评论
 function changeCommentSort(value: unknown): void {
   const sort = commentOrder.find(option => option === value);
   const post = commentPost.value;
@@ -542,10 +573,12 @@ function changeCommentSort(value: unknown): void {
   void loadCommentsForPost(post);
 }
 
+// 从单条引用评论模式切换回完整评论列表
 function showAllComments() {
   if (commentPost.value) void openCommentPost(commentPost.value);
 }
 
+// 捕获当前评论弹窗的快照闭包，用于异步响应返回后校验弹窗、帖子、引用模式与登录态均未变动
 function currentCommentScope() {
   const post = commentPost.value;
   const target = citedComment.value;
@@ -556,6 +589,7 @@ function currentCommentScope() {
     preferenceStore.isAuthCurrent(owner);
 }
 
+// 仅对已登录、非单条引用模式、公开且处于活跃状态的非空群帖开放 AI 讨论摘要功能
 const canSummarizeDiscussion = computed(() =>
   preferenceStore.isLoggedIn && citedComment.value === undefined &&
   commentPost.value?.group?.privacy === 'public' &&
@@ -563,6 +597,8 @@ const canSummarizeDiscussion = computed(() =>
   Boolean(commentPost.value.content.trim())
 );
 
+// 将当前公开群帖及其已加载评论打包为 AI 写作草稿并跳转 /ai/writing：
+// 跳转前再次向服务端核验已见评论与帖子最新可见性，避免将私密或已删除内容带入 AI 上下文
 async function summarizeGroupDiscussion(): Promise<void> {
   const post = commentPost.value;
   const auth = authQueueFor(app);
@@ -593,6 +629,7 @@ async function summarizeGroupDiscussion(): Promise<void> {
     if (!text) throw Error('DISCUSSION_SUMMARY_UNAVAILABLE');
     const cancel = stageDiscussionDraft(app, revision, text);
     try {
+      // 若路由导航被守卫中断或未实际落到目标路径，立即撤回暂存草稿避免泄漏到其他页面
       if (await router.push(path) || router.currentRoute.value.path !== path) cancel();
     } catch (error) {
       cancel();
@@ -605,6 +642,7 @@ async function summarizeGroupDiscussion(): Promise<void> {
   }
 }
 
+// 发送群帖顶层评论或嵌套回复：校验发言权限、父评论存在性、1000 字节上限以及服务端返回回执归属
 async function sendGroupComment(
   content: string,
   parentCommentId?: number
@@ -662,6 +700,7 @@ function replyToGroupComment(parentCommentId: number, content: string): Promise<
   return sendGroupComment(content, parentCommentId);
 }
 
+// 评论点赞/取消点赞；处于热门排序且非单条引用模式时重拉评论列表以维持按赞数排序，遇到 404 则剔除已删评论
 async function handleLikeComment(
   commentId: string | number,
   action: 'likeComment' | 'unlikeComment'
@@ -700,6 +739,7 @@ async function handleLikeComment(
   }
 }
 
+// 删除单条评论：本地剔除并递减帖子评论数，同时后台重刷评论列表以同步可能被级联影响的子回复
 async function handleDeleteComment(
   commentId: string | number
 ): Promise<void> {
@@ -729,6 +769,7 @@ async function handleDeleteComment(
   }
 }
 
+// 打开针对某条群帖的举报弹窗并重置原因与说明
 function handleReport(postId: number): void {
   const post = posts.value.find(item => item.id === postId);
   if (!post) return;
@@ -738,6 +779,7 @@ function handleReport(postId: number): void {
   reportDialogOpen.value = true;
 }
 
+// 提交群帖举报至审核系统
 async function submitGroupPostReport(): Promise<void> {
   if (!reportPost.value) return;
   isSubmittingReport.value = true;
@@ -762,6 +804,7 @@ async function submitGroupPostReport(): Promise<void> {
   }
 }
 
+// 筛选条件变化时重拉帖子流；切换群组同步关闭编辑器；关闭评论弹窗同步推进序号作废在途评论请求
 watch([selectedGroupId, selectedType], () => {
   void refreshPosts();
 });
@@ -773,6 +816,7 @@ watch(commentDialogOpen, open => {
   }
 }, { flush: 'sync' });
 
+// 清空评论弹窗全部状态并作废未完成的评论请求
 function clearComments() {
   commentRequest++;
   commentDialogOpen.value = false;
@@ -785,6 +829,7 @@ function clearComments() {
   commentsPage.value = 0;
 }
 
+// 挂载时订阅认证队列（身份切换立即清空所有弹窗与列表，新身份稳定后重新解析路由目标）
 onMounted(() => {
   const queue = authQueueFor(app);
   unsubscribe = queue.subscribe(() => {
@@ -809,11 +854,13 @@ onBeforeUnmount(() => {
   commentView.value++;
   routeTargetRequest++;
 });
+// 路由查询串变动时清理旧评论状态并重新执行深链调度
 watch(() => route.fullPath, () => {
   clearComments();
   void openRouteTarget();
 });
 
+// 严格解析路由中的正整数 ID（1~16 位安全整数），拒绝含空白或前导零的值
 function routeGroupPostId(raw: unknown): number | undefined {
   if (typeof raw !== 'string' || raw.trim() !== raw ||
       !/^[1-9][0-9]{0,15}$/.test(raw)) return undefined;
@@ -821,6 +868,9 @@ function routeGroupPostId(raw: unknown): number | undefined {
   return Number.isSafeInteger(id) ? id : undefined;
 }
 
+// 根据路由 query 调度目标视图：
+// - ?group=&post=[&comment=] 直达单帖评论弹窗（source=knowledge 时强校验目标群组必须公开且活跃）
+// - ?report=1 / ?comments=1 在列表加载后拉起对应帖子的举报或评论弹窗
 async function openRouteTarget() {
   const revision = preferenceStore.authRevision();
   const currentPath = route.fullPath;
@@ -839,6 +889,7 @@ async function openRouteTarget() {
     try {
       const post = await app.runWithContext(() => getGroupPost(groupId, postId));
       if (current()) {
+        // 知识库引用入口必须额外确认帖子所属群组为公开且未停用，防止私密群内容越权暴露
         if (knowledgeCitation) {
           if (post.group?.privacy !== 'public' || post.group.isActive !== true) {
             throw Error('GROUP_SOURCE_UNAVAILABLE');
@@ -868,6 +919,7 @@ async function openRouteTarget() {
 
 <template>
   <div class="grid gap-5">
+    <!-- 顶部筛选工具栏：群组选择器、帖子类型筛选、发帖入口与刷新按钮 -->
     <section
       class="grid gap-4 rounded-xl border border-border/60 bg-card p-5 shadow-none"
     >
@@ -953,6 +1005,7 @@ async function openRouteTarget() {
       </div>
     </section>
 
+    <!-- 群组发帖编辑器弹窗：支持正文/Markdown、投票、公告开关、图片附件与草稿管理 -->
     <Dialog :open="composerGroup !== null" @update:open="open => { if (!open) closeComposer() }">
       <DialogContent v-if="composerGroup">
         <DialogHeader>
@@ -1106,6 +1159,7 @@ async function openRouteTarget() {
       </div>
     </div>
 
+    <!-- 评论详情弹窗：展示帖子正文/投票、AI 讨论摘要入口及可排序分页评论区 -->
     <Dialog v-model:open="commentDialogOpen">
       <DialogContent
         class="flex max-h-[88vh] max-w-3xl flex-col overflow-hidden rounded-xl border-border/60 p-0"
@@ -1190,6 +1244,7 @@ async function openRouteTarget() {
       </DialogContent>
     </Dialog>
 
+    <!-- 群帖举报弹窗：选择违规类别与补充说明并提交审核 -->
     <Dialog v-model:open="reportDialogOpen">
       <DialogContent
         class="overflow-hidden rounded-xl border-border/60 p-0 sm:max-w-md"

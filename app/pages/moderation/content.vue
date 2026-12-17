@@ -1,3 +1,9 @@
+<!--
+  内容审核工作台子页（/moderation/content）：
+  聚合审核统计卡片、多维筛选器、待审内容分页列表、单条详情审核弹窗以及多选批量处置工作流。
+  支持审核员对 pending/flagged 条目进行认领（claim）/释放（release）、通过/拒绝/标记及最多 100 条的批量处置，
+  并通过 authQueueFor 修订号与 request 递增序号保障跨账号切换与并发筛选时的数据一致性。
+-->
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useNuxtApp } from '#app';
@@ -26,11 +32,13 @@ import AnimatedNumber from '@/components/motion/AnimatedNumber.vue';
 const { t } = useAppLocale();
 const queue = authQueueFor(useNuxtApp());
 const account = usePreferenceStore();
+// 锁定本页实例初始的认证修订号，配合 current() 在卸载或身份变更后立即隔离所有读写回调
 const owner = queue.revision;
 let disposed = false;
 let request = 0;
 const current = () => !disposed && !queue.isIdentityChanging && queue.revision === owner;
 
+// 审核汇总指标与本地化平均处理耗时派生视图
 const statsData = ref<ModerationStatsData>({
   pending: 0,
   approved: 0,
@@ -75,6 +83,7 @@ const hasNext = ref(false);
 const page = ref(1);
 const pageSize = 10;
 
+// 单条审核详情弹窗与批量处置状态（bulkNote 按 UTF-8 字节限制 1000 字节）
 const detailModalOpen = ref(false);
 const selectedTweet = ref<ModerationTweet | null>(null);
 const applyingAction = ref(false);
@@ -86,18 +95,21 @@ const bulkAction = ref<BulkAction>('flag');
 const bulkNote = ref('');
 const bulkNoteTooLong = computed(() => new TextEncoder().encode(bulkNote.value.trim()).length > 1000);
 
+// 清空批量勾选集合并关闭批量操作弹窗
 function clearBulkSelection(): void {
   selectedIds.value.clear();
   bulkOpen.value = false;
   bulkNote.value = '';
 }
 
+// 切换单条帖子的批量选中态，仅允许勾选当前列表内存在的条目且单次上限 100 条
 function toggleBulkSelection(id: number): void {
   if (!current() || loading.value || applyingAction.value || !tweets.value.some(tweet => tweet.id === id)) return;
   if (selectedIds.value.has(id)) selectedIds.value.delete(id);
   else if (selectedIds.value.size < 100) selectedIds.value.add(id);
 }
 
+// 打开批量处置弹窗并重置默认动作与备注
 function openBulkDialog(): void {
   if (!current() || loading.value || applyingAction.value || !selectedIds.value.size) return;
   bulkAction.value = 'flag';
@@ -105,6 +117,7 @@ function openBulkDialog(): void {
   bulkOpen.value = true;
 }
 
+// 提交批量审核请求：成功后清理多选并静默刷新统计卡片与内容列表
 async function submitBulkAction(): Promise<void> {
   if (!current() || loading.value || applyingAction.value || !bulkOpen.value || bulkNoteTooLong.value) return;
   const ids = [...selectedIds.value];
@@ -126,6 +139,7 @@ async function submitBulkAction(): Promise<void> {
   }
 }
 
+// 拉取顶部审核队列汇总指标
 async function loadStats(): Promise<void> {
   if (!current()) return;
   const data = await getModerationStats();
@@ -143,6 +157,7 @@ async function loadStats(): Promise<void> {
   };
 }
 
+// 加载待审内容列表：reset=true 时重置到第 1 页并清空批量多选，keepRows=true 用于操作后的无闪烁刷新
 async function loadContent(reset = true, keepRows = false): Promise<void> {
   if (!current() || (!reset && loading.value)) return;
   const revision = ++request;
@@ -180,10 +195,14 @@ async function loadContent(reset = true, keepRows = false): Promise<void> {
   }
 }
 
+// 并行刷新顶部统计数据与首屏待审列表
 async function refreshAll(): Promise<void> {
   await Promise.all([loadStats(), loadContent(true)]);
 }
 
+// 执行单条帖子的审核动作或认领/释放：
+// - claim/release 完成后静默全量重拉以同步指派人信息，遇 409 归属冲突时同样重拉列表
+// - approve/reject/flag 完成后局部替换目标行并异步更新统计数据
 async function applyPostAction(
   id: number,
   action: 'approve' | 'reject' | 'flag' | 'claim' | 'release',
@@ -223,6 +242,7 @@ async function applyPostAction(
       description:
         error instanceof Error ? error.message : undefined
     });
+    // 任务被其他审核员抢先认领或状态已变导致 409 冲突时，强制刷新列表同步最新归属
     if ((action === 'claim' || action === 'release') &&
         (error as { statusCode?: number } | null)?.statusCode === 409) {
       await loadContent(true);
@@ -236,6 +256,7 @@ const handleApprove = (id: number) => {
   void applyPostAction(id, 'approve');
 };
 
+// 列表快捷拒绝不直接提交，而是打开详情弹窗要求审核员确认并填写拒绝说明
 const handleReject = (id: number) => {
   const item = tweets.value.find(tweet => tweet.id === id);
   if (current() && item) handleViewDetail(item);
@@ -245,6 +266,7 @@ const handleFlag = (id: number) => {
   void applyPostAction(id, 'flag');
 };
 
+// 校验认领/释放前置条件：仅允许操作 pending/flagged 条目；认领须当前未指派，释放须指派给当前审核员
 function handleAssignment(id: number, action: 'claim' | 'release'): void {
   const item = tweets.value.find(tweet => tweet.id === id);
   const userId = account.preferences.user.id;
@@ -288,6 +310,7 @@ const handleResetFilters = () => {
   toast.info(t('moderation.feedback.filtersReset'));
 };
 
+// 任意筛选字段变动时回到第 1 页重新查询待审内容
 watch(
   filters,
   () => {
@@ -296,6 +319,7 @@ watch(
   { deep: true }
 );
 
+// 订阅认证队列：当账号身份变更导致 current() 失效时，清空本页所有审核数据与弹窗状态
 let unsubscribe: (() => void) | undefined;
 onMounted(() => {
   unsubscribe = queue.subscribe(() => {
@@ -347,6 +371,7 @@ onUnmounted(() => {
       @load-more="handleLoadMore"
     />
 
+    <!-- 底部多选批量操作浮动 HUD（仅在有勾选项时平滑浮出） -->
     <Transition name="hud-pill">
       <div
         v-if="selectedIds.size"
@@ -379,6 +404,7 @@ onUnmounted(() => {
       </div>
     </Transition>
 
+    <!-- 批量处置确认弹窗（选择动作与可选备注） -->
     <Dialog :open="bulkOpen" @update:open="value => { if (!applyingAction) bulkOpen = value }">
       <DialogContent>
         <DialogHeader>
@@ -403,6 +429,7 @@ onUnmounted(() => {
       </DialogContent>
     </Dialog>
 
+    <!-- 单条内容审核详情与批注弹窗 -->
     <ModerationDetailModal
       v-model:open="detailModalOpen"
       :tweet="selectedTweet"

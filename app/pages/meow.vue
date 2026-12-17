@@ -1,3 +1,9 @@
+<!--
+  发帖创作页（/meow）：
+  承载 TweetComposer 完成原创帖、引用帖、回复帖以及草稿发布，
+  启动时消费由 AI 写作页暂存的一次性草稿（takeAiPostDraft），并提供“选择引用推文 / 选择回复推文”两个互斥的预览选择弹窗。
+  提交过程校验 authQueueFor 修订号与组件存活状态，防止身份切换或页面卸载后发生误跳转，并对未确认发帖错误做专门提示。
+-->
 <script setup lang="ts">
 import type {
   CreatePostFormVM,
@@ -32,12 +38,15 @@ const localePath = useLocalePath();
 const { t } = useAppLocale();
 const app = useNuxtApp();
 const auth = authQueueFor(app);
+// 提取跨页暂存的 AI 写作草稿（与当前 auth.revision 绑定，读取一次即消费）
 const initialDraft = takeAiPostDraft(app, auth.revision);
 
+// 提取作者名称前两个字符作为头像加载失败时的回退占位
 function getInitials(name: string): string {
   return name.trim().slice(0, 2).toUpperCase() || '?';
 }
 
+// 引用/回复目标选择弹窗的开关及互斥选中的目标推文
 const isQuoteDialogOpen = ref(false);
 const isReplyDialogOpen = ref(false);
 const tweetToQuote = ref<PreviewPostVM | undefined>(
@@ -51,17 +60,20 @@ const selectableTweets = ref<PreviewPostVM[]>([]); // 存储从 API 获取的推
 const isDialogLoading = ref(false); // 控制 Dialog 内部的加载状态
 const dialogError = ref<string | null>(null); // 存储 Dialog 获取数据的错误信息
 
+// 选中引用目标时清空回复目标，确保单次发帖仅关联一种关系
 function handleSelectQuote(tweet: PreviewPostVM) {
   tweetToQuote.value = tweet;
   tweetToReply.value = undefined;
   isQuoteDialogOpen.value = false;
 }
+// 选中回复目标时清空引用目标
 function handleSelectReply(tweet: PreviewPostVM) {
   tweetToReply.value = tweet;
   tweetToQuote.value = undefined;
   isReplyDialogOpen.value = false;
 }
 
+// 校验预览推文 ID 为正有限数字，无效时返回 null 避免传出非法外键
 function previewPostId(
   tweet: PreviewPostVM | undefined
 ): number | null {
@@ -76,6 +88,7 @@ function previewPostId(
   return id;
 }
 
+// 懒加载最近 10 条首页时间线预览帖，供引用/回复选择弹窗复用
 async function loadSelectableTweets(): Promise<void> {
   isDialogLoading.value = true;
   dialogError.value = null;
@@ -95,6 +108,7 @@ async function loadSelectableTweets(): Promise<void> {
   }
 }
 
+// 两个选择弹窗均在首次打开且候选列表为空时按需拉取
 watch(isQuoteDialogOpen, async isOpen => {
   if (isOpen && selectableTweets.value.length === 0) {
     await loadSelectableTweets();
@@ -109,12 +123,14 @@ watch(isReplyDialogOpen, async isOpen => {
 
 const isSubmitting = ref(false); // 控制提交状态
 const submissionError = ref<string | null>(null); // 存储提交错误信息
+// 组件存活标记，卸载后阻止在途发布回调更新状态或执行路由跳转
 let composerActive = true;
 onBeforeUnmount(() => { composerActive = false; });
 // 3. 【核心修改】创建 handleTweetSubmit 方法来处理子组件上报的数据
 async function handleTweetSubmit(
   submitForm: CreatePostFormVM
 ) {
+  // 提交防重，且在认证身份切换期间拒绝发布
   if (isSubmitting.value || auth.isIdentityChanging) return;
   const revision = auth.revision;
   const isCurrent = () => composerActive && !auth.isIdentityChanging && auth.revision === revision;
@@ -122,6 +138,7 @@ async function handleTweetSubmit(
   submissionError.value = null;
 
   try {
+    // 优先使用表单自身携带的目标 ID，否则回退到当前弹窗选中的回复/引用推文
     const replyToPostId =
       submitForm.replyToPostId ?? previewPostId(tweetToReply.value);
     const quotedPostId =
@@ -138,6 +155,7 @@ async function handleTweetSubmit(
     await finishPublication();
   } catch (err) {
     if (!isCurrent()) return;
+    // 请求超时或回执不明确导致无法确认是否入库时，向用户展示专门的未确认警示
     if (err instanceof UnconfirmedPostError) {
       submissionError.value = t('post.feedback.postUnconfirmed');
       toast.error(submissionError.value);
@@ -157,6 +175,7 @@ async function handleTweetSubmit(
   }
 }
 
+// 发帖或发布草稿成功后的统一收尾：给出成功提示、清理引用/回复绑定并跳转回首页
 async function finishPublication() {
   toast.success(t('post.composePage.publishSuccess'));
   tweetToReply.value = undefined;
@@ -273,6 +292,7 @@ async function finishPublication() {
         </DialogContent>
       </Dialog>
 
+      <!-- “回复推文” Dialog -->
       <Dialog v-model:open="isReplyDialogOpen">
         <DialogContent class="sm:max-w-lg">
           <DialogHeader>

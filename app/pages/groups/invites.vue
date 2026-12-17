@@ -1,3 +1,9 @@
+<!--
+  群组邀请收件箱页（/groups/invites）：
+  展示当前用户收到的待处理群组邀请（支持 ?invite=<id> 从通知直达单条定位），
+  提供分页加载、手动刷新以及接受/拒绝邀请响应，接受后提供直达该群帖子流的快捷横幅。
+  通过独立的读写 AbortController 与 authQueueFor 订阅保证会话切换时立即中断在途请求并清空敏感数据。
+-->
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { toast } from 'vue-sonner';
@@ -25,10 +31,13 @@ import { authQueueFor } from '@/services/auth-request-queue';
 import { matchesGroupInviteResponse } from '@/utils/group-invite';
 import { notificationTargetId } from '@/utils/post-notification-target';
 
+// 按 fullPath 区分页面实例 key，确保不同 ?invite= 查询参数切换时完整重置页面状态
 definePageMeta({ key: route => route.fullPath });
 
+// 若通过通知携带 ?invite=<id> 跳转，仅拉取并聚焦该单条邀请
 const inviteId = notificationTargetId(useRoute().query.invite) ?? undefined;
 
+// 邀请列表分页数据、会话失效标记与刚接受群组的快捷入口状态
 const invites = ref<GroupInviteView[]>([]);
 const isRefreshing = ref(false);
 const responding = ref(false);
@@ -38,6 +47,7 @@ const failed = ref(false);
 const expired = ref(false);
 const acceptedGroup = ref<GroupInviteView['group'] | null>(null);
 let page = 0;
+// 分别持有列表读取与响应提交的 AbortController，以便卸载或身份切换时取消在途请求
 let readRequest: AbortController | undefined;
 let writeRequest: AbortController | undefined;
 let unsubscribe: (() => void) | undefined;
@@ -46,6 +56,7 @@ const auth = authQueueFor(app);
 const { t } = useAppLocale();
 const localePath = useLocalePath();
 
+// 将邀请创建时间格式化为“分钟前 / 小时前 / 天前”的本地化相对文案
 function formatTime(dateStr: string): string {
   const date = new Date(dateStr);
   const now = new Date();
@@ -60,6 +71,7 @@ function formatTime(dateStr: string): string {
   return t('time.daysAgo', { count: Math.floor(hours / 24) });
 }
 
+// 计算邀请过期倒计时文案，已超过过期时间时返回“已过期”
 function getRemainingTime(expiresAt: string): string {
   const expires = new Date(expiresAt);
   const now = new Date();
@@ -82,6 +94,7 @@ function getRemainingTime(expiresAt: string): string {
   return t('groups.invites.expiresInHours', { hours });
 }
 
+// 拉取或追加下一页邀请列表，利用 Map 按 invite.id 去重合并分页结果并校验 auth.revision
 async function refreshInvites(append = false): Promise<void> {
   if (expired.value || auth.isIdentityChanging || isRefreshing.value ||
       (append && !hasNext.value)) return;
@@ -114,6 +127,7 @@ async function refreshInvites(append = false): Promise<void> {
   }
 }
 
+// 提交接受或拒绝邀请：先校验正安全整数 ID 与返回回执一致性，并在 finally 中重刷列表保证状态同步
 async function handleResponse(invite: GroupInviteView, accept: boolean): Promise<void> {
   if (expired.value || auth.isIdentityChanging || responding.value || isRefreshing.value) return;
   if (!Number.isSafeInteger(invite.id) || invite.id <= 0 ||
@@ -126,6 +140,7 @@ async function handleResponse(invite: GroupInviteView, accept: boolean): Promise
   try {
     const receipt = await app.runWithContext(() => respondGroupInvite(invite.id, accept, request.signal));
     if (!current()) return;
+    // 严格核对回执中的 inviteId、groupId 与动作方向，避免服务端/代理异常造成误判
     if (!matchesGroupInviteResponse(receipt, invite.id, invite.group.id, accept)) throw Error('Invalid invite response');
     if (accept) {
       acceptedGroup.value = invite.group;
@@ -143,12 +158,14 @@ async function handleResponse(invite: GroupInviteView, accept: boolean): Promise
   }
 }
 
+// 统一中止当前读写在途请求并释放控制器引用
 function clearRequests() {
   readRequest?.abort();
   writeRequest?.abort();
   readRequest = writeRequest = undefined;
 }
 
+// 挂载后订阅认证状态变更：一旦切换账号即作废本页数据并提示会话已变更
 onMounted(() => {
   unsubscribe = auth.subscribe(() => {
     clearRequests();
@@ -169,6 +186,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="grid gap-4">
+    <!-- 顶部状态条：待处理数量统计、单条定位回退全部入口与刷新按钮 -->
     <div
       class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
     >
@@ -197,6 +215,7 @@ onBeforeUnmount(() => {
       </Button>
     </div>
 
+    <!-- 刚接受邀请的群组直达提示条 -->
     <div v-if="acceptedGroup" class="flex flex-wrap items-center justify-between gap-2 rounded-[20px] bg-card px-4 py-3 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:shadow-none">
       <span class="break-words text-sm font-medium" role="status">{{ acceptedGroup.name }}</span>
       <Button as-child variant="secondary" size="sm" class="rounded-full">
@@ -214,6 +233,7 @@ onBeforeUnmount(() => {
       class="max-w-none py-16"
     />
 
+    <!-- 待处理群组邀请卡片列表 -->
     <div v-if="invites.length" class="grid gap-2.5">
       <article
         v-for="invite in invites"

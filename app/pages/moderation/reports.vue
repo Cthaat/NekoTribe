@@ -1,3 +1,9 @@
+<!--
+  举报与申诉处理子页（/moderation/reports）：
+  上半区提供社区举报筛选、分页加载、安全外链举证查看、AI 审核建议面板（ModerationAdvicePanel）及状态流转；
+  下半区提供用户申诉筛选、分页加载及带可选管理员回复的批准/驳回确认弹窗。
+  通过 authQueueFor 修订号监听会话切换：身份变动时置为 expired 并清空敏感审核数据，待审核员手动重新打开同步。
+-->
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch, computed } from 'vue';
 import { useNuxtApp } from '#app';
@@ -38,6 +44,7 @@ import type {
 
 const { t } = useAppLocale();
 const queue = authQueueFor(useNuxtApp());
+// 记录当前生效的认证修订号及会话失效标志；current() 统一校验组件未销毁、未过期且修订号匹配
 let owner = queue.revision;
 let disposed = false;
 const expired = ref(queue.isIdentityChanging);
@@ -45,6 +52,7 @@ const changing = ref(queue.isIdentityChanging);
 const current = (revision = owner) => !disposed && !expired.value &&
   !queue.isIdentityChanging && queue.revision === revision && owner === revision;
 
+// 举报列表与申诉列表分页状态，以及申诉处置确认弹窗状态（回复按 UTF-8 字节限制 2000 字节）
 const reports = ref<ModerationReportVM[]>([]);
 const appeals = ref<ModerationAppealVM[]>([]);
 const loading = ref(false);
@@ -70,12 +78,14 @@ const filters = ref({
   targetType: 'all'
 });
 
+// 校验举报证据链接安全性：拒绝控制字符、空白与反斜杠，仅放行站内相对路径（排除 // 协议相对路径）或 http(s) URL
 function evidenceHref(value: string | null | undefined): string | undefined {
   if (!value || /[\x00-\x20\x7f\\]/.test(value)) return;
   if (value.startsWith('/') && !value.startsWith('//')) return value;
   if (/^https?:\/\/[^/?#]+/.test(value)) return value;
 }
 
+// 优先级与处理状态胶囊标签的样式映射辅助函数
 const PILL_BASE =
   'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium';
 
@@ -116,6 +126,7 @@ function appealStatusPillClass(status: string): string {
   }
 }
 
+// 分页拉取社区举报列表；reset=true 回到第 1 页，响应返回前核对认证修订号避免跨账号污染
 async function loadReports(reset = true): Promise<void> {
   if (!current()) return;
   const revision = owner;
@@ -146,6 +157,7 @@ async function loadReports(reset = true): Promise<void> {
   }
 }
 
+// 分页拉取用户申诉列表，按 appealFilter 过滤并在重置加载时清空旧条目
 async function loadAppeals(reset = true): Promise<void> {
   if (!current() || appealsLoading.value) return;
   const revision = owner;
@@ -178,6 +190,7 @@ async function loadAppeals(reset = true): Promise<void> {
   }
 }
 
+// 更新单条举报的处理状态（处理中 / 已解决 / 已驳回 / 待处理），成功后就地替换对应卡片数据
 async function setReportStatus(
   report: ModerationReportVM,
   status: ModerationReportStatusVM
@@ -199,6 +212,7 @@ async function setReportStatus(
   }
 }
 
+// 打开申诉处置弹窗：仅允许对当前列表中的待审申诉发起决策，并捕获发起时的认证修订号
 function openDecision(
   appeal: ModerationAppealVM,
   status: 'approved' | 'rejected'
@@ -213,6 +227,7 @@ function closeDecision(): void {
   reply.value = '';
 }
 
+// 提交申诉批准/驳回决定及可选回复；遇 HTTP 409（已被其他审核员处理）时提示并刷新申诉列表
 async function submitDecision(): Promise<void> {
   const intent = decision.value;
   if (!intent || !current(intent.revision) || deciding.value || replyTooLong.value) return;
@@ -225,6 +240,7 @@ async function submitDecision(): Promise<void> {
     await loadAppeals();
   } catch (error) {
     if (!current(intent.revision)) return;
+    // 409 冲突表明该申诉状态已在服务端发生变更，关闭弹窗并拉取最新列表
     if (error && typeof error === 'object' && 'statusCode' in error && error.statusCode === 409) {
       closeDecision();
       toast.error(t('moderation.appeals.handled'));
@@ -240,6 +256,7 @@ async function submitDecision(): Promise<void> {
   }
 }
 
+// 会话变更后由审核员主动点击重新绑定最新认证修订号并重载举报与申诉队列
 function reopen(): void {
   if (queue.isIdentityChanging || disposed) return;
   owner = queue.revision;
@@ -248,6 +265,7 @@ function reopen(): void {
   void loadAppeals();
 }
 
+// 订阅认证队列：一旦检测到身份切换或修订号变化，立即作废当前视图并清空内存中的审核数据
 const stop = queue.subscribe(() => {
   changing.value = queue.isIdentityChanging;
   if (queue.revision === owner && !changing.value) return;
@@ -285,6 +303,7 @@ onMounted(() => {
     <Button :disabled="changing" class="w-fit" @click="reopen">{{ t('account.settings.reopen') }}</Button>
   </div>
   <div v-else class="grid gap-4">
+    <!-- 举报队列筛选栏（按处理状态、违规原因、目标类型）与手动刷新 -->
     <section
       class="grid min-w-0 gap-3 rounded-xl border border-border/60 bg-card p-4 shadow-none sm:flex sm:flex-wrap sm:items-center"
     >
@@ -473,6 +492,7 @@ onMounted(() => {
       </Button>
     </div>
 
+    <!-- 用户申诉处理区：按状态筛选待审/历史申诉并支持批准或驳回 -->
     <section
       class="grid min-w-0 gap-4 overflow-hidden rounded-xl border border-border/60 bg-card p-5 shadow-none"
     >
@@ -569,6 +589,7 @@ onMounted(() => {
         {{ t(appealsLoading ? 'common.loading' : 'common.loadMore') }}
       </Button>
     </section>
+    <!-- 申诉批准/驳回确认与管理员回复弹窗 -->
     <Dialog v-model:open="decisionOpen">
       <DialogContent>
         <DialogHeader>

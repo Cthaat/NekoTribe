@@ -1,3 +1,9 @@
+<!--
+  群组单帖详情与评论页（/groups/:slug/posts/:postId）：
+  负责按路由 slug 与正整数 postId 顺序加载群组、帖子主体与分页评论区，
+  支持阅读进度条、分享链接复制、帖子点赞/置顶/删除（删除后回退群组页）以及评论的发布、回复、点赞和删除。
+  使用 revision 版本号与 authQueueFor 保证路由切换或身份变更时的异步一致性。
+-->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
@@ -34,11 +40,13 @@ const app = useNuxtApp();
 const auth = authQueueFor(app);
 const preferences = usePreferenceStore();
 
+// 解析路由中的群组 slug 参数
 const slug = computed(() => {
   const raw = route.params.slug;
   return Array.isArray(raw) ? String(raw[0] ?? '').trim() : typeof raw === 'string' ? raw.trim() : '';
 });
 
+// 严格校验 postId 为 1~16 位正整数且处于安全整数范围，防止非法参数触发无效后端请求
 const postId = computed(() => {
   const raw = route.params.postId;
   const text = Array.isArray(raw) ? String(raw[0] ?? '').trim() : typeof raw === 'string' ? raw.trim() : '';
@@ -47,6 +55,7 @@ const postId = computed(() => {
   return Number.isSafeInteger(num) && num > 0 ? num : null;
 });
 
+// 群组、帖子、评论列表状态及写操作并发锁（mutationPending 保护帖子写操作，pendingCommentLikes 按评论 ID 防抖）
 const currentUserId = computed(() => preferences.preferences.user.id);
 const group = ref<Group | null>(null);
 const post = ref<GroupPost | null>(null);
@@ -59,14 +68,17 @@ const mutationPending = ref(false);
 const pendingCommentLikes = ref(new Set<number>());
 const error = ref<string | null>(null);
 
+// 递增请求修订号用于在路由/账号变更或卸载后丢弃过期异步回调
 let revision = 0;
 let stopAuth: (() => void) | undefined;
 
+// 派生所属群组返回链接及帖子级互动/管理/投票权限
 const groupUrl = computed(() => localePath(`/groups/${encodeURIComponent(group.value?.slug || slug.value)}`));
 const canComment = computed(() => post.value?.group?.canComment === true);
 const canManage = computed(() => post.value?.group?.canManage === true);
 const canVote = computed(() => !!group.value && canPublishGroupPost(group.value));
 
+// 复制当前帖子详情直达 URL，剪贴板不可用时退化为信息提示展示完整链接
 async function copyShareLink(): Promise<void> {
   if (!postId.value) return;
   const path = localePath(`/groups/${encodeURIComponent(group.value?.slug || slug.value)}/posts/${postId.value}`);
@@ -79,6 +91,7 @@ async function copyShareLink(): Promise<void> {
   }
 }
 
+// 分页拉取群帖评论列表（固定每页 30 条、按最新排序），支持覆盖刷新或追加加载
 async function fetchComments(targetGroup: Group, targetPostId: number, nextPage = 1, append = false): Promise<void> {
   const rev = revision;
   commentsLoading.value = true;
@@ -95,6 +108,7 @@ async function fetchComments(targetGroup: Group, targetPostId: number, nextPage 
   }
 }
 
+// 按顺序加载群组 -> 帖子详情 -> 首屏评论；路由参数无效或处于未登录/切换身份期时直接短路
 async function loadPostPage(): Promise<void> {
   const currentSlug = slug.value;
   const targetPostId = postId.value;
@@ -115,6 +129,7 @@ async function loadPostPage(): Promise<void> {
 
   loading.value = true;
   try {
+    // 需先通过 slug 解析出 group.id，再以此查询帖子和评论
     const loadedGroup = await app.runWithContext(() => getGroupBySlug(currentSlug));
     if (rev !== revision) return;
     group.value = loadedGroup;
@@ -134,6 +149,7 @@ async function loadPostPage(): Promise<void> {
   }
 }
 
+// 切换当前帖子点赞状态并同步后端返回的点赞标记与计数
 async function toggleLike(): Promise<void> {
   if (!group.value || !post.value || mutationPending.value) return;
   const rev = revision;
@@ -149,6 +165,7 @@ async function toggleLike(): Promise<void> {
   }
 }
 
+// 管理员切换当前帖子置顶状态
 async function togglePin(pinned: boolean): Promise<void> {
   if (!group.value || !post.value || mutationPending.value) return;
   const rev = revision;
@@ -164,6 +181,7 @@ async function togglePin(pinned: boolean): Promise<void> {
   }
 }
 
+// 删除当前帖子并在成功后使用 replace 返回所属群组页，避免用户回退到已删除帖子
 async function handleDeletePost(): Promise<void> {
   if (!group.value || !post.value || mutationPending.value) return;
   const rev = revision;
@@ -180,6 +198,7 @@ async function handleDeletePost(): Promise<void> {
   }
 }
 
+// 发送顶层评论或嵌套回复；成功后递增帖子评论计数并重新拉取首屏评论列表，返回是否提交成功供 CommentSection 决定是否清空输入框
 async function sendComment(content: string, parentCommentId?: number): Promise<boolean> {
   const targetGroup = group.value;
   const targetPost = post.value;
@@ -202,10 +221,12 @@ async function sendComment(content: string, parentCommentId?: number): Promise<b
   }
 }
 
+// 适配 CommentSection 的 submit-reply 回调签名（参数顺序为 parentCommentId, content）
 function submitGroupReply(parentCommentId: number, content: string): Promise<boolean> {
   return sendComment(content, parentCommentId);
 }
 
+// 处理评论点赞/取消点赞，按 commentId 加锁避免并发重复请求，并用后端结果刷新目标评论的点赞状态与计数
 async function handleLikeComment(commentId: string | number, action: 'likeComment' | 'unlikeComment'): Promise<void> {
   if (!group.value || !post.value) return;
   const id = Number(commentId);
@@ -232,6 +253,7 @@ async function handleLikeComment(commentId: string | number, action: 'likeCommen
   }
 }
 
+// 删除单条评论，成功后从本地列表移除并同步扣减帖子评论总数
 async function handleDeleteComment(commentId: string | number): Promise<void> {
   if (!group.value || !post.value) return;
   const id = Number(commentId);
@@ -248,10 +270,12 @@ async function handleDeleteComment(commentId: string | number): Promise<void> {
   }
 }
 
+// 路由参数或登录状态变动时重新拉取帖子与评论
 watch([slug, postId, () => preferences.isLoggedIn], () => {
   void loadPostPage();
 });
 
+// 挂载时订阅认证变更队列并初始化数据；卸载时退订并递增修订号取消在途回调副作用
 onMounted(() => {
   stopAuth = auth.subscribe(() => {
     void loadPostPage();
@@ -267,6 +291,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="space-y-4">
+    <!-- 顶部阅读进度条与返回/分享操作栏 -->
     <ReadingProgressBar v-if="post" />
 
     <div class="flex items-center justify-between gap-3">
@@ -302,6 +327,7 @@ onBeforeUnmount(() => {
     </AppEmptyState>
 
     <template v-else>
+      <!-- 帖子主体卡片 -->
       <GroupPostCard
         :post="{ ...post, groupId: group?.id }"
         :can-manage="canManage"
@@ -315,6 +341,7 @@ onBeforeUnmount(() => {
         @share="copyShareLink"
       />
 
+      <!-- 评论区与分页加载更多入口 -->
       <CommentSection
         :comments="comments"
         :post-id="post.id"

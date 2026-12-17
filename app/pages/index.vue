@@ -1,3 +1,9 @@
+<!--
+  首页主时间线页（/）：
+  根据 URL 查询参数 ?feed= 在“推荐 / 关注 / 热门 / 群组动态”四个内容流之间切换，
+  集成分页浏览、新帖检测与回顶悬浮胶囊（NewPostsPill）、时间线键盘快捷键（J/K/L/B/R/N）以及转发弹窗。
+  通过 usePostFeed 管理帖子流与群组流两套独立状态，并结合 authQueueFor 与 generation 代际号隔离跨账号/翻页竞态。
+-->
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { Info, Keyboard } from 'lucide-vue-next';
@@ -19,6 +25,7 @@ import type { HomeGroupPost } from '@/services/groups';
 import { authQueueFor } from '@/services/auth-request-queue';
 import { usePreferenceStore } from '@/stores/user';
 
+// 支持的首页时间线标签枚举及运行时类型守卫
 const tabs = ['recommended', 'following', 'trending', 'groups'] as const;
 type HomeTab = typeof tabs[number];
 function isTab(value: unknown): value is HomeTab {
@@ -32,6 +39,7 @@ const { t } = useAppLocale();
 const app = useNuxtApp();
 const account = usePreferenceStore();
 const auth = authQueueFor(app);
+// 当前激活标签由路由 ?feed= 驱动，非法或缺失值默认回落至 recommended
 const tab = computed(() => isTab(route.query.feed) ? route.query.feed : 'recommended');
 const homeSegmentOptions = computed(() =>
   tabs.map(item => ({
@@ -40,11 +48,14 @@ const homeSegmentOptions = computed(() =>
   }))
 );
 const mounted = ref(false);
+// 代际计数器：每次切换标签、翻页、重登或卸载时递增，用于使历史异步互动与弹窗回调失效
 const generation = ref(0);
+// 记录正在提交点赞的群组帖子 ID，防止重复点击触发并发请求
 const pendingGroupLikes = shallowRef(new Set<number>());
 const newPostsCount = ref(0);
 const timeline = ref<HTMLElement | null>(null);
 const shortcutHelpOpen = ref(false);
+// 时间线快捷键开关持久化于本地存储，并绑定发帖与帮助弹窗回调
 const timelineShortcutsEnabled = useStorage('nekotribe.timelineShortcuts', true);
 useTimelineShortcuts(timeline, timelineShortcutsEnabled, {
   compose: () => { void navigateTo(localePath('/meow')); },
@@ -53,22 +64,28 @@ useTimelineShortcuts(timeline, timelineShortcutsEnabled, {
 const shortcutHelp = { J: 'next', K: 'previous', L: 'like', B: 'bookmark', R: 'reply', N: 'compose' };
 const { scrollY, prefersReducedMotion } = useScrollDirection();
 
+// 帖子时间线数据源：按当前 tab 动态分派热门流、关注流或推荐流接口
 const posts = usePostFeed({ debugName: 'home-posts', loadPage: (page, pageSize) => app.runWithContext(() => {
   const view = tab.value;
   return view === 'trending' ? v2ListTrendingPosts({ page, pageSize }) :
     v2ListPosts({ page, pageSize, timeline: view === 'following' ? 'following' : 'recommended' });
 }) });
+// 首页群组动态数据源
 const groups = usePostFeed({ debugName: 'home-groups', loadPage: (page, pageSize) =>
   app.runWithContext(() => listHomeGroupActivity(page, pageSize)),
 });
+// 统一指向当前可见标签对应的数据流实例
 const active = computed(() => tab.value === 'groups' ? groups : posts);
+// 绑定帖子卡片互动动作（删除、回复、转发、点赞、收藏），传入 generation 防止跨视图串台
 const actions = useTimelinePostActions(posts, () => String(generation.value));
 const { isRetweetModalOpen, selectedTweetForRetweet, isSubmittingRetweet } = actions;
 
+// 仅在组件已挂载、用户已登录且未处于账号切换过渡期时刷新当前激活数据流
 function refresh() {
   if (mounted.value && account.isLoggedIn && !auth.isIdentityChanging) void active.value.refresh();
 }
 
+// 推进代际号并清空在途点赞锁，同时令两个数据流缓存失效并归位至第 1 页
 function reset() {
   generation.value++;
   pendingGroupLikes.value = new Set();
@@ -78,13 +95,16 @@ function reset() {
   }
 }
 
+// 重置状态后立即触发当前时间线刷新
 function updateFeed() { reset(); refresh(); }
 
+// 切换顶部时间线标签并通过 router.replace 同步到 URL 查询参数
 function selectTab(value: unknown) {
   if (!isTab(value) || value === tab.value) return;
   void router.replace({ query: { ...route.query, feed: value } });
 }
 
+// 翻页导航：校验页码边界与加载锁，递增代际号后拉取目标页
 function goToPage(page: number) {
   if (page < 1 || page > active.value.totalPages || active.value.loading) return;
   generation.value++;
@@ -93,10 +113,12 @@ function goToPage(page: number) {
   refresh();
 }
 
+// 构造群组动态帖子对应的站内详情跳转路径
 function groupPostPath(post: HomeGroupPost) {
   return router.resolve({ path: localePath('/groups/posts'), query: { group: post.groupId, post: post.id } }).href;
 }
 
+// 复制群组帖子分享链接，剪贴板不可用时以 toast 展示原链接降级
 async function shareGroupPost(post: HomeGroupPost) {
   const url = new URL(groupPostPath(post), window.location.origin).href;
   try {
@@ -105,6 +127,7 @@ async function shareGroupPost(post: HomeGroupPost) {
   } catch { toast.info(url); }
 }
 
+// 群组动态卡片点赞：按帖子 ID 互斥防重，并校验 generation 防止翻页或切标签后污染新列表
 async function likeGroupPost(post: HomeGroupPost) {
   if (pendingGroupLikes.value.has(post.id)) return;
   const pending = new Set(pendingGroupLikes.value).add(post.id);
@@ -125,6 +148,7 @@ async function likeGroupPost(post: HomeGroupPost) {
   }
 }
 
+// 已有数据时，当检出新帖或页面向下滚动超过 360px 时展示顶部快捷回顶/刷新胶囊
 const showNewPostsPill = computed(() =>
   mounted.value &&
   !active.value.loading &&
@@ -133,6 +157,7 @@ const showNewPostsPill = computed(() =>
 );
 
 const refreshingPill = ref(false);
+// 点击顶部胶囊：清零新帖角标、平滑（或遵循减少动效偏好瞬时）滚动回顶部并静默刷新当前流
 async function handlePillAction() {
   newPostsCount.value = 0;
   if (typeof window !== 'undefined') {
@@ -147,6 +172,7 @@ async function handlePillAction() {
   finally { refreshingPill.value = false; }
 }
 
+// 后台探测新帖数量：仅在第 1 页非群组时间线执行，通过比对最新前 5 条与当前首帖 ID 估算增量
 async function checkForNewPosts() {
   if (!mounted.value || !account.isLoggedIn || auth.isIdentityChanging || tab.value === 'groups') return;
   if (posts.page !== 1 || posts.loading || !posts.posts.length) return;
@@ -171,15 +197,18 @@ async function checkForNewPosts() {
 }
 
 let unsubscribe: (() => void) | undefined;
+// 标签页重新回到前台可见时触发一次无阻塞的新帖检查
 function onVisibilityChange() {
   if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
     void checkForNewPosts();
   }
 }
+// 切换时间线标签或登录状态时同步清空新帖计数并刷新列表
 watch([tab, () => account.isLoggedIn], () => {
   newPostsCount.value = 0;
   updateFeed();
 }, { flush: 'sync' });
+// 挂载时订阅认证队列与页面可见性事件，卸载时释放监听并作废未完成请求
 onMounted(() => {
   unsubscribe = auth.subscribe(updateFeed);
   if (typeof document !== 'undefined') {
@@ -245,6 +274,7 @@ onBeforeUnmount(() => {
       </Popover>
     </div>
 
+    <!-- 时间线主体与底部分页控件 -->
     <div ref="timeline" class="min-w-0">
       <Transition name="skeleton-crossfade" mode="out-in">
         <div v-if="!mounted || (active.loading && !(refreshingPill && active.posts.length))" key="loading" class="space-y-3 px-3 py-2 sm:px-0" :aria-busy="true">
@@ -291,6 +321,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <!-- 转发编辑弹窗与键盘快捷键说明弹窗 -->
     <RetweetModal
       v-if="selectedTweetForRetweet" v-model:open="isRetweetModalOpen"
       :tweet="selectedTweetForRetweet" :is-submitting="isSubmittingRetweet" @submit-retweet="actions.handleSubmitRetweet" />

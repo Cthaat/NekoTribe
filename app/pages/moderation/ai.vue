@@ -1,3 +1,9 @@
+<!--
+  AI 运维监控子页（/moderation/ai）：
+  拉取并展示 AI 推理后端配置、各用途模型健康态与集群节点、全局配额消耗进度、
+  向量索引同步状态、分模型/修订版本的用户反馈准确率分布以及可用技能清单。
+  通过 AbortController 与 authQueueFor 订阅确保账号切换或卸载时中止请求并清空运维快照。
+-->
 <script setup lang="ts">
 import { Activity, Database, Gauge, RefreshCw } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
@@ -7,15 +13,19 @@ import { authQueueFor } from '@/services/auth-request-queue';
 const { t, locale } = useAppLocale();
 const app = useNuxtApp();
 const auth = authQueueFor(app);
+// AI 运维快照数据、请求状态与用于中断并发/卸载请求的 AbortController
 const summary = ref<AiOperations | null>(null);
 const loading = ref(false);
 const failed = ref(false);
 let request: AbortController | undefined;
 let unsubscribe: (() => void) | undefined;
+// 拼接 moderation.aiOps 命名空间下的本地化文案
 const label = (key: string) => t(`moderation.aiOps.${key}`);
+// 用户反馈的三类评分维度及对应进度条颜色类
 const ratings = ['helpful', 'incorrect', 'insufficient'] as const;
 const tone = { helpful: 'bg-emerald-500', incorrect: 'bg-red-500', insufficient: 'bg-amber-500' };
 
+// 中止在途请求并重置页面运维状态（用于刷新前复位、身份变更或卸载清理）
 function clear() {
   request?.abort();
   summary.value = null;
@@ -23,6 +33,7 @@ function clear() {
   failed.value = false;
 }
 
+// 拉取 AI 运维摘要：身份切换期间直接跳过；响应或异常返回前先检查 AbortSignal 避免覆盖新状态
 async function load() {
   clear();
   if (auth.isIdentityChanging) return;
@@ -39,6 +50,7 @@ async function load() {
   }
 }
 
+// 挂载后订阅身份队列并在身份变化时清空敏感运维数据；卸载时退订并取消请求
 onMounted(() => {
   unsubscribe = auth.subscribe(clear);
   void load();
@@ -48,10 +60,12 @@ onBeforeUnmount(() => {
   clear();
 });
 
+// 将毫秒时间戳按当前语言环境格式化，空值回退为“不可用”占位文案
 function time(value: number | null) {
   return value == null ? label('unavailable') : new Date(value).toLocaleString(locale.value);
 }
 
+// 计算某条模型反馈记录中指定评价维度的百分比宽度，总数为 0 时安全返回 0
 function ratingPercent(row: AiFeedback, rating: typeof ratings[number]) {
   const total = row.helpful + row.incorrect + row.insufficient;
   return total ? 100 * row[rating] / total : 0;
@@ -74,6 +88,7 @@ function ratingPercent(row: AiFeedback, rating: typeof ratings[number]) {
     <p v-if="loading" role="status">{{ t('common.loading') }}</p>
     <p v-else-if="failed" role="alert" class="text-sm text-destructive">{{ label('loadFailed') }}</p>
     <template v-if="summary">
+      <!-- 核心状态三栏：模型状态与节点、全局配额消耗、向量索引同步状态 -->
       <div class="grid gap-3 lg:grid-cols-3">
         <section class="space-y-3 rounded-xl border bg-card p-4">
           <h3 class="flex items-center gap-2 font-medium"><Activity class="size-4" aria-hidden="true" />{{ label('models') }}</h3>
@@ -106,6 +121,7 @@ function ratingPercent(row: AiFeedback, rating: typeof ratings[number]) {
           <p v-else class="text-sm text-muted-foreground">{{ label('unavailable') }}</p>
         </section>
       </div>
+      <!-- 分模型版本与配置修订号聚合的用户反馈准确率统计 -->
       <section class="space-y-3 rounded-xl border bg-card p-4">
         <h3 class="font-medium">{{ label('feedback') }}</h3>
         <p class="text-sm text-muted-foreground">{{ label('feedbackBasis') }}</p>
@@ -128,6 +144,7 @@ function ratingPercent(row: AiFeedback, rating: typeof ratings[number]) {
           </li>
         </ul>
       </section>
+      <!-- 当前代际已注册的 AI 技能清单与启用状态 -->
       <section class="space-y-3 rounded-xl border bg-card p-4">
         <h3 class="font-medium">{{ label('skills') }}</h3>
         <template v-if="summary.skills">

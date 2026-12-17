@@ -1,3 +1,8 @@
+<!--
+  审核工作台父级容器页（/moderation）：
+  为内容审核、用户管理、举报与申诉、审核设置及 AI 运维五个子页面提供统一标题栏与顶部 Tabs 导航，
+  通过双向同步 route.path 与 activeTab 维护标签高亮，并在下方通过 <NuxtPage /> 渲染当前子路由。
+-->
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import {
@@ -61,6 +66,7 @@ const tabs = [
 ];
 
 // 处理标签切换
+// 更新激活态并导航至对应本地化审核子路径
 const handleTabChange = (value: string | number) => {
   const strValue = String(value);
   activeTab.value = strValue;
@@ -98,6 +104,7 @@ watch(currentPath, newPath => {
 <template>
   <ScrollArea class="h-[calc(100dvh-4rem)] mobile-scroll-safe">
     <div class="mx-auto max-w-7xl space-y-4 px-3 py-3 sm:px-4 sm:py-4 lg:px-0 lg:py-0">
+      <!-- 审核中心页头与子模块切换标签栏 -->
       <section
         class="flex flex-col gap-4 rounded-[20px] bg-card p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:shadow-none sm:flex-row sm:items-center sm:justify-between sm:p-5"
       >
@@ -137,6 +144,7 @@ watch(currentPath, newPath => {
         </Tabs>
       </section>
 
+      <!-- 嵌套渲染 /moderation/* 具体审核子页 -->
       <NuxtPage />
     </div>
   </ScrollArea>
