@@ -1,3 +1,8 @@
+<!--
+  群组模块父级布局路由页（/groups/*，使用 default 布局）。
+  核心职责：在群组目录/列表子路由下渲染统一页眉与四标签分段导航（发现、我的群组、群组动态、邀请），
+  并在进入具体群组详情路由（含有效 route.params.slug）时隐藏顶部外壳，将完整视口交由 <NuxtPage /> 子页渲染。
+-->
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import {
@@ -64,11 +69,13 @@ const handleTabChange = (value: string | number) => {
 // 根据当前路由设置活动标签
 const route = useRoute();
 const currentPath = computed(() => route.path);
+// 判定当前是否处于单个群组详情页（存在非空 slug 参数时隐藏目录页眉与分段标签栏）
 const isGroupDetailRoute = computed(() => {
   const slug = route.params.slug;
   return typeof slug === 'string' && slug.trim().length > 0;
 });
 
+// 剥离多语言前缀（/zh 或 /en）后按精确路径或子路径前缀匹配当前激活标签
 function syncActiveTab(path: string): void {
   const normalized = path.replace(/^\/(zh|en)(?=\/|$)/, '');
   const currentTab = tabs.find(t => normalized === t.path || normalized.startsWith(`${t.path}/`));

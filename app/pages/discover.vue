@@ -1,3 +1,8 @@
+<!--
+  探索/发现页（使用 default 布局）。
+  核心职责：聚合全站搜索入口、热门标签、推荐创作者（支持行内关注/取关）、热门群组与分页热门帖子流。
+  状态与并发控制：通过 authQueueFor 订阅身份切换，使用 generation 代次计数器与 AbortController 防止切换账号或连续刷新时的过期响应覆盖界面。
+-->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
@@ -41,17 +46,21 @@ const app = useNuxtApp();
 const auth = authQueueFor(app);
 const preferences = usePreferenceStore();
 
+// 页面生命周期与多区块聚合数据状态
 const mounted = ref(false);
+// 代次版本号：每次全量刷新或翻页递增，用于校验异步响应与关注回调是否仍属于当前视图
 const generation = ref(0);
 const sectionLoading = ref(false);
 const tags = ref<V2TagItem[]>([]);
 const popularGroups = ref<Group[]>([]);
 const recommendedUsers = ref<PublicUserVM[]>([]);
+// 记录正在提交关注/取关请求的用户 ID 集合，防止同一创作者被重复点击
 const pendingFollowIds = ref(new Set<number>());
 
 let stopAuth: (() => void) | undefined;
 let discoverAbort: AbortController | undefined;
 
+// 热门帖子分页信息流与帖子交互动作（点赞、收藏、回复、转发、删除）
 const trendingFeed = usePostFeed({
   debugName: 'discover-trending',
   pageSize: 10,
@@ -62,6 +71,7 @@ const trendingFeed = usePostFeed({
 const actions = useTimelinePostActions(trendingFeed, () => String(generation.value));
 const { isRetweetModalOpen, selectedTweetForRetweet, isSubmittingRetweet } = actions;
 
+// 依据当前语言格式化标签使用次数与群组成员数
 const numberFormatter = computed(
   () => new Intl.NumberFormat(locale.value === 'zh' ? 'zh-CN' : 'en-US')
 );
@@ -70,6 +80,10 @@ function formatNumber(value: number): string {
   return numberFormatter.value.format(value);
 }
 
+/**
+ * 并行拉取发现页顶部聚合区块（热门标签、热门群组、推荐用户）。
+ * 使用 Promise.allSettled 实现单区块失败降级为空列表而不阻塞其余模块，并校验 AbortSignal 与 generation 防止乱序回写。
+ */
 async function loadSections(): Promise<void> {
   if (!mounted.value || !preferences.isLoggedIn || auth.isIdentityChanging) return;
   discoverAbort?.abort();
@@ -94,6 +108,7 @@ async function loadSections(): Promise<void> {
   }
 }
 
+// 递增代次并重置帖子流与关注锁，仅在已挂载、已登录且非身份切换期间触发数据重拉
 function refreshAll(): void {
   generation.value++;
   pendingFollowIds.value = new Set();
@@ -105,6 +120,7 @@ function refreshAll(): void {
   }
 }
 
+// 切换热门帖子流页码，同步递增 generation 以使上一页未完成的交互回调失效
 function goToPage(page: number): void {
   if (page < 1 || page > trendingFeed.totalPages || trendingFeed.loading) return;
   generation.value++;
@@ -112,6 +128,10 @@ function goToPage(page: number): void {
   void trendingFeed.refresh();
 }
 
+/**
+ * 在推荐创作者列表中切换关注/取消关注状态。
+ * 通过新 Set 替换触发响应式禁用态，请求返回后按服务端最新关系与粉丝数局部更新对应条目。
+ */
 async function toggleFollow(user: PublicUserVM): Promise<void> {
   if (pendingFollowIds.value.has(user.id)) return;
   const nextSet = new Set(pendingFollowIds.value).add(user.id);
@@ -149,14 +169,17 @@ async function toggleFollow(user: PublicUserVM): Promise<void> {
   }
 }
 
+// 登录状态同步变化时立即刷新或清空当前代次
 watch(() => preferences.isLoggedIn, refreshAll, { flush: 'sync' });
 
+// 挂载后订阅认证队列变更（如账号切换完成）并触发首屏加载
 onMounted(() => {
   stopAuth = auth.subscribe(refreshAll);
   mounted.value = true;
   refreshAll();
 });
 
+// 卸载时退订认证事件、中止在途请求并作废帖子流回调
 onBeforeUnmount(() => {
   stopAuth?.();
   discoverAbort?.abort();
@@ -404,6 +427,7 @@ onBeforeUnmount(() => {
         />
       </Transition>
 
+      <!-- 热门帖子分页切换控件（仅在无加载/错误且总页数大于 1 时展示） -->
       <div
         v-if="!trendingFeed.loading && !trendingFeed.error && trendingFeed.totalPages > 1"
         class="flex items-center justify-center gap-3 py-4"
@@ -432,6 +456,7 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
+    <!-- 引用/转发帖子弹窗 -->
     <RetweetModal
       v-if="selectedTweetForRetweet"
       v-model:open="isRetweetModalOpen"

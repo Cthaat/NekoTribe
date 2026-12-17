@@ -1,3 +1,8 @@
+<!--
+  用户注册页（独立无侧栏布局）。
+  核心流程：通过 Zod + vee-validate 校验账号/个人资料/密码与条款同意状态，结合邮箱 OTP 验证码（含版本号防竞态与限流冷却恢复），
+  提交时依次完成验证码核验（v2VerifyOtp）与账号注册（v2Register），成功后跳转至登录页。
+-->
 <script setup lang="ts">
 definePageMeta({
   layout: false
@@ -63,6 +68,7 @@ import { navigateTo } from '#app';
 const { t, locale } = useAppLocale();
 const localePath = useLocalePath();
 
+// SEO 元信息：根据当前语言环境注入注册页标题与描述
 const description = t('auth.signUp.description');
 useHead({
   title: t('auth.signUp.title'),
@@ -74,6 +80,7 @@ useHead({
   ]
 });
 
+// 注册表单校验规则：校验邮箱、基础身份信息、密码长度及两次密码一致性，且必须勾选服务条款
 const signUpFormSchema = z
   .object({
     email: z
@@ -133,16 +140,19 @@ const form = useForm<SignUpFormValues>({
   }
 });
 
+// 表单提交加载态与密码明文切换状态
 const isLoading = ref(false);
 const showPassword = ref(false);
 const showConfirmPassword = ref(false);
 
+// OTP 验证码状态与并发隔离控制：otpRequestVersion 随邮箱变更或重置递增，用于丢弃过期的异步响应
 const value = ref<string[]>([]);
 const verificationId = ref('');
 const verificationAccount = ref('');
 let otpRequestVersion = 0;
 let otpDisposed = false;
 
+// 验证码发送冷却、请求忙态与错误抖动提示状态
 const isCaptchaSending = ref(false);
 const isOtpRequestBusy = ref(false);
 const countdown = ref(60);
@@ -150,6 +160,7 @@ const otpError = ref('');
 const otpShakeKey = ref(0);
 let timer: ReturnType<typeof setInterval> | null = null;
 
+// 包装 toast.error：除弹出全局提示外，将非邮箱格式类的错误同步到验证码区域并递增 otpShakeKey 触发抖动反馈
 const toast = Object.assign(
   (...args: Parameters<typeof rawToast>) => rawToast(...args),
   {
@@ -165,6 +176,7 @@ const toast = Object.assign(
   }
 );
 
+// 发送验证码按钮点击入口：清空旧错误并锁定按钮加载态
 const handleSendCaptcha = async () => {
   otpError.value = '';
   isOtpRequestBusy.value = true;
@@ -175,6 +187,7 @@ const handleSendCaptcha = async () => {
   }
 };
 
+// 重置当前 OTP 会话：递增版本号使在途请求失效，清空 verificationId/输入码并停止冷却定时器
 function resetVerification(): void {
   otpRequestVersion++;
   verificationId.value = '';
@@ -185,12 +198,15 @@ function resetVerification(): void {
   timer = null;
 }
 
+// 校验异步回调是否仍属于当前页面实例、最新 OTP 请求版本及当前邮箱
 function isOtpCurrent(version: number, account: string): boolean {
   return !otpDisposed && version === otpRequestVersion && form.values.email.trim() === account;
 }
 
+// 邮箱一旦变化即同步重置验证状态，防止用旧邮箱的 verificationId 提交注册
 watch(() => form.values.email.trim(), resetVerification, { flush: 'sync' });
 
+// 启动发送冷却倒计时：基于绝对截止时间戳计算剩余秒数，避免后台标签页定时器节流导致倒计时漂移
 function beginOtpCooldown(seconds: number, version: number, email: string): void {
   const endsAt = Date.now() + seconds * 1000;
   countdown.value = seconds;
@@ -207,6 +223,11 @@ function beginOtpCooldown(seconds: number, version: number, email: string): void
   }, 1000);
 }
 
+/**
+ * 向当前填写的邮箱申请注册验证码。
+ * - 重置前先快照已有验证信息；若触发服务端频率限制（otpRetryDelay），可恢复同邮箱的原 verificationId 并进入服务端指定的重试冷却。
+ * - 每步异步返回后均通过 isOtpCurrent 校验，防止邮箱修改或组件卸载后污染状态。
+ */
 async function sendCaptcha(): Promise<void> {
   if (isCaptchaSending.value || isLoading.value || otpDisposed) return;
   const previous = { id: verificationId.value, account: verificationAccount.value, code: [...value.value] };
@@ -216,6 +237,7 @@ async function sendCaptcha(): Promise<void> {
   countdown.value = 60;
 
   try {
+    // 仅在邮箱字段通过校验后才调用后端发码接口
     const { valid, errors } = await form.validateField('email');
     if (!isOtpCurrent(version, email)) return;
     if (!valid) throw new Error(errors[0] || t('auth.signUp.emailInvalid'));
@@ -225,6 +247,7 @@ async function sendCaptcha(): Promise<void> {
       channel: 'email'
     });
     if (!isOtpCurrent(version, email)) return;
+    // 核对回执中的邮箱与 verificationId，确保响应与本次申请一致
     if (response.account !== email || !response.verificationId?.trim()) throw new Error(t('auth.signUp.captchaSendError'));
     verificationId.value = response.verificationId;
     verificationAccount.value = email;
@@ -236,6 +259,7 @@ async function sendCaptcha(): Promise<void> {
     beginOtpCooldown(60, version, email);
   } catch (error) {
     if (!isOtpCurrent(version, email)) return;
+    // 命中限流时解析 Retry-After 秒数：恢复同邮箱之前的验证码上下文并沿用剩余冷却时间
     const retry = otpRetryDelay(error);
     if (retry !== null) {
       if (previous.id && previous.account === email) {
@@ -253,28 +277,39 @@ async function sendCaptcha(): Promise<void> {
       description: message
     });
   } finally {
+    // 若未进入冷却倒计时（例如邮箱校验失败或非限流错误），立即解除发送禁用态
     if (isOtpCurrent(version, email) && !timer) isCaptchaSending.value = false;
   }
 }
 
+// 卸载时标记失效并清理定时器，避免离页后的异步回调触发状态更新
 onUnmounted(() => {
   otpDisposed = true;
   resetVerification();
 });
 
+/**
+ * 表单校验通过后的注册提交处理：
+ * 1. 确认存在与当前邮箱匹配的 verificationId；
+ * 2. 先调用 v2VerifyOtp 完成 6 位验证码核验；
+ * 3. 再携带 verificationId 与标准化后的选填字段调用 v2Register，成功后跳转至登录页。
+ */
 async function onValidSubmit(
   values: SignUpFormValues
 ): Promise<void> {
   if (isLoading.value || otpDisposed) return;
   isLoading.value = true;
+  // 快照表单值并将 DateValue 序列化为字符串，防止提交过程中表单被修改
   const snapshot = { ...values, birthDate: values.birthDate?.toString() };
   const id = verificationId.value, code = value.value.join(''), version = otpRequestVersion;
 
   try {
+    // 必须先成功获取过当前邮箱对应的验证码会话
     if (!id || verificationAccount.value !== snapshot.email.trim()) {
       throw new Error(t('auth.signUp.captchaSendError'));
     }
 
+    // 第一步：核验邮箱 OTP 验证码
     const verified = await v2VerifyOtp({
       account: snapshot.email.trim(),
       type: 'register',
@@ -284,6 +319,7 @@ async function onValidSubmit(
     if (!isOtpCurrent(version, snapshot.email.trim())) return;
     if (verified.verified !== true || verified.account !== snapshot.email.trim()) throw new Error(t('auth.signUp.registerFailed'));
 
+    // 第二步：提交注册资料（空字符串的可选字段转为 undefined 避免写入空值）
     await v2Register({
       email: snapshot.email.trim(),
       username: snapshot.username,
@@ -317,6 +353,7 @@ async function onValidSubmit(
   }
 }
 
+// 出生日期展示格式化器（按当前语言选择 zh-CN / en-US）
 const df = new DateFormatter(
   locale.value === 'zh' ? 'zh-CN' : 'en-US',
   {
@@ -326,6 +363,7 @@ const df = new DateFormatter(
 
 const onSubmit = form.handleSubmit(onValidSubmit);
 
+// 桥接 Checkbox 的独立双向绑定值与 vee-validate 表单字段 agreeToTerms
 const agreeToTermsValue = ref(false);
 
 watch(agreeToTermsValue, newValue => {
@@ -335,6 +373,7 @@ watch(agreeToTermsValue, newValue => {
 
 <template>
   <div class="relative min-h-svh w-full overflow-x-clip bg-background">
+    <!-- 顶部氛围背景光晕层（纯装饰，不响应指针事件） -->
     <div
       aria-hidden="true"
       class="liquid-glass-stage pointer-events-none absolute inset-x-0 top-0 h-[360px] opacity-85"
@@ -374,6 +413,7 @@ watch(agreeToTermsValue, newValue => {
       </div>
     </header>
 
+    <!-- 主体注册卡片区域：品牌头图 + 分段式注册表单 + 登录入口 -->
     <div class="relative z-10 mx-auto w-full max-w-2xl px-3 py-8 sm:px-4 sm:py-10 md:py-16">
       <div class="mb-8 flex flex-col items-center gap-2.5 text-center">
         <div class="relative mb-1 inline-flex">

@@ -1,3 +1,9 @@
+<!--
+  服务条款页（独立无侧栏布局）。
+  支持两种展示模式：
+  1. 条款引用模式（URL 含 ?citation 参数）：按 app.config 中的公开条款索引解析对应章节并渲染精简引用卡片；
+  2. 完整条款模式：展示多语言服务条款目录、正文章节、违规行为警示、常见问题折叠面板及返回注册页按钮。
+-->
 <script setup lang="ts">
 definePageMeta({
   layout: false
@@ -20,9 +26,11 @@ import ColorModeIcon from '@/components/ColorModeIcon.vue';
 import LanguageTriggerIcon from '@/components/LanguageTriggerIcon.vue';
 import { resolvePublicTermsReference } from '@/utils/public-terms-reference';
 
+// 读取多语言、当前路由与全局公开条款引用映射
 const { t, locale } = useAppLocale();
 const route = useRoute();
 const { publicTermsReferences } = useAppConfig();
+// 当查询参数包含 citation 时进入单项条款引用视图，否则渲染完整条款正文
 const citing = computed(() => Object.hasOwn(route.query, 'citation'));
 const citedSection = computed(() => resolvePublicTermsReference(
   publicTermsReferences, route.query.citation, locale.value
@@ -49,10 +57,12 @@ const tocItems = [
   { id: '#faq', titleKey: 'auth.terms.toc.faq' }
 ];
 
+// 将目录项中的锚点 href（如 '#acceptance'）去掉前导 '#' 作为对应 section 的 DOM id
 function tocSectionId(index: number): string {
   return tocItems[index]?.id.substring(1) ?? '';
 }
 
+// 常见问题手风琴条目配置（使用 i18n 键延迟翻译）
 const faqItems = [
   {
     value: 'faq-1',
@@ -73,6 +83,7 @@ const faqItems = [
 </script>
 
 <template>
+  <!-- 模式一：携带 ?citation 参数时的单节条款引用视图（无匹配时展示不可用提示） -->
   <main v-if="citing" class="mx-auto w-full max-w-4xl p-4 sm:p-8">
     <article v-if="citedSection" :id="citedSection.href.split('#')[1]" class="grid gap-4 rounded-xl border bg-card p-4 sm:p-8">
       <h1 class="text-2xl font-semibold">{{ citedSection.title }}</h1>
@@ -85,9 +96,11 @@ const faqItems = [
     </p>
   </main>
   <div v-else class="mx-auto w-full max-w-4xl overflow-x-clip p-3 sm:p-4 md:p-8">
+    <!-- 模式二：完整服务条款阅读视图 -->
     <article
       class="rounded-xl border border-border/60 bg-card shadow-none"
     >
+      <!-- 条款页眉：标题、语言与明暗主题切换、最后更新日期 -->
       <header class="px-4 py-5 sm:px-8 sm:py-6">
         <div class="flex items-start justify-between gap-3">
           <div class="flex min-w-0 items-center gap-3">
@@ -118,6 +131,7 @@ const faqItems = [
       <Separator />
 
       <div class="grid gap-8 px-4 py-6 sm:px-8 sm:py-8">
+        <!-- 页内章节锚点目录 -->
         <nav
           class="rounded-lg border border-border/60 bg-muted/30 p-4"
         >
@@ -137,6 +151,7 @@ const faqItems = [
           </ul>
         </nav>
 
+        <!-- 正文条款章节：接受条款、账号责任、行为规范（含禁止事项警示）、条款终止与 FAQ -->
         <article class="grid gap-8">
           <section :id="tocSectionId(0)">
             <h2

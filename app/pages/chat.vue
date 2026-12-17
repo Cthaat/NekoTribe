@@ -1,3 +1,11 @@
+<!--
+  实时聊天主工作台页面（使用 chat 布局）。
+  核心职责：
+  1. 统一承载「私信会话列表 / 群组频道列表」左侧导航与「独立私信视图 / 群组频道 ChatRoom」右侧主视口，并适配移动端单栏切换；
+  2. 管理 WebSocket 实时事件分发、房间订阅/断线重连恢复、在线状态、正在输入提示（Typing）、频道与私信已读回执防抖上报；
+  3. 协调附件上传（支持 B13 进度与取消、按 File+authRevision 去重）、WebRTC 音视频通话、URL 深链（?dm/?conversation）、命令面板检索，
+     以及 B22 全局消息搜索/通话记录/消息串与 B23 AI 频道摘要弹窗。
+-->
 <script setup lang="ts">
 import { useMessageArrivals } from '@/composables/useMessageArrivals';
 import {
@@ -147,6 +155,7 @@ definePageMeta({
   layout: 'chat'
 });
 
+// 聊天 WebSocket 事件通用载荷结构，覆盖频道消息、私信、在线状态与房间就绪通知
 interface ChatWsEvent {
   type: string;
   data?: {
@@ -167,16 +176,20 @@ interface ChatWsEvent {
 const preferenceStore = usePreferenceStore();
 const b13Upload = useB13MediaUpload();
 
+// 终止当前正在进行的频道或私信附件上传，并重置 B13 上传进度卡片
 function abortActiveChatUpload(): void {
   channelAttachmentUpload?.abort();
   directAttachmentUpload?.abort();
   b13Upload.resetProgress();
 }
+// 实时通道、WebRTC 通话、全局命令面板聊天检索与认证队列实例
 const realtime = useRealtimeSocket();
 const calls = useWebRtcCalls();
 const app = useNuxtApp();
 const commandSearch = useCommandChatSearch();
 const commandAuth = authQueueFor(app);
+
+// 群组列表、分页状态与当前选中群组的频道目录状态
 const groups = ref<ChatGroupVM[]>([]);
 const groupPage = ref(1);
 const hasMoreGroups = ref(false);
@@ -185,11 +198,14 @@ const activeGroup = ref<ChatGroupVM | null>(null);
 const loadingGroupChannels = ref(false);
 const channelLoadFailed = ref(false);
 const channelCategories = ref<ChannelCategory[]>([]);
+// 频道静音请求并发锁与已确认版本号，避免旧的频道列表刷新覆盖更新的静音切换结果
 const muteRequests = shallowReactive(new Map<number, AbortController>());
 const confirmedMutes = new Map<number, { muted: boolean; revision: number }>();
 let muteRevision = 0;
 let channelsRequest = 0;
 const isMutePending = (channelId: number) => muteRequests.has(channelId);
+
+// 当前激活频道、成员列表、消息流、发送与附件上传缓存状态
 const activeChannel = ref<Channel | null>(null);
 const members = ref<ChatMember[]>([]);
 const messages = ref<ChatMessageType[]>([]);
@@ -197,7 +213,9 @@ const isLoading = ref(true);
 const isLoadingMessages = ref(false);
 const failedMessageLoad = ref<boolean | null>(null);
 const isSending = ref(false);
+// 输入区上下文版本号：切换频道/会话/登录态时递增，用于使过期发送与交互回调失效
 const channelComposerRevision = ref(0);
+// 以 File 对象为键缓存已上传的媒体 ID 及对应 authRevision，发送失败重试时免重复上传
 let uploadedChannelAttachments = new WeakMap<File, { id: number; authRevision: number }>();
 let channelAttachmentUpload: AbortController | null = null;
 const channelWriteBusy = ref(false);
@@ -206,10 +224,13 @@ const errorMessage = ref('');
 const messagePage = ref(1);
 const hasMoreMessages = ref(false);
 const channelSearch = ref<ChatMessageFilters | null>(null);
+// 频道已读游标防抖定时器与串行同步状态
 let channelReadTimer: ReturnType<typeof setTimeout> | undefined;
 let pendingChannelRead = 0;
 let channelReadReceipt = 0;
 let syncingChannelRead = false;
+
+// 频道新建/编辑弹窗、群组邀请弹窗、通知与群组设置弹窗状态
 const createChannelDialogOpen = ref(false);
 const editingChannelId = ref<number | null>(null);
 const createChannelName = ref('');
@@ -230,17 +251,20 @@ const pendingInvitee = computed(() => groupInviteeId(inviteSearchQuery.value, se
 const notificationSettingsOpen = ref(false);
 const groupSettingsOpen = ref(false);
 const groupSettingsModel = ref<Group | null>(null);
+// 私信会话列表、独立私信视图与抽屉视图共享状态、分页与已读回执控制
 const directConversationId = ref<number | null>(null);
 const directMessageTargetId = ref<number | null>(null);
 const directMessageStandaloneTarget = ref<ChatMember | null>(null);
 const directSearch = ref<ChatMessageFilters | null>(null);
 const standaloneDirectSearchOpen = ref(false);
 const standaloneDirectReplyId = ref<number | null>(null);
+// 将当前待回复的私信 ID 映射为 ChatInput 所需的展示模型
 const standaloneDirectReply = computed(() => {
   const message = directMessages.value.find(item => item.message_id === standaloneDirectReplyId.value);
   return message ? mapV2DirectMessage(message) : null;
 });
 let directAttachmentUpload: AbortController | null = null;
+// 私信上下文切换版本号，用于取消旧会话的加载/发送/已读与表情请求
 let directSelectionRevision = 0;
 let directLinkRequest = 0;
 const directLinkStatus = ref<'loading' | 'failed' | null>(null);
@@ -262,18 +286,22 @@ const directReadStatus = ref<V2DirectReadStatus | null>(null);
 const standaloneDirectList = ref<HTMLElement | null>(null);
 const directSheetOpen = ref(false);
 const isSendingDirectMessage = ref(false);
+// 移动端视口控制：true 显示左侧会话/频道列表，false 显示右侧聊天内容区
 const isMobileNavigationOpen = ref(true);
 
 const currentUserId = computed(
   () => preferenceStore.preferences.user.id
 );
+// 分别维护频道与私信维度的「正在输入」状态上报与接收
 const channelTyping = useChatTyping('channel_id', () => activeChannel.value?.id, () => currentUserId.value, realtime.send);
 const directTyping = useChatTyping('conversation_id', () => directConversationId.value, () => currentUserId.value, realtime.send);
+// 计算对方已读游标所覆盖的最后一条由当前用户发送的私信 ID，用于在该消息下方渲染「已读」标记
 const lastSeenOwnDirectMessage = computed(() => {
   const through = directReadStatus.value?.participant_last_read_message_id ?? 0;
   return directMessages.value.reduce((latest, message) => message.author.user_id === currentUserId.value &&
     message.message_id <= through ? Math.max(latest, message.message_id) : latest, 0);
 });
+// 监听独立私信消息列表视口可见性，当对方发来的消息进入可视区时自动上报已读游标
 useDirectMessageViewport(standaloneDirectList, () => directMessages.value.map(item => item.message_id).join(','),
   () => directMessageStandaloneTarget.value !== null && directSearch.value === null, markVisibleDirectMessage);
 const currentUserName = computed(
@@ -285,6 +313,7 @@ const currentUserName = computed(
 const canManage = computed(
   () => activeGroup.value?.canManage ?? false
 );
+// 频道发言权限：普通文本频道所有成员可发，公告频道仅群组管理员可发
 const canSendActiveChannel = computed(() => {
   const channel = activeChannel.value;
   if (!channel) return false;
@@ -299,6 +328,7 @@ const chatChannels = computed(() => allChannels());
 const existingMemberIds = computed(
   () => new Set(members.value.map(member => member.id))
 );
+// 过滤邀请候选人：排除当前用户自身以及已在群组内的成员
 const inviteCandidates = computed(() =>
   inviteUsers.value.filter(
     user =>
@@ -312,6 +342,7 @@ const pinnedMessages = computed(() =>
 const membersById = computed(
   () => new Map(members.value.map(member => [member.id, member]))
 );
+// 按 UTF-8 字节长度校验频道名称（<=100 字节）与分类名（<=50 字节），与后端字段约束保持一致
 const channelEncoder = new TextEncoder();
 const channelNameBytes = computed(() => channelEncoder.encode(createChannelName.value.trim()).length);
 const channelCategoryBytes = computed(() => channelEncoder.encode(channelCategory.value.trim()).length);
@@ -329,6 +360,7 @@ function showMobileContent(): void {
   isMobileNavigationOpen.value = false;
 }
 
+// 模块级生命周期句柄与各类异步请求递增序号（用于丢弃晚到的过期请求）
 let unsubscribeRealtime: (() => void) | undefined;
 let joinedChannel: number | null = null;
 let disposed = false;
@@ -342,12 +374,14 @@ let inviteSearchTimer: ReturnType<typeof setTimeout> | null =
 let inviteSearchRequest: AbortController | undefined;
 let inviteSubmitRequest: AbortController | undefined;
 
+// 展平所有分类下的频道列表，便于按 ID 查找与批量遍历
 function allChannels(): Channel[] {
   return channelCategories.value.flatMap(
     category => category.channels
   );
 }
 
+// 按用户 ID 隔离本地存储键，记忆各账号最近访问的群组
 function lastChatGroupStorageKey(): string {
   const userId = currentUserId.value;
   return `${LAST_CHAT_GROUP_STORAGE_PREFIX}:${
@@ -393,6 +427,7 @@ function forgetLastChatGroupId(groupId: number): void {
   }
 }
 
+// 计算进入聊天页时默认打开的群组：优先恢复上次访问的群组，否则回退到群组列表首项
 function preferredChatGroup(): ChatGroupVM | null {
   const lastGroupId = readLastChatGroupId();
   return (
@@ -454,6 +489,7 @@ function openNotificationSettings(): void {
   notificationSettingsOpen.value = true;
 }
 
+// 打开群组设置弹窗并拉取最新完整群组配置；拉取失败时关闭弹窗避免展示陈旧数据
 async function openGroupSettings(): Promise<void> {
   if (!activeGroup.value) return;
   groupSettingsOpen.value = true;
@@ -468,6 +504,7 @@ async function openGroupSettings(): Promise<void> {
   }
 }
 
+// 群组资料更新后同步刷新左侧群组列表与当前激活群组摘要
 function handleGroupSettingsUpdated(group: Group): void {
   groupSettingsModel.value = group;
   const target = groups.value.find(item => item.id === group.id);
@@ -484,6 +521,7 @@ function handleGroupSettingsUpdated(group: Group): void {
   }
 }
 
+// 群组被解散或删除后从列表移除并清除本地记忆；若删除的是当前群组则重置频道/消息并自动切至下一个可用群组
 function handleGroupDeleted(groupId: number): void {
   groups.value = groups.value.filter(group => group.id !== groupId);
   forgetLastChatGroupId(groupId);
@@ -503,6 +541,11 @@ function handleGroupDeleted(groupId: number): void {
   }
 }
 
+/**
+ * 同步当前激活频道的 WebSocket 房间订阅状态。
+ * - 连接未就绪时仅重置本地 joinedChannel 标记；
+ * - 切换频道时先发送 chat_leave_channel 退订旧房间，再发送 chat_join_channel 订阅新房间。
+ */
 function syncChatChannel(ready: boolean, channelId: number | null): void {
   if (!ready) {
     joinedChannel = null;
@@ -519,26 +562,32 @@ function syncChatChannel(ready: boolean, channelId: number | null): void {
   }
 }
 
+// 在 HTTP 历史消息拉取期间缓存实时到达的频道消息增量/删除墓碑（null），拉取完成后统一重放以防状态回滚
 let liveChannelChanges: Map<number, ChatMessageType | null> | null = null;
 const pendingChannelReactions = new Set<number>();
 
+// 插入或覆盖频道消息；若该消息在本次拉取窗口内已被标记删除（墓碑 null），忽略晚到的更新事件
 function upsertMessage(message: ChatMessageType): void {
   if (liveChannelChanges?.get(message.id) === null) return;
   liveChannelChanges?.set(message.id, message);
   messages.value = replaceChatMessage(messages.value, message);
 }
 
+// 从频道消息流中移除已删除消息并记录删除墓碑
 function removeChannelMessage(messageId: number): void {
   liveChannelChanges?.set(messageId, null);
   messages.value = messages.value.filter(message => message.id !== messageId);
 }
 
+// 在 HTTP 私信历史拉取期间缓存实时变更/删除墓碑，以及私信表情并发锁、单条刷新控制器与删除确认态
 let liveDirectChanges: Map<number, V2DirectMessage | null> | null = null;
+// 值表示在本次表情提交期间是否收到了远端更新事件，若为 true 则在 finally 中补拉一次最新消息
 const pendingDirectReactions = new Map<number, boolean>();
 const directMessageRefreshes = new Map<number, AbortController>();
 const directDeleteTarget = ref<V2DirectMessage | null>(null);
 const deletingDirect = ref(false);
 
+// 仅允许删除当前打开会话中、由自己发送且服务端标记可删且未删除的私信
 function canDeleteDirectMessage(message: V2DirectMessage): boolean {
   return message.conversation_id === directConversationId.value &&
     message.author.user_id === currentUserId.value && message.can_delete && !message.is_deleted;
@@ -553,6 +602,7 @@ function closeDirectDelete(): void {
   deletingDirect.value = false;
 }
 
+// 执行私信删除：成功后移除本地消息、抹除会话列表中的被删预览并后台刷新会话列表以回填上一条预览
 async function confirmDirectDelete(): Promise<void> {
   const message = directDeleteTarget.value;
   if (!message || deletingDirect.value || !canDeleteDirectMessage(message)) return;
@@ -574,12 +624,14 @@ async function confirmDirectDelete(): Promise<void> {
   }
 }
 
+// 插入或合并单条私信，遵循删除墓碑避免已删消息复活
 function upsertDirectMessage(message: V2DirectMessage): void {
   if (liveDirectChanges?.get(message.message_id) === null) return;
   liveDirectChanges?.set(message.message_id, message);
   directMessages.value = mergeDirectMessages(directMessages.value, [message]);
 }
 
+// 移除被删私信并清理其关联的刷新请求、回复目标及所有引用该消息的 reply_to 字段
 function removeDirectMessage(messageId: number): void {
   liveDirectChanges?.set(messageId, null);
   directMessageRefreshes.get(messageId)?.abort();
@@ -594,6 +646,10 @@ function removeDirectMessage(messageId: number): void {
   });
 }
 
+/**
+ * 收到 direct_message_updated 推送后按 ID 刷新单条私信（如表情回应变更）。
+ * 若当前消息正在执行本地表情写操作，仅置位延迟刷新标记待写操作结束后补拉，防止读写乱序覆盖。
+ */
 async function refreshDirectMessage(conversationId: number, messageId: number): Promise<void> {
   const owner = captureChatOwner();
   const selection = directSelectionRevision;
@@ -618,6 +674,7 @@ async function refreshDirectMessage(conversationId: number, messageId: number): 
   }
 }
 
+// 切换当前用户对私信的表情回应：串行锁防止重复提交，结束后若存在积压刷新标记则补拉最新状态
 async function handleDirectReaction(messageId: number, emoji: string): Promise<void> {
   const message = directMessages.value.find(item => item.message_id === messageId);
   if (!message || pendingDirectReactions.has(messageId)) return;
@@ -644,6 +701,7 @@ async function handleDirectReaction(messageId: number, emoji: string): Promise<v
   }
 }
 
+// 当会话最新一条消息被删除时，立即置空侧栏预览避免残留已删文案
 function hideDeletedDirectPreview(conversationId: number, messageId: number): void {
   directConversations.value = directConversations.value.map(conversation =>
     conversation.conversation_id === conversationId && conversation.last_message?.message_id === messageId
@@ -652,6 +710,7 @@ function hideDeletedDirectPreview(conversationId: number, messageId: number): vo
   );
 }
 
+// 按最后一条消息时间（回退 updated_at）降序排列私信会话列表
 function sortDirectConversations(
   items: V2DirectConversation[]
 ): V2DirectConversation[] {
@@ -666,6 +725,7 @@ function sortDirectConversations(
   });
 }
 
+// 将新/更新的私信会话并入列表并重排；列表不在第 1 页时不插入新会话，第 1 页截断至 20 条以维持分页语义
 function upsertDirectConversation(
   conversation: V2DirectConversation
 ): void {
@@ -688,6 +748,12 @@ function upsertDirectConversation(
   directConversations.value = sortDirectConversations(updated);
 }
 
+/**
+ * 用新到达的私信增量更新侧栏会话预览与未读计数：
+ * - 若会话尚未出现在当前页，直接触发静默列表刷新；
+ * - 通过时间戳与 message_id 单调性校验，阻止历史/乱序消息覆盖更新的预览；
+ * - 若当前处于第 2 页及以上，更新后后台刷新当前页以保持服务端分页排序一致。
+ */
 function updateDirectConversationPreview(
   message: V2DirectMessage,
   isActiveConversation: boolean
@@ -731,6 +797,7 @@ function updateDirectConversationPreview(
   if (directListPage.value > 1) void loadDirectConversations(false);
 }
 
+// 更新频道列表中的最新消息摘要、时间及非激活频道的未读角标
 function updateChannelPreview(
   rawMessage: V2ChatMessage,
   isActiveChannel: boolean
@@ -754,6 +821,7 @@ function updateChannelPreview(
   }
 }
 
+// 将实时在线状态（online/offline/hidden）与最后活跃时间同步到成员列表及独立私信顶栏
 function updateMemberPresence(
   userId: number,
   onlineStatus: 'online' | 'offline' | 'hidden',
@@ -779,12 +847,23 @@ function updateMemberPresence(
   }
 }
 
+/**
+ * WebSocket 实时事件总分发入口，统一处理：
+ * - typing_start / typing_stop：驱动频道与私信的正在输入提示；
+ * - direct_read_updated：刷新当前会话或当前用户在其他设备产生的私信已读游标；
+ * - system_notification (chat_channel_ready)：房间订阅就绪后重新拉取当前频道消息以补齐订阅间隙；
+ * - presence_update：同步成员在线状态；
+ * - chat_message / chat_message_updated / chat_reaction_updated：视图中立广播权限补全、消息增量合并与已读调度；
+ * - direct_message / direct_message_updated / direct_message_deleted 与 chat_message_deleted：实时同步私信与频道删除状态。
+ */
 function handleWsMessage(event: RealtimeMessage): void {
+  // 1. 正在输入状态广播
   if (event.type === 'typing_start' || event.type === 'typing_stop') {
     channelTyping.receive(event);
     directTyping.receive(event);
     return;
   }
+  // 2. 私信已读游标更新（当前打开的会话，或本人于其他终端阅读某会话）
   if (event.type === 'direct_read_updated') {
     const conversationId = event.data?.conversation_id;
     const reader = event.data?.reader_id;
@@ -796,6 +875,7 @@ function handleWsMessage(event: RealtimeMessage): void {
   }
   const payload: ChatWsEvent = event;
   const channelId = payload.data?.channel_id;
+  // 3. 频道订阅确认通知：触发一次消息同步以补全建连或切频道期间可能漏掉的消息
   if (payload.type === 'system_notification' && payload.data?.code === 'chat_channel_ready') {
     if (channelId !== undefined && joinedChannel === channelId && activeChannel.value?.id === channelId &&
         payload.data.room === `chat:channel:${channelId}`) {
@@ -803,6 +883,7 @@ function handleWsMessage(event: RealtimeMessage): void {
     }
     return;
   }
+  // 4. 用户在线状态变化
   if (
     payload.type === 'presence_update' &&
     payload.data?.user_id &&
@@ -820,6 +901,7 @@ function handleWsMessage(event: RealtimeMessage): void {
     channelId !== undefined &&
     activeChannel.value?.id === channelId;
 
+  // 5. 群组频道消息新增、编辑与表情回应更新
   if (
     [
       'chat_message',
@@ -834,6 +916,7 @@ function handleWsMessage(event: RealtimeMessage): void {
     );
     const existing = isActiveChannel ? messages.value.find(message => message.id === vm.id) : undefined;
     if (isActiveChannel && !channelSearch.value) {
+      // 服务端广播的 viewer_neutral 载荷不含单用户权限与本人点赞态，需按本地角色与已有消息补全
       if (payload.data.viewer_neutral === true) {
         vm.canPin = canManage.value;
         vm.canDelete = canManage.value || vm.author.id === currentUserId.value;
@@ -843,6 +926,7 @@ function handleWsMessage(event: RealtimeMessage): void {
       if (payload.type !== 'chat_reaction_updated') upsertMessage(vm);
       else if (existing) upsertMessage({ ...existing, reactions: vm.reactions });
     }
+    // 新消息更新侧栏预览；若为当前可见频道的他人新消息，延迟上报频道已读游标
     if (payload.type === 'chat_message') {
       const own = vm.author.id === currentUserId.value;
       updateChannelPreview(payload.data.message, own || Boolean(existing));
@@ -854,6 +938,7 @@ function handleWsMessage(event: RealtimeMessage): void {
     return;
   }
 
+  // 6. 私信内容或表情更新：拉取该条私信最新详情
   if (payload.type === 'direct_message_updated') {
     const { conversation_id: conversationId, message_id: messageId } = payload.data ?? {};
     if (typeof conversationId === 'number' && Number.isSafeInteger(conversationId) && conversationId > 0 &&
@@ -863,6 +948,7 @@ function handleWsMessage(event: RealtimeMessage): void {
     return;
   }
 
+  // 7. 私信删除广播：从当前列表移除、关闭对应删除弹窗并刷新侧栏预览
   if (
     payload.type === 'direct_message_deleted' && Number.isSafeInteger(payload.data?.conversation_id) &&
     Number.isSafeInteger(payload.data?.message_id)
@@ -879,6 +965,7 @@ function handleWsMessage(event: RealtimeMessage): void {
     return;
   }
 
+  // 8. 新私信到达：校验归属会话后合并至列表并更新侧栏会话预览
   if (payload.type === 'direct_message') {
     const directMessage = payload.data?.direct_message;
     if (!isDirectMessageForConversation(payload.data?.conversation_id, directMessage)) return;
@@ -894,6 +981,7 @@ function handleWsMessage(event: RealtimeMessage): void {
     return;
   }
 
+  // 9. 群组频道消息删除广播：移除消息并刷新频道列表摘要
   if (
     payload.type === 'chat_message_deleted' &&
     payload.data?.message_id
@@ -907,6 +995,7 @@ function handleWsMessage(event: RealtimeMessage): void {
   }
 }
 
+// 捕获当前页面生命周期、WebSocket 归属代次与登录态修订号，返回校验闭包以阻断跨账号/卸载后的过期回调
 function captureChatOwner(): () => boolean {
   const owner = realtime.ownerRevision.value;
   const authRevision = preferenceStore.authRevision();
@@ -914,6 +1003,7 @@ function captureChatOwner(): () => boolean {
     preferenceStore.isAuthCurrent(authRevision);
 }
 
+// 判定指定频道当前是否真正处于用户可视区域（未切至私信/检索模式、页面前台可见、且移动端未停留在导航列表页）
 function isVisibleChannel(channelId: number): boolean {
   return activeChannel.value?.id === channelId && directConversationId.value === null &&
     directMessageStandaloneTarget.value === null && !channelSearch.value &&
@@ -921,6 +1011,7 @@ function isVisibleChannel(channelId: number): boolean {
     (!isMobileNavigationOpen.value || window.matchMedia('(min-width: 768px)').matches);
 }
 
+// 上报频道已读游标至服务端，并在响应仍有效且通过 confirmedChatUnread 校验后更新本地未读数
 async function acknowledgeDisplayedChannel(
   channelId: number, cursor: number, current: () => boolean
 ): Promise<void> {
@@ -939,6 +1030,7 @@ async function acknowledgeDisplayedChannel(
   }
 }
 
+// 防抖（250ms）并串行调度频道已读上报；完成后若期间有新消息到达则继续排程
 function scheduleChannelRead(): void {
   const channelId = activeChannel.value?.id;
   if (!channelId || !pendingChannelRead || channelReadTimer || syncingChannelRead ||
@@ -960,6 +1052,7 @@ function scheduleChannelRead(): void {
   }, 250);
 }
 
+// 页面回到前台或重复点击当前频道时，若位于第 1 页且可见则刷新最新消息
 function refreshVisibleChannel(): void {
   const channelId = activeChannel.value?.id;
   if (channelId && messagePage.value === 1 && isVisibleChannel(channelId)) {
@@ -967,6 +1060,11 @@ function refreshVisibleChannel(): void {
   }
 }
 
+/**
+ * 加载频道消息历史（支持首屏重置与向上翻页加载更早消息，同时复用 channelSearch 检索参数）。
+ * - 拉取窗口内启用 liveChannelChanges 收集实时 WS 变更，响应返回后与分页结果合并重放；
+ * - 非检索模式的首屏加载若频道可见，自动计算可见最大游标并上报已读。
+ */
 async function loadMessages(
   channelId: number,
   reset = true
@@ -997,6 +1095,7 @@ async function loadMessages(
       ...mapped.filter(message => !displayedIds.has(message.id)),
       ...messages.value
     ];
+    // 重放拉取期间收到的实时 WS 消息更新或删除墓碑，保证视图最终一致
     for (const [id, change] of changes) {
       next = change === null ? next.filter(message => message.id !== id) : replaceChatMessage(next, change);
     }
@@ -1021,6 +1120,7 @@ async function loadMessages(
   }
 }
 
+// 频道消息拉取失败后的重试入口，沿用失败时的 reset 模式（重置首屏或继续翻页）
 function retryChannelHistory(): void {
   const channelId = activeChannel.value?.id;
   const reset = failedMessageLoad.value;
@@ -1028,6 +1128,11 @@ function retryChannelHistory(): void {
   void app.runWithContext(() => loadMessages(channelId, reset));
 }
 
+/**
+ * 分页拉取私信会话列表：
+ * - 若请求的非首页页码返回为空（例如尾页会话被删光），自动回退至第 1 页重新拉取；
+ * - 校验响应 meta.page 与目标页一致，防止并发翻页造成列表错页。
+ */
 async function loadDirectConversations(
   showLoading = true,
   page = requestedDirectListPage
@@ -1066,6 +1171,11 @@ async function loadDirectConversations(
   }
 }
 
+/**
+ * 拉取指定私信会话的消息列表（统一支持初次清空加载、向上加载更早历史 older、断线重连后台增量刷新 background）。
+ * 拉取时固定 mark_read: false，已读上报交由视口可见性监听器与 scheduleDirectRead 精确控制；
+ * 响应返回后通过 reconcileDirectHistory 将拉取结果与实时 WS 变更 liveDirectChanges 合并。
+ */
 async function loadDirectMessagesForConversation(
   conversationId: number,
   clear = true,
@@ -1115,6 +1225,7 @@ async function loadDirectMessagesForConversation(
   }
 }
 
+// 将服务端返回的私信已读回执应用到本地，校验本人与对方已读游标单调不回退并同步会话列表未读数
 function applyDirectReadStatus(status: V2DirectReadStatus): void {
   if (status.conversation_id === directConversationId.value) {
     const prior = directReadStatus.value;
@@ -1126,6 +1237,7 @@ function applyDirectReadStatus(status: V2DirectReadStatus): void {
     conversation.conversation_id === status.conversation_id ? { ...conversation, unread_count: status.unread_count } : conversation);
 }
 
+// 主动拉取指定会话的最新已读游标（用于打开会话、断线恢复及收到 direct_read_updated 推送）
 async function refreshDirectReadStatus(conversationId: number): Promise<void> {
   const owner = captureChatOwner();
   const active = conversationId === directConversationId.value;
@@ -1137,6 +1249,7 @@ async function refreshDirectReadStatus(conversationId: number): Promise<void> {
   } catch { /* The current state is refreshed on the next successful read or reconnect. */ }
 }
 
+// 判定私信内容区当前是否真正可见（页面前台、非搜索过滤态、独立视口或抽屉已打开且移动端未停留在导航栏）
 function directIsVisible(): boolean {
   return typeof document !== 'undefined' && document.visibilityState === 'visible' &&
     directSearch.value === null &&
@@ -1144,11 +1257,13 @@ function directIsVisible(): boolean {
     (!isMobileNavigationOpen.value || window.matchMedia('(min-width: 768px)').matches);
 }
 
+// 由视口观察器回调触发：推进待上报的最高可见对方私信 ID 并调度防抖提交
 function markVisibleDirectMessage(id: number): void {
   pendingDirectRead = Math.max(id, pendingDirectRead);
   scheduleDirectRead();
 }
 
+// 防抖（250ms）并串行上报私信已读游标至服务端；提交完成后若期间又滚动到更新消息则续接下一轮
 function scheduleDirectRead(): void {
   const conversationId = directConversationId.value;
   if (!conversationId || pendingDirectRead <= (directReadStatus.value?.last_read_message_id ?? 0) ||
@@ -1181,6 +1296,7 @@ function loadOlderDirectMessages(): void {
   if (conversationId !== null) void loadDirectMessagesForConversation(conversationId, false, true);
 }
 
+// 切换至指定私信会话的独立视图：先清空旧私信上下文，同步会话元数据与移动端内容区后拉取消息
 async function openDirectConversation(
   conversation: V2DirectConversation
 ): Promise<void> {
@@ -1203,6 +1319,7 @@ function directMessageQueryUserId(): number | null {
   return Number.isInteger(id) && id > 0 ? id : null;
 }
 
+// 消费完 URL 中的 dm / conversation 一次性深链参数后使用 router.replace 清理地址栏
 function clearDirectMessageQuery(): void {
   if (!('dm' in route.query) && !('conversation' in route.query)) return;
   const query = { ...route.query };
@@ -1224,6 +1341,11 @@ function retryDirectLinkLookup(): void {
   void app.runWithContext(openDirectMessageFromQuery);
 }
 
+/**
+ * 解析并打开 URL 查询参数指定的私信目标：
+ * - ?conversation=<id>：按会话 ID 精准查找对应会话（支持加载提示与失败重试），命中后进入独立私信视图；
+ * - ?dm=<userId>：拒绝给自己发私信，调用 v2CreateDirectConversation 获取/创建会话并打开。
+ */
 async function openDirectMessageFromQuery(): Promise<void> {
   const current = captureChatOwner();
   const selection = directSelectionRevision;
@@ -1281,6 +1403,11 @@ async function openDirectMessageFromQuery(): Promise<void> {
   }
 }
 
+/**
+ * 拉取当前群组的全部频道并重组为分类列表：
+ * - 对比 observedMuteRevision 与 confirmedMutes，确保刷新过程中本地刚确认的静音状态不被旧响应回滚；
+ * - 从可发言的文本/公告频道中按优先级（指定 preferredChannelId > 原激活频道 > 首项）确定 activeChannel。
+ */
 async function refreshChannels(
   preferredChannelId?: number
 ): Promise<void> {
@@ -1315,6 +1442,7 @@ async function refreshChannels(
   activeChannel.value = nextChannel;
 }
 
+// 切换并加载指定群组：重置旧群组状态、记忆至 localStorage、并行拉取成员与频道列表，再加载默认激活频道消息
 async function loadGroup(group: ChatGroupVM): Promise<Channel | null> {
   const request = ++groupRequest;
   const owner = captureChatOwner();
@@ -1356,6 +1484,7 @@ function retryGroupChannels(): void {
   if (activeGroup.value && !loadingGroupChannels.value) void loadGroup(activeGroup.value);
 }
 
+// 聊天工作台冷启动/切换账号后的总引导流程：并行加载首集群组与私信会话，随后自动打开上次或首个群组
 async function loadChat(): Promise<void> {
   const current = captureChatOwner();
   const request = ++chatRequest;
@@ -1386,6 +1515,7 @@ async function loadChat(): Promise<void> {
   }
 }
 
+// 分页加载更多群组并按 group_id 去重合并
 async function loadMoreGroups(): Promise<void> {
   if (isLoading.value || loadingMoreGroups.value || !hasMoreGroups.value) return;
   const ownsPage = captureChatOwner();
@@ -1409,6 +1539,7 @@ async function loadMoreGroups(): Promise<void> {
   }
 }
 
+// B22 聊天发现扩展（全局消息检索、通话历史、消息串）与 B23 AI 频道摘要功能开关及弹窗状态
 const b22DiscoveryEnabled = computed(() =>
   isB22ChatDiscoveryEnabled(useRuntimeConfig().public)
 );
@@ -1421,6 +1552,7 @@ const b23AiReadingEnabled = computed(() =>
 );
 const b23ChannelDigestOpen = ref(false);
 
+// 切换频道时自动关闭当前频道绑定的消息串与 AI 摘要弹窗
 watch(
   () => activeChannel.value?.id,
   () => {
@@ -1429,11 +1561,13 @@ watch(
   }
 );
 
+// 打开指定消息对应的 B22 消息串侧窗
 function handleOpenMessageThread(message: ChatMessageType): void {
   if (!b22DiscoveryEnabled.value || !activeChannel.value) return;
   b22ThreadRootMessageId.value = message.id;
 }
 
+// 在消息串中成功回复后，若主视图仍停留在同频道且非检索态则同步并入主消息流
 function handleThreadReplied(created: V2ChatMessage): void {
   if (
     !activeChannel.value ||
@@ -1445,6 +1579,7 @@ function handleThreadReplied(created: V2ChatMessage): void {
   upsertMessage(mapV2ChatMessage(created, membersById.value));
 }
 
+// B22 全局搜索命中跳转：按命中类型切至对应群组频道或私信会话；若当前本地列表中无目标则提示无法直达
 async function handleSelectGlobalSearchHit(
   hit: B22ChatGlobalSearchHit
 ): Promise<void> {
@@ -1489,6 +1624,7 @@ async function handleSelectCallConversation(
   navTab.value = 'direct';
   await openDirectConversation(conversation);
 }
+// 切换激活频道：退出独立私信视口、关闭移动端导航；若重复选中当前频道仅刷新可见消息
 async function handleSelectChannel(
   channel: Channel
 ): Promise<void> {
@@ -1513,6 +1649,12 @@ async function handleSelectGroup(groupId: number): Promise<void> {
   await loadGroup(group);
 }
 
+/**
+ * 串行上传聊天附件并返回私密媒体 ID 列表：
+ * - 命中 uploadedChannelAttachments（同 File 且同 authRevision）时直接复用已上传 ID，避免发送失败重试产生孤儿文件；
+ * - 依据功能开关路由至 B13 进度上传器或标准 v2UploadMedia；
+ * - 严格校验返回回执符合聊天私密媒体约束且不含重复媒体 ID。
+ */
 async function uploadAttachments(
   files: File[],
   authRevision: number,
@@ -1550,6 +1692,11 @@ async function uploadAttachments(
   return mediaIds;
 }
 
+/**
+ * 发送群组频道消息（含可选附件与回复引用）：
+ * - 停止正在输入广播，按当前 channelComposerRevision 锁定发送上下文并支持中断上传；
+ * - 严格核验服务端返回回执的频道/发送者/附件数量与私密地址匹配，随后并入消息流并清除对应附件缓存。
+ */
 async function handleSendMessage(
   content: string,
   attachments: File[] = [],
@@ -1608,6 +1755,7 @@ async function handleSendMessage(
   }
 }
 
+// 切换频道消息的表情回应：使用 pendingChannelReactions 防止对同一消息并发点击
 async function handleReact(
   messageId: number,
   emoji: string
@@ -1637,6 +1785,7 @@ async function handleReact(
   }
 }
 
+// 删除指定频道消息，成功后更新本地列表并刷新频道最新消息摘要
 async function handleDeleteMessage(
   messageId: number
 ): Promise<void> {
@@ -1653,6 +1802,7 @@ async function handleDeleteMessage(
   }
 }
 
+// 捕获频道消息写操作作用域：既用于校验响应回来时页面仍处于原群组/频道/输入代次，也用于验证返回消息归属一致
 function captureChannelMessageWrite() {
   const owner = captureChatOwner();
   const revision = channelComposerRevision.value;
@@ -1665,6 +1815,7 @@ function captureChannelMessageWrite() {
   return { current, confirms };
 }
 
+// 行内编辑本人发送的文本频道消息（通过浏览器 prompt 获取新文案并校验归属作用域）
 async function handleEditMessage(
   message: ChatMessageType
 ): Promise<void> {
@@ -1692,6 +1843,7 @@ async function handleEditMessage(
   }
 }
 
+// 管理员切换频道消息的置顶/取消置顶状态
 async function handlePinMessage(messageId: number): Promise<void> {
   const scope = captureChannelMessageWrite();
   const message = messages.value.find(
@@ -1733,6 +1885,7 @@ function captureChannelWrite(): () => boolean {
   return () => owner() && revision === channelWriteRevision;
 }
 
+// 提交新建或编辑频道表单：成功后刷新频道列表，新建频道时自动切换并加载该新频道消息
 async function submitChannel(): Promise<void> {
   const group = activeGroup.value;
   const target = editingChannelId.value;
@@ -1781,6 +1934,7 @@ function handleEditChannel(channel: Channel): void {
   createChannelDialogOpen.value = true;
 }
 
+// 管理员删除频道：确认后立即从本地分类移除；若删除的是当前激活频道则清空消息并自动回退至刷新后的默认频道
 async function handleDeleteChannel(
   channelId: number
 ): Promise<void> {
@@ -1816,6 +1970,7 @@ async function handleDeleteChannel(
   }
 }
 
+// 切换指定频道（默认当前激活频道）的静音状态：按频道维度加锁并在 confirmedMutes 中登记版本号防刷新回滚
 async function handleToggleChannelMute(
   channelId?: number
 ): Promise<void> {
@@ -1854,6 +2009,7 @@ function clearMuteRequests(): void {
   confirmedMutes.clear();
 }
 
+// 应用或清空频道消息搜索过滤器，触发搜索时立即停止正在输入提示并重新拉取列表
 function handleSearch(filters: ChatMessageFilters | null): void {
   if (!filters && !channelSearch.value) return;
   channelSearch.value = filters;
@@ -1862,6 +2018,7 @@ function handleSearch(filters: ChatMessageFilters | null): void {
   if (channelId !== undefined) void loadMessages(channelId);
 }
 
+// 应用或清空私信搜索过滤器，同时取消待上报的私信已读定时器避免检索结果触发误标记已读
 function handleDirectSearch(filters: ChatMessageFilters | null): void {
   if (!filters && !directSearch.value) return;
   directSearch.value = filters;
@@ -1899,6 +2056,7 @@ function resetInviteDialog(): void {
   inviteMessage.value = '';
 }
 
+// 群组邀请弹窗搜索输入防抖（300ms）：输入满 2 个字符后触发用户检索，否则清空候选
 function handleInviteSearchInput(): void {
   clearInviteSearch();
   selectedInvitee.value = null;
@@ -1951,6 +2109,12 @@ function normalizedPositiveInteger(
   return Math.max(Math.trunc(value), 1);
 }
 
+/**
+ * 提交群组邀请（支持「指定用户定向邀请」与「多人可用邀请链接」两种模式）：
+ * - 校验附言不超过 200 UTF-8 字节并规整使用次数与有效时长为正整数；
+ * - 若生成了公开邀请链接则自动写入剪贴板；
+ * - 遇到 4xx 确定性错误弹出失败提示，遇到网络超时或 5xx 等不确定结果时置位 inviteResultUnknown 锁定表单以防重复发邀请。
+ */
 async function submitInvite(): Promise<void> {
   const group = activeGroup.value;
   const invitee = pendingInvitee.value;
@@ -2023,6 +2187,7 @@ function openMemberProfile(userId: number): void {
   void navigateTo(localePath(`/user/${userId}/profile`));
 }
 
+// 发起一对一语音或视频通话：优先复用当前私信会话 ID，否则先创建/获取私信会话再交由 useWebRtcCalls 建连
 async function startChatCall(member: ChatMember, mode: CallMode): Promise<void> {
   if (member.id === currentUserId.value) return;
   const current = captureChatOwner();
@@ -2035,6 +2200,7 @@ async function startChatCall(member: ChatMember, mode: CallMode): Promise<void> 
   }
 }
 
+// 打开与指定成员的私信会话（standalone=true 进入右侧独立私信全屏视图，false 用于 ChatRoom 内侧抽屉）
 async function handleOpenDirectMessage(
   member: ChatMember,
   standalone = false
@@ -2067,6 +2233,7 @@ async function handleOpenDirectMessage(
   }
 }
 
+// 将抽屉中的私信直接提升为独立私信视图；若目标会话已加载则原地切换避免重复请求
 async function handleOpenDirectMessageStandalone(
   member: ChatMember
 ): Promise<void> {
@@ -2098,6 +2265,7 @@ function closeDirectMessageStandalone(): void {
   showMobileNavigation();
 }
 
+// 彻底退出私信上下文：递增版本号使所有在途私信请求失效，中止上传与刷新并重置消息/分页/搜索/回复状态
 function exitDirectMessageView(): void {
   directSelectionRevision++;
   directLinkRequest++;
@@ -2122,6 +2290,7 @@ function exitDirectMessageView(): void {
   hasOlderDirectMessages.value = loadingOlderDirectMessages.value = isLoadingDirectMessages.value = false;
 }
 
+// 独立私信视图发送入口：透传当前回复目标，发送成功后自动清空回复引用
 async function submitStandaloneDirectMessage(content: string, attachments?: File[]): Promise<boolean> {
   const target = directMessageStandaloneTarget.value;
   if (!target) return false;
@@ -2134,6 +2303,11 @@ async function submitStandaloneDirectMessage(content: string, attachments?: File
   return sent;
 }
 
+/**
+ * 发送私信消息（供独立视图与 ChatRoom 私信抽屉共用）：
+ * - 若尚未拿到 conversationId，则先调用 v2CreateDirectConversation 补建会话；
+ * - 串行上传附件并校验服务端返回作者归属，随后更新消息流、侧栏会话预览及未读状态。
+ */
 async function handleSendDirectMessage(
   targetUserId: number,
   content: string,
@@ -2192,6 +2366,7 @@ async function handleSendDirectMessage(
   }
 }
 
+// 页面挂载：订阅 WebSocket 实时事件、绑定标签页可见性监听（触发刷新与已读上报）并启动初始化加载
 onMounted(() => {
   unsubscribeRealtime = realtime.subscribe(handleWsMessage);
   document.addEventListener('visibilitychange', refreshVisibleChannel);
@@ -2200,6 +2375,7 @@ onMounted(() => {
   void loadChat();
 });
 
+// 私信会话切换时同步清理旧会话的删除弹窗、已读定时器和游标，随后异步拉取新会话的已读状态
 watch(directConversationId, () => {
   closeDirectDelete();
   clearTimeout(directReadTimer);
@@ -2210,11 +2386,13 @@ watch(directConversationId, () => {
   directReadStatus.value = null;
 }, {flush:'sync'});
 watch(directConversationId, id => { if (id !== null) void refreshDirectReadStatus(id); });
+// 移动端收起/展开导航栏时：恢复内容区可见触发已读上报，回到列表时立即停止正在输入状态
 watch(isMobileNavigationOpen, scheduleDirectRead);
 watch(isMobileNavigationOpen, open => {
   if (open) { directTyping.stop(); channelTyping.stop(); }
 });
 watch([isMobileNavigationOpen, directConversationId, directMessageStandaloneTarget], scheduleChannelRead);
+// 切换频道、检索条件或账号归属时同步清空当前频道消息列表与翻页状态，使旧拉取请求失效
 watch([() => activeChannel.value?.id, channelSearch, realtime.ownerRevision], () => {
   messageRequest++;
   liveChannelChanges = null;
@@ -2225,6 +2403,7 @@ watch([() => activeChannel.value?.id, channelSearch, realtime.ownerRevision], ()
   hasMoreMessages.value = false;
 }, { flush: 'sync' });
 
+// 频道切换或进入检索态时同步取消待上报的频道已读游标
 watch([() => activeChannel.value?.id, realtime.ownerRevision, channelSearch], () => {
   clearTimeout(channelReadTimer);
   channelReadTimer = undefined;
@@ -2232,6 +2411,7 @@ watch([() => activeChannel.value?.id, realtime.ownerRevision, channelSearch], ()
   channelReadReceipt++;
 }, { flush: 'sync' });
 
+// 频道/视口/登录会话变更时同步递增输入代次、清空表情锁并中止在途附件上传与缓存
 watch([
   () => activeChannel.value?.id,
   isDirectMessageStandalone,
@@ -2247,12 +2427,14 @@ watch([
   isSending.value = false;
 }, { flush: 'sync' });
 
+// WebSocket 就绪状态或激活频道变化时同步订阅/退订服务端频道房间
 watch(
   [realtime.serverReady, () => activeChannel.value?.id ?? null],
   ([ready, channelId]) => syncChatChannel(ready, channelId),
   {flush: 'sync'}
 );
 
+// 账号切换或登出（ownerRevision 变更）时同步彻底清空整个聊天工作台内存状态，防止跨账号数据残留
 watch(realtime.ownerRevision, () => {
   directTyping.reset(false);
   channelTyping.reset(false);
@@ -2284,6 +2466,7 @@ watch(realtime.ownerRevision, () => {
   groupSettingsModel.value = null;
 }, {flush: 'sync'});
 
+// 邀请弹窗与频道写弹窗的状态联动清理
 watch(inviteSearchQuery, handleInviteSearchInput, {flush: 'sync'});
 watch(inviteDialogOpen, open => { if (!open) resetInviteDialog(); }, {flush: 'sync'});
 watch(() => activeGroup.value?.id, () => { inviteDialogOpen.value = false; }, {flush: 'sync'});
@@ -2293,10 +2476,12 @@ watch([() => activeGroup.value?.id, realtime.ownerRevision], () => {
   createChannelDialogOpen.value = false;
 }, {flush: 'sync'});
 
+// 账号切换后若新身份已登录，在 DOM 刷新后重新拉取新账号的聊天数据
 watch(realtime.ownerRevision, () => {
   if (preferenceStore.isLoggedIn) void app.runWithContext(loadChat);
 }, {flush: 'post'});
 
+// WebSocket 断线重连恢复后静默补齐会话列表、当前频道消息以及当前私信消息与已读游标
 watch(realtime.recoveryRevision, () => {
   void app.runWithContext(() => {
     void loadDirectConversations(false);
@@ -2309,6 +2494,7 @@ watch(realtime.recoveryRevision, () => {
   });
 });
 
+// 初次加载完成后响应 URL 中的 ?dm 或 ?conversation 深链参数
 watch(
   [() => route.query.dm, () => route.query.conversation, isLoading],
   () => {
@@ -2318,6 +2504,7 @@ watch(
   }
 );
 
+// 消费来自全局命令面板的聊天检索请求：校验认证代次后将其路由到当前激活的私信或频道过滤器
 watch([commandSearch, activeChannel, directConversationId, isLoading, realtime.ownerRevision], () => {
   const request = commandSearch.value;
   if (!request) return;
@@ -2335,6 +2522,7 @@ watch([commandSearch, activeChannel, directConversationId, isLoading, realtime.o
   }
 }, { immediate: true, flush: 'post' });
 
+// 左侧导航栏分栏状态（私信 / 群组），随当前内容区切换自动同步
 const navTab = ref<'direct' | 'groups'>('direct');
 
 watch(
@@ -2348,6 +2536,7 @@ watch(
   }
 );
 
+// 独立私信列表日期分隔胶囊与连续消息气泡分组工具（同作者、同自然日且间隔 <= 5 分钟合并为同一视觉组）
 function dmDayKey(value: string): string {
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return '';
@@ -2396,6 +2585,7 @@ function isDmLastInGroup(index: number): boolean {
   return diff > 5 * 60 * 1000 || dmDayKey(curr.created_at) !== dmDayKey(next.created_at);
 }
 
+// 组件卸载清理：中止全部在途网络与上传任务、移除可见性监听、清理定时器并退订当前频道房间与实时通道
 onBeforeUnmount(() => {
   disposed = true;
   commandSearch.value = null;
@@ -2413,11 +2603,13 @@ onBeforeUnmount(() => {
   syncChatChannel(realtime.serverReady.value, null);
   unsubscribeRealtime?.();
 });
+// 追踪新到达的私信 ID 集合，用于为新消息触发入场动效
 const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m.message_id) ?? []);
 </script>
 
 <template>
   <div class="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden md:flex-row md:gap-3">
+    <!-- 删除私信确认弹窗 -->
     <Dialog :open="directDeleteTarget !== null" @update:open="open => { if (!open && !deletingDirect) closeDirectDelete() }">
       <DialogContent>
         <DialogHeader>
@@ -2430,12 +2622,14 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    <!-- 左侧导航栏：私信/群组切换、B22 快捷入口、深链/命令检索提示条及对应列表 -->
     <div
       data-chat-nav-panel="true"
       class="h-full w-full min-w-0 flex-shrink-0 flex-col overflow-hidden bg-card md:w-[330px] md:rounded-[20px]"
       :class="isMobileNavigationOpen ? 'flex' : 'hidden md:flex'"
     >
       <div class="flex h-full min-h-0 flex-col">
+        <!-- 顶部私信/群组分栏切换器与 B22 全局搜索/通话历史入口 -->
         <div class="m-2.5 flex shrink-0 items-center gap-1.5">
           <div class="grid min-w-0 flex-1 grid-cols-2 rounded-full bg-secondary p-1">
             <button
@@ -2478,6 +2672,7 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
             </Button>
           </template>
         </div>
+        <!-- URL ?conversation 深链查找状态条（加载中 / 失败重试与取消） -->
         <p v-if="directLinkStatus === 'loading'" class="px-3 py-2 text-xs text-muted-foreground" role="status">
           {{ t('common.loading') }}
         </p>
@@ -2488,10 +2683,12 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
             <Button size="sm" variant="ghost" @click="cancelDirectLinkLookup">{{ t('common.cancel') }}</Button>
           </div>
         </div>
+        <!-- 命令面板聊天检索待命中提示（尚未打开具体会话或频道时展示） -->
         <div v-if="commandSearch" class="flex items-center justify-between gap-2 px-3 py-2 text-xs text-muted-foreground">
           <p role="status">{{ t('commandPalette.selectConversation') }}</p>
           <Button size="sm" variant="ghost" @click="commandSearch = null">{{ t('common.cancel') }}</Button>
         </div>
+        <!-- 私信会话列表面板 -->
         <div v-show="navTab === 'direct'" class="min-h-0 flex-1">
           <ChatDirectConversationList
             class="h-full"
@@ -2505,6 +2702,7 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
             @view-profile="openMemberProfile"
           />
         </div>
+        <!-- 群组选择与频道分类树面板 -->
         <div v-show="navTab === 'groups'" class="flex min-h-0 flex-1 flex-col">
           <p v-if="loadingGroupChannels" class="px-3 py-2 text-xs text-muted-foreground" role="status">
             {{ t('common.loading') }}
@@ -2541,6 +2739,7 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
       </div>
     </div>
 
+    <!-- 新建 / 编辑群组频道弹窗 -->
     <Dialog :open="createChannelDialogOpen" @update:open="open => { if (!channelWriteBusy) createChannelDialogOpen = open; }">
       <DialogContent
         class="overflow-hidden rounded-xl border-border/60 p-0 sm:max-w-md"
@@ -2634,6 +2833,7 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
       </DialogContent>
     </Dialog>
 
+    <!-- 群组邀请弹窗：左侧搜索并指定成员，右侧配置多人邀请链接参数、附言与生成结果 -->
     <Dialog :open="inviteDialogOpen" @update:open="value => { if (!isCreatingInvite) inviteDialogOpen = value; }">
       <DialogContent
         class="flex max-h-[calc(100dvh-1rem)] flex-col overflow-hidden rounded-xl border-border/60 p-0 sm:max-w-2xl"
@@ -2930,6 +3130,7 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
       </DialogContent>
     </Dialog>
 
+    <!-- 群组通知设置弹窗：逐频道切换静音状态 -->
     <Dialog v-model:open="notificationSettingsOpen">
       <DialogContent
         class="flex max-h-[calc(100dvh-1rem)] flex-col overflow-hidden rounded-xl border-border/60 p-0 sm:max-w-lg"
@@ -3012,6 +3213,7 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
       </DialogContent>
     </Dialog>
 
+    <!-- 群组资料与管理弹窗 -->
     <GroupManageModal
       v-if="groupSettingsModel"
       v-model:open="groupSettingsOpen"
@@ -3020,6 +3222,7 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
       @deleted="handleGroupDeleted"
     />
 
+    <!-- B22 聊天发现弹窗组：全局消息搜索、通话历史与频道消息串 -->
     <template v-if="b22DiscoveryEnabled">
       <ChatGlobalSearchDialog
         v-model:open="b22GlobalSearchOpen"
@@ -3039,6 +3242,7 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
       />
     </template>
 
+    <!-- B23 AI 频道摘要弹窗 -->
     <AiChannelDigestDialog
       v-if="b23AiReadingEnabled"
       v-model:open="b23ChannelDigestOpen"
@@ -3046,6 +3250,7 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
       :channel-name="activeChannel?.name"
     />
 
+    <!-- 右侧主内容面板：根据加载/错误/空态展示对应占位或独立私信视图 / 群组 ChatRoom -->
     <div
       data-chat-content-panel="true"
       class="h-full min-h-0 flex-1 min-w-0 overflow-hidden bg-card md:rounded-[20px]"
@@ -3097,10 +3302,12 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
         </div>
       </div>
       <template v-else>
+        <!-- 主视口分支：优先渲染独立私信全屏视图，否则渲染当前群组频道 ChatRoom 或频道空态 -->
         <div
           v-if="isDirectMessageStandalone && directMessageStandaloneTarget"
           class="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
         >
+          <!-- 独立私信顶栏：返回导航、对方资料入口、消息检索与语音/视频通话按钮 -->
           <div class="flex items-center gap-3 bg-[var(--glass-bg)] px-4 py-3 backdrop-blur-md">
             <Button
               variant="ghost"
@@ -3154,11 +3361,13 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
               @click="startChatCall(directMessageStandaloneTarget,'video')"><Video class="h-4 w-4" /></Button>
           </div>
 
+          <!-- 独立私信内嵌检索过滤条 -->
           <ChatSearchFilters v-if="standaloneDirectSearchOpen" :initial-keyword="directSearch?.q" :senders="[
             { id: currentUserId, label: currentUserName },
             { id: directMessageStandaloneTarget.id, label: directMessageStandaloneTarget.nickname },
           ]" @search="handleDirectSearch" />
 
+          <!-- 独立私信消息列表滚动区：支持加载更早消息、日期胶囊、连续消息分组及对方已读标记 -->
           <div class="relative min-h-0 flex-1">
             <ScrollArea class="h-full">
               <div class="min-h-full px-4 py-4">
@@ -3219,6 +3428,7 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
             </ScrollArea>
           </div>
 
+          <!-- 对方正在输入动态指示条与底部消息输入器 -->
           <div
             v-if="!directSearch && directTyping.typingCount.value"
             class="flex items-center gap-2 px-4 py-1 text-xs text-muted-foreground"
@@ -3311,6 +3521,7 @@ const directArrivals = useMessageArrivals(() => directMessages.value?.map(m => m
             ? 'chat.feedback.loadChannelsFailed' : 'chat.empty.noChannels') }}
         </div>
       </template>
+      <!-- B13 附件上传悬浮进度卡片（支持中断当前上传或失败后关闭重置） -->
       <div
         v-if="b13Upload.isEnabled.value && b13Upload.activeProgress.value && (isSending || isSendingDirectMessage || b13Upload.activeProgress.value.stage === 'failed')"
         class="pointer-events-none fixed bottom-20 right-4 z-40 w-[min(22rem,calc(100vw-2rem))]"
