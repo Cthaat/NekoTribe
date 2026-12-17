@@ -5,7 +5,7 @@
   "sources": [
     {
       "path": "server/database/schema-definition.mjs",
-      "sha256": "5becb9b3d08d3322dfd1b56eb36429f7962c7dd949bd05dc534de4f83d653d0b"
+      "sha256": "2d57c232df1d80f8bfe74ed646477af2d78ba6d2e3e308ce618fc44cbcc6d7ac"
     },
     {
       "path": "server/database/schema.mjs",
@@ -132,12 +132,35 @@
     "b21-post-revisions-expiry": "a509f0c9878132cc0703036585449879fbdb21aa55f25c02844e24c71df860b2",
     "b22-chat-thread-root": "4d5f0a7609b9fbddf4ced604917ce3b484a14a4d8a4d7a904d99ff4cdd2bf73b",
     "b22-chat-thread-roster": "357e28ede29930d2e5a0507615417c5272c7e36484396778f7a9563a02b69703",
-    "b22-call-history": "4c720a3c9c729f7bafb81138f7a94368743fbc84ace830f428e4eca4353fed2d",
+    "b22-call-history": "77f58610ee149a73409e95b0da22d7508d938932acfa86d41570f74f0049e965",
     "b22-call-history-caller": "d41e8cfc769632bd7fd4982bda3f7213c93fe1ede1ae9cefd994308b3be8ff96",
     "b22-call-history-callee": "5e54bab2d7ffc9b48bfcf0536b1c7e5cc1837a7611fd245bf1c240b78c472fd2",
     "b22-call-history-expiry": "55360d1a2619533f40cb715155bf704fb90eef4ba913f5c2cae237bf010de975",
     "b22-call-replay-suppression": "86242b888e597c8f9817f97cc5643491f219025f7288b33804215c5a144f1557",
-    "b22-call-replay-suppression-expiry": "881d2c6e5f65c99e5ea1326af170628cd979600afe8cb263c4027da3f88ee24b"
+    "b22-call-replay-suppression-expiry": "881d2c6e5f65c99e5ea1326af170628cd979600afe8cb263c4027da3f88ee24b",
+    "b23-group-knowledge-doc-table-v1": "f7a700c900fe77a6989db625f93db9fe067bd3c3e55f92a509fa77d58bda0aed",
+    "b23-group-knowledge-doc-sequence-v1": "9bdd55de460d183fea234db680781bed5761b1b893f047d5d38f56b6fd598708",
+    "b23-group-knowledge-doc-list-v1": "de82e072664196246a36484219c0d7a98c461df5e7ff440c0296520c8bee1e59",
+    "w4-ui-preferences-table-v1": "354891e2ff77ab0c744c95b38fbac6dae7d8b150c3af5811f843de2c1fd953cb",
+    "w4-group-post-bookmarks-table-v1": "7957a8276a298b41e9b52498646ab57de0a7fd7c3839576262d49dee1b5af95e",
+    "w4-group-post-bookmarks-user-idx-v1": "d8036ece0967d0d21a9d326874f42804a0c4b37286506065b325f69788450dc4",
+    "w4-group-post-bookmarks-group-idx-v1": "c8ff46910b5392d9c0e6ce592e8b99cfb2858b4ea76a1a6a5079f996c0d3bfee",
+    "w4-user-feedback-table-v1": "6dd7e9f8c0c7f2fc94bd376866a4b2baf83836f5ae969a6bf90152c352b980c6",
+    "w4-user-feedback-seq-v1": "d89ec9e595f44c343e24744860944b86c14fd334683d6bdc900b32adaf158dea",
+    "w4-user-feedback-user-idx-v1": "e97a9ea051766f9efa2de9eb8632e181dfc4ba48165f17ba938d486e80d49735",
+    "w4-b31-user-lists-table-v1": "ff17c1482c7f8bff5a8aad662edcbf34e2f54101a49dc254f9d3208931db26ce",
+    "w4-b31-user-lists-seq-v1": "fb10fb64e4d76f099e64c6e7881a2614315cc98a9f0e0dd5083cde900109678f",
+    "w4-b31-user-lists-owner-idx-v1": "87bc69d0619c52de8b72d826a893dbe212b98f7cd4cfd7551b3426a2586f9223",
+    "w4-b31-user-list-members-table-v1": "5c15f2d68f4262affa69b75b1696d7b104feb4804ad0e8732ca8bb5f02b4c57d",
+    "w4-b31-post-threads-table-v1": "6c69198ad4fa5597a2dc1ef4afbbf10cad50908b77f33a5c84c874bc292d6b2b",
+    "w4-b31-post-threads-post-seq-v1": "3fd83b4f19456f0f209099ac02e2bf47f57683e8516ed8085550279f6f7d3b88",
+    "w4-b31-post-threads-group-seq-v1": "44ac731134f048ead75721066e083681cfce19ab09b2e7f33827734cf597d22d",
+    "w4-b31-post-threads-author-idx-v1": "603b3a89d14d682601c0876b1071b56afd70586dc0c2601d04b83b7e3c91e662",
+    "w4-b31-user-notif-prefs-table-v1": "aea956cfdf1fae813acc326e1a60b73271a5a1689346a300566386929a2016a1",
+    "w4-b31-push-subscriptions-table-v1": "b5f224207f5c48d03edee7ee3fcc4ce6db94411968c74cd17778919f0ad6477c",
+    "w4-b31-push-subscriptions-user-idx-v1": "236ba8a5c977b1113d9de1fde97bf3cdd5707744c207b9c9be3c9517465898b0",
+    "w4-b31-account-export-jobs-table-v1": "905992b6790fd82412fef347890ce90574df6f86443cedd364c93c4ba07b24b4",
+    "w4-b31-account-export-jobs-user-idx-v1": "22b7ee8ea2d6b1f32f26abd5968dc47ccdbc2a706d176b94f094e26cb8b41d17"
   },
   "feature": {
     "id": "profile-pinned-post",

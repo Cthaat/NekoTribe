@@ -40,6 +40,7 @@ pub mod group_member_admission;
 pub mod group_member_list;
 pub mod group_membership;
 pub mod group_ownership;
+pub mod group_post_bookmarks;
 pub mod group_post_write;
 pub mod group_settings;
 mod home_feed;

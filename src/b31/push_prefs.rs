@@ -72,7 +72,7 @@ pub struct NotificationPrefs {
     pub updated_at: String,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NotificationPrefsPatch {
     pub mentions: Option<bool>,
@@ -412,28 +412,51 @@ pub(crate) fn router() -> Router<NativeState> {
 async fn list_push(
     State(state): State<NativeState>,
     headers: HeaderMap,
-) -> Result<Json<V2Response<Vec<PushSubscriptionRecord>>>, ApiError> {
+) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
+    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
+        .repository
+        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::ListPushSubs { user })
+        .await
+    {
+        return Ok(Json(V2Response::ok(res?)));
+    }
     let guard = shared_store()
         .lock()
         .map_err(|_| ApiError::server_error("lock poisoned"))?;
-    Ok(Json(V2Response::ok(guard.list_subs(user))))
+    Ok(Json(V2Response::ok(
+        serde_json::to_value(guard.list_subs(user)).unwrap_or_else(|_| json!([])),
+    )))
 }
 
 async fn upsert_push(
     State(state): State<NativeState>,
     headers: HeaderMap,
     Json(input): Json<PushSubscriptionInput>,
-) -> Result<Json<V2Response<PushSubscriptionRecord>>, ApiError> {
+) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
     let ua = headers
         .get(axum::http::header::USER_AGENT)
         .and_then(|v| v.to_str().ok())
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .to_owned();
+    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
+        .repository
+        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::UpsertPushSub {
+            user,
+            input: input.clone(),
+            fallback_ua: ua.clone(),
+        })
+        .await
+    {
+        return Ok(Json(V2Response::ok(res?)));
+    }
     let mut guard = shared_store()
         .lock()
         .map_err(|_| ApiError::server_error("lock poisoned"))?;
-    Ok(Json(V2Response::ok(guard.upsert_sub(user, input, ua)?)))
+    Ok(Json(V2Response::ok(
+        serde_json::to_value(guard.upsert_sub(user, input, &ua)?).unwrap_or(Value::Null),
+    )))
 }
 
 async fn delete_push(
@@ -442,6 +465,16 @@ async fn delete_push(
     Path(id): Path<String>,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
+    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
+        .repository
+        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::DeletePushSub {
+            user,
+            id: id.clone(),
+        })
+        .await
+    {
+        return Ok(Json(V2Response::ok(res?)));
+    }
     let mut guard = shared_store()
         .lock()
         .map_err(|_| ApiError::server_error("lock poisoned"))?;
@@ -451,24 +484,45 @@ async fn delete_push(
 async fn get_prefs(
     State(state): State<NativeState>,
     headers: HeaderMap,
-) -> Result<Json<V2Response<NotificationPrefs>>, ApiError> {
+) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
+    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
+        .repository
+        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::GetNotifPrefs { user })
+        .await
+    {
+        return Ok(Json(V2Response::ok(res?)));
+    }
     let guard = shared_store()
         .lock()
         .map_err(|_| ApiError::server_error("lock poisoned"))?;
-    Ok(Json(V2Response::ok(guard.get_prefs(user))))
+    Ok(Json(V2Response::ok(
+        serde_json::to_value(guard.get_prefs(user)).unwrap_or(Value::Null),
+    )))
 }
 
 async fn patch_prefs(
     State(state): State<NativeState>,
     headers: HeaderMap,
     Json(patch): Json<NotificationPrefsPatch>,
-) -> Result<Json<V2Response<NotificationPrefs>>, ApiError> {
+) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
+    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
+        .repository
+        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::PatchNotifPrefs {
+            user,
+            patch: patch.clone(),
+        })
+        .await
+    {
+        return Ok(Json(V2Response::ok(res?)));
+    }
     let mut guard = shared_store()
         .lock()
         .map_err(|_| ApiError::server_error("lock poisoned"))?;
-    Ok(Json(V2Response::ok(guard.patch_prefs(user, patch)?)))
+    Ok(Json(V2Response::ok(
+        serde_json::to_value(guard.patch_prefs(user, patch)?).unwrap_or(Value::Null),
+    )))
 }
 
 #[cfg(test)]

@@ -6,21 +6,21 @@
   "normalization": "UTF-8 without BOM; LF. SHA-256 and Git blob identify exact snapshot bytes.",
   "source": {
     "project": "nuxt",
-    "branch": "chore/b21-b22-contract-nuxt",
-    "commit": "1e3bca3ddb38984028f2f72fab28fb634db4b80c"
+    "branch": "master",
+    "commit": "96debaccaa280b3e6c80f6465ec618a18e3cb2a4"
   },
   "files": [
     {
       "path": "v2.openapi.json",
       "sourcePath": "doc/v2.openapi.json",
-      "sha256": "d3e1be141b83ad625c3a7938df10ee1cb51a3f189828c73d02114c019ad283d6",
-      "gitBlob": "c8af001339a7262df70fd9be5e64718796324c3f",
+      "sha256": "a178815c91854d74e7db2adf5e6a06dd3d8906d8fb853b96a9b1a5ad3009e55e",
+      "gitBlob": "a9d6e30b9ab014a7b930d8b4c398b16d47ca295f",
       "committedSource": {
-        "commit": "1e3bca3ddb38984028f2f72fab28fb634db4b80c",
+        "commit": "96debaccaa280b3e6c80f6465ec618a18e3cb2a4",
         "gitBlob": "c8af001339a7262df70fd9be5e64718796324c3f",
         "sha256": "d3e1be141b83ad625c3a7938df10ee1cb51a3f189828c73d02114c019ad283d6"
       },
-      "differsFromCommittedSource": false
+      "differsFromCommittedSource": true
     },
     {
       "path": "runtime-addresses.md",
@@ -28,7 +28,7 @@
       "sha256": "eee953ed96ddb7db9f36871362b81527dc31456fe5ef7b13ad73b27eacd2aa1f",
       "gitBlob": "b423b7a4c7fb274e888ae4b8f7ac7560259c4f7c",
       "committedSource": {
-        "commit": "1e3bca3ddb38984028f2f72fab28fb634db4b80c",
+        "commit": "96debaccaa280b3e6c80f6465ec618a18e3cb2a4",
         "gitBlob": "b423b7a4c7fb274e888ae4b8f7ac7560259c4f7c",
         "sha256": "eee953ed96ddb7db9f36871362b81527dc31456fe5ef7b13ad73b27eacd2aa1f"
       },

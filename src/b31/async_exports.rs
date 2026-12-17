@@ -59,7 +59,7 @@ fn shared_store() -> &'static Arc<Mutex<ExportStore>> {
     STORE.get_or_init(|| Arc::new(Mutex::new(ExportStore::default())))
 }
 
-fn build_payload(user_id: u64, format: &str, created_at: &str) -> (&'static str, Vec<u8>) {
+pub(crate) fn build_payload(user_id: u64, format: &str, created_at: &str) -> (&'static str, Vec<u8>) {
     let manifest = json!({
         "userId": user_id,
         "format": format,
@@ -211,29 +211,50 @@ async fn create_ep(
     State(state): State<NativeState>,
     headers: HeaderMap,
     Json(input): Json<CreateExportInput>,
-) -> Result<Json<V2Response<ExportJobSummary>>, ApiError> {
+) -> Result<Json<V2Response<serde_json::Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
+    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
+        .repository
+        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::CreateExport {
+            user,
+            format: input.format.clone(),
+        })
+        .await
+    {
+        return Ok(Json(V2Response::ok(res?)));
+    }
     let mut g = shared_store()
         .lock()
         .map_err(|_| ApiError::server_error("lock"))?;
-    Ok(Json(V2Response::ok(g.create_job(
-        user,
-        &input.format,
-        false,
-        Utc::now(),
-    )?)))
+    Ok(Json(V2Response::ok(
+        serde_json::to_value(g.create_job(user, &input.format, false, Utc::now())?)
+            .unwrap_or(serde_json::Value::Null),
+    )))
 }
 
 async fn status_ep(
     State(state): State<NativeState>,
     headers: HeaderMap,
     Path(id): Path<String>,
-) -> Result<Json<V2Response<ExportJobSummary>>, ApiError> {
+) -> Result<Json<V2Response<serde_json::Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
+    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
+        .repository
+        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::GetExport {
+            user,
+            job_id: id.clone(),
+        })
+        .await
+    {
+        return Ok(Json(V2Response::ok(res?)));
+    }
     let mut g = shared_store()
         .lock()
         .map_err(|_| ApiError::server_error("lock"))?;
-    Ok(Json(V2Response::ok(g.get_status(user, &id, Utc::now())?)))
+    Ok(Json(V2Response::ok(
+        serde_json::to_value(g.get_status(user, &id, Utc::now())?)
+            .unwrap_or(serde_json::Value::Null),
+    )))
 }
 
 async fn download_ep(
@@ -242,6 +263,21 @@ async fn download_ep(
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
+    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Binary(res)) = state
+        .repository
+        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::DownloadExport {
+            user,
+            job_id: id.clone(),
+        })
+        .await
+    {
+        let (ct, bytes) = res?;
+        let mut resp = (StatusCode::OK, bytes).into_response();
+        if let Ok(hv) = HeaderValue::from_str(&ct) {
+            resp.headers_mut().insert(header::CONTENT_TYPE, hv);
+        }
+        return Ok(resp);
+    }
     let mut g = shared_store()
         .lock()
         .map_err(|_| ApiError::server_error("lock"))?;

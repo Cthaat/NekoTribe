@@ -155,6 +155,26 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
                 )
             }
         }
+        "ui-preferences" => (
+            include_str!("../../contracts/requirements/ui-preferences-schema-catalog.json"),
+            "UI-PREFERENCES-SCHEMA-CATALOG",
+            1,
+        ),
+        "group-post-bookmarks" => (
+            include_str!("../../contracts/requirements/group-post-bookmarks-schema-catalog.json"),
+            "GROUP-POST-BOOKMARKS-SCHEMA-CATALOG",
+            3,
+        ),
+        "user-feedback" => (
+            include_str!("../../contracts/requirements/user-feedback-schema-catalog.json"),
+            "USER-FEEDBACK-SCHEMA-CATALOG",
+            3,
+        ),
+        "b31-persistence" => (
+            include_str!("../../contracts/requirements/b31-persistence-schema-catalog.json"),
+            "B31-PERSISTENCE-SCHEMA-CATALOG",
+            13,
+        ),
         _ => return Err(SessionStoreError),
     };
     let mut value: Value = serde_json::from_str(content).map_err(|_| SessionStoreError)?;
@@ -634,6 +654,30 @@ pub(crate) fn collect_user_settings_snapshot(
     connection: &::oracle::Connection,
 ) -> Result<Value, DbError> {
     collect_feature_with("user-settings", |sql, binds| query(connection, sql, binds))
+}
+pub(crate) fn collect_ui_preferences_snapshot(
+    connection: &::oracle::Connection,
+) -> Result<Value, DbError> {
+    collect_feature_with("ui-preferences", |sql, binds| query(connection, sql, binds))
+}
+pub(crate) fn collect_group_post_bookmarks_snapshot(
+    connection: &::oracle::Connection,
+) -> Result<Value, DbError> {
+    collect_feature_with("group-post-bookmarks", |sql, binds| {
+        query(connection, sql, binds)
+    })
+}
+pub(crate) fn collect_user_feedback_snapshot(
+    connection: &::oracle::Connection,
+) -> Result<Value, DbError> {
+    collect_feature_with("user-feedback", |sql, binds| query(connection, sql, binds))
+}
+pub(crate) fn collect_b31_persistence_snapshot(
+    connection: &::oracle::Connection,
+) -> Result<Value, DbError> {
+    collect_feature_with("b31-persistence", |sql, binds| {
+        query(connection, sql, binds)
+    })
 }
 pub(crate) fn collect_ai_conversation_snapshot(
     connection: &::oracle::Connection,
