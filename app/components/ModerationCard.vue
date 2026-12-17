@@ -1,3 +1,8 @@
+<!--
+  内容审核队列单条帖子卡片组件（ModerationCard）。
+  展示被举报帖子的作者信息、审核状态与优先级徽章、正文与媒体缩略图（最多 3 项）、情感倾向信号、
+  举报统计与原因标签，并提供快捷通过/驳回/标记动作及查看详情入口，供 ModerationList 渲染。
+-->
 <script setup lang="ts">
 import { computed } from 'vue';
 import {
@@ -45,6 +50,7 @@ const props = defineProps<{
 
 const { t } = useAppLocale();
 
+/** 举报原因标识到本地化文案键的映射表 */
 const reasonLabelKeys: Record<ModerationReportReason, string> = {
   spam: 'moderation.filters.reasons.spam',
   harassment: 'moderation.filters.reasons.harassment',
@@ -63,6 +69,7 @@ const emit = defineEmits<{
   (e: 'view-detail', tweet: ModerationTweet): void;
 }>();
 
+/** 将审核状态枚举映射为对应的本地化文案与语义色彩样式 */
 const statusBadge = computed(() => {
   switch (props.tweet.status) {
     case 'pending':
@@ -110,6 +117,7 @@ const statusBadge = computed(() => {
   }
 });
 
+/** 按工单优先级区分高危（玫红）、中危（琥珀）与普通徽章配色 */
 const priorityBadge = computed(() => {
   const priority = props.tweet.priority?.toLowerCase();
   if (priority === 'urgent' || priority === 'high') {
@@ -121,6 +129,7 @@ const priorityBadge = computed(() => {
   return 'bg-secondary text-muted-foreground';
 });
 
+/** 将发布或举报时间转换为相对当前时间的简明文案（分钟/小时/天前） */
 const formatTime = (dateStr: string): string => {
   const date = new Date(dateStr);
   const now = new Date();
@@ -138,6 +147,7 @@ const formatTime = (dateStr: string): string => {
   }
 };
 
+/** 解析单条举报原因的本地化展示文本 */
 const getReasonLabel = (
   reason: ModerationReportReason
 ): string => t(reasonLabelKeys[reason]);
@@ -148,6 +158,7 @@ const handleFlag = () => emit('flag', props.tweet.id);
 const handleViewDetail = () =>
   emit('view-detail', props.tweet);
 
+/** 卡片右下角快捷审核按钮组配置（标记、驳回、通过） */
 const reviewActions = [
   { label: 'moderation.actions.flag', icon: Flag, run: handleFlag },
   { label: 'moderation.actions.reject', icon: X, run: handleReject },
@@ -159,6 +170,7 @@ const reviewActions = [
   <div
     class="overflow-hidden rounded-[20px] bg-card shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:shadow-none"
   >
+    <!-- 卡片头部：作者头像与身份信息 + 优先级/状态徽章及更多操作菜单 -->
     <div
       class="flex flex-col items-start justify-between gap-3 px-4 pt-4 pb-2 sm:flex-row sm:items-center"
     >
@@ -237,6 +249,7 @@ const reviewActions = [
       </div>
     </div>
 
+    <!-- 卡片主体：帖子文本、媒体预览（超出 3 张显示 +N 遮罩）、情感信号及举报摘要栏 -->
     <div class="px-4 py-2">
       <div class="grid items-start gap-2.5">
         <div class="min-w-0 space-y-3">
@@ -320,6 +333,7 @@ const reviewActions = [
       </div>
     </div>
 
+    <!-- 卡片底栏：互动数据统计 + 快捷审核操作胶囊 -->
     <div
       class="flex flex-wrap items-center justify-between gap-3 px-4 pb-3 pt-1"
     >

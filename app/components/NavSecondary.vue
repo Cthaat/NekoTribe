@@ -1,3 +1,7 @@
+<!--
+  侧边栏次级导航分组组件（NavSecondary）。
+  渲染帮助、反馈或外链等辅助入口，按 URL 协议自动在原生 <a>（锚点/邮件/外部新窗口链接）与 <NuxtLink>（站内路由）间分流。
+-->
 <script setup lang="ts">
 import type { LucideIcon } from 'lucide-vue-next';
 
@@ -17,6 +21,7 @@ defineProps<{
   }[];
 }>();
 
+/** 判断链接是否应使用原生 <a> 渲染（页内锚点、HTTP(S) 外链或 mailto），避免被站内路由拦截 */
 function isPlainHref(url: string): boolean {
   return (
     url.startsWith('#') ||
@@ -26,6 +31,7 @@ function isPlainHref(url: string): boolean {
   );
 }
 
+/** 判断是否为外部网页链接，用于追加新标签页打开及防 opener 泄露安全属性 */
 function isExternalHref(url: string): boolean {
   return (
     url.startsWith('http://') || url.startsWith('https://')

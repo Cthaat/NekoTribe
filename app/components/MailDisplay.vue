@@ -1,3 +1,8 @@
+<!--
+  通知详情面板组件（MailDisplay）。
+  用于展示单条通知的完整正文、优先级与类型徽标、触发者头像、关联内容预览卡片、设备原始 UA 折叠信息及结构化明细字段，
+  并通过顶部工具栏提供跳转目标页、切换已读状态及移入/恢复回收站等操作，由 Mail.vue 详情弹窗承载。
+-->
 <script lang="ts" setup>
 import { computed } from 'vue';
 import type { Component } from 'vue';
@@ -35,6 +40,7 @@ import {
 } from '@/components/ui/tooltip';
 import type { MailItem } from './mail/types';
 
+/** 详情展示组件入参：当前选中通知对象及是否处于回收站模式 */
 interface MailDisplayProps {
   mail?: MailItem;
   isTrashView?: boolean;
@@ -51,6 +57,7 @@ const emit = defineEmits<{
 
 const { t, locale } = useAppLocale();
 
+/** 通知类型到图标组件的映射表，用于头部快速辨识事件类别 */
 const notificationIcons: Record<string, Component> = {
   like: Heart,
   comment: MessageCircle,
@@ -61,11 +68,13 @@ const notificationIcons: Record<string, Component> = {
   system: Bell
 };
 
+/** 解析当前通知对应的图标，未知类型默认回退为 Bell */
 const notificationIcon = computed<Component>(() => {
   const type = props.mail?.type ?? '';
   return notificationIcons[type] ?? Bell;
 });
 
+/** 根据当前应用语言环境将通知时间格式化为完整日期与时分 */
 const formattedDate = computed(() => {
   if (!props.mail?.date) return '';
 
@@ -81,6 +90,7 @@ const formattedDate = computed(() => {
   );
 });
 
+/** 按通知优先级（urgent / high / 普通）返回对应的徽章配色样式 */
 const priorityBadgeClass = computed(() => {
   const priority = props.mail?.priority;
   if (priority === 'urgent') {
@@ -92,10 +102,12 @@ const priorityBadgeClass = computed(() => {
   return 'border-border/60 bg-muted/40 text-muted-foreground';
 });
 
+/** 生成用户名双字符大写缩写作为兜底展示（空值回退 NT） */
 function initials(value: string): string {
   return (value || 'NT').substring(0, 2).toUpperCase();
 }
 
+/** 向上游派发切换当前通知已读/未读状态的请求 */
 function toggleReadStatus() {
   if (!props.mail) return;
   emit('set-read-status', {
@@ -104,11 +116,13 @@ function toggleReadStatus() {
   });
 }
 
+// 控制登录安全告警中原始 User-Agent 文本的折叠展开状态
 const showDeviceDetails = ref(false);
 </script>
 
 <template>
   <div class="flex h-full flex-col bg-background">
+    <!-- 顶部快捷操作工具栏（跳转关联页、查看触发者、已读切换、删除/恢复及更多菜单） -->
     <div
       class="flex h-12 shrink-0 items-center gap-1 bg-[var(--glass-bg)] px-3 backdrop-blur-md"
     >
@@ -269,6 +283,7 @@ const showDeviceDetails = ref(false);
       </template>
     </div>
 
+    <!-- 通知详情滚动主体：有选中项时渲染正文与元信息，否则展示空态提示 -->
     <div v-if="mail" class="min-h-0 flex-1 overflow-auto">
       <div class="flex items-start gap-4 p-4">
         <UserAvatar

@@ -1,3 +1,8 @@
+<!--
+  内容审核队列多维筛选条组件（ModerationFilters）。
+  提供关键词搜索、审核状态、优先级、举报原因、时间范围及排序方式 6 个筛选控件，
+  通过 v-model 双向同步 ModerationFiltersData，并在存在活动筛选条件时渲染可单独清除的条件标签与重置按钮。
+-->
 <script setup lang="ts">
 import { ref, watch, computed } from 'vue';
 import { Search, X } from 'lucide-vue-next';
@@ -11,11 +16,13 @@ import {
   SelectValue
 } from '@/components/ui/select';
 
+/** 下拉选项通用结构：值与本地化文案键 */
 interface SelectOption {
   value: string;
   labelKey: string;
 }
 
+/** 审核列表筛选条件集合，通过 v-model 与上游审核页同步 */
 export interface ModerationFiltersData {
   search: string;
   status: string;
@@ -51,6 +58,7 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale();
 
+// 本地筛选副本，兼容子控件即时更新并在外部 modelValue 变化时保持同步
 const localFilters = ref({ ...props.modelValue });
 
 watch(
@@ -61,6 +69,7 @@ watch(
   { deep: true }
 );
 
+/** 以下更新函数在修改单个筛选维度时做空值兜底归一化，并以新对象引用派发 update:modelValue */
 const updateSearch = (value: string | number) => {
   localFilters.value.search = String(value);
   emit('update:modelValue', { ...localFilters.value });
@@ -97,6 +106,7 @@ const updateSortBy = (value: unknown) => {
   emit('update:modelValue', { ...localFilters.value });
 };
 
+/** 一键清空全部筛选与排序至初始默认值，并通知父组件执行重置回调 */
 const resetFilters = () => {
   localFilters.value = {
     search: '',
@@ -110,6 +120,7 @@ const resetFilters = () => {
   emit('reset');
 };
 
+/** 判断除排序外是否至少存在一项非默认的活动筛选条件 */
 const hasActiveFilters = computed(
   () =>
     localFilters.value.search !== '' ||
@@ -119,6 +130,7 @@ const hasActiveFilters = computed(
     localFilters.value.dateRange !== 'all'
 );
 
+/** 状态、举报原因、时间范围及排序下拉菜单的静态选项表 */
 const statusOptions: SelectOption[] = [
   { value: 'all', labelKey: 'moderation.status.all' },
   { value: 'pending', labelKey: 'moderation.status.pending' },
@@ -183,6 +195,7 @@ const sortOptions: SelectOption[] = [
   }
 ];
 
+/** 根据下拉值查找对应的本地化标签文本，未命中时回退原始值 */
 const getOptionLabel = (
   options: SelectOption[],
   value: string
@@ -322,6 +335,7 @@ const getOptionLabel = (
       </Button>
     </div>
 
+    <!-- 已激活筛选条件标签栏，支持逐项点击清除 -->
     <div
       v-if="hasActiveFilters"
       class="mt-2 flex flex-wrap items-center gap-1.5"

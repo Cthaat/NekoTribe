@@ -1,3 +1,9 @@
+<!--
+  审核详情核验模态弹窗组件（ModerationDetailModal）。
+  用于展示单条被举报帖子的完整正文、可切换的媒体大图画廊、详细举报原因说明、互动统计、
+  内嵌 AI 审核建议面板（ModerationAdvicePanel）以及审核备注输入框，
+  支持审核员附带备注提交通过（approve）、驳回（reject）或标记（flag）决定。
+-->
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
 import {
@@ -49,9 +55,11 @@ const emit = defineEmits<{
 
 const { t, locale } = useAppLocale();
 
+// 审核员备注内容及当前预览的媒体附件下标
 const moderationNote = ref('');
 const selectedImageIndex = ref(0);
 
+// 弹窗关闭时重置临时输入与图片索引，避免切换到下一条工单时残留旧状态
 watch(
   () => props.open,
   isOpen => {
@@ -62,6 +70,7 @@ watch(
   }
 );
 
+/** 按当前语言环境格式化发布与举报时间（年/月/日 时:分） */
 const formatTime = (dateStr: string): string => {
   const date = new Date(dateStr);
   return date.toLocaleString(locale.value, {
@@ -73,6 +82,7 @@ const formatTime = (dateStr: string): string => {
   });
 };
 
+/** 映射工单审核状态到对应标签文案与带边框的徽章样式 */
 const statusBadge = computed(() => {
   const status = props.tweet?.status;
   switch (status) {
@@ -121,6 +131,7 @@ const statusBadge = computed(() => {
   }
 });
 
+/** 各类举报原因对应的标题与政策说明 i18n 键映射 */
 const reportReasonDetails: Record<
   ModerationReportReason,
   { titleKey: string; descriptionKey: string }
@@ -168,16 +179,19 @@ const getReportReasonDescription = (
   reason: ModerationReportReason
 ): string => t(reportReasonDetails[reason].descriptionKey);
 
+/** 当前选中的媒体对象，无媒体或索引越界时返回 null */
 const selectedMedia = computed(
   () => props.tweet?.media?.[selectedImageIndex.value] ?? null
 );
 
+/** 切换至上一张媒体附件（已到首张时无操作） */
 const prevImage = () => {
   if (props.tweet?.media && selectedImageIndex.value > 0) {
     selectedImageIndex.value--;
   }
 };
 
+/** 切换至下一张媒体附件（已到末张时无操作） */
 const nextImage = () => {
   if (
     props.tweet?.media &&
@@ -187,6 +201,7 @@ const nextImage = () => {
   }
 };
 
+/** 附带审核备注向上派发通过、驳回或标记决定 */
 const handleApprove = () => {
   if (props.tweet) {
     emit('approve', props.tweet.id, moderationNote.value);
@@ -205,6 +220,7 @@ const handleFlag = () => {
   }
 };
 
+/** 关闭详情弹窗并同步受控 open 状态 */
 const closeDialog = () => {
   emit('update:open', false);
 };
@@ -468,6 +484,7 @@ const closeDialog = () => {
             </div>
           </div>
 
+          <!-- 按帖子 ID 隔离挂载 AI 审核建议面板，仅在弹窗开启时激活以避免后台冗余状态 -->
           <ModerationAdvicePanel
             v-if="open"
             :key="tweet.id"

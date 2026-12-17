@@ -1,3 +1,8 @@
+<!--
+  通知中心侧边分类导航组件（MailNav）。
+  根据 isCollapsed 在折叠纯图标态（带悬停 Tooltip）与展开完整列表态（带标题与计数徽标）之间切换，
+  点击导航项后向父容器派发 nav-click 事件以切换通知视图。
+-->
 <script lang="ts" setup>
 import { Icon } from '@iconify/vue';
 import { cn } from '@/lib/utils';
@@ -7,6 +12,7 @@ import {
   TooltipTrigger
 } from '@/components/ui/tooltip';
 
+/** 侧边导航单项配置契约 */
 export interface LinkProp {
   value: string;
   title: string;
@@ -24,6 +30,7 @@ const emit = defineEmits<{
   (e: 'nav-click', value: string): void;
 }>();
 
+/** 将选中的文件夹/分类标识向上派发给通知中心父容器 */
 function handleClick(value: string) {
   emit('nav-click', value);
 }
@@ -36,6 +43,7 @@ function handleClick(value: string) {
   >
     <nav class="grid gap-0.5 px-2">
       <template v-for="(link, index) of links">
+        <!-- 折叠态展示纯图标+Tooltip，展开态展示图标、标题及右侧未读计数徽章 -->
         <Tooltip
           v-if="isCollapsed"
           :key="`collapsed-${index}`"

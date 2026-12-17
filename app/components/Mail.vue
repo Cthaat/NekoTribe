@@ -1,3 +1,8 @@
+<!--
+  站内通知中心主容器组件（NotificationMail）。
+  负责整合吸顶操作栏、胶囊主标签筛选、下拉文件夹视图切换、防抖关键词检索、通知流展示及详情弹窗；
+  上游通知页传入列表与加载状态并消费 filter-change / read-mail / delete-mail 等事件，下游协同 MailList、MailDisplay 与 UnreadSummaryBadges。
+-->
 <script lang="ts" setup>
 import { refDebounced } from '@vueuse/core';
 import { Icon } from '@iconify/vue';
@@ -39,6 +44,7 @@ import AppEmptyState from '@/components/app/AppEmptyState.vue';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { MailItem } from './mail/types';
 
+/** 服务端支持的通知文件夹与类型视图枚举 */
 type MailView =
   | 'inbox'
   | 'unread'
@@ -51,14 +57,17 @@ type MailView =
   | 'system'
   | 'trash';
 
+/** 顶部四个快捷胶囊标签页标识 */
 type PrimaryTab = 'all' | 'unread' | 'mentions' | 'system';
 
+/** 向上游通知页同步的服务端查询过滤参数 */
 interface MailFilterPayload {
   type: string;
   unreadOnly: boolean;
   showDeleted: boolean;
 }
 
+/** 通知中心容器组件入参定义 */
 interface MailProps {
   accounts?: {
     label: string;
@@ -104,7 +113,9 @@ const props = withDefaults(defineProps<MailProps>(), {
 });
 
 const { t } = useAppLocale();
+// 控制是否展示顶部细分未读汇总徽章（开启时隐藏标题旁的简单未读数字）
 const unreadSummaryEnabled = String(useRuntimeConfig().public.unreadSummaryEnabled) === 'true';
+// 当前选中通知 ID、详情弹窗开关、搜索框状态及 250ms 防抖查询词
 const selectedMail = ref<string | undefined>(
   props.mails[0]?.id ? String(props.mails[0]?.id) : undefined
 );
@@ -112,10 +123,12 @@ const isDetailOpen = ref(false);
 const searchOpen = ref(false);
 const searchValue = ref('');
 const debouncedSearch = refDebounced(searchValue, 250);
+// 当前服务端视图、已读维度标签及客户端二次归类维度
 const currentView = ref<MailView>('inbox');
 const activeTab = ref<'all' | 'unread'>('all');
 const clientCategory = ref<'all' | 'mentions' | 'system'>('all');
 
+/** 全部通知文件夹视图配置表，映射到本地化名称、图标及服务端查询参数 */
 const viewOptions = computed<
   Array<{
     value: MailView;
@@ -190,16 +203,23 @@ const viewOptions = computed<
   }
 ]);
 
+/** 当前激活视图对应的配置项，找不到时兜底回退到收件箱 */
 const currentViewOption = computed(
   () =>
     viewOptions.value.find(option => option.value === currentView.value) ??
     viewOptions.value[0]
 );
 
+/** 判断当前是否处于回收站模式（组件内切换或外部 prop 指定均可生效） */
 const isCurrentTrashView = computed(
   () => currentView.value === 'trash' || props.isTrashView
 );
 
+/**
+ * 在服务端已返回列表上执行客户端二次过滤：
+ * 1) 按胶囊标签归类（mentions 聚合提及与各类评论回复，system 聚合系统与安全告警）；
+ * 2) 按防抖关键词跨发送者、标题、正文及关联预览文本做大小写不敏感匹配。
+ */
 const filteredMailList = computed(() => {
   let output: MailItem[] = props.mails;
   if (clientCategory.value === 'mentions') {
@@ -232,14 +252,17 @@ const filteredMailList = computed(() => {
   });
 });
 
+/** 当前过滤结果中的未读子集 */
 const unreadMailList = computed(() =>
   filteredMailList.value.filter(item => !item.read)
 );
 
+/** 实际渲染给 MailList 的通知列表 */
 const displayList = computed(() =>
   activeTab.value === 'unread' ? unreadMailList.value : filteredMailList.value
 );
 
+/** 仅在非加载态、非批量提交中、非回收站且当前可见列表存在未读项时允许“标当前列表为已读” */
 const canMarkListed = computed(
   () =>
     !props.loading &&
@@ -248,6 +271,7 @@ const canMarkListed = computed(
     unreadMailList.value.length > 0
 );
 
+/** 派发批量标记事件，仅提交当前可见过滤结果中的未读通知 ID */
 function markListedRead() {
   if (canMarkListed.value) {
     emit(
@@ -257,10 +281,12 @@ function markListedRead() {
   }
 }
 
+/** 根据 selectedMail ID 解析详情弹窗所需的完整通知对象 */
 const selectedMailData = computed(() =>
   props.mails.find(item => item.id === selectedMail.value)
 );
 
+/** 将视图与已读标签组合转换为服务端筛选契约并向上派发 */
 function emitFilterChange(
   view = currentView.value,
   tab = activeTab.value
@@ -277,6 +303,7 @@ function emitFilterChange(
   });
 }
 
+/** 切换下拉菜单中的文件夹视图或回收站，重置客户端二级分类与选中态并触发服务端拉取 */
 function handleNavClick(value: string) {
   const nextView = viewOptions.value.find(
     option => option.value === value
@@ -290,6 +317,7 @@ function handleNavClick(value: string) {
   emitFilterChange(nextView, activeTab.value);
 }
 
+/** 计算顶部四个胶囊标签页中当前应高亮的标签 */
 const activePrimaryTab = computed<PrimaryTab>(() => {
   if (activeTab.value === 'unread' || currentView.value === 'unread') {
     return 'unread';
@@ -299,6 +327,11 @@ const activePrimaryTab = computed<PrimaryTab>(() => {
   return 'all';
 });
 
+/**
+ * 切换顶部胶囊主标签页：
+ * - 切往 unread 始终请求服务端未读视图；
+ * - 切往 all/mentions/system 时仅在之前处于非收件箱或未读过滤态下才请求服务端重置，否则纯客户端切换。
+ */
 function selectPrimaryTab(tab: PrimaryTab) {
   selectedMail.value = undefined;
   if (tab === 'unread') {
@@ -309,6 +342,7 @@ function selectPrimaryTab(tab: PrimaryTab) {
     return;
   }
 
+  // 判断当前底层数据集是否不是完整的收件箱全量数据
   const needsServerReset =
     currentView.value !== 'inbox' || activeTab.value !== 'all';
   currentView.value = 'inbox';
@@ -324,15 +358,18 @@ defineExpose({
   currentView
 });
 
+/** 转发列表项点击后的已读标记事件 */
 function handleReadMail(mailId: string) {
   emit('read-mail', mailId);
 }
 
+/** 选中指定通知并弹出详情模态框 */
 function handleOpenDetails(mailId: string) {
   selectedMail.value = mailId;
   isDetailOpen.value = true;
 }
 
+// 过滤后的列表变化时保持选中项有效；若原选中项已不在列表中则回退至首条
 watch(
   filteredMailList,
   items => {

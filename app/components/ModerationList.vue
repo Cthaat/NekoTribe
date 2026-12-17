@@ -1,3 +1,9 @@
+<!--
+  内容审核队列列表容器组件（ModerationList）。
+  负责展示待审/已审帖子列表、加载骨架屏与空列表状态、手动刷新节流、
+  最多 100 条的批量勾选、单条工单认领/释放（claim / release）以及分页加载更多按钮，
+  下游渲染 ModerationCard 并透传所有审核决定事件至父页。
+-->
 <script setup lang="ts">
 import { ref } from 'vue';
 import { Inbox, RefreshCw } from 'lucide-vue-next';
@@ -27,9 +33,11 @@ const emit = defineEmits<{
   (e: 'assignment', id: number, action: 'claim' | 'release'): void;
 }>();
 
+// 刷新按钮 1 秒防连点旋转冷却状态
 const isRefreshing = ref(false);
 const { t } = useAppLocale();
 
+/** 触发上游重新拉取审核队列，并保持至少 1 秒的旋转反馈与防重复点击保护 */
 const handleRefresh = async () => {
   isRefreshing.value = true;
   emit('refresh');
@@ -38,6 +46,7 @@ const handleRefresh = async () => {
   }, 1000);
 };
 
+// 透传 ModerationCard 派发的单条审核决策与详情查看事件
 const handleApprove = (id: number) => emit('approve', id);
 const handleReject = (id: number) => emit('reject', id);
 const handleFlag = (id: number) => emit('flag', id);
@@ -47,6 +56,7 @@ const handleViewDetail = (tweet: ModerationTweet) =>
 
 <template>
   <div class="rounded-xl border border-border/60 bg-card shadow-none">
+    <!-- 列表顶部栏：当前结果计数、批量操作插槽与手动刷新按钮 -->
     <div
       class="flex flex-col items-start justify-between gap-3 border-b border-border/60 bg-muted/20 px-4 py-3 sm:flex-row sm:items-center"
     >
@@ -81,6 +91,7 @@ const handleViewDetail = (tweet: ModerationTweet) =>
       </Button>
     </div>
 
+    <!-- 主体三态切换：首次加载骨架屏 / 空状态引导 / 审核卡片滚动流 -->
     <div v-if="loading && !tweets.length" class="space-y-3 p-4">
       <Skeleton
         v-for="i in 3"
@@ -120,6 +131,7 @@ const handleViewDetail = (tweet: ModerationTweet) =>
     >
       <TransitionGroup name="w3-list" tag="div" class="relative mx-4 space-y-3 py-4 [overflow-anchor:none]">
         <div v-for="tweet in tweets" :key="tweet.id" :data-moderation-id="tweet.id" class="grid gap-1">
+          <!-- 批量勾选框：单批上限 100 条，达上限后仅允许取消已勾选条目 -->
           <label v-if="selectedIds" class="flex items-center gap-2 text-sm">
             <input type="checkbox" :checked="selectedIds.has(tweet.id)"
               :disabled="selectionDisabled || (selectedIds.size >= 100 && !selectedIds.has(tweet.id))"
@@ -127,6 +139,7 @@ const handleViewDetail = (tweet: ModerationTweet) =>
             {{ t('moderation.bulk.selectPost', { id: tweet.id }) }}
           </label>
           <ModerationCard :tweet="tweet" @approve="handleApprove" @reject="handleReject" @flag="handleFlag" @view-detail="handleViewDetail" />
+          <!-- 工单指派状态栏：仅待审/已标记工单支持认领，且仅当前负责人可释放 -->
           <div class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <span>{{ tweet.assignedTo ? t('moderation.assignment.owner', { name: tweet.assignedTo.name }) : t('moderation.assignment.unassigned') }}</span>
             <template v-if="reviewerId && (tweet.status === 'pending' || tweet.status === 'flagged')">

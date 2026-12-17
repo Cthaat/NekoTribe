@@ -1,3 +1,8 @@
+<!--
+  侧边栏底部当前用户菜单组件（NavUser）。
+  展示用户头像、昵称与邮箱触发器，下拉菜单提供升级会员、账号概览、账单、个人通知跳转及安全登出功能；
+  登出流程依赖 preferenceStore 的会话版本校验，防止并发身份切换引起过期回调误跳登录页。
+-->
 <script setup lang="ts">
 import { computed } from 'vue';
 import {
@@ -44,20 +49,24 @@ const props = defineProps<{
 
 import { navigateTo } from '#app';
 const preferenceStore = usePreferenceStore();
+// 登出请求防重入锁，避免重复触发会话销毁接口
 const isLoading = ref(false);
 const { t } = useAppLocale();
 
+/** 头像兜底缩写：按昵称 -> 邮箱 -> 'NT' 顺序取前两位大写字母 */
 const userInitials = computed(() => {
   const name = props.user.name || props.user.email || 'NT';
   return name.slice(0, 2).toUpperCase();
 });
 
+/** 执行当前会话登出，校验返回结果仍属于当前认证版本后弹出提示并跳转至登录页 */
 async function handleLogout() {
   if (isLoading.value) return;
 
   isLoading.value = true;
   try {
     const result = await preferenceStore.logoutCurrentSession();
+    // 若登出期间发生了新的身份变更，忽略该过期登出结果以避免错乱跳转
     if (!result || !preferenceStore.isAuthCurrent(result.revision)) return;
     if (!result.ok) throw result.error;
     toast(t('nav.user.logoutSuccess'));
@@ -69,12 +78,15 @@ async function handleLogout() {
   }
 }
 
+// 依据侧边栏移动端状态决定下拉菜单弹出方向（移动端向下，桌面端向右）
 const { isMobile } = useSidebar();
 
+/** 按命名路由跳转至账号设置相关子页面 */
 function goToUserMenuRoute(routeName: string): void {
   void navigateTo(localePath(routeName));
 }
 
+/** 跳转至当前登录用户的站内通知中心 */
 function goToNotifications(): void {
   void navigateTo(
     localePath(

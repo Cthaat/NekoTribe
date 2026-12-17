@@ -1,3 +1,8 @@
+<!--
+  侧边栏平台主导航分组组件（NavMain）。
+  基于 Collapsible 与 SidebarMenu 渲染一级导航及可折叠二级子菜单，
+  支持依据 item.isActive 自动展开所属分组，并按当前 route.path 精确标记子路由激活态。
+-->
 <script setup lang="ts">
 import { ChevronRight, type LucideIcon } from 'lucide-vue-next';
 import { useRoute } from 'vue-router';
@@ -18,6 +23,7 @@ import {
   SidebarMenuSubItem
 } from '@/components/ui/sidebar';
 
+/** 主导航入参：支持单层路由项或携带子路由数组的可折叠分组项 */
 defineProps<{
   items: {
     title: string;
@@ -32,6 +38,7 @@ defineProps<{
 }>();
 
 const { t } = useAppLocale();
+// 用于与子菜单项 url 比对以高亮当前所在子页面
 const route = useRoute();
 </script>
 
@@ -56,6 +63,7 @@ const route = useRoute();
               <span>{{ item.title }}</span>
             </NuxtLink>
           </SidebarMenuButton>
+          <!-- 存在子菜单时渲染展开箭头触发器及可折叠子导航列表 -->
           <template v-if="item.items?.length">
             <CollapsibleTrigger as-child>
               <SidebarMenuAction class="data-[state=open]:rotate-90">

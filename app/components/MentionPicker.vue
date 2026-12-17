@@ -1,3 +1,8 @@
+<!--
+  @提及候选浮层选择器组件（MentionPicker）。
+  用于聊天或发帖输入场景，监听父组件提取的搜索关键词实时检索用户候选列表，
+  并通过 defineExpose 暴露 handleKeyDown 供输入框转发上下键、回车与 Esc 键盘导航。
+-->
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { v2SearchUsers } from '@/services';
@@ -11,6 +16,7 @@ import { User, FileText } from 'lucide-vue-next';
 
 const { t } = useAppLocale();
 
+/** 提及候选项数据结构（兼容用户与帖子类型扩展） */
 interface MentionItem {
   type: 'user' | 'tweet';
   id: string;
@@ -31,10 +37,12 @@ const emit = defineEmits<{
   (e: 'close'): void;
 }>();
 
+// 候选列表、请求加载态及当前键盘/悬停高亮项索引
 const mentionItems = ref<MentionItem[]>([]);
 const isLoading = ref(false);
 const selectedIndex = ref(0);
 
+/** 按输入关键词向后端检索前 5 位匹配用户并映射为统一候选条目，异常时降级清空列表 */
 async function searchMentions(query: string): Promise<void> {
   if (!query || query.length < 1) {
     mentionItems.value = [];
@@ -60,12 +68,14 @@ async function searchMentions(query: string): Promise<void> {
     mentionItems.value = [...users];
     selectedIndex.value = 0;
   } catch (error) {
+    // 检索失败时静默清空候选结果，避免阻塞用户继续输入
     mentionItems.value = [];
   } finally {
     isLoading.value = false;
   }
 }
 
+// 监听父级传入的 @ 关键词变更并触发远程候选查询
 watch(
   () => props.searchQuery,
   newQuery => {
@@ -73,11 +83,16 @@ watch(
   }
 );
 
+/** 选中候选条目后同步通知父组件回填并收起浮层 */
 function selectItem(item: MentionItem): void {
   emit('select', item);
   emit('close');
 }
 
+/**
+ * 供父级输入框调用的键盘事件处理器：
+ * 仅在浮层可见且存在候选项时接管方向键、Enter 与 Escape，阻止默认光标移动或提交行为。
+ */
 function handleKeyDown(event: KeyboardEvent): void {
   if (!props.show || mentionItems.value.length === 0) return;
 
@@ -109,6 +124,7 @@ function handleKeyDown(event: KeyboardEvent): void {
   }
 }
 
+// 向父组件暴露键盘事件入口以便与 textarea/input 联动
 defineExpose({
   handleKeyDown
 });

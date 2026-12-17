@@ -1,6 +1,12 @@
+<!--
+  内容审核工作台核心指标统计卡片组（ModerationStats）。
+  以响应式定义列表（dl）展示 8 项审核状态与效能指标（待审、通过、驳回、标记、今日已处理、平均耗时、未关闭举报、申诉成功率），
+  对缺省可选指标自动兜底并对数值进行本地化千分位格式化。
+-->
 <script setup lang="ts">
 import { computed } from 'vue';
 
+/** 审核工作台统计面板入参结构 */
 export interface ModerationStatsData {
   pending: number;
   approved: number;
@@ -32,6 +38,7 @@ const props = withDefaults(
 
 const { t } = useAppLocale();
 
+/** 将原始统计数据映射为 8 张有序指标卡片，处理平均耗时与可选字段的空值兜底 */
 const statsCards = computed(() => [
   {
     title: t('moderation.stats.pending'),

@@ -1,3 +1,8 @@
+<!--
+  通知列表流组件（MailList）。
+  负责渲染通知卡片、未读态视觉提示、类型图标徽章、行内操作菜单与登录设备详情原地展开，
+  并基于 IntersectionObserver 哨兵与节流锁实现无限滚动分页加载，供 Mail.vue 挂载。
+-->
 <script lang="ts" setup>
 import {
   nextTick,
@@ -35,6 +40,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import type { MailItem } from './mail/types';
 
+/** 通知列表组件入参 */
 interface MailListProps {
   items: MailItem[];
   loadMore?: () => void;
@@ -51,13 +57,17 @@ const props = withDefaults(defineProps<MailListProps>(), {
   loadMore: undefined,
   isTrashView: false
 });
+// 双向绑定的当前选中通知 ID
 const selectedMail = defineModel<string>('selectedMail', {
   required: false
 });
 
+// 维护浅拷贝列表以支持点击时的乐观已读更新，避免直接修改父级 prop 对象
 const localItems = ref<MailItem[]>([]);
+// 记录已展开原始 User-Agent 设备详情的通知 ID 集合
 const expandedDeviceIds = ref<Set<string>>(new Set());
 
+// 同步上游通知列表变更，并在 DOM 更新后重置底部哨兵观测以防短列表触底失效
 watch(
   () => props.items,
   items => {
@@ -76,6 +86,7 @@ watch(
   { immediate: true }
 );
 
+/** 通知类型到左侧圆形图标及语义背景/前景色的样式映射 */
 const typeBadgeMap: Record<string, { icon: Component; bg: string; fg: string }> = {
   like: { icon: Heart, bg: 'bg-[var(--like)]/12', fg: 'text-[var(--like)]' },
   comment: { icon: MessageCircle, bg: 'bg-primary/12', fg: 'text-primary' },
@@ -88,10 +99,12 @@ const typeBadgeMap: Record<string, { icon: Component; bg: string; fg: string }> 
   system: { icon: Bell, bg: 'bg-secondary', fg: 'text-muted-foreground' }
 };
 
+/** 获取指定通知类型的徽章配置，未知类型回退默认通知样式 */
 function badgeForType(type: string) {
   return typeBadgeMap[type] ?? { icon: Bell, bg: 'bg-secondary', fg: 'text-muted-foreground' };
 }
 
+/** 切换单条通知的设备详情展开状态，通过替换新 Set 实例触发 Vue 响应式更新 */
 function toggleDeviceDetails(id: string) {
   const next = new Set(expandedDeviceIds.value);
   if (next.has(id)) {
@@ -102,10 +115,12 @@ function toggleDeviceDetails(id: string) {
   expandedDeviceIds.value = next;
 }
 
+// 底部无限滚动哨兵节点、观察器实例与防重入节流标志
 const sentinel = ref<HTMLDivElement | null>(null);
 let observer: IntersectionObserver | null = null;
 let throttling = false;
 
+/** 重新注册哨兵观测，确保哨兵持续处于视口内时能在节流结束后继续触发分页 */
 function reobserveSentinel() {
   if (!observer || !sentinel.value) return;
   try {
@@ -116,6 +131,7 @@ function reobserveSentinel() {
   observer.observe(sentinel.value);
 }
 
+/** 初始化底部预加载观察器（提前 200px 触发，内置 600ms 节流窗口防抖） */
 function setupObserver() {
   if (!sentinel.value) return;
   observer = new IntersectionObserver(
@@ -148,6 +164,11 @@ onBeforeUnmount(() => {
   observer = null;
 });
 
+/**
+ * 处理通知卡片点击：
+ * 1) 更新当前选中 ID；若为未读项则立即做乐观已读更新并通知上游；
+ * 2) 非回收站且包含目标链接时直接路由跳转，否则打开详情弹窗展示完整信息。
+ */
 function handleRowClick(item: MailItem) {
   const mailId = String(item.id);
   selectedMail.value = mailId;
@@ -306,6 +327,7 @@ function handleRowClick(item: MailItem) {
         </div>
       </article>
     </TransitionGroup>
+    <!-- 无限滚动底部探测哨兵 -->
     <div ref="sentinel" class="h-1 w-full" />
   </div>
 </template>

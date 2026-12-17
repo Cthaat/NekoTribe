@@ -1,3 +1,8 @@
+<!--
+  移动端底部固定液态玻璃导航栏组件（MobileTabBar）。
+  仅在 md 断点以下展示，负责主路由切换、向下滚动微缩收拢（遵循系统减少动态偏好）
+  以及跨 Tab 手势滑动切换（useLiquidScrub + LiquidGlassLayer/Lens 光学折射层）。
+-->
 <script setup lang="ts">
 import { computed, watch } from 'vue';
 import { Bell, Home, MessageCircle, User, Users } from 'lucide-vue-next';
@@ -12,12 +17,15 @@ const { t } = useAppLocale();
 const localePath = useLocalePath();
 const route = useRoute();
 const preferences = usePreferenceStore();
+// 监听页面纵向滚动方向（阈值 48px、迟滞 16px 防抖动）以触发底栏微缩态
 const { isHidden, prefersReducedMotion, reset } = useScrollDirection({
   threshold: 48,
   hysteresis: 16
 });
+// 开启减少动态偏好时禁止缩放收拢，保证无障碍体验
 const condensed = computed(() => isHidden.value && !prefersReducedMotion.value);
 
+// 路由切换后重置滚动收拢状态，防止新页面首屏底栏处于缩小态
 watch(
   () => route.path,
   () => {
@@ -29,6 +37,7 @@ const userId = computed(() => preferences.preferences.user.id);
 const signedIn = computed(() => preferences.isLoggedIn);
 const dockCfg = SURFACE_OPTICS.dock;
 
+/** 底部 5 个主导航项配置，按登录状态动态决定通知与个人中心的目标路由及高亮匹配规则 */
 const items = computed(() => [
   {
     key: 'home',
@@ -67,6 +76,7 @@ const items = computed(() => [
   }
 ]);
 
+/** 当前路径命中的导航索引与标识键，用于驱动高亮态与液态玻璃透镜位移 */
 const activeIndex = computed(() =>
   items.value.findIndex(item => item.match(route.path))
 );
@@ -75,6 +85,7 @@ const activeKey = computed(() =>
   activeIndex.value >= 0 ? items.value[activeIndex.value]!.key : null
 );
 
+// 绑定跨 Tab 按住滑动（Scrub）手势，松手时自动导航至目标导航项
 const { events, pressed, pillStyle, itemStyle } = useLiquidScrub(activeIndex, index => {
   const item = items.value[index];
   if (item) void navigateTo(item.to);
@@ -88,6 +99,7 @@ const { events, pressed, pillStyle, itemStyle } = useLiquidScrub(activeIndex, in
     :data-condensed="condensed"
     :aria-label="t('nav.main.home')"
   >
+    <!-- 底层液态玻璃光学折射背景 -->
     <LiquidGlassLayer
       :material="dockCfg.material"
       :tint="dockCfg.tint"
@@ -97,6 +109,7 @@ const { events, pressed, pillStyle, itemStyle } = useLiquidScrub(activeIndex, in
       :swell="false"
       :pull="false"
     />
+    <!-- 导航项等宽网格容器，承载跨项滑动事件与动态指示胶囊 -->
     <div
       role="tablist"
       data-glass-host=""

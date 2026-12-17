@@ -1,3 +1,9 @@
+<!--
+  AI 审核建议辅助面板组件（ModerationAdvicePanel）。
+  嵌入审核详情弹窗内，针对指定目标（kind + targetId）负责检测 AI 工作流可用性、拉取历史建议记录、
+  流式生成新的风险与处置建议、提交人工评分反馈以及删除当前/历史会话；
+  同时订阅 authQueueFor 身份版本变更，在账号切换或登出时立即中止在途请求并清空数据，防止跨账号状态污染。
+-->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { Button } from '@/components/ui/button';
@@ -14,10 +20,14 @@ const { t, locale } = useAppLocale();
 const localePath = useLocalePath();
 const label = (key: string) => t(`moderationAdvice.${key}`);
 const app = useNuxtApp();
+// 绑定当前认证请求队列与初始化时的身份版本号，用于检测跨账号切换并阻断过期回调
 const auth = authQueueFor(app);
 const owner = auth.revision;
 const api = createModerationAdviceApi(request => app.runWithContext(request));
+// 将外部传入的 kind/targetId 规范化为后端受支持的 AI 审核目标；不受支持时隐藏整个面板
 const target = computed(() => moderationAdviceTarget(props.kind, props.targetId));
+
+/** 根据建议引用的原文来源（群组帖或公开帖，及可选评论 ID）生成本地化跳转路径 */
 function sourceHref(source: ModerationAdviceSource): string {
   const { postId, groupId, commentId } = source;
   if (groupId !== null) {
@@ -33,14 +43,19 @@ function sourceHref(source: ModerationAdviceSource): string {
 }
 const open = ref(false);
 type AdviceTarget = NonNullable<typeof target.value>;
+/** 面板内所有受控异步操作类型，统一经由 load() 串行互斥调度 */
 type Request = 'history' | 'older' | 'generate' | 'remove' | {message: ModerationAdviceMessage; rating: ModerationRating};
 const busy = ref<'history' | 'older' | 'generate' | 'feedback' | 'remove' | null>(null);
 const generating = ref(false);
+// 流式生成阶段的实时增量预览文本
 const preview = ref('');
 const history = ref<ModerationAdviceHistory | null>(null);
+// 二次删除确认快照，绑定发起时的历史对象与目标以防异步变更后误删其他会话
 const deleteConfirm = shallowRef<{
   history: ModerationAdviceHistory; target: AdviceTarget; id: string; message?: ModerationAdviceMessage;
 } | null>(null);
+
+/** 记录各非当前历史会话的首条（最新）消息 ID，仅在该消息上展示历史会话删除按钮 */
 const latestHistoricalMessageIds = computed(() => {
   const current = history.value;
   const ids = new Map<string, string>();
@@ -51,19 +66,23 @@ const latestHistoricalMessageIds = computed(() => {
   }
   return ids;
 });
+// AI 能力可用性、对应审核技能元数据及显式选用开关
 const availability = ref<AiAvailabilityState>('loading');
 const skill = ref<AiSkillSummary>();
 const modelConfigRevision = ref<number>();
 const explicitSkill = ref(false);
 const notice = ref<string | null>(null);
 const quotaRetry = ref(0);
+/** 合并当前忙碌阶段与最近一次操作提示，驱动无障碍状态栏展示 */
 const statusLabel = computed(() =>
   busy.value === 'generate' ? 'generating' : busy.value === 'history' || busy.value === 'older' ? 'loading' :
     busy.value === 'feedback' ? 'feedbackSaving' : busy.value === 'remove' ? 'deleting' : notice.value
 );
 const expired = ref(auth.isIdentityChanging);
+// 当前唯一在途请求的 AbortController，实现并发互斥与即时中断
 let active: AbortController | null = null;
 
+/** 中止所有在途请求并将面板状态重置为初始值（切目标、收起面板或身份变更时调用） */
 function clear() {
   active?.abort();
   active = null;
@@ -78,6 +97,8 @@ function clear() {
   explicitSkill.value = false;
   notice.value = null;
 }
+
+/** 校验当前登录身份是否仍与面板创建时一致，否则标记过期并清空敏感数据 */
 function checkOwner() {
   if (auth.revision === owner && !auth.isIdentityChanging) return;
   expired.value = true;
@@ -93,11 +114,13 @@ onBeforeUnmount(() => {
   active?.abort();
   active = null;
 });
+// 审核目标变化时清空旧会话状态，若面板当前处于展开态则立即拉取新目标的历史记录
 watch(target, () => {
   clear();
   if (open.value) void load('history');
 });
 
+/** 格式化消息创建时间，非法时间字符串安全返回空串 */
 function formattedDate(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
@@ -106,11 +129,16 @@ function formattedDate(value: string) {
   }).format(date);
 }
 
+/**
+ * AI 审核建议核心状态机：统一调度拉历史、翻旧页、流式生成、提交评分反馈与删除会话。
+ * 通过单一 active AbortController 与 valid() 竞态校验闭包，确保身份切换、面板关闭或目标更换后不会回写陈旧状态。
+ */
 async function load(request: Request) {
   const currentTarget = target.value;
   if (!currentTarget || active || !open.value || expired.value || auth.isIdentityChanging || auth.revision !== owner) return;
   const previous = history.value;
   const feedback = typeof request === 'object' ? request : null;
+  // 删除操作必须严格匹配二次确认快照中的历史实例与目标对象
   const deleteId = request === 'remove' && previous === deleteConfirm.value?.history &&
     currentTarget === deleteConfirm.value?.target ? deleteConfirm.value.id : null;
   if (request === 'remove' && !deleteId) return;
@@ -120,16 +148,19 @@ async function load(request: Request) {
       !previous?.messages.includes(feedback.message))) return;
   const controller = new AbortController();
   const { signal } = controller;
+  // 每次异步恢复后校验当前请求是否仍拥有状态写权限
   const valid = () => active === controller && !expired.value && open.value &&
     !signal.aborted && !auth.isIdentityChanging && auth.revision === owner && target.value === currentTarget;
   active = controller;
   busy.value = typeof request === 'string' ? request : 'feedback';
   deleteConfirm.value = null;
+  // 仅评分反馈与翻旧页保留现有历史列表，其余操作先清空以避免展示过时记录
   if (!feedback && request !== 'older') history.value = null;
   notice.value = null;
   let generationSaved = false;
   try {
     let insufficient = false;
+    // 分支 1：流式生成新审核建议（无活动会话时先创建会话，再流式接收增量文本）
     if (request === 'generate' && previous) {
       const id = previous.conversationId ?? await api.create(currentTarget, signal);
       if (!valid()) return;
@@ -143,6 +174,7 @@ async function load(request: Request) {
       generationSaved = !insufficient;
       generating.value = false;
     }
+    // 分支 2：人工对已生成建议提交评分反馈并就地替换对应消息
     if (feedback && previous) {
       const confirmed = await api.rate(feedback.message, feedback.rating, currentTarget, signal);
       if (!valid()) return;
@@ -153,10 +185,12 @@ async function load(request: Request) {
       notice.value = confirmed ? 'feedbackSaved' : 'conflict';
       return;
     }
+    // 分支 3：执行已确认的会话删除
     if (deleteId) {
       await api.remove(deleteId, signal);
       if (!valid()) return;
     }
+    // 刷新历史时并行探测 AI 服务可用性与审核技能配置
     const status = request === 'history' ? app.runWithContext(() => getAiAvailability(signal)).then(
       flags => {
         if (!valid()) return;
@@ -182,6 +216,7 @@ async function load(request: Request) {
     else if (deleteId) notice.value = 'deleted';
   } catch (error) {
     if (!valid()) return;
+    // 优先处理 AI 配额限流错误：恢复原历史列表并提示需等待的重试秒数
     const retry = request === 'generate' ? aiQuotaRetry(error) : null;
     if (retry !== null) {
       quotaRetry.value = retry;
@@ -189,6 +224,7 @@ async function load(request: Request) {
       notice.value = 'quota';
       return;
     }
+    // 按操作类型与 HTTP 状态码映射细分错误提示（区分已生成保存但刷新失败、版本冲突、服务不可用与鉴权失败）
     const status = (error as {statusCode?: number; status?: number})?.statusCode ??
       (error as {status?: number})?.status;
     history.value = null;
@@ -207,6 +243,7 @@ async function load(request: Request) {
   }
 }
 
+/** 主动中止正在流式输出的生成请求，并立即恢复可交互状态 */
 function stopGeneration() {
   if (!generating.value || !active) return;
   const controller = active;
@@ -218,12 +255,14 @@ function stopGeneration() {
   notice.value = 'generationStopped';
 }
 
+/** 折叠/展开 AI 建议面板；展开时立即触发历史记录与可用性探测 */
 function toggle() {
   open.value = !open.value;
   clear();
   if (open.value) void load('history');
 }
 
+/** 进入删除会话的二次确认状态（传入 message 时表示删除该消息所属历史会话，否则删除当前活动会话） */
 function askDelete(message?: ModerationAdviceMessage) {
   const current = history.value, currentTarget = target.value;
   if (!current || !currentTarget || busy.value || expired.value) return;

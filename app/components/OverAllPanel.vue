@@ -1,3 +1,9 @@
+<!--
+  账号数据分析总览面板组件（OverAllPanel）。
+  顶部以数字递增动画展示核心聚合 KPI（总发帖、总获赞、互动分）；
+  非 summaryOnly 模式下额外展示发出互动统计与 daily-controls 插槽，并在 dailyReady 就绪后借助 Unovis 渲染
+  每日趋势折线图、收获互动堆叠柱图、发出互动分组柱图、互动分面积图、互动构成环形图及按日期倒序的明细表。
+-->
 <script setup lang="ts">
 import {
   Table,
@@ -45,6 +51,7 @@ import type { UserDailyAnalyticsVM } from '@/types/users';
 
 const { t, locale } = useAppLocale();
 
+/** 用户账号聚合统计指标入参 */
 interface UserAnalyticsData {
   totalTweets: number;
   tweetsThisWeek: number;
@@ -68,6 +75,7 @@ const props = withDefaults(
   }
 );
 
+/** 读取图表本地化文案；若对应 i18n 键尚未配置，按当前语言回退中/英文默认文案以避免展示原始键名 */
 function chartText(
   key: string,
   zhFallback: string,
@@ -78,6 +86,7 @@ function chartText(
   return locale.value === 'en' ? enFallback : zhFallback;
 }
 
+// 顶栏及发出互动卡片的平滑过渡动画数值绑定
 const totalTweets = computed(
   () => props.userAnalytics.totalTweets
 );
@@ -120,6 +129,7 @@ const animatedTotalCommentsMade = useAnimatedNumber(
   { duration: 1200 }
 );
 
+/** 将大于等于 1000 的统计数值缩写为带一位小数的 k 单位，适配紧凑卡片与表格单元格 */
 const formatNumber = (num: number): string => {
   if (num >= 1000) {
     return `${(num / 1000).toFixed(1)}k`;
@@ -127,6 +137,7 @@ const formatNumber = (num: number): string => {
   return num.toString();
 };
 
+/** 归一化后的单日图表与表格数据点结构 */
 interface DailyChartPoint {
   day: string;
   date: number;
@@ -141,11 +152,13 @@ interface DailyChartPoint {
   score: number;
 }
 
+/** 计算单日收获互动总量（获赞 + 收到评论 + 收到转发） */
 const dailyInteraction = (row: UserDailyAnalyticsVM): number =>
   row.likesReceived +
   row.commentsReceived +
   row.retweetsReceived;
 
+/** 判断账号是否存在任意非零聚合指标，用于决定无每日明细时是否合成单日兜底数据点 */
 const hasAggregateData = computed(() =>
   [
     props.userAnalytics.totalTweets,
@@ -157,10 +170,12 @@ const hasAggregateData = computed(() =>
   ].some(value => value > 0)
 );
 
+// 过滤掉缺少日期键的异常行，避免生成 NaN 时间戳破坏 X 轴坐标计算
 const normalizedDailyAnalytics = computed(() =>
   props.dailyAnalytics.filter(row => row.day)
 );
 
+/** 当每日明细为空但存在汇总数据时，以当日日期构建单点降级序列，防止图表大面积空白 */
 const fallbackChartData = computed<DailyChartPoint[]>(() => {
   if (!hasAggregateData.value) return [];
   const today = new Date().toISOString().slice(0, 10);
@@ -185,6 +200,7 @@ const fallbackChartData = computed<DailyChartPoint[]>(() => {
   ];
 });
 
+/** 供全部趋势图、柱图、面积图与明细表共享的统一时序数据集 */
 const chartData = computed<DailyChartPoint[]>(() => {
   if (normalizedDailyAnalytics.value.length === 0) {
     return fallbackChartData.value;
@@ -205,6 +221,7 @@ const chartData = computed<DailyChartPoint[]>(() => {
   }));
 });
 
+// 汇总当前时间区间内四大维度总量，供下方互动构成环形图与占比卡片使用
 const totalPostsInRange = computed(() =>
   chartData.value.reduce((total, point) => total + point.posts, 0)
 );
@@ -227,6 +244,7 @@ const totalScoreInRange = computed(() =>
 );
 const hasChartData = computed(() => chartData.value.length > 0);
 
+/** 以下 5 组 ChartConfig 分别定义各 Unovis 图表的系列名称与主题色彩变量 */
 const chartConfig = computed(
   () =>
     ({
@@ -349,6 +367,7 @@ const chartColors = computed(() => [
   chartConfig.value.interaction.color
 ]);
 
+// Unovis XY 图表坐标存取器（X 轴为时间戳，各 Y 轴序列对应不同分析维度）
 const chartX = (point: DailyChartPoint): number => point.date;
 const chartY = [
   (point: DailyChartPoint) => point.posts,
@@ -377,12 +396,14 @@ const outgoingChartColors = computed(() => [
   outgoingChartConfig.value.madeComments.color
 ]);
 
+/** 按当前语言环境将坐标时间戳格式化为两位月/日标签，复用于 X 轴刻度、悬浮提示与表格日期列 */
 const formatChartDay = (value: number | Date): string =>
   new Intl.DateTimeFormat(locale.value, {
     month: '2-digit',
     day: '2-digit'
   }).format(value instanceof Date ? value : new Date(value));
 
+// 将 Vue ChartTooltipContent 组件编译为 Unovis Crosshair 所需的 HTML 字符串模板函数
 const chartTooltipTemplate = componentToString(
   chartConfig.value,
   ChartTooltipContent,
@@ -404,6 +425,7 @@ const scoreTooltipTemplate = componentToString(
   { labelFormatter: formatChartDay }
 );
 
+/** 互动构成环形图的四个统计维度及数据点结构 */
 type CompositionKey = 'posts' | 'received' | 'outgoing' | 'score';
 
 interface CompositionPoint {
@@ -450,6 +472,7 @@ const hasCompositionData = computed(
   () => compositionTotal.value > 0
 );
 
+/** 计算单个构成维度在总量中的整数百分比（总量为 0 时兜底返回 0%） */
 const formatShare = (value: number): string => {
   if (!compositionTotal.value) return '0%';
   return `${Math.round((value / compositionTotal.value) * 100)}%`;
@@ -459,6 +482,7 @@ const compositionValue = (item: CompositionPoint): number =>
 const compositionColor = (item: CompositionPoint): string =>
   item.color;
 
+/** 每日数据明细表按日期倒序展示，不直接原地修改 chartData */
 const tableRows = computed(() =>
   [...chartData.value].sort((a, b) => b.date - a.date)
 );
@@ -466,6 +490,7 @@ const tableRows = computed(() =>
 
 <template>
   <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+    <!-- 顶部核心聚合 KPI 卡片：总发帖、总获赞与综合互动分 -->
     <section
       class="rounded-[20px] bg-secondary/55 p-5 transition-colors hover:bg-secondary/75 sm:p-6"
     >
@@ -564,6 +589,7 @@ const tableRows = computed(() =>
       </p>
     </section>
 
+    <!-- 完整模式下展示发出互动统计及按日细分的图表与明细表 -->
     <template v-if="!summaryOnly">
     <section
       class="rounded-[20px] bg-secondary/45 p-5 sm:p-6 lg:col-span-3"
@@ -628,6 +654,7 @@ const tableRows = computed(() =>
       </div>
     </section>
 
+    <!-- 时间筛选控件插槽；dailyReady 就绪后按顺序渲染 5 组图表与每日明细表 -->
     <slot name="daily-controls" />
     <template v-if="dailyReady">
     <section
