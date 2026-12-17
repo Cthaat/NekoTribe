@@ -1,3 +1,8 @@
+<!--
+  菜单栏多选条目组件（基于 Reka-UI MenubarCheckboxItem / MenubarItemIndicator 封装）
+  左侧预留 pl-8 并在选中态渲染 Lucide Check 图标，支持禁用与键盘聚焦高亮，
+  完整转发勾选属性与变更事件。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { reactiveOmit } from '@vueuse/core'
@@ -14,6 +19,7 @@ import { cn } from '@/lib/utils'
 const props = defineProps<MenubarCheckboxItemProps & { class?: HTMLAttributes['class'] }>()
 const emits = defineEmits<MenubarCheckboxItemEmits>()
 
+// 剥离外部 class 交由 cn 合并，其余多选状态属性与事件响应式转发给底层组件
 const delegatedProps = reactiveOmit(props, 'class')
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)

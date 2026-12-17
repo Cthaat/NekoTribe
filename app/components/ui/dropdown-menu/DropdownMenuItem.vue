@@ -1,9 +1,15 @@
+<!--
+  下拉菜单常规操作项组件（基于 Reka-UI DropdownMenuItem 封装）
+  支持 inset 缩进（通过 data-inset 对齐含左侧勾选图标的菜单项）以及 default/destructive 语义变体
+  （通过 data-variant 联动危险操作文字、SVG 图标与聚焦背景色），并剥离样式扩展 props 后转发原生属性。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { reactiveOmit } from '@vueuse/core'
 import { DropdownMenuItem, type DropdownMenuItemProps, useForwardProps } from 'reka-ui'
 import { cn } from '@/lib/utils'
 
+// 扩展样式控制属性 inset 与语义变体 variant（默认 default）
 const props = withDefaults(defineProps<DropdownMenuItemProps & {
   class?: HTMLAttributes['class']
   inset?: boolean
@@ -12,6 +18,7 @@ const props = withDefaults(defineProps<DropdownMenuItemProps & {
   variant: 'default',
 })
 
+// 剥离仅用于当前封装层样式/data-* 属性的字段，避免透传为冗余 DOM 属性
 const delegatedProps = reactiveOmit(props, 'inset', 'variant', 'class')
 
 const forwardedProps = useForwardProps(delegatedProps)

@@ -1,3 +1,7 @@
+/**
+ * 日历（Calendar）UI 原语桶式导出入口。
+ * 统一汇总日历根组件、头部导航、网格结构及日期单元格触发器，供业务层按需组合使用。
+ */
 export { default as Calendar } from './Calendar.vue'
 export { default as CalendarCell } from './CalendarCell.vue'
 export { default as CalendarCellTrigger } from './CalendarCellTrigger.vue'

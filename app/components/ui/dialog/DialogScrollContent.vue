@@ -1,3 +1,9 @@
+<!--
+  可滚动长内容对话框容器组件（基于 Reka-UI DialogPortal / DialogOverlay / DialogContent 封装）
+  将 DialogContent 嵌套于可纵向滚动的全屏遮罩内以承载超长弹窗表单；
+  在 pointer-down-outside 回调中检测点击坐标是否落在宿主滚动条区域（offsetX > clientWidth 或 offsetY > clientHeight），
+  若是则调用 preventDefault 防止拖动滚动条误触关闭弹窗，并内置 i18n 无障碍关闭按钮。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { reactiveOmit } from '@vueuse/core'
@@ -16,9 +22,11 @@ import { cn } from '@/lib/utils'
 const props = defineProps<DialogContentProps & { class?: HTMLAttributes['class'] }>()
 const emits = defineEmits<DialogContentEmits>()
 
+// 剥离外部 class 交由 cn 合并，并将受控属性与交互事件转发至内部 DialogContent
 const delegatedProps = reactiveOmit(props, 'class')
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
+// 获取国际化翻译方法，为关闭按钮提供 sr-only 无障碍标签
 const { t } = useAppLocale()
 </script>
 

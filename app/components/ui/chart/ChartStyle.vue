@@ -1,3 +1,8 @@
+<!--
+  图表主题 CSS 变量动态注入组件（ChartStyle）
+  读取 ChartContext 中的系列配色配置，利用 Reka-UI Primitive(as="style") 生成按 data-chart ID 隔离的
+  内联 <style> 规则，为 light/dark 主题自动产出 --color-<key> 自定义属性。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue';
 import { computed } from 'vue';
@@ -8,8 +13,10 @@ defineProps<{
   id?: HTMLAttributes['id'];
 }>();
 
+// 从上级 ChartContainer 获取图表配置
 const { config } = useChart();
 
+// 仅筛选声明了静态 color 或明暗 theme 映射的系列，避免输出空样式块
 const colorConfig = computed(() =>
   Object.entries(config.value).filter(
     ([, itemConfig]) => itemConfig.theme || itemConfig.color

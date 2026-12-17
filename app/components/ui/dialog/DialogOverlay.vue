@@ -1,3 +1,8 @@
+<!--
+  对话框全屏背景遮罩层组件（基于 Reka-UI DialogOverlay 封装）
+  覆盖整个视口并施加轻度背景模糊（backdrop-blur-[2px]）与明暗主题适配的半透明暗幕，
+  随 Reka-UI data-[state=open|closed] 状态触发淡入淡出过渡动画。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { reactiveOmit } from '@vueuse/core'
@@ -6,6 +11,7 @@ import { cn } from '@/lib/utils'
 
 const props = defineProps<DialogOverlayProps & { class?: HTMLAttributes['class'] }>()
 
+// 剔除 class 以交由 cn 合并，其余原生遮罩属性透传给 DialogOverlay
 const delegatedProps = reactiveOmit(props, 'class')
 </script>
 

@@ -1,3 +1,8 @@
+<!--
+  基础单行文本输入框组件（Input）
+  借助 @vueuse/core 的 useVModel（passive: true）同时兼容受控 v-model 与非受控 defaultValue 用法；
+  内置文件选择控件样式、聚焦环、aria-invalid 错误态高亮，以及移动端 text-base / 桌面端 md:text-sm 防缩放字号策略。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { useVModel } from '@vueuse/core'
@@ -13,6 +18,7 @@ const emits = defineEmits<{
   (e: 'update:modelValue', payload: string | number): void
 }>()
 
+// 建立双向绑定代理：开启 passive 以在未传入 v-model 时仍可在组件内部维护默认值与输入状态
 const modelValue = useVModel(props, 'modelValue', emits, {
   passive: true,
   defaultValue: props.defaultValue,

@@ -1,3 +1,8 @@
+<!--
+  下拉菜单二级子菜单内容容器组件（基于 Reka-UI DropdownMenuSubContent 封装）
+  承载子菜单项列表，依据 Reka-UI 的 data-[state] 与 data-[side] 状态执行方向感知的缩放与滑入/滑出动画，
+  并将除 class 外的全部属性与交互事件转发给底层原语。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { reactiveOmit } from '@vueuse/core'
@@ -12,6 +17,7 @@ import { cn } from '@/lib/utils'
 const props = defineProps<DropdownMenuSubContentProps & { class?: HTMLAttributes['class'] }>()
 const emits = defineEmits<DropdownMenuSubContentEmits>()
 
+// 剥离 class 交由 cn 合并，其余定位/关闭相关 props 与 emits 转发至 DropdownMenuSubContent
 const delegatedProps = reactiveOmit(props, 'class')
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)

@@ -1,3 +1,8 @@
+<!--
+  对话框弹窗主体组件（基于 Reka-UI DialogPortal / DialogContent / DialogClose 封装）
+  通过 DialogPortal 挂载遮罩层（DialogOverlay）与居中弹窗卡片，应用项目 Liquid Glass（liquid-glass-popover / glass-float）
+  与视口自适应滚动约束，禁用默认属性继承以将 $attrs 精确透传到内部 DialogContent，并内置带 i18n 无障碍文案的右上角关闭按钮。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { reactiveOmit } from '@vueuse/core'
@@ -13,14 +18,17 @@ import {
 import { cn } from '@/lib/utils'
 import DialogOverlay from './DialogOverlay.vue'
 
+// 禁用根部自动属性继承，确保外部透传的原生属性（如 aria-*、事件）显式绑定到 Teleport 内部的 DialogContent
 defineOptions({ inheritAttrs: false })
 
 const props = defineProps<DialogContentProps & { class?: HTMLAttributes['class'] }>()
 const emits = defineEmits<DialogContentEmits>()
 
+// 剥离外部 class 交由 cn 合并，其余受控属性与交互事件转发给底层 DialogContent
 const delegatedProps = reactiveOmit(props, 'class')
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
+// 读取国际化翻译函数，为右上角关闭图标按钮提供屏幕阅读器可读的 sr-only 文案
 const { t } = useAppLocale()
 </script>
 

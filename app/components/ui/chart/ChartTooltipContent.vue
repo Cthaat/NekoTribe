@@ -1,3 +1,8 @@
+<!--
+  图表悬浮提示卡片组件（ChartTooltipContent）
+  通常配合 utils.ts 的 componentToString 作为 Unovis VisTooltip 的渲染模板使用；
+  支持 dot/line/dashed 三种色标样式、单序列嵌套标题布局、自定义 labelFormatter 及等宽数字格式化展示。
+-->
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue';
 import { computed } from 'vue';
@@ -25,10 +30,12 @@ const props = withDefaults(
   }
 );
 
+// 将 Unovis 传入的原始数据点与 ChartConfig 对齐，过滤掉未在 config 中声明的辅助字段
 const payload = computed(() =>
   Object.entries(props.payload)
     .map(([key, value]) => {
       const itemConfig = props.config[key];
+      // 优先取配置色，未配置时回退至数据点自带的 fill 颜色
       const indicatorColor =
         props.config[key]?.color ?? props.payload.fill;
 
@@ -42,12 +49,14 @@ const payload = computed(() =>
     .filter(item => item.itemConfig)
 );
 
+// 单条目且采用非圆点（line/dashed）色标时，将标题内嵌进条目左侧，使竖线色标跨两行对齐
 const nestLabel = computed(
   () =>
     Object.keys(props.payload).length === 1 &&
     props.indicator !== 'dot'
 );
 
+// 解析提示框标题：支持隐藏、优先调用 labelFormatter(x)，否则按 labelKey 查配置/数据或回退为原始 x 值
 const tooltipLabel = computed(() => {
   if (props.hideLabel) return null;
   if (props.labelFormatter && props.x !== undefined) {
