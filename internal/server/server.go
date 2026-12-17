@@ -98,7 +98,7 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			channelDigestRoute(w, r, codec, repository, refresh) || knowledgeDocsRoute(w, r, codec, repository, refresh) {
 			return
 		}
-		if b32OgMetaRoute(w, r) {
+		if b32OgMetaRouteWithRepo(w, r, repository) {
 			return
 		}
 		if path, ok := strings.CutPrefix(r.URL.EscapedPath(), "/api/v2/"); ok {
@@ -141,7 +141,7 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			respond(w, 200, 200, "ok", map[string]string{"status": "ok", "service": "nekotribe-go"})
 			return
 		}
-		if userProviderRoute(w, r, codec, repository, refresh.userProvider) || aiMediaVisionRoute(w, r, codec, repository, refresh) || aiConversationRoute(w, r, codec, repository, refresh) || b31PushPrefsRoute(w, r, codec, repository, b31RT) || b31Social.handleListsThreadsRoute(w, r, codec, repository) || b31Social.handleExportsRoute(w, r, codec, repository) {
+		if userProviderRoute(w, r, codec, repository, refresh.userProvider) || aiMediaVisionRoute(w, r, codec, repository, refresh) || aiConversationRoute(w, r, codec, repository, refresh) || b31OracleRoute(w, r, codec, repository) || b31PushPrefsRoute(w, r, codec, repository, b31RT) || b31Social.handleListsThreadsRoute(w, r, codec, repository) || b31Social.handleExportsRoute(w, r, codec, repository) {
 			return
 		}
 		if globalSearchRoute(w, r, codec, repository, refresh) ||
@@ -157,6 +157,7 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 			groupDetailRoute(w, r, codec, repository, refresh.Storage) ||
 			groupListRoute(w, r, codec, repository, refresh.Storage) ||
 			groupContentRoute(w, r, codec, repository, refresh.Storage) ||
+			groupPostBookmarkRoute(w, r, codec, repository) ||
 			groupPostWriteRoute(w, r, codec, repository, refresh) ||
 			groupCommentWriteRoute(w, r, codec, repository, refresh) ||
 			groupAdminRoute(w, r, codec, repository, refresh.Storage) ||
@@ -326,6 +327,26 @@ func newHTTPRoutes(codec *auth.TokenManager, repository SessionRepository, cors 
 		}
 		if r.URL.EscapedPath() == "/api/v2/users/me/settings" && r.Method == http.MethodPatch {
 			patchUserSettings(w, r, codec, repository, refresh)
+			return
+		}
+		if r.URL.EscapedPath() == "/api/v2/users/me/ui-preferences" && r.Method == http.MethodGet {
+			getUserUIPreferences(w, r, codec, repository)
+			return
+		}
+		if r.URL.EscapedPath() == "/api/v2/users/me/ui-preferences" && r.Method == http.MethodPatch {
+			patchUserUIPreferences(w, r, codec, repository)
+			return
+		}
+		if r.URL.EscapedPath() == "/api/v2/users/me/group-bookmarks" && r.Method == http.MethodGet {
+			listMyGroupBookmarks(w, r, codec, repository, refresh.Storage)
+			return
+		}
+		if r.URL.EscapedPath() == "/api/v2/feedback" && r.Method == http.MethodPost {
+			createUserFeedbackHandler(w, r, codec, repository)
+			return
+		}
+		if r.URL.EscapedPath() == "/api/v2/users/me/feedback" && r.Method == http.MethodGet {
+			listMyUserFeedbackHandler(w, r, codec, repository)
 			return
 		}
 		if handleUserVisibility(w, r, codec, repository, refresh) {

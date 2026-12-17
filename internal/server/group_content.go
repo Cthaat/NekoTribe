@@ -37,6 +37,10 @@ type groupPost struct {
 	Comments     int64      `json:"comments_count"`
 	Views        int64      `json:"views_count"`
 	Liked        bool       `json:"is_liked_by_me"`
+	Bookmarked   bool       `json:"is_bookmarked_by_me"`
+	GroupName    string     `json:"group_name,omitempty"`
+	GroupSlug    string     `json:"group_slug,omitempty"`
+	BookmarkedAt string     `json:"bookmarked_at,omitempty"`
 	Created      string     `json:"created_at"`
 	Updated      string     `json:"updated_at"`
 	Poll         *postPoll  `json:"poll,omitempty"`
@@ -215,6 +219,10 @@ func hydrateGroupPostExtras(ctx context.Context, conn *sql.Conn, viewer int64, p
 		return err
 	}
 	post.Markdown, err = readPostMarkdown(ctx, conn, post.ID, true)
+	if err != nil {
+		return err
+	}
+	post.Bookmarked, err = readGroupPostBookmarked(ctx, conn, viewer, post.ID)
 	return err
 }
 

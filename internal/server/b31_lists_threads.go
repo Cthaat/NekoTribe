@@ -269,6 +269,48 @@ func (s *b31SocialState) handleListItemRoute(w http.ResponseWriter, r *http.Requ
 		}
 		respond(w, 200, 200, "success", b31SummarizeList(list))
 		return true
+	case len(parts) == 1 && r.Method == http.MethodPatch:
+		if !exists || list.OwnerID != user {
+			respond(w, 404, 40401, "列表不存在", nil)
+			return true
+		}
+		body, bodyOk := readLoginBody(r)
+		if !bodyOk {
+			respond(w, 422, 42201, "请求体必须是 JSON 对象", nil)
+			return true
+		}
+		if rawName, has := body["name"]; has {
+			name, isStr := rawName.(string)
+			name = strings.TrimSpace(name)
+			if !isStr || utf8.RuneCountInString(name) < 1 || utf8.RuneCountInString(name) > 64 {
+				respond(w, 422, 42201, "列表名称长度须为 1-64 字符", nil)
+				return true
+			}
+			list.Name = name
+		}
+		if rawDesc, has := body["description"]; has {
+			if rawDesc == nil {
+				list.Description = ""
+			} else {
+				desc, isStr := rawDesc.(string)
+				if !isStr || utf8.RuneCountInString(strings.TrimSpace(desc)) > 256 {
+					respond(w, 422, 42201, "列表简介最多 256 字符", nil)
+					return true
+				}
+				list.Description = strings.TrimSpace(desc)
+			}
+		}
+		if rawVis, has := body["visibility"]; has {
+			v, _ := rawVis.(string)
+			if v != "public" && v != "private" {
+				respond(w, 422, 42201, "visibility 仅支持 public 或 private", nil)
+				return true
+			}
+			list.Visibility = v
+		}
+		list.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+		respond(w, 200, 200, "success", b31SummarizeList(list))
+		return true
 	case len(parts) == 1 && r.Method == http.MethodDelete:
 		if !exists || list.OwnerID != user {
 			respond(w, 404, 40401, "列表不存在", nil)
