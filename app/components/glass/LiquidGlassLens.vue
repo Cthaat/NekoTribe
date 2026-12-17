@@ -1,3 +1,9 @@
+<!--
+  液态玻璃滑动透镜覆层（LiquidGlassLens）：
+  - 挂载在分段器/选项卡容器内，自动定位 `[role="radio"]`/`[role="tab"]` 及其 `[data-glass-highlight]` 高亮块，在切换或拖拽时生成带折射/放大效果的悬浮玻璃透镜。
+  - 将选项内的文本与 SVG 图标双通道光栅化到 `back`/`front` 离屏画布（自动按 WCAG 对比度选择透视文字色），实现滑过未选中项时的玻璃放大与高亮反色过渡。
+  - 支持点击平滑滑动、长按/横向拖拽自由擦洗选择并在松手时合成点击；键盘切换或减少动态模式下自动退化为瞬时定位。
+-->
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
@@ -26,6 +32,7 @@ const props = withDefaults(
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 
+// 透镜光学缩放与拖拽交互定时常量：HOLD 为长按未选中项浮现透镜延迟，GRACE 为松手回退宽限期
 const OPTION_UNITS = 80;
 const OPTICS = (OPTION_UNITS * 1.35) / 120;
 const TRAVEL_W = 0.12;
@@ -33,15 +40,19 @@ const TRAVEL_H = 0.35;
 const HOLD = 100;
 const GRACE = 80;
 
+/** 透镜相对宿主容器的中心坐标、宽高与圆角（null 表示全胶囊形）。 */
 type Box = { x: number; y: number; w: number; h: number; r: number | null };
 
+/** 解析元素左上角圆角像素值，兼容百分比圆角。 */
 function cornerOf(el: Element, w: number, h: number): number {
   const v = getComputedStyle(el).borderTopLeftRadius;
   return v.endsWith('%') ? (Math.min(w, h) * parseFloat(v)) / 100 : parseFloat(v) || 0;
 }
 
+// 按 SVG 元素与目标着色缓存序列化后的 Image 对象，避免每帧重复克隆和解码 data URI
 const svgCache = new WeakMap<Element, Map<string, HTMLImageElement>>();
 
+/** 将 DOM 中的 SVG 图标按指定前景色克隆并绘制到 2D 画布；首次解码完成后回调 `redraw` 刷新帧。 */
 function drawSvg(
   ctx: CanvasRenderingContext2D,
   el: SVGSVGElement,
@@ -70,8 +81,13 @@ function drawSvg(
   if (img.complete && img.naturalWidth) ctx.drawImage(img, x, y, w, h);
 }
 
+// 判断 CSS 颜色是否肉眼可见（排除 transparent 及 alpha 为 0 的颜色函数）
 const isVisibleColor = (c: string) => !!c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c) && !/\/\s*0\)$/.test(c);
 
+/**
+ * 递归遍历分段器 DOM，将选项背景/边框绘制到 `back`、并将文本与 SVG 图标分别以透视色和选中色绘制到 `back` 与 `front` 画布，
+ * 供着色器在透镜内外无缝混合折射内容与清晰前景字形。
+ */
 function paintOptions(
   back: CanvasRenderingContext2D,
   front: CanvasRenderingContext2D,
@@ -158,12 +174,14 @@ function paintOptions(
 let syncFn: ((slide: boolean) => void) | null = null;
 let cleanupFn: (() => void) | null = null;
 
+/** 卸载滑动透镜视图、释放定时器和全局事件监听。 */
 function teardown(): void {
   cleanupFn?.();
   cleanupFn = null;
   syncFn = null;
 }
 
+/** 初始化分段器玻璃透镜并绑定指针擦洗、尺寸变化与主题变化观察器。 */
 function mountLens(): void {
   teardown();
   if (typeof window === 'undefined') return;
@@ -174,6 +192,7 @@ function mountLens(): void {
   if (!canvas || !root || !ctx || !engine) return;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 
+  // 透镜交互状态机：active 控制画布接管，apart 表示在非当前项按住生成的游离透镜，leaving 表示取消回收
   let target: Box | null = null;
   let active = false;
   let pressed = false;
@@ -191,6 +210,7 @@ function mountLens(): void {
   let selectedColor = 'white';
   let track: Rgb = [1, 1, 1];
 
+  // 计算 sRGB 相对亮度与 WCAG 对比度，确保透镜下透视绘制的文字颜色相对轨道底色具备更高可读性
   const luminance = (c: readonly number[]) => {
     const [r, g, b] = c.map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
     return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
@@ -203,6 +223,7 @@ function mountLens(): void {
   };
   const through = (own: string) => (reads(selectedColor) >= reads(own) ? selectedColor : own);
 
+  // 透镜几何与浮起状态弹簧：位置(mx/my)、尺寸(mw/mh)、圆角(mr)、按压透视度(press)与浮现缩放(bud)
   const mx: Spring = { x: 0, v: 0 };
   const my: Spring = { x: 0, v: 0 };
   const mw: Spring = { x: 0, v: 0 };
@@ -225,6 +246,7 @@ function mountLens(): void {
       const b = el.getBoundingClientRect();
       return { el, x: b.left - a.left + b.width / 2, y: b.top - a.top + b.height / 2, w: b.width, h: b.height };
     });
+  // 查找距离指针最近的选项（垂直偏差赋予 4 倍权重以兼容多行网格选项卡）
   const nearest = (x: number, y: number) => {
     let best: ReturnType<typeof options>[number] | null = null;
     let d = Infinity;
@@ -237,6 +259,7 @@ function mountLens(): void {
     }
     return best;
   };
+  // 结束 WebGL 透镜接管并移除宿主标记，使底层 DOM 高亮重新显现；延时 400ms 重采稳定后的选中文字色
   const stop = () => {
     active = false;
     press.x = press.v = 0;
@@ -289,6 +312,7 @@ function mountLens(): void {
       const c = stepSpring(mw, goal.w, spring, dt);
       const d = stepSpring(mh, goal.h, spring, dt);
       const f = goal.r !== null && stepSpring(mr, goal.r, spring, dt);
+      // 透镜刚抵达目标选项时触发一闪短暂高光（brief light）强化落位反馈
       const traveling = dragX === null && Math.hypot(mx.x - goal.x, my.x - goal.y) > target.w * 0.06;
       if (wasTraveling && !traveling && !pressed && !apart && !leaving) engine.light(view, { brief: true });
       wasTraveling = traveling;
@@ -408,6 +432,7 @@ function mountLens(): void {
     },
   };
 
+  // 量测当前带有 [data-glass-highlight] 的选中项几何、高亮底色、轨道背景色与选中文字色
   const measure = (): Box | null => {
     const hl = root.querySelector<HTMLElement>('[data-glass-highlight]');
     const el = hl?.parentElement;
@@ -430,6 +455,7 @@ function mountLens(): void {
     return { x: b.left - a.left + w / 2, y: b.top - a.top + h / 2, w, h, r: r >= Math.min(w, h) / 2 - 0.5 ? null : r };
   };
 
+  // 同步外部 value 变化：slide=true 且非键盘切换/非减少动态时启动平滑滑动过渡，否则直接瞬时落位
   const sync = (slide: boolean) => {
     const keepColor = selectedColor;
     const old = target;
@@ -466,6 +492,7 @@ function mountLens(): void {
   let downY = 0;
   let moved = false;
   const localX = (e: PointerEvent) => e.clientX - root.getBoundingClientRect().left;
+  // 在非当前选中项上长按或开始拖动时，于按压处渐显游离玻璃透镜并淡出原选中项高亮
   const appear = () => {
     holdTimer = 0;
     if (!pressed || active || !target || !view.visible) return;
@@ -512,6 +539,7 @@ function mountLens(): void {
     clearTimeout(holdTimer);
     holdTimer = 0;
     pressed = false;
+    // 拖拽结束时定位最近选项；若不同于当前选中项，合成 mousedown + click 触发业务侧状态更新
     if (moved && dragX !== null && e.type === 'pointerup') {
       const near = nearest(dragX, dragY ?? my.x);
       if (near && !near.el.querySelector('[data-glass-highlight]')) {

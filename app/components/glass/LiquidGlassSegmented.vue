@@ -1,8 +1,14 @@
+<!--
+  液态玻璃分段选择器（LiquidGlassSegmented）：
+  - 组合 `LiquidGlassLens`（WebGL2 折射透镜）与 `useLiquidScrub`（指针横向擦洗胶囊），提供支持鼠标/触摸滑动切换的 `tablist`。
+  - 遵循 WAI-ARIA 分段导航规范：维护 roving `tabindex` 并支持方向键、`Home`/`End` 在可用项之间循环切换焦点。
+-->
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useLiquidScrub } from '@/composables/useLiquidScrub';
 import LiquidGlassLens from '@/components/glass/LiquidGlassLens.vue';
 
+/** 分段选择器单个选项定义。 */
 export interface LiquidGlassSegmentOption {
   value: string;
   label: string;
@@ -30,6 +36,7 @@ const emit = defineEmits<{
 
 const tabRefs = ref<HTMLButtonElement[]>([]);
 
+/** 选中指定选项并向父组件派发 `update:modelValue`；禁用态或值未变化时忽略。 */
 function selectItem(item: LiquidGlassSegmentOption): void {
   if (props.disabled || item.disabled || item.value === props.modelValue) return;
   emit('update:modelValue', item.value);
@@ -38,16 +45,19 @@ const activeIndex = computed(() =>
   props.items.findIndex(item => item.value === props.modelValue)
 );
 
+// 接入液态擦洗交互：按下并横向拖过选项轨道时实时计算胶囊位姿并在跨项时触发选中
 const { events, pressed, pillStyle, itemStyle } = useLiquidScrub(activeIndex, index => {
   if (props.disabled) return;
   const item = props.items[index];
   if (item) selectItem(item);
 });
 
+// 计算当前可获得 Tab 焦点的选项索引（roving tabindex）
 const tabStop = computed(() =>
   props.items.findIndex(item => item.value === props.modelValue && !item.disabled)
 );
 
+/** 处理分段栏键盘导航：跳过禁用项，按方向键/Home/End 循环移动选中项与焦点。 */
 function onKeyDown(event: KeyboardEvent, currentIndex: number): void {
   if (props.disabled || props.items.length === 0) return;
   const enabledIndices = props.items
@@ -87,7 +97,9 @@ function onKeyDown(event: KeyboardEvent, currentIndex: number): void {
     class="liquid-scrub relative isolate grid flex-1 rounded-full bg-secondary p-1"
     :style="{ gridTemplateColumns: `repeat(${Math.max(1, items.length)}, minmax(0, 1fr))` }"
   >
+    <!-- WebGL 滑动玻璃透镜层：追踪 [data-glass-highlight] 实现折射切换动效 -->
     <LiquidGlassLens :value="modelValue" :disabled="disabled" />
+    <!-- 指针按压擦洗时显示的连续跟随胶囊（松手后交还各选项静态高亮） -->
     <span
       v-if="items.length > 0 && pressed && !disabled"
       aria-hidden="true"

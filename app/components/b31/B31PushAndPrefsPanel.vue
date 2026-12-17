@@ -1,3 +1,8 @@
+<!--
+  B31 推送订阅与通知偏好设置面板：
+  - 挂在用户设置页，初始化时并行加载通知通道偏好与已注册 Web Push 订阅列表。
+  - 支持单通道布尔开关即时增量更新、免打扰时段（含 IANA 时区）批量保存，以及手动校验并注册/删除 Push 订阅。
+-->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
@@ -34,6 +39,7 @@ import {
 
 const { t } = useAppLocale();
 
+// 服务端拉取的偏好配置、订阅列表及各类异步互斥锁
 const prefs = ref<B31NotificationPreferences | null>(null);
 const subscriptions = ref<B31PushSubscriptionRecord[]>([]);
 const loading = ref(false);
@@ -43,12 +49,15 @@ const deletingId = ref<string | null>(null);
 const unavailable = ref(false);
 const errorMessage = ref<string | null>(null);
 
+// 手动注册 Web Push 订阅的表单输入
 const endpointInput = ref('');
 const p256dhInput = ref('');
 const authInput = ref('');
 
+// 统一中止初始化/刷新阶段的并发拉取请求
 let controller: AbortController | null = null;
 
+/** 取消当前在途的加载请求。 */
 function cancelActive(): void {
   controller?.abort();
   controller = null;
@@ -56,6 +65,7 @@ function cancelActive(): void {
 
 onBeforeUnmount(cancelActive);
 
+// 实时计算当前时刻是否落入用户配置的免打扰时间窗；非法时区/格式时安全降级为 false
 const isQuietNow = computed(() => {
   if (!prefs.value) return false;
   try {
@@ -65,6 +75,7 @@ const isQuietNow = computed(() => {
   }
 });
 
+// 支持独立 Switch 切换的布尔通知通道键列表
 const BOOL_CHANNEL_KEYS = [
   'pushEnabled',
   'mentions',
@@ -75,6 +86,7 @@ const BOOL_CHANNEL_KEYS = [
   'groupEvents'
 ] as const;
 
+/** 并行获取通知偏好与 Push 订阅列表，通过同一 AbortSignal 保持状态一致性。 */
 async function loadAll(): Promise<void> {
   cancelActive();
   const nextController = new AbortController();
@@ -110,6 +122,7 @@ onMounted(() => {
   void loadAll();
 });
 
+/** 向服务端提交通知偏好的局部补丁，并以服务端返回对象作为权威状态覆写本地 `prefs`。 */
 async function patchPrefs(
   patch: Partial<Omit<B31NotificationPreferences, 'userId' | 'updatedAt'>>
 ): Promise<void> {
@@ -130,6 +143,7 @@ async function patchPrefs(
   }
 }
 
+/** 批量保存免打扰总开关、起止时间与时区字段。 */
 async function saveQuietWindow(): Promise<void> {
   if (!prefs.value) return;
   await patchPrefs({
@@ -140,6 +154,10 @@ async function saveQuietWindow(): Promise<void> {
   });
 }
 
+/**
+ * 注册或更新（upsert）Web Push 订阅：
+ * 提交前先在客户端校验 endpoint URL 与 p256dh/auth 密钥格式，成功后将新记录置顶去重。
+ */
 async function handleRegister(): Promise<void> {
   if (registering.value) return;
   try {
@@ -162,6 +180,7 @@ async function handleRegister(): Promise<void> {
         auth: authInput.value.trim()
       }
     });
+    // 按 id 去重后置顶，确保 upsert 同一订阅时不会出现重复条目
     subscriptions.value = [
       created,
       ...subscriptions.value.filter(item => item.id !== created.id)
@@ -182,6 +201,7 @@ async function handleRegister(): Promise<void> {
   }
 }
 
+/** 删除指定 ID 的推送订阅，使用 `deletingId` 防止重复删除与并发竞态。 */
 async function handleDeleteSubscription(id: string): Promise<void> {
   if (deletingId.value) return;
   deletingId.value = id;
@@ -225,6 +245,7 @@ async function handleDeleteSubscription(id: string): Promise<void> {
     </div>
 
     <template v-else-if="prefs">
+      <!-- 通知通道布尔开关矩阵：切换即刻触发 patchPrefs -->
       <div class="grid gap-2.5 sm:grid-cols-2">
         <div
           v-for="channelKey in BOOL_CHANNEL_KEYS"
@@ -243,6 +264,7 @@ async function handleDeleteSubscription(id: string): Promise<void> {
         </div>
       </div>
 
+      <!-- 免打扰时段配置卡片：编辑起止时间与时区后点击保存统一提交 -->
       <LiquidGlassSurface preset="popover" class="space-y-3 rounded-xl p-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
@@ -293,6 +315,7 @@ async function handleDeleteSubscription(id: string): Promise<void> {
         </div>
       </LiquidGlassSurface>
 
+      <!-- 已注册 Push 订阅管理与手动新增表单 -->
       <div class="space-y-3 border-t border-border/50 pt-3">
         <div class="flex items-center justify-between text-xs font-medium text-muted-foreground">
           <span>

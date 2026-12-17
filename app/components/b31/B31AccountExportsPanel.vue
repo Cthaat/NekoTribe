@@ -1,3 +1,8 @@
+<!--
+  B31 账号数据导出面板：
+  - 支持用户选择导出格式（如 json/markdown 等）、创建异步导出任务、手动刷新任务状态及触发浏览器文件下载。
+  - 对并发导出冲突（activeConflict）、制品未就绪（notReady）及链接过期（expired）提供分类型错误提示；过期时自动同步最新任务状态。
+-->
 <script setup lang="ts">
 import { ref } from 'vue';
 import {
@@ -24,6 +29,7 @@ import {
 
 const { t, locale } = useAppLocale();
 
+// 导出格式选择、当前活跃任务记录与各阶段防重入加载态
 const selectedFormat = ref<B31ExportFormat>('json');
 const currentJob = ref<B31ExportJobRecord | null>(null);
 const creating = ref(false);
@@ -31,6 +37,7 @@ const polling = ref(false);
 const downloading = ref(false);
 const errorBanner = ref<string | null>(null);
 
+/** 发起新的账号数据导出任务；若已有进行中任务则按 conflict 语义展示冲突提示。 */
 async function startExport(): Promise<void> {
   if (creating.value) return;
   creating.value = true;
@@ -53,6 +60,7 @@ async function startExport(): Promise<void> {
   }
 }
 
+/** 主动轮询当前导出任务的状态、文件大小及过期时间。 */
 async function refreshStatus(): Promise<void> {
   if (!currentJob.value || polling.value) return;
   polling.value = true;
@@ -70,18 +78,24 @@ async function refreshStatus(): Promise<void> {
   }
 }
 
+/**
+ * 拉取已就绪导出任务的二进制 Blob 并通过临时 Object URL 触发本地下载。
+ * 若下载返回 expired 错误，自动调用 `refreshStatus()` 同步任务最新状态。
+ */
 async function downloadExport(): Promise<void> {
   if (!currentJob.value || downloading.value) return;
   downloading.value = true;
   errorBanner.value = null;
   try {
     const blob = await v2B31DownloadAccountExport(currentJob.value.id);
+    // 将 markdown 格式映射为标准 .md 扩展名，其他格式沿用自身后缀
     const ext = currentJob.value.format === 'markdown' ? 'md' : currentJob.value.format;
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
     anchor.download = `nekotribe-export-${currentJob.value.id}.${ext}`;
     anchor.click();
+    // 触发下载后立即释放临时对象 URL 防止内存泄漏
     URL.revokeObjectURL(url);
   } catch (err) {
     const kind = classifyB31Error(err);
@@ -99,6 +113,7 @@ async function downloadExport(): Promise<void> {
   }
 }
 
+/** 将导出任务的 ISO 过期时间格式化为本地可读日期时间。 */
 function formatTs(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -111,6 +126,7 @@ function formatTs(iso: string): string {
 
 <template>
   <LiquidGlassSurface preset="island" class="grid gap-4 rounded-2xl p-5">
+    <!-- 顶部标题栏：格式切换胶囊与发起导出操作 -->
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <FileArchive class="h-4 w-4 text-primary" />
@@ -146,6 +162,7 @@ function formatTs(iso: string): string {
       <span>{{ errorBanner }}</span>
     </div>
 
+    <!-- 当前导出任务状态卡片：仅在 status === 'ready' 时开放下载按钮 -->
     <LiquidGlassSurface
       v-if="currentJob"
       preset="popover"

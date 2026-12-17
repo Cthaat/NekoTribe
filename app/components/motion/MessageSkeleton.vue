@@ -1,3 +1,7 @@
+<!--
+  聊天消息加载骨架屏（MessageSkeleton）：
+  - 渲染 3 条左右交替对齐的气泡占位块（第 2 条通过 `flex-row-reverse` 模拟己方发出的消息），配合 `aria-busy="true"` 告知辅助技术列表加载中。
+-->
 <script setup lang="ts">
 import { Skeleton } from '@/components/ui/skeleton';
 </script>

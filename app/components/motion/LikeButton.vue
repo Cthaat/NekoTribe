@@ -1,3 +1,8 @@
+<!--
+  带心形轻弹与滚轮计数的点赞按钮（LikeButton）：
+  - 仅负责展示态与微动效，点击时通过 `@click.stop` 向上派发 `toggle` 事件由父级执行接口请求与状态更新。
+  - 当 `liked` 从 `false` 变为 `true` 时触发 240ms 的 `.animate-heart-nudge` 弹跳动效，并联动 `AnimatedNumber` 滚动更新点赞数。
+-->
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { Heart } from 'lucide-vue-next';
@@ -23,9 +28,11 @@ const emit = defineEmits<{
   toggle: [];
 }>();
 
+// 控制心形图标短促弹跳动画状态及防重入清理定时器
 const nudging = ref(false);
 let nudgeTimer: ReturnType<typeof setTimeout> | null = null;
 
+// 仅在从未赞转为已赞（false -> true）时播放 240ms 弹跳反馈；取消点赞时立即终止动画
 watch(
   () => props.liked,
   (next, prev) => {

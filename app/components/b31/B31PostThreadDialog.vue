@@ -1,3 +1,8 @@
+<!--
+  B31 长串帖子（Thread）创建与查看弹窗：
+  - `mode="create"`：支持分段编写多条串贴、设置统一可见性，并按 Unicode 码点数（`Array.from`）校验每条字数上限与总条数上限。
+  - `mode="view"`：按 `postId` 异步拉取完整串贴列表展示；通过 `AbortController` 避免快速切换/关闭弹窗时的过期数据竞态。
+-->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import {
@@ -46,17 +51,21 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale();
 
+// 创建模式草稿状态：至少保留 1 个分节槽位
 const draftItems = ref<string[]>(['']);
 const visibility = ref<B31PostVisibility>('public');
 const submitting = ref(false);
 
+// 查看模式异步状态与结果缓存
 const loadingView = ref(false);
 const unavailable = ref(false);
 const errorMessage = ref<string | null>(null);
 const viewedThread = ref<B31PostThreadResult | null>(null);
 
+// 用于取消进行中的串贴详情查询，防止关闭弹窗或切换 postId 后回写旧数据
 let controller: AbortController | null = null;
 
+/** 终止在途的串贴加载请求并清空控制器引用。 */
 function cancelActive(): void {
   controller?.abort();
   controller = null;
@@ -64,6 +73,7 @@ function cancelActive(): void {
 
 onBeforeUnmount(cancelActive);
 
+// 校验所有串贴分节均非空白，且使用 Array.from 准确统计 Unicode 字符数（兼容 emoji/代理对）
 const canSubmitCreate = computed(
   () =>
     !submitting.value &&
@@ -76,6 +86,7 @@ const canSubmitCreate = computed(
     )
 );
 
+// 弹窗开关、模式或目标 postId 变更时重置错误态；仅在查看模式打开且存在 postId 时触发拉取
 watch(
   () => [props.open, props.mode, props.postId] as const,
   ([isOpen, mode, postId]) => {
@@ -90,6 +101,7 @@ watch(
   { immediate: true }
 );
 
+/** 根据根/子帖子 ID 拉取完整串贴内容，支持请求中止与 B31 错误分级提示。 */
 async function loadThread(postId: number): Promise<void> {
   cancelActive();
   const next = new AbortController();
@@ -118,16 +130,19 @@ async function loadThread(postId: number): Promise<void> {
   }
 }
 
+/** 在未达串贴分节上限时追加一条空白分节。 */
 function addSlot(): void {
   if (draftItems.value.length >= B31_MAX_THREAD_POSTS) return;
   draftItems.value = [...draftItems.value, ''];
 }
 
+/** 删除指定索引的分节，并保证至少保留 1 条分节输入框。 */
 function removeSlot(index: number): void {
   if (draftItems.value.length <= 1) return;
   draftItems.value = draftItems.value.filter((_, idx) => idx !== index);
 }
 
+/** 提交新建串贴，成功后清空草稿、向上抛送 `created` 事件并关闭弹窗。 */
 async function submitCreate(): Promise<void> {
   if (!canSubmitCreate.value) return;
   submitting.value = true;
@@ -264,6 +279,7 @@ async function submitCreate(): Promise<void> {
         </template>
       </ScrollArea>
 
+      <!-- 弹窗底部提交栏：仅在创建模式展示 -->
       <div
         v-if="mode === 'create'"
         class="flex justify-end border-t border-border/60 px-5 py-3"

@@ -1,3 +1,9 @@
+<!--
+  通用液态玻璃核心渲染层（LiquidGlassLayer）：
+  - 挂载于任意带 `data-glass-host` 的宿主元素内部，将其注册为 WebGL2 `GlassEngine` 视图，实现透明折射（`clear`）与着色玻璃（`tinted`）两种材质。
+  - 内置多自由度弹簧物理系统（按压/悬停膨胀、光标拉扯反向补偿、单/多液滴分裂融合 `data-glass-drop`、点头脉冲 `--glass-bend`）。
+  - 针对 `clear` 材质实现带 `slack` 缓冲区的离屏 DOM 快照复用、粘性/固定元素碰撞检测与防抖静置重绘（`whenSettled`），兼顾滚动流畅度与光学保真度。
+-->
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
@@ -64,6 +70,7 @@ const props = withDefaults(
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 
+// 交互形变、液滴间距、点头脉冲、静置重绘节流与画布尺寸步进常量
 const PRESS_SCALE = 1.08;
 const HOVER_SCALE = 1.04;
 const HOVER_GROW = 0.08;
@@ -77,9 +84,11 @@ const SETTLE = { after: 120, apart: 50 };
 const GROW = 24;
 const GROW_WIDE = 128;
 
+// 跨实例共享的静置重绘调度时间戳：滚动停止后错峰（间隔 SETTLE.apart）刷新各玻璃层快照，避免同帧卡顿
 let settleFrom = 0;
 let movedAt = 0;
 
+/** 在滚动与位移均静默 `SETTLE.after` 毫秒后，按全局错峰窗口调度一次高保真重绘。 */
 function whenSettled(hold: (timer: number) => void, take: () => void): void {
   const settle = () => {
     const wait = Math.max(settleFrom, movedAt + SETTLE.after) - performance.now();
@@ -94,11 +103,13 @@ function whenSettled(hold: (timer: number) => void, take: () => void): void {
   hold(window.setTimeout(settle, SETTLE.after));
 }
 
+// 暴露给响应式 watcher 的生命周期钩子：清理视图、标脏刷新、触发液滴切换脉冲
 let cleanupFn: (() => void) | null = null;
 let pokeFn: (() => void) | null = null;
 let nodFn: (() => void) | null = null;
 let lastDroplet: GlassDroplet = props.droplet;
 
+/** 注销当前 GlassView、清理观察器与宿主 DOM 状态属性。 */
 function teardown(): void {
   cleanupFn?.();
   cleanupFn = null;
@@ -106,6 +117,7 @@ function teardown(): void {
   nodFn = null;
 }
 
+/** 初始化并挂载液态玻璃渲染层到宿主元素；禁用或减弱透明度偏好下直接跳过，保留 CSS 降级样式。 */
 function mountLayer(): void {
   teardown();
   if (typeof window === 'undefined') return;
@@ -121,6 +133,7 @@ function mountLayer(): void {
   const roomY = Math.max(0, typeof props.slack === 'number' ? props.slack : (props.slack?.y ?? 0));
   const fixedWidth = typeof props.slack === 'object' && !!props.slack.fixedWidth;
 
+  // 宿主几何与采样色状态；color/border 使用二元组 [from, to] 配合 colorT 实现着色材质平滑过渡
   let w = 0;
   let h = 0;
   let hasDroplet = false;
@@ -142,6 +155,7 @@ function mountLayer(): void {
   let hovered = false;
   let ready = false;
 
+  // 背景 DOM 快照缓存：记录抓取区域、过采样留白（ex/ey）、变换矩阵及相交的 fixed/sticky 元素以判断可否平移复用
   const page = {
     canvas: document.createElement('canvas'),
     ctx: null as CanvasRenderingContext2D | null,
@@ -171,6 +185,7 @@ function mountLayer(): void {
     near: undefined as Element[] | undefined,
   };
 
+  // 核心物理弹簧：按压、水平/垂直悬停微涨、宿主整体缩放与液滴分离进度
   const press: Spring = { x: 0, v: 0 };
   const growX: Spring = { x: 0, v: 0 };
   const growY: Spring = { x: 0, v: 0 };
@@ -179,6 +194,7 @@ function mountLayer(): void {
   let buds: { x: number; y: number; r: number; el: HTMLElement }[] = [];
   const rode: string[] = [];
 
+  // 将第 i 个液滴子元素的实时位移与缩放同步为 CSS 自定义属性（带字符串去重避免冗余样式写入）
   const ride = (i: number, dx: number, size: number, out: number) => {
     const key = `${dx.toFixed(1)}|${size.toFixed(3)}|${out.toFixed(3)}`;
     if (rode[i] === key) return;
@@ -197,6 +213,7 @@ function mountLayer(): void {
   let settle = 0;
   let nod = 0;
   let nodDue = false;
+  // 悬停态下施加弹簧速度冲量，非悬停态下激发短暂 nod 脉冲
   const playNod = () => {
     nodDue = false;
     if (hovered) {
@@ -217,6 +234,7 @@ function mountLayer(): void {
     if (next) host.style.setProperty('--glass-bend', next);
     else host.style.removeProperty('--glass-bend');
   };
+  // 限制大尺寸宿主的最大绝对像素扩张量不超过 MAX_GROW_PX
   const maxScale = () => 1 + (2 * MAX_GROW_PX) / Math.max(w, 1);
 
   const view: GlassView = {
@@ -227,8 +245,10 @@ function mountLayer(): void {
     button: props.swell,
     pull: props.pull && props.swell,
     grow: 1,
+    // 物理步进回调：驱动按压/悬停/缩放/多液滴交错弹出弹簧及颜色插值；返回 true 表示需继续请求下一帧
     step: (dt, still) => {
       if (still) {
+        // 减少动态偏好下跳过弹簧过程，直接落位至终态并清除弹性形变变量
         press.x = growX.x = growY.x = press.v = growX.v = growY.v = 0;
         drop.x = hasDroplet && props.droplet === 'apart' ? 1 : 0;
         drop.v = 0;
@@ -326,6 +346,7 @@ function mountLayer(): void {
         (clear && props.live && view.visible)
       );
     },
+    // 构建本帧 WebGL 透镜描述符：refresh 时重新量测宿主几何、圆角、液滴槽位及采样色
     lens: (refresh) => {
       const o = props.optics;
       const subtle = readGlassIntensity() === 'subtle';
@@ -345,6 +366,7 @@ function mountLayer(): void {
         ];
         corners = corner !== null && four.some(r => Math.abs(r - px) > 0.01) ? four : null;
         const had = hasDroplet;
+        // 扫描带 data-glass-drop 标记的直接子元素：多于 1 个时进入多液滴阵列模式（最多 4 个）
         const marked =
           props.droplet === 'none'
             ? []
@@ -370,6 +392,7 @@ function mountLayer(): void {
         const s = engine.resolveColor(surfaceColorOf(host.parentElement));
         surface = [s[0], s[1], s[2]];
         if (clear) {
+          // 透明材质：根据父表面亮度自动推导浅/深玻璃基调，写入 data-glass-tone 供文字对比度样式响应
           const luminance = 0.2126 * surface[0] + 0.7152 * surface[1] + 0.0722 * surface[2];
           const custom =
             o?.tintColor ||
@@ -395,6 +418,8 @@ function mountLayer(): void {
           colorT = 1;
           sampled = true;
         } else {
+          // 着色材质：临时关闭过渡与 data-glass-ready 以准确读取宿主原始背景色和实线边框色；
+          // 遇到渐变背景或非实线边框时标记 unpaintable 退回浏览器原生绘制
           const hadReady = 'glassReady' in host.dataset;
           const transition = host.style.transition;
           host.style.transition = 'none';
@@ -475,6 +500,7 @@ function mountLayer(): void {
       const padBottom = Math.max(!cast ? above : Math.round(sh * Math.max(0.8, below + 0.08) + 4) + (beside ? 8 : 0), outward);
       const padTop = above + (roomX > 0 || roomY > 0 ? (GROW - ((Math.ceil(h) + above + padBottom) % GROW)) % GROW : 0);
       const spare = roomX > 0 && !fixedWidth ? (GROW_WIDE - ((Math.ceil(w) + 2 * padX) % GROW_WIDE)) % GROW_WIDE : 0;
+      // 宿主被引擎施加 pull 拉伸时，对子 canvas 施加倒数缩放抵消拉伸，保持 WebGL 折射像素不失真
       const origin = `${padX + w / 2}px ${padTop + h / 2}px`;
       const undo = px === 1 && py === 1 ? '' : `${(1 / px).toFixed(6)} ${(1 / py).toFixed(6)}`;
       if (undo !== unstretched || (undo && origin !== unstretchedAt)) {
@@ -607,6 +633,7 @@ function mountLayer(): void {
                 };
                 const dx = lx - page.lx + scrollX - page.sx;
                 const dy = ly - page.ly + scrollY - page.sy;
+                // 判断既有 DOM 快照能否直接平移复用（rides / holds），或因内容变色、越界、过期、粘性元素重叠必须重新光栅化
                 const touching = page.pinned.filter(el => {
                   const b = el.getBoundingClientRect();
                   return b.width > 0 && b.height > 0 && b.right > region.left && b.left < region.right && b.bottom > region.top && b.top < region.bottom;
@@ -701,6 +728,7 @@ function mountLayer(): void {
                 const oy = kept ? -Math.round(page.ey + page.d * dy + page.f - at.f) : -page.ey;
                 back.drawImage(page.canvas, ox, oy);
                 back.restore();
+                // 若本次复用了平移缓存，在滚动/移动彻底停稳后排队执行一次全量精准重绘
                 if (kept ? !rides || (!byScroll && now - page.at > SETTLE.after) : carried && aged && !again) {
                   whenSettled(
                     timer => {
@@ -814,6 +842,7 @@ function mountLayer(): void {
     attributeFilter: ['class', 'data-glass-intensity'],
   });
 
+  // 捕获阶段监听全页滚动：仅当滚动容器包含宿主或与当前玻璃画布相交时才触发重绘，避免无关列表滚动造成浪费
   const onScroll = (e: Event) => {
     const box = e.target instanceof Element ? e.target : null;
     if (!box) page.scrolled = true;
@@ -868,18 +897,21 @@ onMounted(() => {
   }
 });
 
+// 结构/交互模式级 props 变更时重建整套视图与监听器
 watch(
   () => [props.material, props.backdrop, props.live, props.slack, props.except, props.trigger, props.disabled, props.swell, props.pull],
   () => mountLayer(),
   { flush: 'post' }
 );
 
+// 纯光学参数变更仅标脏重绘，免去重建观察器的开销
 watch(
   () => [props.tint, props.blur, props.optics, props.restHeight],
   () => pokeFn?.(),
   { flush: 'post', deep: true }
 );
 
+// 液滴在 merged / apart 之间切换时触发一次微点头冲量增强液体凝聚手感
 watch(
   () => props.droplet,
   next => {

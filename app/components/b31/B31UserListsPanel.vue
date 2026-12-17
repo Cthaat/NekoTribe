@@ -1,3 +1,8 @@
+<!--
+  B31 自定义用户列表（User Lists）管理与时间线面板：
+  - 支持用户列表的查询、创建（含名称/简介字符上限校验及可见性切换）与删除。
+  - 选中列表后加载该列表聚合时间线，并支持按用户 ID 增删列表成员且即时刷新成员数与时间线内容。
+-->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
@@ -35,6 +40,7 @@ import {
 
 const { t } = useAppLocale();
 
+// 列表集合、当前选中列表及其聚合时间线状态
 const lists = ref<B31UserListRecord[]>([]);
 const selectedList = ref<B31UserListRecord | null>(null);
 const timeline = ref<B31ThreadPostRecord[]>([]);
@@ -45,13 +51,16 @@ const mutating = ref(false);
 const unavailable = ref(false);
 const errorMessage = ref<string | null>(null);
 
+// 新建列表表单字段及成员操作目标用户 ID 输入
 const nameInput = ref('');
 const descInput = ref('');
 const visInput = ref<B31ListVisibility>('private');
 const memberUserIdInput = ref('');
 
+// 取消进行中的列表查询请求，防止组件卸载或重复刷新竞态
 let controller: AbortController | null = null;
 
+/** 终止活跃的列表加载请求。 */
 function cancelActive(): void {
   controller?.abort();
   controller = null;
@@ -59,6 +68,7 @@ function cancelActive(): void {
 
 onBeforeUnmount(cancelActive);
 
+// 校验新建列表表单：服务可用、名称非空，且名称与描述的 Unicode 字符数不超过后端上限
 const canCreate = computed(
   () =>
     !creating.value &&
@@ -68,6 +78,7 @@ const canCreate = computed(
     Array.from(descInput.value.trim()).length <= B31_MAX_LIST_DESC_CHARS
 );
 
+/** 加载当前用户创建的所有自定义列表。 */
 async function loadLists(): Promise<void> {
   cancelActive();
   const next = new AbortController();
@@ -97,6 +108,7 @@ onMounted(() => {
   void loadLists();
 });
 
+/** 选中指定列表并拉取其成员帖子时间线；加载失败时清空旧时间线并提示错误。 */
 async function selectList(list: B31UserListRecord): Promise<void> {
   selectedList.value = list;
   loadingTimeline.value = true;
@@ -110,6 +122,7 @@ async function selectList(list: B31UserListRecord): Promise<void> {
   }
 }
 
+/** 创建新列表并追加至本地集合，成功后重置名称与描述输入。 */
 async function handleCreateList(): Promise<void> {
   if (!canCreate.value) return;
   creating.value = true;
@@ -135,6 +148,7 @@ async function handleCreateList(): Promise<void> {
   }
 }
 
+/** 删除指定列表；若删除的是当前选中列表，同步清空选中态与时间线。 */
 async function handleDeleteList(listId: number): Promise<void> {
   if (mutating.value) return;
   mutating.value = true;
@@ -153,6 +167,10 @@ async function handleDeleteList(listId: number): Promise<void> {
   }
 }
 
+/**
+ * 对当前选中列表执行成员增删（`add=true` 添加、`false` 移除）：
+ * 先校验正整数用户 ID，成功后同步更新列表元数据（如 memberCount）并重新拉取该列表时间线。
+ */
 async function handleMemberAction(add: boolean): Promise<void> {
   if (!selectedList.value || mutating.value) return;
   const uid = Number(memberUserIdInput.value.trim());
@@ -170,6 +188,7 @@ async function handleMemberAction(add: boolean): Promise<void> {
       item.id === updated.id ? updated : item
     );
     memberUserIdInput.value = '';
+    // 成员变更会影响时间线聚合范围，立即刷新时间线保持视图一致
     timeline.value = await v2B31GetUserListTimeline(updated.id);
     toast.success(add ? t('b31.lists.memberAdded') : t('b31.lists.memberRemoved'));
   } catch (err) {
@@ -211,6 +230,7 @@ async function handleMemberAction(add: boolean): Promise<void> {
     </div>
 
     <template v-else>
+      <!-- 新建自定义列表表单：名称、简介与公开/私密可见性 -->
       <form class="grid gap-2 sm:grid-cols-[1fr_1fr_auto_auto]" @submit.prevent="handleCreateList">
         <Input
           v-model="nameInput"
@@ -282,6 +302,7 @@ async function handleMemberAction(add: boolean): Promise<void> {
         </div>
       </div>
 
+      <!-- 已选列表详情区：支持按用户 ID 增删成员并展示聚合帖子时间线 -->
       <LiquidGlassSurface
         v-if="selectedList"
         preset="popover"

@@ -1,3 +1,9 @@
+<!--
+  液态玻璃滑动确认控件（LiquidGlassSlideToConfirm）：
+  - 实现 `idle -> pending -> success` 完整确认状态机（失败自动回弹、成功后可按 `resetAfter` 自动复位，并暴露 `reset`/`state`）。
+  - 支持指针拖拽（含 `FLICK` 甩动速度判定）、键盘步进（方向键/PageUp/Down/Home/End）及空格/回车长按蓄力，闲置时周期性轻推滑块提示操作。
+  - 物理与视觉管线：通过多组弹簧驱动轨道高斯鼓包（`bed.clipPath`）、流体拉丝细腰填充（`fillEl.clipPath`）、圆盘挤压拉伸、箭头到对勾矢量形变（`markPath`）与流光微光带；支持 WebGL2 玻璃折射透镜并在引擎不可用或丢失上下文时自动降级到独立 `requestAnimationFrame` 循环。
+-->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
@@ -16,7 +22,9 @@ import {
 import { drawAround, drawDom } from '@/lib/liquid-glass/dom-snapshot';
 import { prefersReducedTransparency } from '@/lib/liquid-glass/constants';
 
+/** 滑动确认控件运行状态：待操作、异步提交中、已确认成功。 */
 export type LiquidGlassSlideState = 'idle' | 'pending' | 'success';
+/** 滑动确认控件预设尺寸档位。 */
 export type LiquidGlassSlideSize = 'sm' | 'md' | 'lg' | 'xl';
 
 const props = withDefaults(
@@ -58,6 +66,7 @@ const emit = defineEmits<{
   (e: 'error', error: unknown): void;
 }>();
 
+// 光学单位、甩动阈值、流体拉丝细腰、高斯膜鼓包、两端橡胶阻尼、收拢/溶解/对勾形变等全套弹簧与物理常量
 const OPTION_UNITS = 80;
 const FLICK = { speed: 0.6, from: 0.5, window: 80 };
 const OPTICS = (OPTION_UNITS * 1.35) / 120;
@@ -96,13 +105,16 @@ const DRAWN = 0.99;
 const DRAW = { omega: 13.4, zeta: 1 };
 const HOME = { omega: 22, zeta: 0.75 };
 
+// 滑块图标从右箭头（CHEVRON）线性插值变形为对勾（CHECK）的 SVG 折线顶点
 const CHEVRON = [9.5, 5.5, 16, 12, 9.5, 18.5];
 const CHECK = [4.5, 12.75, 10.5, 18.75, 19.5, 5.25];
+/** 按插值进度 `k`（0~1）生成从右箭头过渡到对勾的 SVG path 指令。 */
 const markPath = (k: number) => {
   const p = CHEVRON.map((from, i) => +lerp(from!, CHECK[i]!, k).toFixed(2));
   return `M${p[0]} ${p[1]}L${p[2]} ${p[3]}L${p[4]} ${p[5]}`;
 };
 
+// 各尺寸档位下轨道、滑块、填充层及文案区域的布局类映射
 const sizeMap: Record<LiquidGlassSlideSize, { host: string; thumb: string; fill: string; label: string; copy: string }> = {
   sm: { host: 'h-10 text-[13px] [&_svg]:size-4', thumb: 'size-8', fill: 'h-12 w-8', label: 'left-10', copy: 'left-9 h-10' },
   md: { host: 'h-12 text-sm [&_svg]:size-[18px]', thumb: 'size-10', fill: 'h-14 w-10', label: 'left-12', copy: 'left-11 h-12' },
@@ -127,23 +139,27 @@ watch(statusText, val => {
   if (val) lastStatus.value = val;
 });
 
+// 按标签字数动态计算流光渐变遮罩宽度，保持视觉扫光比例均衡
 const bandStyle = computed(() => {
   const letters = Math.max(1, text.value.length);
   const mask = `linear-gradient(90deg,#0000,#000,#0000) center / ${2 * SHIMMER.spread * letters}px 100% no-repeat`;
   return { mask, WebkitMask: mask };
 });
 
+// alive 防止组件卸载后异步 onConfirm 完成仍改写响应式状态
 let alive = true;
 let resetTimer = 0;
 let controller: { unlock: () => void; wake: () => void } | null = null;
 let cleanupFn: (() => void) | null = null;
 
+/** 回退至待滑动状态，可选标记失败态以展示 errorLabel，并通知动画控制器解锁展开轨道。 */
 function toIdle(didFail: boolean): void {
   slideState.value = 'idle';
   failed.value = didFail;
   controller?.unlock();
 }
 
+/** 供父组件手动调用的复位方法：取消自动复位定时器并清除失败态。 */
 function reset(): void {
   clearTimeout(resetTimer);
   toIdle(false);
@@ -151,6 +167,7 @@ function reset(): void {
 
 defineExpose({ reset, state: slideState });
 
+/** 执行确认流程：切入 pending 态、派发 confirm 事件、等待异步 `onConfirm` 回调并流转至 success 或失败回退。 */
 async function runConfirm(): Promise<void> {
   touched.value = true;
   failed.value = false;
@@ -167,6 +184,7 @@ async function runConfirm(): Promise<void> {
   }
 }
 
+// 确认成功后若配置了正数 resetAfter，则在指定毫秒后自动复位以便再次操作
 watch(
   () => [slideState.value, props.resetAfter] as const,
   ([st, after]) => {
@@ -253,6 +271,7 @@ onMounted(() => {
   let shimmering = false;
   let bands: Animation[] = [];
 
+  // 驱动文字扫光带与内部文字反向等速平移（形成遮罩滑过静止文字的流光视觉）
   const syncShimmer = () => {
     const band = part('band');
     const lit = band?.firstElementChild;
@@ -275,6 +294,7 @@ onMounted(() => {
     litKey = '';
   };
 
+  // 将流光高亮文字合成到 WebGL 折射底图：复用离屏字形缓存并用线性渐变遮罩模拟实时扫光位置
   const paintBand = (back: CanvasRenderingContext2D, origin: DOMRect) => {
     const band = shimmering ? part('band') : null;
     const lit = band?.firstElementChild;
@@ -342,6 +362,7 @@ onMounted(() => {
     }
   };
 
+  // 将当前帧所有弹簧状态写入 DOM：含圆盘挤压拉伸、拉丝细腰填充 clipPath、轨道高斯膜鼓包及确认态图标过渡
   const write = () => {
     const p = clamp(x.x / travel);
     const c = clamp(collapse.x);
@@ -374,6 +395,7 @@ onMounted(() => {
     fillEl.style.translate = `${(off + back).toFixed(2)}px`;
     fillEl.style.width = `${(Math.max(tailAt, headAt) + d).toFixed(2)}px`;
 
+    // 根据尾部追随弹簧（tail）与滑块头（headAt）的间距绘制流体细腰贝塞尔路径及顶部膜隆起
     const lift = amp * FILL_BULGE;
     if (r > 1 && (gap > 0.5 || lift > 0.02)) {
       const a = tailAt + r;
@@ -419,6 +441,7 @@ onMounted(() => {
       fillEl.style.opacity = veil === 'hidden' ? '' : veil;
     }
 
+    // 在轨道背景层生成随滑块中心移动的高斯鼓包轮廓，模拟液体撑起弹性膜的效果
     const width = W - off + lead + stretch;
     if (amp > 0.02 && width - h > 1 && h > 2) {
       const R = h / 2;
@@ -492,6 +515,7 @@ onMounted(() => {
     root.style.cursor = '';
   };
 
+  // 单帧物理步进：统一更新滑块位移、液滴追尾、轨道收拢、加载转圈、箭头变形与成功弹跳，返回是否仍需下一帧
   const tick = (dt: number, still: boolean) => {
     let goal = locked ? travel : 0;
     if (input === 'drag') {
@@ -524,6 +548,7 @@ onMounted(() => {
       const e = stepSpring(swell, following ? 1 : 0, MEMBRANE, dt);
       moving = a || b || c || e;
     }
+    // 滑块抵达终点阈值（误差 <= 0.06d）后触发确认回调并进入轨道收拢阶段
     if (locked && !arrived && !reopening && Math.abs(x.x - travel) <= d * 0.06) {
       arrived = true;
       nudged = true;
@@ -575,6 +600,7 @@ onMounted(() => {
     return moving || closing || marking || freed || glinting || (input === 'hold' && !still);
   };
 
+  // 双通道驱动唤醒：有 WebGL 引擎时交由引擎合批调度，否则使用本地 rAF 循环保持弹簧动画可用
   let raf = 0;
   let last = 0;
   const loop = (now: number) => {
@@ -712,6 +738,7 @@ onMounted(() => {
         ? (dragGoal - first.x) / (e.timeStamp - first.t)
         : 0;
     trail = [];
+    // 抬手结算：滑行比例达到 threshold，或超过半程且甩动速度达标（FLICK）均触发提交，否则弹回起点
     if (e.type === 'pointerup' && (way >= props.threshold || (way >= FLICK.from && speed >= FLICK.speed))) commit();
     else input = 'none';
     wake();
@@ -813,6 +840,7 @@ onMounted(() => {
   });
   ro.observe(root);
   document.fonts?.addEventListener('loadingdone', forgetLit);
+  // 闲置引导轻推：未操作且可见时每隔 HINT_EVERY 毫秒给滑块一次短促向右速度冲量提示可滑动
   const nudge = window.setInterval(() => {
     if (nudged || !props.hint || !usable() || input !== 'none' || !view.visible || reduced.matches || document.hidden) return;
     x.v = 8 * d;
@@ -878,6 +906,7 @@ onBeforeUnmount(() => {
       aria-hidden="true"
       style="position: absolute; z-index: 30; max-width: none; pointer-events: none; width: 0; height: 0"
     />
+    <!-- 轨道背景床、确认成功纯色层与左侧滑出的状态提示文案 -->
     <span aria-hidden="true" data-glass-slide="track" class="absolute inset-y-0 right-0 left-0">
       <span
         data-glass-slide="bed"
@@ -914,6 +943,7 @@ onBeforeUnmount(() => {
       </span>
       <template v-else>{{ text }}</template>
     </span>
+    <!-- 随滑块拉伸的液态填充条及其内部反色文案副本 -->
     <span
       aria-hidden="true"
       data-glass-slide="fill"
@@ -929,6 +959,7 @@ onBeforeUnmount(() => {
         {{ text }}
       </span>
     </span>
+    <!-- 滑块主体：包含回退白圆盘、可变形箭头/对勾图标及加载态旋转指示器 -->
     <span
       aria-hidden="true"
       data-glass-slide="thumb"

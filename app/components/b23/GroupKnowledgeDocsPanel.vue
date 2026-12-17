@@ -1,3 +1,9 @@
+<!--
+  B23 群组知识库文档管理面板：
+  - 负责按 `groupId` 分页拉取群组知识文档列表，并支持新建、查看/编辑与删除。
+  - 通过 UTF-8 字节长度校验与服务端 `revision` 乐观锁处理并发编辑冲突（提示重新加载最新版本）。
+  - 使用 `AbortController` 在群组切换或组件卸载时中止在途列表请求，避免跨群组竞态覆写。
+-->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import {
@@ -37,6 +43,7 @@ const props = defineProps<{
 
 const { t, locale } = useAppLocale();
 
+// 列表分页状态与服务可用性/错误反馈
 const docs = ref<B23KnowledgeDocMetadata[]>([]);
 const hasNext = ref(false);
 const nextBeforeId = ref<number | null>(null);
@@ -45,6 +52,7 @@ const loadingMore = ref(false);
 const unavailable = ref(false);
 const errorMessage = ref<string | null>(null);
 
+// 当前编辑器状态：支持“新建草稿”与“编辑已选文档”两种模式，conflictBanner 标记 revision 冲突
 const selectedDoc = ref<B23KnowledgeDocDetail | null>(null);
 const creating = ref(false);
 const titleDraft = ref('');
@@ -53,8 +61,10 @@ const saving = ref(false);
 const deleting = ref(false);
 const conflictBanner = ref(false);
 
+// 跟踪最新一次列表拉取请求，确保切换 groupId 或刷新时取消旧请求
 let activeController: AbortController | null = null;
 
+/** 中止当前活跃的列表请求并清空引用。 */
 function cancelActive(): void {
   activeController?.abort();
   activeController = null;
@@ -62,6 +72,7 @@ function cancelActive(): void {
 
 onBeforeUnmount(cancelActive);
 
+// 后端按 UTF-8 字节上限约束标题与正文，表单合法性要求非空且不超限
 const titleBytes = computed(() => utf8ByteLength(titleDraft.value.trim()));
 const contentBytes = computed(() => utf8ByteLength(contentDraft.value.trim()));
 const formValid = computed(
@@ -72,6 +83,7 @@ const formValid = computed(
     contentBytes.value <= B23_DOC_CONTENT_MAX_BYTES
 );
 
+// 切换群组时重置编辑草稿与冲突状态，并重新拉取首屏知识文档列表
 watch(
   () => props.groupId,
   () => {
@@ -85,6 +97,10 @@ watch(
   { immediate: true }
 );
 
+/**
+ * 分页加载群组知识文档列表。
+ * `loadMore=true` 时基于 `nextBeforeId` 游标追加下一页；否则从头刷新。
+ */
 async function loadDocs(loadMore = false): Promise<void> {
   cancelActive();
   const controller = new AbortController();
@@ -106,12 +122,14 @@ async function loadDocs(loadMore = false): Promise<void> {
       },
       { signal: controller.signal }
     );
+    // 若已被后续请求中止则丢弃过时响应
     if (controller.signal.aborted) return;
     docs.value = loadMore ? [...docs.value, ...result.items] : result.items;
     hasNext.value = result.meta.has_next;
     nextBeforeId.value = result.meta.next_before_id;
   } catch (err) {
     if (controller.signal.aborted) return;
+    // 按 B23 错误语义区分服务不可用、无权限与普通加载失败
     const kind = classifyB23Error(err);
     if (kind === 'unavailable') {
       unavailable.value = true;
@@ -128,6 +146,7 @@ async function loadDocs(loadMore = false): Promise<void> {
   }
 }
 
+/** 拉取单篇知识文档详情并填充编辑器草稿，同时清除历史冲突横幅。 */
 async function openDoc(docId: number): Promise<void> {
   conflictBanner.value = false;
   creating.value = false;
@@ -147,6 +166,7 @@ async function openDoc(docId: number): Promise<void> {
   }
 }
 
+/** 进入新建文档模式，清空已选文档及草稿内容。 */
 function startCreate(): void {
   selectedDoc.value = null;
   creating.value = true;
@@ -155,6 +175,11 @@ function startCreate(): void {
   contentDraft.value = '';
 }
 
+/**
+ * 提交创建或更新知识文档：
+ * - 新建时将返回文档置顶并去重插入列表；
+ * - 更新时携带当前 `revision` 校验版本，若服务端返回 `conflict` 则展示冲突提示引导重新加载。
+ */
 async function handleSave(): Promise<void> {
   if (!formValid.value || saving.value) return;
   saving.value = true;
@@ -200,6 +225,7 @@ async function handleSave(): Promise<void> {
   }
 }
 
+/** 按当前 `revision` 删除已选文档，成功后同步移除列表项并清空编辑区。 */
 async function handleDelete(): Promise<void> {
   if (!selectedDoc.value || deleting.value) return;
   deleting.value = true;
@@ -229,6 +255,7 @@ async function handleDelete(): Promise<void> {
   }
 }
 
+/** 按当前应用语言格式化 ISO 时间戳，非法时间字符串直接回退原值。 */
 function formatTs(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
@@ -306,6 +333,7 @@ function formatTs(iso: string): string {
         </Button>
       </div>
 
+      <!-- 文档编辑/新建抽屉卡片：含并发版本冲突恢复提示与字节计数校验 -->
       <LiquidGlassSurface
         v-if="creating || selectedDoc"
         preset="popover"
