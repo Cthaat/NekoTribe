@@ -521,6 +521,36 @@ class GroupsApi {
     );
   }
 
+  Future<bool> setGroupPostBookmarkStatus({
+    required int groupId,
+    required int postId,
+    required bool bookmarked,
+  }) {
+    return _client.requestData<bool>(
+      '${ApiPaths.groups}/$groupId/posts/$postId/bookmarks',
+      method: bookmarked ? 'POST' : 'DELETE',
+      decode: (data) {
+        final body = toMap(data);
+        final marked = body['is_bookmarked'];
+        if (body['post_id'] != postId || marked is! bool) {
+          throw const FormatException('Invalid group post bookmark receipt');
+        }
+        return marked;
+      },
+    );
+  }
+
+  Future<PagedResult<V2GroupPost>> myGroupBookmarks({
+    int page = 1,
+    int pageSize = 20,
+  }) {
+    return _client.requestPaged<V2GroupPost>(
+      ApiPaths.usersMeGroupBookmarks,
+      query: {'page': page, 'page_size': pageSize},
+      decodeItem: (item) => V2GroupPost.fromJson(toMap(item)),
+    );
+  }
+
   Future<PagedResult<V2GroupComment>> comments({
     required int groupId,
     required int postId,

@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import '../../../shared/i18n/app_localizations.dart';
 import '../../../shared/providers/providers.dart';
 import '../../../shared/theme/tokens.dart';
+import '../../../shared/widgets/glass/liquid_glass_bars.dart';
 import '../../../shared/widgets/glass/liquid_glass_overlays.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../data/b22_chat_discovery_api.dart';
@@ -170,25 +171,15 @@ class _B22GlobalSearchSheetState extends ConsumerState<B22GlobalSearchSheet> {
               ],
             ),
             const SizedBox(height: 8),
-            SegmentedButton<B22ChatSearchScope>(
-              segments: [
-                ButtonSegment(
-                  value: B22ChatSearchScope.all,
-                  label: Text(l10n.t('b22.search.scope.all')),
-                ),
-                ButtonSegment(
-                  value: B22ChatSearchScope.channel,
-                  label: Text(l10n.t('b22.search.scope.channel')),
-                ),
-                ButtonSegment(
-                  value: B22ChatSearchScope.direct,
-                  label: Text(l10n.t('b22.search.scope.direct')),
-                ),
+            LiquidGlassSegmentedControl<B22ChatSearchScope>(
+              height: 38,
+              selected: _scope,
+              options: [
+                (B22ChatSearchScope.all, l10n.t('b22.search.scope.all')),
+                (B22ChatSearchScope.channel, l10n.t('b22.search.scope.channel')),
+                (B22ChatSearchScope.direct, l10n.t('b22.search.scope.direct')),
               ],
-              selected: {_scope},
-              onSelectionChanged: (selected) {
-                setState(() => _scope = selected.first);
-              },
+              onSelect: (next) => setState(() => _scope = next),
             ),
             const SizedBox(height: 12),
             Expanded(

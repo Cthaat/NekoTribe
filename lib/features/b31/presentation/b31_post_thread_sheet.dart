@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/i18n/app_localizations.dart';
 import '../../../shared/providers/providers.dart';
 import '../../../shared/theme/tokens.dart';
+import '../../../shared/widgets/glass/liquid_glass_bars.dart';
 import '../../../shared/widgets/glass/liquid_glass_overlays.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../data/b31_client_api.dart';
@@ -127,25 +128,15 @@ class _B31PostThreadComposerSheetState
               ],
             ),
             const SizedBox(height: 8),
-            SegmentedButton<String>(
-              segments: [
-                ButtonSegment(
-                  value: 'public',
-                  label: Text(l10n.t('b31.lists.public')),
-                ),
-                ButtonSegment(
-                  value: 'followers',
-                  label: Text(l10n.t('b31.thread.followers')),
-                ),
-                ButtonSegment(
-                  value: 'private',
-                  label: Text(l10n.t('b31.lists.private')),
-                ),
+            LiquidGlassSegmentedControl<String>(
+              height: 38,
+              selected: _visibility,
+              options: [
+                ('public', l10n.t('b31.lists.public')),
+                ('followers', l10n.t('b31.thread.followers')),
+                ('private', l10n.t('b31.lists.private')),
               ],
-              selected: {_visibility},
-              onSelectionChanged: (sel) {
-                setState(() => _visibility = sel.first);
-              },
+              onSelect: (next) => setState(() => _visibility = next),
             ),
             const SizedBox(height: 12),
             Expanded(

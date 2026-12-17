@@ -30,8 +30,11 @@ import '../../features/posts/domain/post_models.dart';
 import '../../features/realtime/data/realtime_service.dart';
 import '../../features/search/data/global_search_api.dart';
 import '../../features/sentiment_flow/data/sentiment_flow_api.dart';
+import '../../features/users/data/feedback_api.dart';
+import '../../features/users/data/ui_preferences_api.dart';
 import '../../features/users/data/users_api.dart';
 import '../../features/users/data/users_repository.dart';
+import '../theme/app_theme.dart';
 
 /// 由 `main()` 中通过 `ProviderScope.overrides` 注入的资源包（assets/config/app_config.json 解析结果）。
 final appConfigBundleProvider = Provider<AppConfigBundle>((ref) {
@@ -435,3 +438,58 @@ final notificationsUnreadProvider =
     StateNotifierProvider<NotificationsUnreadController, int>((ref) {
       return NotificationsUnreadController(ref);
     });
+
+final uiPreferencesApiProvider = Provider<UiPreferencesApi>(
+  (ref) => UiPreferencesApi(ref.watch(apiClientProvider)),
+);
+
+final userFeedbackApiProvider = Provider<UserFeedbackApi>(
+  (ref) => UserFeedbackApi(ref.watch(apiClientProvider)),
+);
+
+final uiPreferencesSyncProvider = Provider<void>((ref) {
+  final session = ref.watch(authSessionProvider);
+  final controller = ref.read(themeProvider.notifier);
+  if (!session.isAuthenticated) {
+    controller.setRemoteSync(null);
+    return;
+  }
+  final store = ref.read(tokenStoreProvider);
+  final revision = store.revision;
+  final endpoint = store.endpointRevision;
+  final api = ref.read(uiPreferencesApiProvider);
+  var active = true;
+  ref.onDispose(() {
+    active = false;
+    controller.setRemoteSync(null);
+  });
+
+  bool isCurrent() =>
+      active &&
+      !store.isSessionChanging &&
+      store.revision == revision &&
+      store.endpointRevision == endpoint;
+
+  Future<void> hydrate() async {
+    try {
+      final remote = await api.getPreferences();
+      if (!isCurrent()) return;
+      await controller.applyRemotePreferences(
+        themeMode: remote.themeMode,
+        fontSize: remote.fontSize,
+        compactMode: remote.compactMode,
+        motionFeel: remote.motionFeel,
+        glassIntensity: remote.glassIntensity,
+      );
+    } catch (_) {
+      // Offline or unmigrated backend: keep local preferences smoothly.
+    }
+    if (!isCurrent()) return;
+    controller.setRemoteSync((payload) async {
+      if (!isCurrent()) return;
+      await api.patchPreferences(payload);
+    });
+  }
+
+  hydrate();
+});

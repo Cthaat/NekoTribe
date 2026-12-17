@@ -507,27 +507,17 @@ class _ChatHomeScreenState extends ConsumerState<ChatHomeScreen>
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-          child: Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: social.surfaceSubtle,
-              borderRadius: BorderRadius.circular(AppRadius.pill),
-            ),
-            child: TabBar(
-              controller: _tabController,
-              labelColor: scheme.onSurface,
-              unselectedLabelColor: scheme.onSurfaceVariant,
-              labelStyle: theme.textTheme.labelLarge?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-              unselectedLabelStyle: theme.textTheme.labelLarge?.copyWith(
-                fontWeight: FontWeight.w500,
-              ),
-              dividerColor: Colors.transparent,
-              tabs: [
-                Tab(height: 36, text: l10n.t('chat.direct')),
-                Tab(height: 36, text: l10n.t('chat.groups')),
+          child: AnimatedBuilder(
+            animation: _tabController,
+            builder: (context, _) => LiquidGlassSegmentedControl<int>(
+              height: 40,
+              tabController: _tabController,
+              selected: _tabController.index,
+              options: [
+                (0, l10n.t('chat.direct')),
+                (1, l10n.t('chat.groups')),
               ],
+              onSelect: _tabController.animateTo,
             ),
           ),
         ),

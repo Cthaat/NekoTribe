@@ -563,6 +563,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/moderation/settings',
         builder: (_, __) => const ModerationScreen(initialTab: 5),
       ),
+      GoRoute(
+        path: '/moderation/ai',
+        builder: (_, __) => const ModerationScreen(initialTab: 6),
+      ),
     ],
   ),
     ],

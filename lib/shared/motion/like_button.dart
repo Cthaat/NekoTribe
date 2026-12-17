@@ -135,7 +135,8 @@ class _SocialLikeButtonState extends State<SocialLikeButton>
                       alignment: Alignment.center,
                       children: [
                         AnimatedContainer(
-                          duration: AppMotion.fast,
+                          duration: AppMotion.fastOf(context),
+                          curve: AppMotion.curveOf(context),
                           width: 28,
                           height: 28,
                           decoration: BoxDecoration(

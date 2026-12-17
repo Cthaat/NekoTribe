@@ -50,7 +50,7 @@ Future<T?> showLiquidGlassDialog<T>({
     barrierDismissible: barrierDismissible,
     traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
     barrierColor: Colors.black38,
-    transitionDuration: AppMotion.resolve(context, const Duration(milliseconds: 360)),
+    transitionDuration: AppMotion.slowOf(context),
     pageBuilder: (_, _, _) => themes.wrap(SafeArea(child: Dialog(
       backgroundColor: Colors.transparent,
       child: LiquidGlassSurface(
@@ -73,7 +73,8 @@ class _SoftBackdrop extends StatelessWidget {
   const _SoftBackdrop({required this.progress});
   final double progress;
   @override
-  Widget build(BuildContext context) => MediaQuery.highContrastOf(context)
+  Widget build(BuildContext context) =>
+      MediaQuery.highContrastOf(context) || AppMotion.reduced(context)
       ? const SizedBox.shrink()
       : BackdropFilter(filter: ui.ImageFilter.blur(sigmaX: 4 * progress, sigmaY: 4 * progress), child: const SizedBox.expand());
 }

@@ -312,6 +312,8 @@ class V2GroupPost {
     required this.postId,
     required this.groupId,
     this.groupName,
+    this.groupSlug,
+    this.bookmarkedAt,
     required this.author,
     required this.content,
     required this.mediaUrls,
@@ -321,6 +323,7 @@ class V2GroupPost {
     required this.commentsCount,
     required this.viewsCount,
     required this.isLikedByMe,
+    this.isBookmarkedByMe = false,
     this.poll,
     this.markdown,
     required this.createdAt,
@@ -330,6 +333,8 @@ class V2GroupPost {
   final int postId;
   final int groupId;
   final String? groupName;
+  final String? groupSlug;
+  final String? bookmarkedAt;
   final V2PublicUser author;
   final String content;
   final List<String> mediaUrls;
@@ -339,6 +344,7 @@ class V2GroupPost {
   final int commentsCount;
   final int viewsCount;
   final bool isLikedByMe;
+  final bool isBookmarkedByMe;
   final V2PostPoll? poll;
   final String? markdown;
   final String createdAt;
@@ -349,6 +355,8 @@ class V2GroupPost {
       postId: toInt(json['post_id']) ?? 0,
       groupId: toInt(json['group_id']) ?? 0,
       groupName: toStrOrNull(json['group_name']),
+      groupSlug: toStrOrNull(json['group_slug']),
+      bookmarkedAt: toStrOrNull(json['bookmarked_at']),
       author: V2PublicUser.fromJson(toMap(json['author'])),
       content: toStr(json['content']),
       mediaUrls: toList(json['media_urls'], (e) => toStr(e)),
@@ -358,6 +366,7 @@ class V2GroupPost {
       commentsCount: toInt(json['comments_count']) ?? 0,
       viewsCount: toInt(json['views_count']) ?? 0,
       isLikedByMe: toBool(json['is_liked_by_me']),
+      isBookmarkedByMe: toBool(json['is_bookmarked_by_me']),
       poll: V2PostPoll.optional(json['poll']),
       markdown: readPostMarkdown(json['markdown']),
       createdAt: toStr(json['created_at']),
@@ -372,11 +381,14 @@ class V2GroupPost {
     int? commentsCount,
     int? viewsCount,
     bool? isLikedByMe,
+    bool? isBookmarkedByMe,
   }) {
     return V2GroupPost(
       postId: postId,
       groupId: groupId,
       groupName: groupName,
+      groupSlug: groupSlug,
+      bookmarkedAt: bookmarkedAt,
       author: author,
       content: content,
       mediaUrls: mediaUrls,
@@ -386,6 +398,7 @@ class V2GroupPost {
       commentsCount: commentsCount ?? this.commentsCount,
       viewsCount: viewsCount ?? this.viewsCount,
       isLikedByMe: isLikedByMe ?? this.isLikedByMe,
+      isBookmarkedByMe: isBookmarkedByMe ?? this.isBookmarkedByMe,
       poll: poll,
       markdown: markdown,
       createdAt: createdAt,

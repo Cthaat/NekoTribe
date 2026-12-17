@@ -117,8 +117,19 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final items = prefs.getStringList(_recentSearchesKey);
-      if (!mounted || items == null) return;
-      setState(() => _recentSearches = items.take(6).toList());
+      if (mounted && items != null) {
+        setState(() => _recentSearches = items.take(6).toList());
+      }
+    } catch (_) {}
+    if (!mounted || !ref.read(authSessionProvider).isAuthenticated) return;
+    try {
+      final remote = await ref.read(globalSearchApiProvider).getSearchHistory();
+      if (!mounted || remote.isEmpty) return;
+      final merged = <String>[
+        ...remote,
+        ..._recentSearches.where((item) => !remote.contains(item)),
+      ].take(6).toList();
+      setState(() => _recentSearches = merged);
     } catch (_) {}
   }
 
@@ -143,6 +154,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(_recentSearchesKey, next);
     } catch (_) {}
+    if (mounted && ref.read(authSessionProvider).isAuthenticated) {
+      try {
+        await ref
+            .read(globalSearchApiProvider)
+            .deleteSearchHistory(query: query);
+      } catch (_) {}
+    }
   }
 
   Future<void> _clearRecentSearches() async {
@@ -151,6 +169,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_recentSearchesKey);
     } catch (_) {}
+    if (mounted && ref.read(authSessionProvider).isAuthenticated) {
+      try {
+        await ref.read(globalSearchApiProvider).deleteSearchHistory(clear: true);
+      } catch (_) {}
+    }
   }
 
   void _onQueryChanged() {

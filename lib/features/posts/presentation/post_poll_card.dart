@@ -358,13 +358,18 @@ class _PostPollCardState extends ConsumerState<PostPollCard>
               subtitle: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(l10n.t('poll.option_results')
-                      .replaceFirst('{count}', '${option.votesCount}')
-                      .replaceFirst('{percent}', percent.format(option.percent / 100))),
+                  Text(
+                    l10n.t('poll.option_results')
+                        .replaceFirst('{count}', '${option.votesCount}')
+                        .replaceFirst('{percent}', percent.format(option.percent / 100)),
+                    style: const TextStyle(
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
                   TweenAnimationBuilder<double>(
                     tween: Tween(end: option.percent / 100),
-                    duration: AppMotion.resolve(context, AppMotion.base),
-                    curve: AppMotion.standardCurve,
+                    duration: AppMotion.baseOf(context),
+                    curve: AppMotion.curveOf(context),
                     builder: (_, value, _) => LinearProgressIndicator(
                       value: value.clamp(0, 1),
                       borderRadius: BorderRadius.circular(3),

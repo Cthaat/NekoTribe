@@ -195,6 +195,7 @@ class B13UploadProgressBanner extends StatelessWidget {
                           const SizedBox(width: 6),
                           LiquidGlassSurface(
                             preset: LiquidGlassPreset.pillIndicator,
+                            blurEnabled: false,
                             borderRadius: BorderRadius.circular(AppRadius.pill),
                             padding: const EdgeInsets.symmetric(
                               horizontal: 8,
@@ -220,6 +221,7 @@ class B13UploadProgressBanner extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: scheme.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],
@@ -230,6 +232,7 @@ class B13UploadProgressBanner extends StatelessWidget {
                 '$pct%',
                 style: theme.textTheme.labelMedium?.copyWith(
                   fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
               if (isFailed && progress.retryable && onRetry != null)

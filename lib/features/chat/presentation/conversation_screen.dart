@@ -835,10 +835,14 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
 
   void _scrollToBottom() {
     if (!_scrollController.hasClients) return;
+    if (AppMotion.reduced(context)) {
+      _scrollController.jumpTo(0);
+      return;
+    }
     _scrollController.animateTo(
       0,
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeOut,
+      duration: AppMotion.baseOf(context),
+      curve: AppMotion.curveOf(context),
     );
   }
 

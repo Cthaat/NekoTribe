@@ -42893,6 +42893,1211 @@
         },
         "x-contract-first": "B22-CHAT-DISCOVERY"
       }
+    },
+    "/api/v2/users/me/ui-preferences": {
+      "get": {
+        "summary": "获取当前用户外观与交互手感偏好",
+        "deprecated": false,
+        "description": "读取或初始化当前用户的跨设备外观与全局 motion_feel 偏好。响应头为 private, no-store。",
+        "operationId": "get_users_me_ui_preferences",
+        "tags": [
+          "Users"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessTokenCookie": []
+          }
+        ],
+        "parameters": [],
+        "x-implementation-kind": "native",
+        "x-implementation-source": "server/api/v2/users/me/ui-preferences.get.ts",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 200
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "user_id",
+                        "theme_mode",
+                        "font_size",
+                        "compact_mode",
+                        "motion_feel",
+                        "glass_intensity",
+                        "updated_at"
+                      ],
+                      "properties": {
+                        "user_id": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "theme_mode": {
+                          "type": "string",
+                          "enum": [
+                            "light",
+                            "dark",
+                            "system"
+                          ]
+                        },
+                        "font_size": {
+                          "type": "string",
+                          "enum": [
+                            "small",
+                            "normal",
+                            "large"
+                          ]
+                        },
+                        "compact_mode": {
+                          "type": "boolean"
+                        },
+                        "motion_feel": {
+                          "type": "string",
+                          "enum": [
+                            "crisp",
+                            "silky",
+                            "springy"
+                          ]
+                        },
+                        "glass_intensity": {
+                          "type": "string",
+                          "enum": [
+                            "standard",
+                            "subtle"
+                          ]
+                        },
+                        "updated_at": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Schema 未就绪",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "更新当前用户外观与交互手感偏好",
+        "deprecated": false,
+        "description": "局部更新当前用户的主题、字号、紧凑模式、motion_feel 与玻璃强度偏好并持久化至 N_USER_UI_PREFERENCES。",
+        "operationId": "patch_users_me_ui_preferences",
+        "tags": [
+          "Users"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessTokenCookie": []
+          }
+        ],
+        "parameters": [],
+        "x-implementation-kind": "native",
+        "x-implementation-source": "server/api/v2/users/me/ui-preferences.patch.ts",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "theme_mode": {
+                    "type": "string",
+                    "enum": [
+                      "light",
+                      "dark",
+                      "system"
+                    ]
+                  },
+                  "font_size": {
+                    "type": "string",
+                    "enum": [
+                      "small",
+                      "normal",
+                      "large"
+                    ]
+                  },
+                  "compact_mode": {
+                    "type": "boolean"
+                  },
+                  "motion_feel": {
+                    "type": "string",
+                    "enum": [
+                      "crisp",
+                      "silky",
+                      "springy"
+                    ]
+                  },
+                  "glass_intensity": {
+                    "type": "string",
+                    "enum": [
+                      "standard",
+                      "subtle"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 200
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "user_id",
+                        "theme_mode",
+                        "font_size",
+                        "compact_mode",
+                        "motion_feel",
+                        "glass_intensity",
+                        "updated_at"
+                      ],
+                      "properties": {
+                        "user_id": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "theme_mode": {
+                          "type": "string",
+                          "enum": [
+                            "light",
+                            "dark",
+                            "system"
+                          ]
+                        },
+                        "font_size": {
+                          "type": "string",
+                          "enum": [
+                            "small",
+                            "normal",
+                            "large"
+                          ]
+                        },
+                        "compact_mode": {
+                          "type": "boolean"
+                        },
+                        "motion_feel": {
+                          "type": "string",
+                          "enum": [
+                            "crisp",
+                            "silky",
+                            "springy"
+                          ]
+                        },
+                        "glass_intensity": {
+                          "type": "string",
+                          "enum": [
+                            "standard",
+                            "subtle"
+                          ]
+                        },
+                        "updated_at": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数校验失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Schema 未就绪",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/groups/{id}/posts/{post_id}/bookmarks": {
+      "post": {
+        "summary": "收藏群组帖子",
+        "deprecated": false,
+        "description": "幂等收藏群组帖子至服务端 N_GROUP_POST_BOOKMARKS。",
+        "operationId": "post_groups_id_posts_post_id_bookmarks",
+        "tags": [
+          "Groups"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessTokenCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "群组 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "post_id",
+            "in": "path",
+            "description": "群组帖子 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          }
+        ],
+        "x-implementation-kind": "native",
+        "x-implementation-source": "server/api/v2/groups/[id]/posts/[post_id]/bookmarks.post.ts",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 200
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "group_id",
+                        "post_id",
+                        "is_bookmarked"
+                      ],
+                      "properties": {
+                        "group_id": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "post_id": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "is_bookmarked": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "群组或帖子不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Schema 未就绪",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "取消收藏群组帖子",
+        "deprecated": false,
+        "description": "幂等取消收藏群组帖子。",
+        "operationId": "delete_groups_id_posts_post_id_bookmarks",
+        "tags": [
+          "Groups"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessTokenCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "群组 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "post_id",
+            "in": "path",
+            "description": "群组帖子 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          }
+        ],
+        "x-implementation-kind": "native",
+        "x-implementation-source": "server/api/v2/groups/[id]/posts/[post_id]/bookmarks.delete.ts",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 200
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "group_id",
+                        "post_id",
+                        "is_bookmarked"
+                      ],
+                      "properties": {
+                        "group_id": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "post_id": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "is_bookmarked": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "群组或帖子不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Schema 未就绪",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/users/me/group-bookmarks": {
+      "get": {
+        "summary": "获取当前用户收藏的群组帖子",
+        "deprecated": false,
+        "description": "分页返回当前用户收藏且仍有访问权限的群组帖子列表。",
+        "operationId": "get_users_me_group_bookmarks",
+        "tags": [
+          "Users"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessTokenCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ],
+        "x-implementation-kind": "native",
+        "x-implementation-source": "server/api/v2/users/me/group-bookmarks.get.ts",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 200
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "page": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "page_size": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "has_next": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Schema 未就绪",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/feedback": {
+      "post": {
+        "summary": "提交站内产品反馈",
+        "deprecated": false,
+        "description": "将登录用户提交的产品缺陷、功能建议或交互体验反馈持久化至 N_USER_FEEDBACK。",
+        "operationId": "post_feedback",
+        "tags": [
+          "Users"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessTokenCookie": []
+          }
+        ],
+        "parameters": [],
+        "x-implementation-kind": "native",
+        "x-implementation-source": "server/api/v2/feedback.post.ts",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "subject",
+                  "message"
+                ],
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "bug",
+                      "feature",
+                      "ux",
+                      "other"
+                    ]
+                  },
+                  "subject": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "message": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 2000
+                  },
+                  "page_path": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 255
+                  },
+                  "client_platform": {
+                    "type": "string",
+                    "enum": [
+                      "web",
+                      "flutter",
+                      "api"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 200
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "feedback_id",
+                        "user_id",
+                        "category",
+                        "subject",
+                        "message",
+                        "page_path",
+                        "client_platform",
+                        "status",
+                        "created_at"
+                      ],
+                      "properties": {
+                        "feedback_id": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "user_id": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "category": {
+                          "type": "string",
+                          "enum": [
+                            "bug",
+                            "feature",
+                            "ux",
+                            "other"
+                          ]
+                        },
+                        "subject": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "page_path": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "client_platform": {
+                          "type": "string",
+                          "enum": [
+                            "web",
+                            "flutter",
+                            "api"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "open",
+                            "acknowledged",
+                            "resolved"
+                          ]
+                        },
+                        "created_at": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数校验失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Schema 未就绪",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/users/me/feedback": {
+      "get": {
+        "summary": "获取当前用户的站内反馈提交记录",
+        "deprecated": false,
+        "description": "分页返回当前登录用户提交的产品反馈列表及处理状态。",
+        "operationId": "get_users_me_feedback",
+        "tags": [
+          "Users"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessTokenCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ],
+        "x-implementation-kind": "native",
+        "x-implementation-source": "server/api/v2/users/me/feedback.get.ts",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 200
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "feedback_id",
+                          "user_id",
+                          "category",
+                          "subject",
+                          "message",
+                          "page_path",
+                          "client_platform",
+                          "status",
+                          "created_at"
+                        ],
+                        "properties": {
+                          "feedback_id": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "user_id": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "category": {
+                            "type": "string",
+                            "enum": [
+                              "bug",
+                              "feature",
+                              "ux",
+                              "other"
+                            ]
+                          },
+                          "subject": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "page_path": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "client_platform": {
+                            "type": "string",
+                            "enum": [
+                              "web",
+                              "flutter",
+                              "api"
+                            ]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "open",
+                              "acknowledged",
+                              "resolved"
+                            ]
+                          },
+                          "created_at": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "page": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "page_size": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "has_next": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Schema 未就绪",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

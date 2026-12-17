@@ -19,6 +19,7 @@ class GroupPostCard extends StatelessWidget {
     this.showModerationActions = true,
     required this.onTap,
     required this.onLike,
+    this.onBookmark,
     this.onPin,
     this.onDelete,
     required this.onReport,
@@ -30,6 +31,7 @@ class GroupPostCard extends StatelessWidget {
   final bool showModerationActions;
   final VoidCallback onTap;
   final VoidCallback? onLike;
+  final VoidCallback? onBookmark;
   final VoidCallback? onPin;
   final VoidCallback? onDelete;
   final VoidCallback onReport;
@@ -186,6 +188,24 @@ class GroupPostCard extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (onBookmark != null)
+                  IconButton(
+                    tooltip: l10n.t(
+                      post.isBookmarkedByMe
+                          ? 'common.unbookmark'
+                          : 'common.bookmark',
+                    ),
+                    onPressed: onBookmark,
+                    icon: Icon(
+                      post.isBookmarkedByMe
+                          ? Icons.bookmark
+                          : Icons.bookmark_border,
+                      size: 18,
+                      color: post.isBookmarkedByMe
+                          ? theme.colorScheme.primary
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                 const Spacer(),
                 if (showModerationActions)
                   IconButton(

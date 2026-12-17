@@ -391,7 +391,7 @@ class B21BookmarksRevisionsApi {
     required int postId,
   }) {
     return _client.requestData<V2BookmarkCollectionItemState>(
-      '$bookmarkCollectionsPath/$collectionId/items/$postId',
+      '/api/v2/posts/$postId/bookmark-collections/$collectionId',
       method: 'PUT',
       decode: (data) => V2BookmarkCollectionItemState.fromJson(toMap(data)),
     );
@@ -402,7 +402,7 @@ class B21BookmarksRevisionsApi {
     required int postId,
   }) {
     return _client.requestData<V2BookmarkCollectionItemState>(
-      '$bookmarkCollectionsPath/$collectionId/items/$postId',
+      '/api/v2/posts/$postId/bookmark-collections/$collectionId',
       method: 'DELETE',
       decode: (data) => V2BookmarkCollectionItemState.fromJson(toMap(data)),
     );

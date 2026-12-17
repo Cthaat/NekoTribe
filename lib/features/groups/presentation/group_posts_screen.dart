@@ -295,6 +295,17 @@ class _GroupPostsScreenState extends ConsumerState<GroupPostsScreen> {
         current.copyWith(isLikedByMe: state.liked, likesCount: state.count);
   });
 
+  Future<void> _toggleBookmark(V2GroupPost post) => _updatePost(post, () async {
+    final marked = await ref
+        .read(groupsApiProvider)
+        .setGroupPostBookmarkStatus(
+          groupId: post.groupId,
+          postId: post.postId,
+          bookmarked: !post.isBookmarkedByMe,
+        );
+    return (V2GroupPost current) => current.copyWith(isBookmarkedByMe: marked);
+  });
+
   Future<void> _togglePin(V2GroupPost post) => _updatePost(post, () async {
     await ref
         .read(groupsApiProvider)
@@ -441,6 +452,9 @@ class _GroupPostsScreenState extends ConsumerState<GroupPostsScreen> {
                                 );
                               },
                               onLike: pending ? null : () => _toggleLike(post),
+                              onBookmark: pending
+                                  ? null
+                                  : () => _toggleBookmark(post),
                               onPin: pending ? null : () => _togglePin(post),
                               onDelete: pending
                                   ? null

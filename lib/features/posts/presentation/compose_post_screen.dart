@@ -17,6 +17,7 @@ import '../../../shared/widgets/responsive.dart';
 import '../../../shared/widgets/safe_back_button.dart';
 import '../../../shared/widgets/status_views.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
+import '../../../shared/widgets/ui/tactile_reorder.dart';
 import '../../ai/presentation/ai_writing_screen.dart';
 import '../../groups/presentation/group_detail_screen.dart';
 import '../../media/data/media_api.dart';
@@ -1013,15 +1014,32 @@ class _ComposePostScreenState extends ConsumerState<ComposePostScreen> {
                       height: _media.any((asset) => _altTextFor(asset) != null)
                           ? 124
                           : 100,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: _media.length,
-                        separatorBuilder: (_, _) => const SizedBox(width: 8),
-                        itemBuilder: (_, i) {
-                          final asset = _media[i];
-                          return _mediaTile(asset, theme, l10n);
-                        },
-                      ),
+                      child: _media.length > 1 && !_editorLocked
+                          ? TactileHorizontalReorderList(
+                              itemCount: _media.length,
+                              itemKey: (i) => ValueKey('compose-media-${_media[i].mediaId}'),
+                              itemBuilder: (_, i) => _mediaTile(
+                                _media[i],
+                                theme,
+                                l10n,
+                                index: i,
+                                canReorder: true,
+                              ),
+                              onReorder: (oldIndex, newIndex) {
+                                setState(() {
+                                  final next = reorderItems(_media, oldIndex, newIndex);
+                                  _media
+                                    ..clear()
+                                    ..addAll(next);
+                                });
+                              },
+                            )
+                          : ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: _media.length,
+                              separatorBuilder: (_, _) => const SizedBox(width: 8),
+                              itemBuilder: (_, i) => _mediaTile(_media[i], theme, l10n),
+                            ),
                     ),
                   ],
                   if (ref.watch(b13MediaMultipartEnabledProvider) &&
@@ -1221,11 +1239,13 @@ class _ComposePostScreenState extends ConsumerState<ComposePostScreen> {
   Widget _mediaTile(
     V2MediaAsset asset,
     ThemeData theme,
-    AppLocalizations l10n,
-  ) {
+    AppLocalizations l10n, {
+    int? index,
+    bool canReorder = false,
+  }) {
     final describing = _imageMediaId == asset.mediaId;
     final altText = _altTextFor(asset);
-    return SizedBox(
+    final tile = SizedBox(
       width: 100,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1239,6 +1259,31 @@ class _ComposePostScreenState extends ConsumerState<ComposePostScreen> {
                   borderRadius: BorderRadius.circular(12),
                   child: _mediaPreview(asset, theme),
                 ),
+                if (canReorder && index != null)
+                  Positioned(
+                    top: 4,
+                    left: 4,
+                    child: ReorderableDragStartListener(
+                      index: index,
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.grab,
+                        child: Container(
+                          width: 22,
+                          height: 22,
+                          decoration: const BoxDecoration(
+                            color: Colors.black54,
+                            shape: BoxShape.circle,
+                          ),
+                          alignment: Alignment.center,
+                          child: const Icon(
+                            Icons.drag_indicator_rounded,
+                            size: 13,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 Positioned(
                   top: 4,
                   right: 4,
@@ -1289,6 +1334,13 @@ class _ComposePostScreenState extends ConsumerState<ComposePostScreen> {
         ],
       ),
     );
+    if (canReorder && index != null) {
+      return ReorderableDelayedDragStartListener(
+        index: index,
+        child: tile,
+      );
+    }
+    return tile;
   }
 }
 

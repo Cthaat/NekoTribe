@@ -9,14 +9,13 @@ import '../../../core/utils/group_post_link.dart';
 import '../../../shared/format/relative_time.dart';
 import '../../../shared/format/user_agent.dart';
 import '../../../shared/i18n/app_localizations.dart';
+import '../../../shared/motion/directional_switcher.dart';
 import '../../../shared/motion/entrance.dart';
 import '../../../shared/motion/skeleton.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../../../shared/providers/providers.dart';
 import '../../../shared/theme/tokens.dart';
 import '../../../shared/widgets/glass/liquid_glass_bars.dart';
-import '../../../shared/widgets/glass/liquid_glass_surface.dart';
-import '../../../shared/widgets/glass/liquid_glass_tokens.dart';
 import '../../../shared/widgets/app_avatar.dart';
 import '../../../shared/widgets/responsive.dart';
 import '../../../shared/widgets/status_views.dart';
@@ -617,70 +616,23 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   double _remoteStatusHeight = 40;
 
   Widget _buildUnderlineTabs(BuildContext context, AppLocalizations l10n) {
-    final theme = Theme.of(context);
-    final radius = BorderRadius.circular(AppRadius.pill);
     final activeTab = _unreadOnly ? 'unread' : _clientCategory;
-    final tabs = <({String id, String label, Key? textKey})>[
-      (id: 'all', label: l10n.t('notification.tab.all'), textKey: null),
-      (
-        id: 'unread',
-        label: l10n.t('notification.tab.unread'),
-        textKey: const Key('notifications-filter-unread'),
-      ),
-      (
-        id: 'mentions',
-        label: l10n.t('notification.tab.mentions'),
-        textKey: null,
-      ),
-      (id: 'system', label: l10n.t('notification.tab.system'), textKey: null),
-    ];
-
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
-      child: Container(
-        padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(
-            alpha: theme.brightness == Brightness.dark ? 0.22 : 0.06,
-          ),
-          borderRadius: radius,
-        ),
-        child: Row(
-          children: tabs.map((tab) {
-            final selected = activeTab == tab.id && _type == null;
-            final label = SizedBox(
-              height: 36,
-              child: Center(
-                child: Text(
-                  tab.label,
-                  key: tab.textKey,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: selected
-                        ? theme.colorScheme.onSurface
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            );
-            return Expanded(
-              child: InkWell(
-                borderRadius: radius,
-                onTap: () => _selectCategoryTab(tab.id),
-                child: selected
-                    ? LiquidGlassSurface(
-                        preset: LiquidGlassPreset.pillIndicator,
-                        borderRadius: radius,
-                        blurEnabled: false,
-                        child: label,
-                      )
-                    : label,
-              ),
-            );
-          }).toList(),
-        ),
+      child: LiquidGlassSegmentedControl<String>(
+        height: 40,
+        hasSelection: _type == null,
+        selected: activeTab,
+        options: [
+          ('all', l10n.t('notification.tab.all')),
+          ('unread', l10n.t('notification.tab.unread')),
+          ('mentions', l10n.t('notification.tab.mentions')),
+          ('system', l10n.t('notification.tab.system')),
+        ],
+        optionKeys: const {
+          'unread': Key('notifications-filter-unread'),
+        },
+        onSelect: _selectCategoryTab,
       ),
     );
   }
@@ -709,6 +661,13 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         _remoteEvents == RemoteEvents.connecting;
     final listInset = topInset + (showRemoteStatus ? _remoteStatusHeight : 0);
 
+    final activeCategory = _unreadOnly ? 'unread' : _clientCategory;
+    final activeTabIndex = switch (activeCategory) {
+      'unread' => 1,
+      'mentions' => 2,
+      'system' => 3,
+      _ => 0,
+    };
     return Scaffold(
       backgroundColor: social.surfaceBase,
       extendBodyBehindAppBar: true,
@@ -848,7 +807,11 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              SkeletonCrossFade(loading: _loading, child: _loading
+              DirectionalTabSwitcher(
+                index: activeTabIndex,
+                child: KeyedSubtree(
+                  key: ValueKey<String>(activeCategory),
+                  child: SkeletonCrossFade(loading: _loading, child: _loading
                   ? ListView.separated(
                       padding: EdgeInsets.fromLTRB(16, listInset + 8, 16, 108),
                       itemCount: 6,
@@ -918,6 +881,12 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                                       ),
                                 borderRadius: BorderRadius.circular(
                                   AppRadius.card,
+                                ),
+                                border: Border.all(
+                                  color: theme.brightness == Brightness.dark
+                                      ? Colors.white.withValues(alpha: 0.085)
+                                      : const Color(0x140F172A),
+                                  width: 1,
                                 ),
                               ),
                               child: InkWell(
@@ -1241,25 +1210,40 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                               child: rowContent,
                             );
 
-                            return AnimatedSize(key: ValueKey(n.notificationId),
+                            final itemChild = _collapsing.contains(n.notificationId)
+                                ? const SizedBox.shrink()
+                                : StaggeredEntrance(
+                                    index: i,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(bottom: 10),
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(
+                                          AppRadius.card,
+                                        ),
+                                        child: swipeable,
+                                      ),
+                                    ),
+                                  );
+                            if (AppMotion.reduced(context)) {
+                              return KeyedSubtree(
+                                key: ValueKey(n.notificationId),
+                                child: itemChild,
+                              );
+                            }
+                            return AnimatedSize(
+                              key: ValueKey(n.notificationId),
                               alignment: Alignment.topCenter,
-                              duration: AppMotion.resolve(context, AppMotion.base),
-                              child: _collapsing.contains(n.notificationId) ? const SizedBox.shrink() : StaggeredEntrance(
-                              index: i,
-                              child: Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.card,
-                                  ),
-                                  child: swipeable,
-                                ),
-                              ),
-                            ));
+                              duration: AppMotion.baseOf(context),
+                              curve: AppMotion.curveOf(context),
+                              child: itemChild,
+                            );
                           },
                         ),
                       ),
-                    )),
+                    ),
+                  ),
+                ),
+              ),
               if (showRemoteStatus)
                 Positioned(
                   top: topInset,

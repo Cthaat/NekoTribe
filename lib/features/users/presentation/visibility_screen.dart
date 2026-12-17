@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../shared/i18n/app_localizations.dart';
+import '../../../shared/motion/directional_switcher.dart';
 import '../../../shared/providers/providers.dart';
 import '../../../shared/widgets/app_avatar.dart';
+import '../../../shared/widgets/glass/liquid_glass_bars.dart';
 import '../../../shared/widgets/responsive.dart';
 import '../../../shared/widgets/status_views.dart';
 import '../../auth/data/auth_repository.dart';
@@ -175,69 +177,75 @@ class _VisibilityScreenState extends ConsumerState<VisibilityScreen> {
                   children: [
                     Align(
                       alignment: Alignment.centerLeft,
-                      child: SegmentedButton<_Kind>(
-                        segments: [
-                          ButtonSegment(
-                            value: _Kind.blocks,
-                            label: Text(l10n.t('visibility.blocks')),
-                          ),
-                          ButtonSegment(
-                            value: _Kind.mutes,
-                            label: Text(l10n.t('visibility.mutes')),
-                          ),
-                        ],
-                        selected: {_kind},
-                        onSelectionChanged: _busy
-                            ? null
-                            : (selection) => _select(selection.single),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 280),
+                        child: LiquidGlassSegmentedControl<_Kind>(
+                          enabled: !_busy,
+                          options: [
+                            (_Kind.blocks, l10n.t('visibility.blocks')),
+                            (_Kind.mutes, l10n.t('visibility.mutes')),
+                          ],
+                          selected: _kind,
+                          onSelect: _select,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 12),
-                    if (_loading)
-                      const LinearProgressIndicator()
-                    else if (_error != null)
-                      ErrorView(error: _error!, onRetry: () => _load(_page))
-                    else if (_users.isEmpty)
-                      EmptyView(
-                        message: l10n.t(
-                          blocked
-                              ? 'visibility.emptyBlocks'
-                              : 'visibility.emptyMutes',
-                        ),
-                      )
-                    else
-                      for (final user in _users)
-                        ListTile(
-                          key: ValueKey(user.userId),
-                          leading: AppAvatar(url: user.avatarUrl, size: 36),
-                          title: Text(
-                            user.displayName.isEmpty
-                                ? user.username
-                                : user.displayName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: blocked
-                              ? null
-                              : Text(_duration(context, user.muteExpiresAt)),
-                          onTap: _busy
-                              ? null
-                              : () => context.push(
-                                  '/user/${user.userId}/profile',
+                    DirectionalTabSwitcher(
+                      index: _kind == _Kind.mutes ? 1 : 0,
+                      child: KeyedSubtree(
+                        key: ValueKey<_Kind>(_kind),
+                        child: _loading
+                            ? const LinearProgressIndicator()
+                            : _error != null
+                            ? ErrorView(error: _error!, onRetry: () => _load(_page))
+                            : _users.isEmpty
+                            ? EmptyView(
+                                message: l10n.t(
+                                  blocked
+                                      ? 'visibility.emptyBlocks'
+                                      : 'visibility.emptyMutes',
                                 ),
-                          trailing: TextButton(
-                            onPressed: _busy
-                                ? null
-                                : () => _remove(user.userId),
-                            child: Text(
-                              l10n.t(
-                                blocked
-                                    ? 'visibility.unblock'
-                                    : 'visibility.unmute',
+                              )
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (final user in _users)
+                                    ListTile(
+                                      key: ValueKey(user.userId),
+                                      leading: AppAvatar(url: user.avatarUrl, size: 36),
+                                      title: Text(
+                                        user.displayName.isEmpty
+                                            ? user.username
+                                            : user.displayName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      subtitle: blocked
+                                          ? null
+                                          : Text(_duration(context, user.muteExpiresAt)),
+                                      onTap: _busy
+                                          ? null
+                                          : () => context.push(
+                                              '/user/${user.userId}/profile',
+                                            ),
+                                      trailing: TextButton(
+                                        onPressed: _busy
+                                            ? null
+                                            : () => _remove(user.userId),
+                                        child: Text(
+                                          l10n.t(
+                                            blocked
+                                                ? 'visibility.unblock'
+                                                : 'visibility.unmute',
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
-                            ),
-                          ),
-                        ),
+                      ),
+                    ),
                     if (pages > 1)
                       Wrap(
                         spacing: 8,
