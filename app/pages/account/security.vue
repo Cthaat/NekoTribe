@@ -1,3 +1,7 @@
+<!--
+  账户安全设置页面（/account/security）。
+  渲染安全中心标题卡片，并委托 SecurityPage 组件提供密码、两步验证、Passkey 与第三方账号绑定等安全管理功能。
+-->
 <script setup lang="ts">
 import { ShieldCheck } from 'lucide-vue-next';
 import SecurityPage from '@/components/SecurityPage.vue';
@@ -27,6 +31,7 @@ const { t } = useAppLocale();
       </header>
     </section>
 
+    <!-- 核心安全管理面板（修改密码、2FA、Passkey、OAuth 绑定等） -->
     <SecurityPage />
   </div>
 </template>

@@ -1,3 +1,9 @@
+<!--
+  我的帖子管理与编辑工作台（/account/posts）。
+  采用左列表右详情的双栏布局：支持搜索、排序、客户端可见性筛选、分页加载、单帖互动分析懒加载与缓存、
+  URL 深链定位编辑（?edit=<id>）、增量补丁保存（含 Markdown 字节上限校验及私有附件转公开移除确认）与删除确认。
+  所有异步请求均结合 auth.revision、请求序号与 AbortController 防护，确保切号/卸载时无过期状态写回。
+-->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
@@ -74,12 +80,15 @@ const route = useRoute();
 const app = useNuxtApp();
 const auth = authQueueFor(app);
 const account = usePreferenceStore();
+// 从路由查询参数 ?edit=<id> 解析需要直达编辑的帖子 ID
 const targetId = computed(() => postEditTarget(route.query.edit));
 let mounted = false;
 let stopAuth: (() => void) | undefined;
+// 深链拉取与保存操作的独立中止控制器，以及列表请求的递增序号
 let linkRequest: AbortController | undefined;
 let saveRequest: AbortController | undefined;
 let listRequest = 0;
+// 校验组件已挂载且鉴权身份版本与发起请求时保持一致
 const currentSession = (revision: number) => mounted && revision === auth.revision && !auth.isIdentityChanging;
 
 type VisibilityFilter = V2PostVisibility | 'all';
@@ -107,6 +116,7 @@ const visibilityFilter = ref<VisibilityFilter>('all');
 const deleteDialogOpen = ref(false);
 const postToDelete = ref<PostVM | null>(null);
 
+// 构造空编辑表单默认对象，供初始化或切号清场时复用
 const emptyForm = (): PostEditForm => ({
   content: '',
   visibility: 'public',
@@ -115,14 +125,19 @@ const emptyForm = (): PostEditForm => ({
   tags: ''
 });
 const editForm = ref(emptyForm());
+// 记录用户在编辑面板中取消勾选（计划移除）的附件 ID 集合
 const removedMediaIds = ref(new Set<number>());
+// 将含私有附件的帖子转为公开时，需用户显式勾选确认一并移除私有附件
 const removePrivateAttachments = ref(false);
+// 当前选中帖子中尚未被手动移除的私有附件列表
 const privateAttachments = computed(() =>
   selectedPost.value?.media.filter(media =>
     media.privateFileName !== undefined && !removedMediaIds.value.has(media.id)) ?? []);
+// 是否正在尝试将仍携带私有附件的帖子变更为 public 可见性
 const isPublishingPrivateMedia = computed(() => editForm.value.visibility === 'public' &&
   privateAttachments.value.length > 0);
 
+/** 计算相对于原帖的增量更新载荷，按需附带裁剪后的 mediaIds（公开时自动剔除私有附件） */
 function editPatchFor(post: PostVM) {
   const patch = postEditPatch(editFormFor(post), editForm.value);
   const mediaIds = postEditMediaIds(
@@ -131,6 +146,7 @@ function editPatchFor(post: PostVM) {
   return patch;
 }
 
+/** 响应附件保留复选框变更，同步维护移除集合并重置私有附件清理确认开关 */
 function updateAttachmentSelection(id: number, event: Event) {
   if (saving.value || !(event.target instanceof HTMLInputElement)) return;
   if (event.target.checked) removedMediaIds.value.delete(id);
@@ -138,6 +154,7 @@ function updateAttachmentSelection(id: number, event: Event) {
   removePrivateAttachments.value = false;
 }
 
+// 判定当前编辑内容是否满足保存条件：私有附件转公开已确认、Markdown 未超限且存在实际修改字段
 const canSaveEdit = computed(() => {
   const selected = selectedPost.value;
   return !!selected && (!isPublishingPrivateMedia.value || removePrivateAttachments.value) &&
@@ -174,6 +191,7 @@ const languageOptions = [
   { value: 'ko', labelKey: 'account.posts.language.ko' }
 ];
 
+// 在已拉取帖子集合上执行客户端可见性筛选
 const filteredPosts = computed(() => {
   if (visibilityFilter.value === 'all') return posts.value;
   return posts.value.filter(
@@ -181,6 +199,7 @@ const filteredPosts = computed(() => {
   );
 });
 
+// 优先读取已加载的详尽单帖分析数据，未返回前使用帖子基础统计作为即时占位值
 const selectedStats = computed(() => {
   const post = selectedPost.value;
   const analytics = selectedAnalytics.value;
@@ -197,6 +216,7 @@ const selectedStats = computed(() => {
   };
 });
 
+// 计算顶部汇总卡片数据：总帖数取服务端总数，其余指标基于当前筛选可见帖子累加
 const pageSummary = computed(() => {
   const visible = filteredPosts.value;
   return {
@@ -218,6 +238,7 @@ const pageSummary = computed(() => {
   };
 });
 
+/** 按帖子可见性返回对应的胶囊徽章颜色类名 */
 function visibilityPillClass(value: string): string {
   switch (value) {
     case 'public':
@@ -233,12 +254,14 @@ function visibilityPillClass(value: string): string {
   }
 }
 
+/** 将服务端返回的可见性字符串校验归一化，未知值回退为 public */
 function normalizeVisibility(value: string): V2PostVisibility {
   return visibilityOptions.some(option => option.value === value)
     ? (value as V2PostVisibility)
     : 'public';
 }
 
+/** 获取可见性枚举对应的本地化标签文案 */
 function visibilityLabel(value: string): string {
   const option = visibilityOptions.find(
     item => item.value === value
@@ -246,6 +269,7 @@ function visibilityLabel(value: string): string {
   return option ? t(option.labelKey) : value;
 }
 
+/** 按当前界面语言格式化帖子创建时间 */
 function formatDate(value: string): string {
   if (!value) return '-';
   return new Date(value).toLocaleString(locale.value, {
@@ -257,6 +281,7 @@ function formatDate(value: string): string {
   });
 }
 
+/** 由帖子视图模型派生右侧编辑表单初始值（若为 Markdown 帖则回填原始 markdown 文本） */
 function editFormFor(post: PostVM): PostEditForm {
   return {
     content: post.markdown ?? post.content,
@@ -268,6 +293,7 @@ function editFormFor(post: PostVM): PostEditForm {
   };
 }
 
+/** 懒加载并按 postId 缓存单帖互动分析；响应返回后校验会话版本及当前选中帖未切换 */
 async function loadAnalytics(postId: number): Promise<void> {
   const revision = auth.revision;
   if (analyticsCache.value[postId]) {
@@ -296,7 +322,9 @@ async function loadAnalytics(postId: number): Promise<void> {
   }
 }
 
+/** 切换右侧正在编辑/查看的帖子，重置表单与附件状态并异步拉取分析指标 */
 function selectPost(post: PostVM): void {
+  // 手动选中列表项时中止可能仍在进行的深链拉取，防止后续回调覆盖当前选择
   linkRequest?.abort();
   selectedPost.value = post;
   selectedAnalytics.value = null;
@@ -307,6 +335,7 @@ function selectPost(post: PostVM): void {
   void loadAnalytics(post.id);
 }
 
+/** 处理 ?edit=<id> 深链：拉取目标帖并校验当前账号所有权，通过后选中并自动聚焦正文输入框 */
 async function loadLinkedPost() {
   linkRequest?.abort();
   const postId = targetId.value;
@@ -323,6 +352,7 @@ async function loadLinkedPost() {
   try {
     const post = await app.runWithContext(() => v2GetPost(postId, request.signal));
     if (!currentSession(revision) || request.signal.aborted) return;
+    // 防越权编辑：校验返回帖子 ID 与作者 ID 均归属当前登录用户
     if (!postEditOwned(post, postId, ownerId)) throw Error('POST_EDIT_UNAVAILABLE');
     app.runWithContext(() => selectPost(post));
     await nextTick();
@@ -336,6 +366,7 @@ async function loadLinkedPost() {
   }
 }
 
+/** 分页查询我的帖子列表（reset=true 重置至第 1 页，false 追加下一页），并在非深链场景下默认选中首条可见帖 */
 async function loadPosts(reset = true): Promise<void> {
   const revision = auth.revision;
   const request = ++listRequest;
@@ -366,6 +397,7 @@ async function loadPosts(reset = true): Promise<void> {
     const selectedStillExists =
       selectedPost.value &&
       posts.value.some(post => post.id === selectedPost.value?.id);
+    // 若未指定深链编辑目标且原选中帖已不在列表中，自动选中当前第一条可见帖
     if (!targetId.value && !selectedStillExists && filteredPosts.value[0]) {
       selectPost(filteredPosts.value[0]);
     }
@@ -380,11 +412,17 @@ async function loadPosts(reset = true): Promise<void> {
   }
 }
 
+/** 固化去首尾空白的搜索关键词并从第 1 页重新拉取帖子列表 */
 function submitSearch(): void {
   submittedSearch.value = search.value.trim();
   void loadPosts();
 }
 
+/**
+ * 提交选中帖子的增量修改：
+ * 先核对所有权与补丁非空，再校验服务端返回对象身份一致（否则抛出 UnconfirmedPostUpdateError 告警），
+ * 成功后就地更新本地项并重新同步列表以对齐排序与筛选结果。
+ */
 async function saveSelectedPost(): Promise<void> {
   const post = selectedPost.value;
   if (!post || saving.value || !canSaveEdit.value || auth.isIdentityChanging ||
@@ -398,6 +436,7 @@ async function saveSelectedPost(): Promise<void> {
   try {
     const updated = await v2UpdatePost(post.id, patch, request.signal);
     if (!currentSession(revision)) return;
+    // 防异常响应污染：校验更新返回仍指向同一帖子及同一作者
     if (!postEditOwned(updated, post.id, post.author.id)) throw new UnconfirmedPostUpdateError();
     posts.value = posts.value.map(post =>
       post.id === updated.id ? updated : post
@@ -423,11 +462,13 @@ async function saveSelectedPost(): Promise<void> {
   }
 }
 
+/** 打开删除二次确认弹窗并记录待删除帖子 */
 function askDelete(post: PostVM): void {
   postToDelete.value = post;
   deleteDialogOpen.value = true;
 }
 
+/** 执行确认删除：乐观剔除列表、必要时重选首条可见帖，并触发服务端列表刷新 */
 async function confirmDelete(): Promise<void> {
   if (!postToDelete.value || deleting.value || auth.isIdentityChanging) return;
   const revision = auth.revision;
@@ -458,14 +499,17 @@ async function confirmDelete(): Promise<void> {
   }
 }
 
+/** 跳转到所选帖子的公开详情页 */
 function openSelectedPost(post: PostVM): void {
   void navigateTo(localePath(`/tweet/${post.id}`));
 }
 
+/** 跳转到新建帖子编辑页 */
 function createPost(): void {
   void navigateTo(localePath('/meow'));
 }
 
+// 可见性筛选改变时，若原选中帖已被隐藏则自动切换到新可见列表的首项
 watch(visibilityFilter, () => {
   const selectedVisible =
     selectedPost.value &&
@@ -477,10 +521,13 @@ watch(visibilityFilter, () => {
   }
 });
 
+// 路由中 ?edit 参数变动时加载对应的深链目标帖
 watch(targetId, () => { if (mounted) void loadLinkedPost(); });
+// 切换表单目标可见性时重置私有附件移除确认，防止误勾选遗留
 watch(() => editForm.value.visibility, () => { removePrivateAttachments.value = false; });
 onMounted(() => {
   mounted = true;
+  // 订阅鉴权变更：切号或登出立即中止所有在途请求并清空列表、缓存与表单状态
   stopAuth = auth.subscribe(() => {
     linkRequest?.abort();
     saveRequest?.abort();
@@ -513,6 +560,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="grid gap-4">
+    <!-- 顶部页头卡片：标题说明及刷新/新建帖子按钮 -->
     <section
       class="grid gap-4 rounded-xl border border-border/60 bg-card p-5 shadow-none sm:p-6"
     >
@@ -553,6 +601,7 @@ onBeforeUnmount(() => {
       </header>
     </section>
 
+    <!-- 汇总数据概览卡片：总帖数、当前筛选可见数、浏览量与互动总量 -->
     <section class="grid gap-3 sm:grid-cols-2 md:grid-cols-4">
       <article
         class="grid gap-1.5 rounded-xl border border-border/60 bg-card p-4 shadow-none"
@@ -598,6 +647,7 @@ onBeforeUnmount(() => {
       </article>
     </section>
 
+    <!-- 检索与筛选工具栏：关键词搜索、服务端排序与客户端可见性过滤 -->
     <section
       class="grid gap-3 rounded-xl border border-border/60 bg-card p-4 shadow-none lg:grid-cols-[minmax(0,1fr)_200px_180px_120px]"
     >
@@ -654,9 +704,11 @@ onBeforeUnmount(() => {
       </Button>
     </section>
 
+    <!-- 主体双栏工作台：左侧为可分页帖子表格，右侧为选中帖分析与实时编辑面板 -->
     <div
       class="grid min-h-[620px] gap-4 xl:grid-cols-[minmax(0,1fr)_28rem]"
     >
+      <!-- 左侧帖子列表面板：展示分页信息、骨架屏/空态、可选择帖子表格与加载更多按钮 -->
       <section
         class="grid min-w-0 overflow-hidden rounded-xl border border-border/60 bg-card shadow-none"
       >
@@ -862,6 +914,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
+      <!-- 右侧详情与编辑面板：展示选中帖互动指标、内容/Markdown 表单、附件保留控制及保存/删除操作 -->
       <section
         class="grid min-w-0 overflow-hidden rounded-xl border border-border/60 bg-card shadow-none"
       >
@@ -1111,6 +1164,7 @@ onBeforeUnmount(() => {
       </section>
     </div>
 
+    <!-- 删除帖子二次确认对话框 -->
     <Dialog
       :open="deleteDialogOpen"
       @update:open="deleteDialogOpen = $event"

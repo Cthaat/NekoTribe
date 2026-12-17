@@ -1,3 +1,8 @@
+<!--
+  外观与显示偏好设置页面（/account/appearance）。
+  提供 Liquid Glass v3.2 实时交互预览舞台（同步监测全局玻璃渲染引擎状态），
+  并将主题模式、玻璃质感强度、显示语言、字号大小及紧凑模式双向同步至偏好 Store。
+-->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
@@ -25,26 +30,31 @@ import LiquidGlassSurface from '@/components/glass/LiquidGlassSurface.vue';
 const pref = usePreferenceStore();
 const { locale, t, setAppLocale } = useAppLocale();
 
+// 主题模式双向绑定，写入后通过偏好 Store 持久化并切换全局明暗样式
 const theme = computed({
   get: () => pref.preferences.theme_mode,
   set: v => pref.updatePreference('theme_mode', v)
 });
 
+// 玻璃光学强度双向绑定，将非 'subtle' 历史/缺省值归一为 'standard'
 const glassIntensity = computed<GlassIntensity>({
   get: () => (pref.preferences.glass_intensity === 'subtle' ? 'subtle' : 'standard'),
   set: v => pref.updatePreference('glass_intensity', v)
 });
 
+// 紧凑排版模式开关
 const compact = computed({
   get: () => pref.preferences.compact_mode,
   set: v => pref.updatePreference('compact_mode', v)
 });
 
+// 全局界面字号缩放档位
 const fontSize = computed({
   get: () => pref.preferences.font_size,
   set: v => pref.updatePreference('font_size', v)
 });
 
+// 界面语言双向绑定，切换时异步更新 i18n locale 与路由语言前缀
 const lang = computed({
   get: () => locale.value,
   set: (v: LanguageCode) => {
@@ -52,6 +62,7 @@ const lang = computed({
   }
 });
 
+// 实时预览舞台的交互演示状态与当前检测到的底层玻璃渲染引擎
 const studioTab = ref<'optics' | 'motion'>('optics');
 const dockTab = ref<'home' | 'groups' | 'chat'>('home');
 const pulseCount = ref(0);
@@ -68,7 +79,9 @@ const dockPreviewItems = computed(() => [
   { value: 'chat' as const, label: t('nav.main.chat'), icon: MessageCircle }
 ]);
 
+/** 读取根节点 data-glass-engine 属性，同步实际运行的玻璃光学渲染引擎状态 */
 function refreshEngineStatus(): void {
+  // SSR 阶段无 document 对象，直接跳过
   if (typeof document === 'undefined') return;
   const eng = document.documentElement.dataset.glassEngine;
   activeEngine.value = eng === 'webgl2' ? 'webgl2' : eng === 'blink' ? 'blink' : 'fallback';
@@ -78,6 +91,7 @@ let engineObserver: MutationObserver | null = null;
 
 onMounted(() => {
   refreshEngineStatus();
+  // 监听 <html> 上的引擎标记变更，确保运行时降级或 WebGL2 上下文初始化完成后徽章即时刷新
   engineObserver = new MutationObserver(refreshEngineStatus);
   engineObserver.observe(document.documentElement, {
     attributes: true,
@@ -92,6 +106,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="grid gap-4">
+    <!-- 顶部实时预览区：集中展示 Liquid Glass 卡片、分段器、按钮、滑块及浮动 Dock 的光学与动效表现 -->
     <section class="bento-card grid gap-4 p-5 sm:p-6">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <span class="text-xs font-semibold tracking-wide text-muted-foreground">
@@ -230,6 +245,7 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
+    <!-- 下方偏好配置卡片网格：主题模式、玻璃质感强度、语言、字号与紧凑模式 -->
     <section class="grid gap-4 lg:grid-cols-2">
       <article class="bento-card grid gap-4 p-5">
         <header class="flex items-center gap-3">

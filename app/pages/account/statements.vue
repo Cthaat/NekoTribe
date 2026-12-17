@@ -1,3 +1,8 @@
+<!--
+  账户合规声明与申诉管理页面（/account/statements）。
+  支持按类型与状态筛选、分页查看平台下发的通知/警告/违约/封禁声明，执行状态标记流转，
+  以及针对具体声明提交不超过 2000 字节的申诉说明；订阅鉴权队列并在切号后锁定视图，需手动重开绑定新身份。
+-->
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed } from 'vue';
 import { useNuxtApp } from '#app';
@@ -45,11 +50,13 @@ import {
 } from '@/components/ui/select';
 import { toast } from 'vue-sonner';
 
+/** 账户声明严重等级类型 */
 type StatementType =
   | 'info'
   | 'warning'
   | 'strike'
   | 'suspension';
+/** 账户声明处理流转状态 */
 type StatementStatus =
   | 'unread'
   | 'read'
@@ -59,9 +66,12 @@ type StatementStatus =
 
 const { t } = useAppLocale();
 const queue = authQueueFor(useNuxtApp());
+// 绑定当前视图归属的鉴权版本号快照，用于检测跨账号切换
 let owner = queue.revision;
+// 递增加载序号，用于丢弃并发筛选/翻页下的乱序响应
 let displayedRequest = 0;
 let disposed = false;
+// 身份切换或初始化即处于切号中时置为 true，阻断旧身份数据展示并要求用户重新打开
 const expired = ref(queue.isIdentityChanging);
 const changing = ref(queue.isIdentityChanging);
 
@@ -76,6 +86,7 @@ const items = ref<AccountStatementVM[]>([]);
 const PILL_BASE =
   'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium';
 
+// 声明类型到 i18n 文案键的映射表
 const statementTypeLabelKeys: Record<StatementType, string> = {
   info: 'account.statements.types.info',
   warning: 'account.statements.types.warning',
@@ -83,20 +94,24 @@ const statementTypeLabelKeys: Record<StatementType, string> = {
   suspension: 'account.statements.types.suspension'
 };
 
+/** 获取已知声明类型的本地化展示名称 */
 function getStatementTypeLabel(type: StatementType): string {
   return t(statementTypeLabelKeys[type]);
 }
 
+/** 运行时类型守卫：判断后端返回的声明类型字符串是否属于受支持枚举 */
 function isStatementType(type: string): type is StatementType {
   return type in statementTypeLabelKeys;
 }
 
+/** 渲染声明类型标签；未知扩展类型原样透传避免界面空白 */
 function getStatementLabel(type: string): string {
   return isStatementType(type)
     ? getStatementTypeLabel(type)
     : type;
 }
 
+/** 按声明严重程度返回对应的胶囊标签配色类名 */
 function typePillClass(type: string): string {
   switch (type) {
     case 'info':
@@ -112,6 +127,7 @@ function typePillClass(type: string): string {
   }
 }
 
+/** 按声明处理状态返回对应的胶囊标签配色类名 */
 function statusPillClass(status: string): string {
   switch (status) {
     case 'unread':
@@ -129,10 +145,12 @@ function statusPillClass(status: string): string {
   }
 }
 
+// 计算分页总页数，数据为空时保底返回 1 页以稳定分页文案
 const totalPages = computed(() =>
   Math.max(1, Math.ceil(total.value / pageSize.value))
 );
 
+/** 按当前页码与类型/状态筛选拉取账户声明列表；受会话有效性与最新请求序号双重守卫 */
 async function load(): Promise<void> {
   if (!isCurrent()) return;
   const request = ++displayedRequest;
@@ -161,6 +179,7 @@ async function load(): Promise<void> {
   }
 }
 
+/** 对指定声明执行状态流转操作（标记已读/未读、解决或忽略），成功后重拉列表对齐最新状态 */
 async function actMark(
   id: string,
   action:
@@ -186,10 +205,12 @@ async function actMark(
   }
 }
 
+// 当前正在发起申诉的声明 ID（非空时打开申诉对话框）及申诉草稿文本
 const showAppeal = ref<null | string>(null);
 const appealMsg = ref('');
 const submitting = ref(false);
 
+// 将 Dialog 的布尔开关态映射到 showAppeal，关闭时统一清理申诉草稿
 const appealDialogOpen = computed({
   get: () => showAppeal.value !== null,
   set: (open: boolean) => {
@@ -199,16 +220,23 @@ const appealDialogOpen = computed({
   }
 });
 
+/** 筛选条件变更或重开会话时重置回第 1 页并拉取数据 */
 function reloadFromFirstPage(): void {
   page.value = 1;
   load();
 }
 
+/** 关闭申诉对话框并清空已输入申诉内容 */
 function closeAppealDialog(): void {
   showAppeal.value = null;
   appealMsg.value = '';
 }
 
+/**
+ * 提交指定声明的申诉说明：
+ * 前置校验内容非空且 UTF-8 字节数不超过 2000（与后端存储上限对齐）；
+ * HTTP 409 冲突时专门提示已存在待审申诉。
+ */
 async function submitAppeal(id: string): Promise<void> {
   if (!isCurrent() || submitting.value) return;
   const revision = owner;
@@ -229,6 +257,7 @@ async function submitAppeal(id: string): Promise<void> {
     await load();
   } catch (error) {
     if (isCurrent() && owner === revision) {
+      // 409 表示该声明已有处于处理中的申诉单，避免重复提交
       const pending = typeof error === 'object' && error !== null &&
         'statusCode' in error && error.statusCode === 409;
       toast.error(t(pending ? 'account.statements.appealPending' : 'account.statements.appealFailed'));
@@ -238,15 +267,18 @@ async function submitAppeal(id: string): Promise<void> {
   }
 }
 
+/** 提交当前申诉弹窗所绑定声明的申诉表单 */
 async function submitCurrentAppeal(): Promise<void> {
   if (!showAppeal.value) return;
   await submitAppeal(showAppeal.value);
 }
 
+/** 校验当前页面上下文仍归属原始会话版本且未被释放或过期 */
 function isCurrent(): boolean {
   return !disposed && !expired.value && !queue.isIdentityChanging && queue.revision === owner;
 }
 
+/** 在新身份就绪后由用户主动重开页面：重新绑定 owner 版本并加载首页声明 */
 function reopen(): void {
   if (queue.isIdentityChanging) return;
   owner = queue.revision;
@@ -254,6 +286,7 @@ function reopen(): void {
   reloadFromFirstPage();
 }
 
+// 订阅鉴权队列：只要正在切号或鉴权版本脱离 owner，立即清空列表、关闭弹窗并进入会话变更锁定态
 const stop = queue.subscribe(() => {
   changing.value = queue.isIdentityChanging;
   if (!changing.value && queue.revision === owner) return;
@@ -295,6 +328,7 @@ onUnmounted(() => { disposed = true; stop(); });
       </header>
     </section>
 
+    <!-- 声明筛选栏：按声明类型与处理状态过滤，并提供手动刷新 -->
     <section
       class="grid gap-3 rounded-xl border border-border/60 bg-card p-4 shadow-none sm:flex sm:flex-wrap sm:items-center"
     >
@@ -369,6 +403,7 @@ onUnmounted(() => { disposed = true; stop(); });
       </Button>
     </section>
 
+    <!-- 声明内容区：依次处理首次加载骨架屏、空状态及声明卡片列表（含状态流转与申诉按钮） -->
     <div
       v-if="loading && items.length === 0"
       class="grid gap-3"
@@ -505,6 +540,7 @@ onUnmounted(() => { disposed = true; stop(); });
       </article>
     </template>
 
+    <!-- 声明列表服务端分页条 -->
     <div
       v-if="items.length > 0"
       class="flex flex-col gap-3 rounded-xl border border-border/60 bg-card p-4 shadow-none sm:flex-row sm:items-center sm:justify-between"
@@ -546,6 +582,7 @@ onUnmounted(() => { disposed = true; stop(); });
       </div>
     </div>
 
+    <!-- 提交声明申诉说明弹窗 -->
     <Dialog
       v-if="showAppeal !== null"
       v-model:open="appealDialogOpen"

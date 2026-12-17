@@ -1,4 +1,10 @@
+<!--
+  找回与重置密码页面（/auth/forgot-password）。
+  采用独立分栏布局（layout: false），负责邮箱 6 位 OTP 验证码发送与限流冷却恢复、新密码表单校验及密码重置提交；
+  通过 otpRequestVersion 与 authRevision 隔离邮箱变更、卸载及会话并发竞态，重置成功后主动登出旧会话并跳转登录页。
+-->
 <script setup lang="ts">
+// 独立认证页面，不挂载全局导航栏与侧边栏外壳
 definePageMeta({
   layout: false
 });
@@ -66,9 +72,11 @@ useHead({
   ]
 });
 
+// 6 位验证码槽位数组、服务端颁发的验证会话 ID 及与之绑定的目标邮箱
 const value = ref<string[]>([]);
 const verificationId = ref('');
 const verificationAccount = ref('');
+// 递增 OTP 请求版本号与卸载标记，用于在邮箱变更或组件卸载后丢弃延迟返回的异步结果
 let otpRequestVersion = 0;
 let otpDisposed = false;
 
@@ -80,10 +88,12 @@ const isCaptchaSending = ref(false);
 const isOtpRequestBusy = ref(false);
 const countdown = ref(60);
 const otpError = ref('');
+// 每次触发验证码相关错误时递增，驱动 PinInputGroup 播放抖动动效
 const otpShakeKey = ref(0);
 let timer: ReturnType<typeof setInterval> | null = null;
 const email = ref('');
 
+// 封装 sonner toast：除邮箱格式校验错误外，其余错误同步写入内联 otpError 并触发验证码输入抖动提示
 const toast = Object.assign(
   (...args: Parameters<typeof rawToast>) => rawToast(...args),
   {
@@ -101,6 +111,7 @@ const toast = Object.assign(
   }
 );
 
+/** 发码按钮点击入口：清除旧错误并维护按钮忙碌态，防止双击重复请求 */
 const handleSendCaptcha = async () => {
   otpError.value = '';
   isOtpRequestBusy.value = true;
@@ -111,6 +122,7 @@ const handleSendCaptcha = async () => {
   }
 };
 
+/** 递增 OTP 版本号、作废已获取验证凭证并停止冷却倒计时（用于邮箱改动或卸载清理） */
 function resetVerification(): void {
   otpRequestVersion++;
   verificationId.value = '';
@@ -121,13 +133,16 @@ function resetVerification(): void {
   timer = null;
 }
 
+/** 校验组件未卸载、OTP 版本号一致且当前输入邮箱仍与发码目标一致 */
 function isOtpCurrent(version: number, account: string): boolean {
   return !otpDisposed && version === otpRequestVersion && email.value.trim() === account;
 }
 
+// 同步监听邮箱文本变更：用户一旦修改邮箱立即失效旧验证码，防止凭证与新邮箱错配
 watch(() => email.value.trim(), resetVerification, { flush: 'sync' });
 onUnmounted(() => { otpDisposed = true; resetVerification(); });
 
+/** 基于目标截止时间戳启动每秒倒计时，避免浏览器后台节流导致的倒计时偏移 */
 function beginOtpCooldown(seconds: number, version: number, account: string): void {
   const endsAt = Date.now() + seconds * 1000;
   countdown.value = seconds;
@@ -144,6 +159,11 @@ function beginOtpCooldown(seconds: number, version: number, account: string): vo
   }, 1000);
 }
 
+/**
+ * 向当前邮箱请求密码重置 OTP 验证码：
+ * 发码前先重置旧状态并保留上一份同邮箱凭证快照；若触发限流错误（含 Retry-After），
+ * 则恢复旧的有效凭证并按服务端返回时长进入冷却，避免用户已收到的验证码失效。
+ */
 async function sendCaptcha(): Promise<void> {
   if (isCaptchaSending.value || isLoading.value || otpDisposed) return;
   const account = email.value.trim();
@@ -165,6 +185,7 @@ async function sendCaptcha(): Promise<void> {
       channel: 'email'
     });
     if (!isOtpCurrent(version, account)) return;
+    // 防异常响应：必须核对服务端回显的账号匹配且 verificationId 非空
     if (response.account !== account || !response.verificationId?.trim()) throw new Error(t('auth.forgotPassword.captchaSendError'));
     verificationId.value = response.verificationId;
     verificationAccount.value = account;
@@ -178,6 +199,7 @@ async function sendCaptcha(): Promise<void> {
     beginOtpCooldown(60, version, account);
   } catch (error) {
     if (!isOtpCurrent(version, account)) return;
+    // 解析 429 限流响应中的冷却秒数：保留原同邮箱凭证并按服务端退避时长倒计时
     const retry = otpRetryDelay(error);
     if (retry !== null) {
       if (previous.id && previous.account === account) {
@@ -199,6 +221,7 @@ async function sendCaptcha(): Promise<void> {
   }
 }
 
+// 重置密码表单校验规则：校验邮箱格式、新密码最小长度及二次确认一致性
 const forgotPasswordFormSchema = z
   .object({
     email: z
@@ -234,6 +257,11 @@ const { handleSubmit } = useForm<ForgotPasswordFormValues>({
   }
 });
 
+/**
+ * 表单提交处理器：
+ * 核对当前邮箱已获取匹配的 verificationId 后执行密码重置；
+ * 重置成功后在 finally 中强制注销本地可能残留的旧登录态，再延时 2 秒跳转至登录页。
+ */
 const onSubmit = handleSubmit(
   async (values: ForgotPasswordFormValues): Promise<void> => {
     if (isLoading.value || otpDisposed) return;
@@ -242,6 +270,7 @@ const onSubmit = handleSubmit(
     isLoading.value = true;
     let resetSucceeded = false;
     try {
+      // 必须存在与当前提交邮箱一致的验证凭证，避免跳过发码或串用旧邮箱凭证
       if (!verificationId.value || verificationAccount.value !== values.email.trim()) {
         throw new Error(
           t('auth.forgotPassword.captchaSendError')
@@ -278,6 +307,7 @@ const onSubmit = handleSubmit(
     } finally {
       try {
         if (!resetSucceeded || !isOtpCurrent(otpVersion, account)) return;
+        // 密码已变更：清理本地当前会话并在确认鉴权版本未漂移后延时跳转登录页
         const result = await preferenceStore.logoutCurrentSession(authRevision);
         if (!result || !preferenceStore.isAuthCurrent(result.revision)) return;
         if (!result.ok) throw result.error;
@@ -464,6 +494,7 @@ const onSubmit = handleSubmit(
                   </FormItem>
                 </FormField>
 
+                <!-- 6 位邮箱一次性验证码输入槽与带冷却倒计时的发码按钮 -->
                 <FormField
                   v-slot="{ componentField }"
                   name="captcha"

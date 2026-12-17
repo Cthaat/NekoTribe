@@ -1,3 +1,7 @@
+<!--
+  个人资料编辑页面（/account/profile）。
+  渲染资料设置说明页头，并通过 AccountSessionGate 守卫 ProfileForm 表单，确保仅在有效登录会话下可编辑。
+-->
 <script setup lang="ts">
 import { UserCog } from 'lucide-vue-next';
 import ProfileForm from '@/components/ProfileForm.vue';
@@ -28,6 +32,7 @@ const { t } = useAppLocale();
       </header>
     </section>
 
+    <!-- 会话守卫容器：鉴权身份切换或失效时统一拦截并渲染重新打开提示，避免 ProfileForm 跨账号提交 -->
     <AccountSessionGate>
       <ProfileForm />
     </AccountSessionGate>

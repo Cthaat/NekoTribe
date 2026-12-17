@@ -1,3 +1,8 @@
+<!--
+  账户中心父级路由外壳（/account/*）。
+  统一承载页面标题、扩展设置下拉菜单、AccountHeaderCard 用户资料与主导航标签，以及 <NuxtPage /> 子视图出口。
+  订阅鉴权请求队列并在身份切换/登出时递增请求序号，防止旧账号的异步资料响应覆盖当前界面。
+-->
 <script setup lang="ts">
 import { useNuxtApp } from '#app';
 import { onMounted, onUnmounted, ref } from 'vue';
@@ -23,6 +28,7 @@ const preferences = usePreferenceStore();
 
 const localePath = useLocalePath();
 
+/** 账户中心页头卡片所需的聚合用户信息模型 */
 interface AccountHeaderUser {
   id: number;
   name: string;
@@ -41,6 +47,7 @@ interface AccountHeaderUser {
   lastSeenAt: string | null;
 }
 
+// 构造空账户占位对象，用于初始渲染及切号/登出时的状态重置
 const emptyAccount = (): AccountHeaderUser => ({
   id: 0,
   name: '',
@@ -60,9 +67,11 @@ const emptyAccount = (): AccountHeaderUser => ({
 });
 const user = ref(emptyAccount());
 const loadFailed = ref(false);
+// 递增请求版本号，用于丢弃并发请求或切号前的过期响应
 let request = 0;
 let unsubscribe: (() => void) | undefined;
 
+// 展示在页头标签栏的常用主路由
 const baseAccountTabs = [
   {
     labelKey: 'account.tabs.overview',
@@ -90,6 +99,7 @@ const baseAccountTabs = [
   }
 ];
 
+// 收纳在右上角“设置”下拉菜单中的扩展子路由
 const moreAccountTabs = [
   { labelKey: 'account.tabs.settings', to: 'account-settings' },
   { labelKey: 'account.tabs.security', to: 'account-security' },
@@ -117,7 +127,9 @@ const localizedMoreAccountTabs = computed(() => {
 
 const activeTab = ref(t('account.tabs.overview'));
 const route = useRoute();
+// 归一化当前路由路径（去除末尾斜杠），避免与本地化目标路径比对失配
 const normalizedPath = computed(() => route.path.replace(/\/$/, ''));
+// 匹配当前路径所属的扩展设置菜单项；对 ai-provider 额外保留路径后缀兜底以兼容多语言路由形态
 const activeMoreTab = computed(() =>
   localizedMoreAccountTabs.value.find(tab => tab.to === normalizedPath.value) ??
   (normalizedPath.value.endsWith('/account/ai-provider')
@@ -126,6 +138,7 @@ const activeMoreTab = computed(() =>
 );
 const isMoreTabActive = computed(() => activeMoreTab.value !== undefined);
 
+/** 根据当前路由同步顶部标题及标签栏激活项，未匹配时回退至“概览” */
 function updateActiveTabFromRoute(): void {
   const active =
     localizedAccountTabs.value.find(tab => tab.to === normalizedPath.value) ??
@@ -133,7 +146,13 @@ function updateActiveTabFromRoute(): void {
   activeTab.value = active?.name ?? t('account.tabs.overview');
 }
 
+/**
+ * 拉取当前登录用户资料及互动活跃分。
+ * 结合 request 序号与 auth.revision 双重校验，确保切号或并发刷新下只写回最新身份结果；
+ * 互动分析接口失败时静默忽略，不阻断基础页头展示。
+ */
 async function loadAccount(): Promise<void> {
+  // 身份切换中或未登录时直接跳过，避免触发无效鉴权请求
   if (auth.isIdentityChanging || !preferences.isLoggedIn) return;
   const currentRequest = ++request;
   const revision = auth.revision;
@@ -172,6 +191,7 @@ async function loadAccount(): Promise<void> {
   }
 }
 
+/** 切换至扩展下拉菜单中的目标子页面并同步当前标题 */
 function goToAccountTab(path: string, name: string): void {
   activeTab.value = name;
   void navigateTo(path);
@@ -180,6 +200,7 @@ function goToAccountTab(path: string, name: string): void {
 onMounted(() => {
   let revision = auth.revision;
   let changing = auth.isIdentityChanging;
+  // 监听鉴权身份变动：状态真正改变时作废在途请求并清空旧资料；身份稳定后在微任务中重新拉取
   unsubscribe = auth.subscribe(() => {
     if (revision === auth.revision && changing === auth.isIdentityChanging) return;
     revision = auth.revision;
@@ -198,10 +219,12 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  // 递增序号作废所有未决回调并解除鉴权队列订阅
   request++;
   unsubscribe?.();
 });
 
+// 路由路径或语言切换导致标签列表更新时，立即同步激活标签显示
 watch(
   () => [normalizedPath.value, localizedAccountTabs.value, activeMoreTab.value] as const,
   updateActiveTabFromRoute,
@@ -211,6 +234,7 @@ watch(
 
 <template>
   <div class="grid w-full min-w-0 max-w-full gap-6 overflow-x-clip p-3 sm:p-6 lg:p-8">
+    <!-- 顶部栏：当前模块面包屑标题与扩展账户设置下拉菜单 -->
     <div
       class="flex min-w-0 items-center justify-between gap-3"
     >
@@ -251,6 +275,7 @@ watch(
       </DropdownMenu>
     </div>
 
+    <!-- 账户头部概览卡区域：包含加载失败重试条，以 user.id 作为 key 在切号时重建子组件 -->
     <div class="min-w-0">
       <div v-if="loadFailed" class="bento-card mb-3 flex flex-wrap items-center justify-between gap-2 px-4 py-3">
         <p role="alert" class="text-sm text-muted-foreground">{{ t('account.errors.loadUser') }}</p>
@@ -265,6 +290,7 @@ watch(
       />
     </div>
 
+    <!-- 账户中心各子路由页面出口 -->
     <div class="content-below-tabs min-w-0">
       <NuxtPage />
     </div>

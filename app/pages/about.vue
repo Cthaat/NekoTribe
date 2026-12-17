@@ -1,3 +1,8 @@
+<!--
+  产品“关于”页面（/about）。
+  展示 NekoTribe 平台核心功能特性、仓库/文档/反馈与站内群组入口，
+  并聚合静态导入的移动端（Neko）、Web 端（shadcn-web）及服务端（oracle-server）版本构建信息。
+-->
 <script setup lang="ts">
 import type { LucideIcon } from 'lucide-vue-next';
 import {
@@ -20,6 +25,7 @@ definePageMeta({
   layout: 'default'
 });
 
+/** 静态版本配置文件结构，对应 config/versions/*.json 字段 */
 interface VersionConfig {
   serviceName: string;
   version: string;
@@ -28,8 +34,10 @@ interface VersionConfig {
   buildNumber: string;
 }
 
+/** 特性与相关链接图标容器支持的语义色调 */
 type Tone = 'primary' | 'sky' | 'emerald' | 'amber' | 'violet';
 
+/** 平台核心特性卡片展示模型，可选携带子功能站内快捷链接 */
 interface FeatureCard {
   title: string;
   description: string;
@@ -38,6 +46,7 @@ interface FeatureCard {
   links?: { label: string; to: string }[];
 }
 
+/** 相关链接卡片模型，通过 external 区分外链新开与站内 SPA 导航 */
 interface RelatedLink {
   title: string;
   description: string;
@@ -47,6 +56,7 @@ interface RelatedLink {
   tone: Tone;
 }
 
+/** 各端版本卡片绑定数据 */
 interface VersionCard {
   label: string;
   config: VersionConfig;
@@ -59,6 +69,7 @@ const repositoryUrl = 'https://github.com/Cthaat/NekoTribe';
 const issuesUrl = `${repositoryUrl}/issues`;
 const docsUrl = `${repositoryUrl}/tree/master/docs`;
 
+// 语义色调到图标容器浅/深色背景及前景色类名的映射表
 const toneIconClassMap: Record<Tone, string> = {
   primary: 'bg-primary/10 text-primary',
   sky: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
@@ -69,6 +80,7 @@ const toneIconClassMap: Record<Tone, string> = {
     'bg-violet-500/10 text-violet-600 dark:text-violet-400'
 };
 
+// 响应当前语言生成平台特性列表；AI 特性项附带知识库与写作助手直达入口
 const features = computed<FeatureCard[]>(() => [
   {
     title: t('about.features.social.title'),
@@ -106,6 +118,7 @@ const features = computed<FeatureCard[]>(() => [
   }
 ]);
 
+// 汇总开源仓库、文档、问题反馈（外链）及站内群组发现入口
 const relatedLinks = computed<RelatedLink[]>(() => [
   {
     title: t('about.links.repository.title'),
@@ -141,6 +154,7 @@ const relatedLinks = computed<RelatedLink[]>(() => [
   }
 ]);
 
+// 汇总客户端、Web 端与服务端三端静态版本构建清单
 const versions = computed<VersionCard[]>(() => [
   {
     label: t('about.versions.app'),
@@ -156,20 +170,24 @@ const versions = computed<VersionCard[]>(() => [
   }
 ]);
 
+/** 截取发布日期前缀（YYYY-MM-DD），缺失时回退为“未知”本地化文案 */
 function releaseDateLabel(value: string): string {
   return value
     ? value.slice(0, 10)
     : t('about.versions.unknown');
 }
 
+/** 统一处理相关链接点击：外链保留原生跳转，站内链接拦截后改用客户端路由导航 */
 function handleRelatedLinkClick(
   link: RelatedLink,
   event: MouseEvent
 ): void {
+  // 外链交给浏览器按 target="_blank" 默认行为打开
   if (link.external) {
     return;
   }
 
+  // 站内路径阻止整页刷新，使用 Nuxt SPA 导航保留应用状态
   event.preventDefault();
   void navigateTo(link.url);
 }
@@ -180,6 +198,7 @@ function handleRelatedLinkClick(
     <div
       class="mx-auto grid max-w-6xl gap-6 px-4 py-6 sm:px-6 lg:px-8"
     >
+      <!-- 顶部品牌概览横幅：展示项目简介、开源仓库外链及返回首页按钮 -->
       <section class="bento-card grid gap-5 p-6 sm:p-8">
         <span
           class="inline-flex w-fit items-center gap-1.5 rounded-full bg-[var(--primary-soft)] px-3 py-1 text-[11px] font-semibold text-primary"
@@ -226,6 +245,7 @@ function handleRelatedLinkClick(
         </div>
       </section>
 
+      <!-- 平台核心功能特性网格；包含子链接的 AI 卡片横向跨全列展示 -->
       <section class="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <div
           v-for="feature in features"
@@ -262,6 +282,7 @@ function handleRelatedLinkClick(
         </div>
       </section>
 
+      <!-- 下半区双栏：左侧为相关链接卡片，右侧为各端版本与构建号清单 -->
       <section
         class="grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.65fr)]"
       >

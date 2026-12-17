@@ -1,3 +1,8 @@
+<!--
+  活跃登录会话管理页面（/account/active）。
+  分页展示当前账号在各设备上的登录会话，支持吊销单个非当前会话及二次确认后批量吊销其他所有设备。
+  通过 auth.revision 与递增请求编号隔离身份切换与并发分页竞态。
+-->
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue';
 import {
@@ -32,7 +37,9 @@ const app = useNuxtApp();
 const auth = authQueueFor(app);
 let unsubscribe: (() => void) | undefined;
 let mounted = false;
+// 递增加载序号，用于丢弃较晚返回的过期分页响应
 let request = 0;
+// 守卫条件：组件仍在挂载且当前鉴权版本未发生变化、不处于切号中
 const current = (revision: number) => mounted && revision === auth.revision && !auth.isIdentityChanging;
 
 const PILL_BASE =
@@ -44,8 +51,10 @@ const page = ref(1);
 const hasNext = ref(false);
 const total = ref(0);
 const changing = ref(false);
+// 非空时打开“吊销其他设备”确认弹窗，并绑定弹窗开启时的鉴权版本以防跨账号误提交
 const confirmRevision = ref<number | null>(null);
 
+/** 分页拉取活跃会话列表；若当前非首页已无数据（如末页条目全部被吊销）则自动回退到第 1 页 */
 async function load(target = 1): Promise<void> {
   const revision = auth.revision;
   if (!current(revision)) return;
@@ -55,6 +64,7 @@ async function load(target = 1): Promise<void> {
   try {
     let result = await app.runWithContext(() => v2ListSessions(target));
     if (!valid()) return;
+    // 防止停留在空页：非首页面返回空列表时回退加载首页
     if (target > 1 && !result.items.length) {
       result = await app.runWithContext(() => v2ListSessions(1));
       if (!valid()) return;
@@ -70,22 +80,29 @@ async function load(target = 1): Promise<void> {
   }
 }
 
+/** 吊销指定非当前设备会话；前置校验阻止误吊销本机会话 */
 async function revoke(id: string): Promise<void> {
   if (!sessions.value.some(session => session.id === id && !session.current)) return;
   await change(() => v2RevokeSession(id), id);
 }
 
+/** 打开批量吊销确认弹窗并快照当前鉴权版本 */
 function askRevokeOthers(): void {
   if (loading.value || changing.value || !current(auth.revision)) return;
   confirmRevision.value = auth.revision;
 }
 
+/** 确认批量吊销除本机外的其他全部会话，核对快照鉴权版本后执行 */
 async function revokeOthers(): Promise<void> {
   const revision = confirmRevision.value;
   confirmRevision.value = null;
   if (revision !== null && current(revision)) await change(v2RevokeOtherSessions);
 }
 
+/**
+ * 统一执行单个或批量会话吊销流程：
+ * 持有 changing 串行锁，成功后先乐观剔除前端列表项，再重新拉取分页数据对齐总数与翻页状态。
+ */
 async function change(action: () => Promise<unknown>, id?: string): Promise<void> {
   const revision = auth.revision;
   if (loading.value || changing.value || !current(revision)) return;
@@ -93,6 +110,7 @@ async function change(action: () => Promise<unknown>, id?: string): Promise<void
   try {
     await app.runWithContext(action);
     if (!current(revision)) return;
+    // 单个吊销仅移除目标会话，批量吊销则仅保留当前本机会话
     sessions.value = sessions.value.filter(session => id ? session.id !== id : session.current);
     toast.success(t(id ? 'account.active.feedback.revoked' : 'account.active.feedback.othersRevoked'));
     await load(id ? page.value : 1);
@@ -103,6 +121,7 @@ async function change(action: () => Promise<unknown>, id?: string): Promise<void
   }
 }
 
+/** 根据设备描述信息关键词判定是否渲染移动设备图标 */
 function isMobileDevice(info: string): boolean {
   const lower = (info || '').toLowerCase();
   return (
@@ -115,6 +134,7 @@ function isMobileDevice(info: string): boolean {
 
 onMounted(() => {
   mounted = true;
+  // 订阅鉴权身份变动：切号/登出时立刻作废在途请求、清空列表并关闭确认弹窗
   unsubscribe = auth.subscribe(() => {
     request++;
     sessions.value = [];
@@ -130,6 +150,7 @@ onBeforeUnmount(() => { mounted = false; unsubscribe?.(); });
 
 <template>
   <div class="grid gap-4">
+    <!-- 页头说明卡片及刷新/批量吊销操作按钮 -->
     <section
       class="grid gap-4 rounded-xl border border-border/60 bg-card p-5 shadow-none sm:p-6"
     >
@@ -174,6 +195,7 @@ onBeforeUnmount(() => { mounted = false; unsubscribe?.(); });
         </div>
       </header>
     </section>
+    <!-- 批量吊销其他全部设备的二次确认弹窗 -->
     <Dialog :open="confirmRevision !== null" @update:open="open => { if (!open) confirmRevision = null }">
       <DialogContent>
         <DialogHeader>
@@ -187,6 +209,7 @@ onBeforeUnmount(() => { mounted = false; unsubscribe?.(); });
       </DialogContent>
     </Dialog>
 
+    <!-- 会话列表区域：无数据时展示空态，否则渲染带本机高亮与单条吊销按钮的表格 -->
     <div
       v-if="!sessions.length"
       class="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border/60 bg-muted/10 py-12 text-center"
@@ -288,6 +311,7 @@ onBeforeUnmount(() => { mounted = false; unsubscribe?.(); });
         </TableBody>
       </Table>
     </section>
+    <!-- 服务端分页导航控件 -->
     <div v-if="page > 1 || hasNext" class="flex gap-2">
       <Button v-if="page > 1" variant="outline" :disabled="loading || changing" @click="load(page - 1)">{{ t('account.active.previousPage') }}</Button>
       <Button v-if="hasNext" variant="outline" :disabled="loading || changing" @click="load(page + 1)">{{ t('account.active.nextPage') }}</Button>

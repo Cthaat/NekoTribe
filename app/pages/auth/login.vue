@@ -1,4 +1,10 @@
+<!--
+  用户登录页面（/auth/login）。
+  采用独立分栏认证布局（layout: false），支持账号密码、Passkey（WebAuthn）与 GitHub OAuth 弹窗三种登录通道，
+  并统一承接后端返回的二步验证（2FA）挑战流；登录成功后写入用户与令牌状态，优先按合法群组邀请码跳转邀请页。
+-->
 <script setup lang="ts">
+// 独立认证视图，禁用默认全局导航外壳
 definePageMeta({
   layout: false
 });
@@ -58,6 +64,7 @@ const preferenceStore = usePreferenceStore();
 
 const description = t('auth.login.description');
 
+// 配置页面元信息并声明 no-referrer，避免登录页 URL 中的敏感查询参数（如邀请码）经 Referer 泄露
 useHead({
   title: t('auth.login.title'),
   meta: [
@@ -69,6 +76,7 @@ useHead({
   ]
 });
 
+// 账号密码表单基础非空校验模式
 const loginFormSchema = z.object({
   account: z
     .string()
@@ -91,27 +99,33 @@ const form = useForm<LoginFormValues>({
 
 const isLoading = ref(false);
 const showPassword = ref(false);
+// 非空时说明主凭证已通过，需要用户输入二步验证（2FA）一次性动态码
 const twoFactorChallenge =
   ref<TwoFactorLoginChallengeVM | null>(null);
 const twoFactorCode = ref('');
 const trustDevice = ref(false);
+// 客户端挂载后检测浏览器 WebAuthn Passkey 可用性
 const passkeyAvailable = ref(false);
 let passkeyPending = false;
 let disposed = false;
+// 在途 GitHub OAuth 流程的中止控制器（同时用于展示等待提示与手动取消按钮）
 const githubRequest = shallowRef<AbortController | null>(null);
 onMounted(() => { passkeyAvailable.value = supportsPasskeys(); });
 onBeforeUnmount(() => {
+  // 卸载时标记已销毁，并主动取消未决的 Passkey 系统弹窗与 GitHub OAuth 轮询
   disposed = true;
   if (passkeyPending) cancelPasskeyPrompt();
   githubRequest.value?.abort();
 });
 
+/** 类型守卫：判定登录响应是否要求进入二步验证（2FA）挑战阶段 */
 function isTwoFactorChallenge(
   response: LoginResultVM
 ): response is TwoFactorLoginChallengeVM {
   return 'twoFactorRequired' in response && response.twoFactorRequired;
 }
 
+/** 落地登录成功后的用户资料与会话令牌，并按合法群组邀请码或首页执行重定向 */
 async function completeLogin(response: LoginVM): Promise<void> {
   preferenceStore.setCurrentUser(response.user);
   preferenceStore.setCurrentSession(response.tokens);
@@ -120,10 +134,12 @@ async function completeLogin(response: LoginVM): Promise<void> {
       t('auth.login.welcomeBack') +
       ` ${response.user.name || t('nav.user.fallbackName')}`
   });
+  // 若登录链接携带合法群组邀请码，登录后直接衔接至对应群组邀请页
   const invite = normalizeGroupInviteCode(route.query.code);
   await navigateTo(localePath(invite ? `/groups/invite/${invite}` : '/'));
 }
 
+/** 账号密码表单校验通过后的主登录流程；支持无缝转入 2FA 挑战态 */
 async function onValidSubmit(
   values: LoginFormValues
 ): Promise<void> {
@@ -136,6 +152,7 @@ async function onValidSubmit(
       ...values,
       rememberMe: trustDevice.value
     });
+    // v2Login 触发后重新采样鉴权版本，用于识别请求期间发生的并发身份变更
     revision = preferenceStore.authRevision();
     const response = await request;
     if (!preferenceStore.isAuthCurrent(revision)) return;
@@ -160,6 +177,7 @@ async function onValidSubmit(
   }
 }
 
+/** 提交二步验证（2FA）挑战码，校验通过后完成最终登录态落地 */
 async function handleTwoFactorSubmit(): Promise<void> {
   if (isLoading.value) return;
   const challenge = twoFactorChallenge.value;
@@ -194,6 +212,7 @@ async function handleTwoFactorSubmit(): Promise<void> {
   }
 }
 
+/** 发起 WebAuthn Passkey 无密码登录；用户主动取消时静默返回，503 映射为能力不可用提示 */
 async function loginWithPasskey(): Promise<void> {
   if (isLoading.value || !passkeyAvailable.value || twoFactorChallenge.value) return;
   isLoading.value = true;
@@ -213,12 +232,18 @@ async function loginWithPasskey(): Promise<void> {
     }
     await app.runWithContext(() => completeLogin(response));
   } catch (error) {
+    // 忽略组件已卸载、用户取消系统生物识别弹窗或鉴权版本已漂移导致的异常
     if (disposed || passkeyCancelled(error) || !preferenceStore.isAuthCurrent(revision)) return;
     const unavailable = error && typeof error === 'object' && 'statusCode' in error && error.statusCode === 503;
     toast.error(t(unavailable ? 'passkeys.unavailable' : 'passkeys.signInFailed'));
   } finally { isLoading.value = false; passkeyPending = false; }
 }
 
+/**
+ * 发起 GitHub OAuth 登录流程：
+ * 必须在点击事件同步阶段先打开空白弹窗以绕过浏览器异步弹窗拦截，再挂载 AbortController 支持随时取消；
+ * 无论成功、失败还是取消，finally 都会关闭弹窗并复位状态。
+ */
 async function loginWithGitHub(): Promise<void> {
   if (isLoading.value || twoFactorChallenge.value) return;
   let popup: ReturnType<typeof openGitHubWindow>;
@@ -249,6 +274,7 @@ async function loginWithGitHub(): Promise<void> {
   } finally { popup.close(); githubRequest.value = null; isLoading.value = false; }
 }
 
+// 绑定 VeeValidate 校验包装后的表单提交事件处理器
 const onSubmit = form.handleSubmit(onValidSubmit);
 </script>
 
@@ -380,6 +406,7 @@ const onSubmit = form.handleSubmit(onValidSubmit);
                   </Label>
                 </div>
 
+                <!-- 二步验证（2FA）动态验证码输入卡片：收到后端挑战后带过渡动画展开 -->
                 <Transition
                   enter-active-class="transition duration-200 ease-out"
                   enter-from-class="opacity-0 -translate-y-1"
@@ -412,6 +439,7 @@ const onSubmit = form.handleSubmit(onValidSubmit);
                   </div>
                 </Transition>
 
+                <!-- 主操作按钮：未触发 2FA 时执行表单登录，进入 2FA 阶段后切换为验证码确认提交 -->
                 <AppButton
                   v-if="!twoFactorChallenge"
                   type="submit"
@@ -432,6 +460,7 @@ const onSubmit = form.handleSubmit(onValidSubmit);
                   {{ t('auth.login.twoFactorVerify') }}
                 </AppButton>
 
+                <!-- 免密 Passkey 与 GitHub OAuth 第三方登录通道（含 GitHub 授权等待与中止条） -->
                 <AppButton v-if="passkeyAvailable && !twoFactorChallenge" type="button" variant="secondary"
                   class="h-11 w-full rounded-full font-medium" :disabled="isLoading" @click="loginWithPasskey">
                   {{ t('passkeys.signIn') }}

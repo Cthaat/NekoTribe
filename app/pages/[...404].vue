@@ -1,4 +1,9 @@
+<!--
+  全路径兜底 404 错误页面（/[...404]）。
+  关闭应用默认布局以独立展示错误引导卡片，并支持清除 Nuxt 错误状态后重定向回首页。
+-->
 <script setup lang="ts">
+// 禁用默认外壳布局，避免错误页叠加导航栏与侧边栏
 definePageMeta({
   layout: false
 });
@@ -7,10 +12,12 @@ import { Button } from '@/components/ui/button';
 
 const { t } = useAppLocale();
 
+// 接收 Nuxt 错误边界可能透传的错误对象，兼容错误页复用场景
 defineProps({
   error: Object
 });
 
+// 清除全局 Nuxt 错误上下文并强制跳转至站点首页
 const handleClearError = () =>
   clearError({ redirect: '/' });
 </script>
@@ -39,6 +46,7 @@ const handleClearError = () =>
         </p>
       </div>
 
+      <!-- 常见 404 原因说明卡片，引导用户排查访问路径或稍后重试 -->
       <div
         class="grid gap-2 rounded-lg border border-border/60 bg-muted/20 p-4 text-left"
       >
@@ -61,6 +69,7 @@ const handleClearError = () =>
         </ul>
       </div>
 
+      <!-- 触发错误状态重置并返回首页 -->
       <Button
         class="h-9 w-full rounded-md shadow-xs"
         @click="handleClearError"
