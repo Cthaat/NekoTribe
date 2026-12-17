@@ -229,3 +229,15 @@ var ChatThreadsSchemaCatalog []byte
 
 //go:embed requirements/call-history-schema-catalog.json
 var CallHistorySchemaCatalog []byte
+
+//go:embed requirements/ui-preferences-schema-catalog.json
+var UIPreferencesSchemaCatalog []byte
+
+//go:embed requirements/group-post-bookmarks-schema-catalog.json
+var GroupPostBookmarksSchemaCatalog []byte
+
+//go:embed requirements/user-feedback-schema-catalog.json
+var UserFeedbackSchemaCatalog []byte
+
+//go:embed requirements/b31-persistence-schema-catalog.json
+var B31PersistenceSchemaCatalog []byte
