@@ -12,7 +12,7 @@ import (
 
 const (
 	callHistoryCatalogSHA        = "b9a43300d428f7003a8458862e1ff643d6e764b807681eeff2bf11ce200e243d"
-	callHistoryCatalogUnifiedSHA = "2a144d183c64f6e540688dc775fc33dab21902ca7715966ba9e76c7669f1f214"
+	callHistoryCatalogUnifiedSHA = "6baaa83a2ab87ae2baaa8ac4a35ede2bf960ae53f97a297737888cca4b7b7b86"
 )
 
 // The exact eight B2.1-only entries of the frozen 80-ID union. The other 72
@@ -58,7 +58,7 @@ func loadB22Catalog(path string, embedded []byte, legacySHA, unifiedSHA string) 
 			catalog.MigrationChecksums[id] = checksum
 		}
 	case unifiedSHA:
-		if len(catalog.MigrationChecksums) != 89 {
+		if len(catalog.MigrationChecksums) != 112 {
 			return nil
 		}
 		for id, checksum := range b21CombinedLedgerSteps {

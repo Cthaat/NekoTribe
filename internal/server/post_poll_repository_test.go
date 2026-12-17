@@ -230,6 +230,8 @@ func (c *postPollFixtureConn) QueryContext(ctx context.Context, stmt string, arg
 				"2026-12-01T03:22:33.987Z", postPollFixtureBool(f.closed), id, option, total, count, selected})
 		}
 		return results, nil
+	case groupBookmarkExistsSQL:
+		return empty()
 	case postPollsContract.SQL.AnyTablePresent:
 		if f.fail == "unverified schema probe" {
 			return nil, errors.New("metadata probe failed")
