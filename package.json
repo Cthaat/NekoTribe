@@ -62,7 +62,7 @@
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
     "ffprobe-static": "^3.1.0",
-    "file-type": "^21.3.4",
+    "file-type": "^22.4.0",
     "formidable": "^3.5.4",
     "h3": "^1.15.11",
     "highlight.js": "11.12.0",
