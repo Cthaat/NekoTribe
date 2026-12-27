@@ -9,7 +9,7 @@
 | 位置 | 定位与职责 | 现状说明 |
 | --- | --- | --- |
 | [`../README.md`](../README.md) | **Nuxt 主仓库总入口** | 面向新用户/开发者的快速开始（Docker Compose、Release 预编译包、本地源码运行）、核心功能、常用环境变量、目录概览与开发检查命令。 |
-| `docs/`（本目录） | **现行运维、架构与工程手册中心** | 存放现行有效的部署手册、启动安全基线、架构边界、数据库显式迁移规范、工作区恢复套件、AI 功能开发与维护指南；同时包含历史 `docs/plans/`（31 份）与 `docs/audits/`（112 份）。 |
+| `docs/`（本目录） | **现行运维、架构与工程手册中心** | 存放部署手册、启动安全基线、架构边界、数据库显式迁移规范、工作区恢复套件、AI 功能开发与维护指南及 [AI 智能社区毕设计划](plans/ai-community/README.md)。另收录历史规划和审计文档。 |
 | `../doc/` | **双轨目录：活跃 v2 契约源 + 历史早期文档归档** | **活跃核心**：`doc/v2.openapi.json`、`doc/runtime-addresses.md`、`doc/contracts.manifest.json` 为四栈唯一权威契约源；`doc/contract-patches/` 为 39 项字段审核与 PATCH 改造的审计留档。<br>**历史归档**：其余 35 个文件（含已标示归档横幅的 `doc/README.md` 及 20 份旧 `.md`、旧 SQL/JSON/图表/Word 文档）均为重组前遗留资料，不再作为现行开发或部署依据。 |
 | `../specifications/` | **语言无关共同需求与一致性台账** | 跨三后端（Nuxt / Go / Rust）与双客户端（Nuxt Web / Flutter）的共同规范基线：含总览 3 份、`requirements/` 206 份（142 `.md` + 64 `.json`）、`scenarios/` 193 份、`evidence/` 3 份，总台账为 `parity.json`。 |
 | 子目录 `README.md` | **特定工具或遗留自动化目录说明** | `scripts/benchmark/README.md` 为现行三后端对拍/压测指南；`config/versions/README.md` 与 `script/github/README.md` 为旧版微服务标签自动化遗留说明（已由 `.github/workflows/` 现行流程替代）。 |
@@ -59,7 +59,13 @@
 - [三后端与双客户端共同需求及进度](../specifications/README.md) — `parity.json` 检查机制、变更登记、共享文件同步与验收证据边界。
 - [双客户端同步登记规则](../specifications/client-tracking.md) — `clientScope` 与 `nuxtWeb` / `flutter` 客户端证据绑定规则。
 
-### 7. 子目录说明
+### 7. AI 智能社区与全栈工程毕设
+- [项目完善计划](plans/ai-community/README.md) — 已确认的项目方向、分阶段安排和验收范围。
+- [附录一 · 代码审查与修复验收](plans/ai-community/01-code-review.md) — 问题优先级、源码位置和建议验收场景。
+- [附录二 · 158 项功能对照表](plans/ai-community/02-feature-matrix.md) — 双客户端与三套后端的实现登记快照，实际验收结果需另行记录。
+- [附录三 · 毕设、实验、答辩与简历](plans/ai-community/03-thesis-and-resume.md) — 检索质量与权限实验、后端对照、答辩演示和个人贡献整理。
+
+### 8. 子目录说明
 - [三后端对照评测与压测指南](../scripts/benchmark/README.md) — `scripts/benchmark/run.mjs` 的 `parity` 与 `benchmark` 模式用法。
 - [服务版本配置说明（历史遗留）](../config/versions/README.md) — 旧微服务版本 JSON 说明（`app/pages/about.vue` 仍静态读取其中已对齐至 `v2.0.0` 基线的 3 个 JSON）。
 - [标签自动化脚本说明（历史遗留）](../script/github/README.md) — 旧 `service-name/v1.0.0` 标签交互脚本说明（已被现行 `.github/workflows/` 替代）。
@@ -87,7 +93,7 @@
 
 ## 四、历史规划、审计与归档文档
 
-- **`docs/plans/`（31 份，2026-10-26 至 2026-11-03）**：包含 [三后端一致性总计划](plans/2026-10-26-native-backend-parity.md)、能力清单 `2026-10-26-backend-capability-inventory.json` 及各阶段功能设计计划，保留作为设计追溯依据。
+- **`docs/plans/` 顶层历史规划（31 份，2026-10-26 至 2026-11-03）** 包含 [三后端一致性总计划](plans/2026-10-26-native-backend-parity.md)、能力清单 `2026-10-26-backend-capability-inventory.json` 及各阶段功能设计计划，保留作为设计追溯依据。
 - **`docs/audits/`（112 份，2026-09-08 至 2026-11-13）**：包含工作区重组/契约/运行时审计（如 [2026-10-26 运行记录](audits/2026-10-26-runtime-verification.md)、[2026-10-28 需求与进度总览](audits/2026-10-28-project-requirements-status.md)）及分切片实现检查点，以及受测试引用的两份 JSON 证据。
 - **`../doc/` 历史归档文件（35 份）**：含已添加顶部归档横幅的 [doc/README.md](../doc/README.md) 与 20 份早期文档（v1 API / 迁移指南 / Apifox 文档 / 群聊与无感刷新实现报告 / 早期路线图 / BRD / PRD / 课程研究说明 / SentimentFlow v1 API 等），以及旧 SQL（含未跟随 `data/neko_tribe-oracle-v2.sql` 更新的 `doc/neko_tribe-oracle-v2.sql`）、旧 JSON 与静态图表资源。阅读时请以本索引第二部分所列现行文档为准。
 
