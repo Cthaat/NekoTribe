@@ -70,6 +70,14 @@ jobs:
           tests/public-account-flows.test.mjs tests/security-otp.test.mjs
           tests/auth-compatibility.test.mjs tests/post-drafts.test.mjs
           tests/global-search-client.test.mjs tests/unread-summary-client.test.mjs
+      - name: Check account form methods, SSR metadata and UI interactions
+        run: >-
+          node --experimental-transform-types --test
+          tests/account-form-methods.test.mjs tests/ui-ssr-runtime.test.mjs
+          tests/ai-user-provider-client.test.mjs tests/app-shortcuts.test.mjs
+          tests/glass-overlays.test.mjs tests/liquid-glass-engine.test.mjs
+          tests/liquid-glass-preferences.test.mjs tests/liquid-motion.test.mjs
+          tests/tactile-interactions.test.mjs tests/ui-craft-feljoy.test.mjs
       - name: Check contract sources
         run: yarn contracts:check
       - name: Verify parity receipts with their source checkouts
