@@ -62,6 +62,14 @@ jobs:
         run: node --test tests/sharp-runtime.test.mjs
       - name: Run media and storage regressions
         run: node --experimental-transform-types --test tests/media-*.test.mjs tests/storage*.test.mjs
+      - name: Check Zod forms, account policy and API validation
+        run: >-
+          node --experimental-transform-types --test
+          tests/form-schema-compatibility.test.mjs tests/account-input.test.mjs
+          tests/auth-login-client.test.mjs tests/password-input.test.mjs
+          tests/public-account-flows.test.mjs tests/security-otp.test.mjs
+          tests/auth-compatibility.test.mjs tests/post-drafts.test.mjs
+          tests/global-search-client.test.mjs tests/unread-summary-client.test.mjs
       - name: Check contract sources
         run: yarn contracts:check
       - name: Verify parity receipts with their source checkouts
