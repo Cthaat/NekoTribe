@@ -42,13 +42,13 @@
     "@vue/shared": "3.5.47"
   },
   "dependencies": {
+    "@internationalized/date": "3.8.2",
     "@intlify/core": "^11.4.28",
     "@intlify/message-compiler": "^11.4.28",
     "@intlify/shared": "^11.4.24",
     "@nuxt/fonts": "0.11.4",
     "@nuxt/icon": "1.15.0",
     "@nuxt/image": "2.2.1",
-    "@nuxt/ui": "3.3.7",
     "@nuxtjs/i18n": "10.8.0",
     "@pinia/nuxt": "^0.11.1",
     "@simplewebauthn/browser": "14.2.0",
@@ -62,7 +62,6 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
-    "embla-carousel": "8.6.0",
     "ffprobe-static": "^3.1.0",
     "file-type": "^21.3.4",
     "formidable": "^3.5.4",

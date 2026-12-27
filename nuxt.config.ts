@@ -81,6 +81,7 @@ export default defineNuxtConfig({
   compatibilityDate: '2026-04-26',
   experimental: { viewTransition: true },
   app: {
+    rootAttrs: { class: 'isolate' },
     pageTransition: { name: 'page' },
     layoutTransition: { name: 'page' }
   },
@@ -101,7 +102,6 @@ export default defineNuxtConfig({
     '@nuxt/fonts',
     '@nuxt/icon',
     '@nuxt/image',
-    '@nuxt/ui',
     'shadcn-nuxt',
     '@nuxtjs/color-mode',
     '@nuxtjs/i18n',
@@ -118,7 +118,8 @@ export default defineNuxtConfig({
   },
 
   colorMode: {
-    classSuffix: ''
+    classSuffix: '',
+    disableTransition: true
   },
 
   shadcn: {

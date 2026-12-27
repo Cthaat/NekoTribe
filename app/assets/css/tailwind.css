@@ -1,7 +1,7 @@
 /*
   全局 Tailwind 入口样式
   - 引入 tailwindcss 与动画插件
-  - 定义 shadcn-vue Zinc OKLCH CSS 变量主题（@nuxt/ui / reka-ui）
+  - 定义 shadcn-vue Zinc OKLCH CSS 变量主题（Reka UI）
   - 提供 base 层的全局边框/文本色与清晰交互反馈
   - 通过 data- 属性与 .compact 类实现外观偏好的全局切换
 */
