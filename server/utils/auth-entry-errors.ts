@@ -83,6 +83,10 @@ publicMessages[400] = new Set([...publicMessages[400]!,
   '不支持的收藏夹字段', '至少需要提供一个更新字段']);
 publicMessages[404] = new Set([...publicMessages[404]!, '账号不存在', '收藏夹不存在']);
 publicMessages[409] = new Set([...publicMessages[409]!, '收藏夹名称已存在', '最多只能创建 50 个收藏夹']);
+publicMessages[400] = new Set([...publicMessages[400]!,
+  'poll 参数错误', '投票选项参数错误', '投票选项不能重复', '投票截止时间参数错误',
+  '投票截止时间必须晚于当前时间', '只有普通帖可以附带投票', '只有普通帖支持 Markdown 长文',
+  'markdown 必须为非空正文且不超过 16 KiB']);
 
 export { v2ServiceUnavailable } from './v2-service-unavailable';
 

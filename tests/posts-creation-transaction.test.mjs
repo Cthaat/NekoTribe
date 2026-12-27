@@ -30,7 +30,7 @@ const compiled=await build({stdin:{contents:`export {default as create} from './
 }}]});
 const routes=await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`);
 
-function database({media=[11],mediaKey='posts/files/11.txt',canBindPrivate=true,directReference=false,failAt='',failNotification=false,failCommit=false,failRollback=false,muted=false}={}){
+function database({media=[11],mediaKey='posts/files/11.txt',canBindPrivate=true,directReference=false,failAt='',failNotification=false,failCommit=false,failRollback=false,muted=false,expiredPoll=false}={}){
  const db={pending:[],committed:[],calls:[],schemaChecks:[],notices:[],commits:0,rollbacks:0,failNotification,close:async()=>{},snapshot(){return {post_id:100,committed:this.committed.length}},
   async execute(raw,binds={},options={}){
    const sql=raw.replace(/\s+/g,' ').trim();this.calls.push({sql,binds,options});
@@ -50,6 +50,7 @@ function database({media=[11],mediaKey='posts/files/11.txt',canBindPrivate=true,
    const kind=sql.startsWith('INSERT INTO n_posts')?'post':sql.startsWith('INSERT INTO n_post_media')?'media':sql.startsWith('MERGE INTO n_tags')?'tag':sql.startsWith('INSERT INTO n_post_tags')?'post_tag':sql.startsWith('INSERT INTO n_post_mentions')?'mention':extraWrites.get(sql);
    if(!kind)throw new Error(`unexpected SQL ${sql}`);
    if(failAt===kind)throw new Error('private database failure');
+   if(kind==='poll'&&expiredPoll)return{rowsAffected:0};
    if(kind==='media'&&!media.includes(binds.media_id))return{rowsAffected:0};
    const write={kind,binds};if(options.autoCommit)this.committed.push(write);else this.pending.push(write);return{rowsAffected:1};
   },
@@ -110,6 +111,43 @@ test('a direct-message attachment is rejected under its lock', async () => {
  assert.equal(db.rollbacks,1);
 });
 
+test('post creation preserves public poll and Markdown validation errors without committing', async () => {
+ const poll={options:['A','B'],multiple:false,closes_at:'2036-01-01T00:00:00Z'};
+ const markdownError='markdown 必须为非空正文且不超过 16 KiB';
+ for (const [fields,message] of [
+  [{poll:null},'poll 参数错误'],
+  [{poll:{...poll,options:['A','  ']}},'投票选项参数错误'],
+  [{poll:{...poll,options:['A',' A ']}},'投票选项不能重复'],
+  [{poll:{...poll,closes_at:'2036-02-31T00:00:00Z'}},'投票截止时间参数错误'],
+  [{repost_of_post_id:1,poll},'只有普通帖可以附带投票'],
+  [{repost_of_post_id:1,markdown:'# Text'},'只有普通帖支持 Markdown 长文'],
+  [{markdown:'  '},markdownError],
+  [{markdown:'猫'.repeat(5462)},markdownError],
+ ]) {
+  const db=database();
+  await assert.rejects(invoke({content:'Excerpt',...fields},db),{
+   statusCode:400,data:{code:40001,message,data:null,meta:null}
+  });
+  assert.equal(db.commits,0);
+  assert.deepEqual(db.committed,[]);
+  assert.deepEqual(db.pending,[]);
+  assert.deepEqual(db.notices,[]);
+ }
+});
+
+test('a poll expiring during creation rolls back the post and reports a public 400', async () => {
+ const db=database({expiredPoll:true});
+ const poll={options:['A','B'],multiple:false,closes_at:'2020-01-01T00:00:00Z'};
+ await assert.rejects(invoke({content:'Excerpt',poll},db),{
+  statusCode:400,data:{code:40001,message:'投票截止时间必须晚于当前时间',data:null,meta:null}
+ });
+ assert.ok(db.calls.some(({sql})=>sql===pollSql.insert_poll));
+ assert.equal(db.rollbacks,1);
+ assert.deepEqual(db.pending,[]);
+ assert.deepEqual(db.committed,[]);
+ assert.deepEqual(db.notices,[]);
+});
+
 test('poll options and raw Markdown commit with the post or all roll back', async () => {
  const markdown='  # Full text\n\nBody\n';
  const payload={content:'Excerpt',markdown,poll:{options:['Option 1','Option 2'],multiple:true,closes_at:'2036-01-01T00:00:00Z'}};
@@ -129,7 +167,9 @@ test('poll options and raw Markdown commit with the post or all roll back', asyn
  assert.equal(db.commits,1);
 
  const failed=database({failAt:'markdown'});
- await assert.rejects(invoke(payload,failed), {statusCode:500});
+ await assert.rejects(invoke(payload,failed), {
+  statusCode:500,message:'服务器内部错误',data:{code:50001,message:'服务器内部错误',data:null,meta:null}
+ });
  assert.deepEqual(failed.committed,[]);
  assert.deepEqual(failed.pending,[]);
  assert.equal(failed.rollbacks,1);

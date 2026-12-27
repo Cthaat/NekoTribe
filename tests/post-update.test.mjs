@@ -114,6 +114,14 @@ for(const vector of vectors.cases)test(`post update request: ${vector.id}`,async
   if(vector.expected.status===200){const result=await invoke(vector.body,db);assert.equal(result.message,'post updated');assert.deepEqual(db.observed,vector.expected.input);}
   else{await rejects(()=>invoke(vector.body,db),400,vector.expected.message);assert.equal(db.calls.length,0);}
 });
+test('PATCH and PUT return the Markdown validation error before querying the database',async()=>{
+  for (const method of ['patch','put']) {
+    const db=database();
+    await rejects(()=>invoke({markdown:'  '},db,{method}),400,'markdown 必须为非空正文且不超过 16 KiB');
+    assert.equal(db.calls.length,0);
+  }
+});
+
 test('PATCH and PUT refuse a muted account before writing', async () => {
   for (const method of ['patch', 'put']) {
     const db = database({muted: true});
