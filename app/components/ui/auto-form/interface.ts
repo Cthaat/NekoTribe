@@ -64,15 +64,15 @@ export enum DependencyType {
   SETS_OPTIONS,
 }
 
-interface BaseDependency<SchemaType extends object> {
-  sourceField: keyof SchemaType
+interface BaseDependency<Field extends string> {
+  sourceField: Field
   type: DependencyType
-  targetField: keyof SchemaType
+  targetField: Field
   when: (sourceFieldValue: unknown, targetFieldValue: unknown) => boolean
 }
 
 export type ValueDependency<SchemaType extends object> =
-  BaseDependency<SchemaType> & {
+  BaseDependency<keyof SchemaType & string> & {
     type:
       | DependencyType.DISABLES
       | DependencyType.REQUIRES
@@ -83,7 +83,7 @@ export type EnumValues = readonly [string, ...string[]]
 
 export type OptionsDependency<
   SchemaType extends object,
-> = BaseDependency<SchemaType> & {
+> = BaseDependency<keyof SchemaType & string> & {
   type: DependencyType.SETS_OPTIONS
 
   // Partial array of values from sourceField that will trigger the dependency

@@ -29,10 +29,10 @@ export default function useDependencies(
   ))
 
   function getSourceValue(dep: Dependency<Record<string, unknown>>) {
-    const source = dep.sourceField as string
+    const source = dep.sourceField
     const index = getIndexIfArray(fieldName) ?? -1
     const [sourceLast, ...sourceInitial] = source.split('.').toReversed()
-    const [_targetLast, ...targetInitial] = (dep.targetField as string).split('.').toReversed()
+    const [_targetLast, ...targetInitial] = dep.targetField.split('.').toReversed()
 
     if (index >= 0 && sourceInitial.join(',') === targetInitial.join(',')) {
       const [_currentLast, ...currentInitial] = fieldName.split('.').toReversed()

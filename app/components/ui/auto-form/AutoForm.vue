@@ -1,27 +1,26 @@
 <script setup lang="ts" generic="T extends ZodObjectOrWrapped">
-import type { FormContext, GenericObject } from 'vee-validate'
+import type { FormContext } from 'vee-validate'
 import type { z } from 'zod'
 import type { Config, ConfigItem, Dependency, Shape } from './interface'
 import { Form } from '@/components/ui/form'
 import { toTypedSchema } from '@/lib/zod-form'
-import { computed, toRefs } from 'vue'
+import { computed } from 'vue'
 import AutoFormField from './AutoFormField.vue'
 import { provideDependencies } from './dependencies'
 import { getObjectFields, type ZodObjectOrWrapped } from './utils'
 
 const props = defineProps<{
   schema: T
-  form?: FormContext<GenericObject>
-  fieldConfig?: Config<z.infer<T>>
-  dependencies?: Dependency<z.infer<T>>[]
+  form?: FormContext<z.input<T>, z.output<T>>
+  fieldConfig?: Config<z.input<T>>
+  dependencies?: Dependency<z.input<T>>[]
 }>()
 
 const emits = defineEmits<{
-  submit: [event: z.infer<T>]
+  submit: [event: z.output<T>]
 }>()
 
-const { dependencies } = toRefs(props)
-provideDependencies(dependencies)
+provideDependencies(computed(() => props.dependencies))
 
 const shapes = computed(() => getObjectFields(props.schema))
 
@@ -49,7 +48,7 @@ const formComponentProps = computed(() => {
     return {
       keepValues: true,
       validationSchema: formSchema,
-      onSubmit: (val: GenericObject) => emits('submit', val),
+      onSubmit: (val: z.output<T>) => emits('submit', val),
     }
   }
 })
@@ -64,7 +63,7 @@ const formComponentProps = computed(() => {
       <template v-for="(shape, key) of shapes" :key="key">
         <slot
           :shape="shape"
-          :name="key.toString() as keyof z.infer<T>"
+          :name="key.toString() as keyof z.input<T>"
           :field-name="key.toString()"
           :config="fieldConfig?.[key as keyof typeof fieldConfig] as ConfigItem"
         >
