@@ -29,6 +29,7 @@
   },
   "resolutions": {
     "**/ipx/sharp": "0.35.6",
+    "**/@vercel/nft/@mapbox/node-pre-gyp": "https://codeload.github.com/mapbox/node-pre-gyp/tar.gz/75b1a736847ca65c7d59d6ae16543a835eb20227",
     "vue": "3.5.47",
     "@vue/compiler-core": "3.5.47",
     "@vue/compiler-dom": "3.5.47",
