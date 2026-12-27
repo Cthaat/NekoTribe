@@ -205,10 +205,10 @@ const forgotPasswordFormSchema = z
       .string()
       .trim()
       .pipe(z.email(t('auth.forgotPassword.emailInvalid'))),
-    newPassword: z.string().trim().min(6, {
+    newPassword: z.string().trim().refine(value => value.length >= 6, {
       message: t('auth.forgotPassword.passwordTooShort')
     }),
-    confirmPassword: z.string().trim().min(6, {
+    confirmPassword: z.string().trim().refine(value => value.length >= 6, {
       message: t('auth.forgotPassword.passwordTooShort')
     }),
     captcha: z.string()

@@ -51,7 +51,7 @@ const compiled = await build({
   } }]
 });
 globalThis.__searchApp = { runWithContext: fn => fn() };
-const { default: Panel, Page, authQueueFor, normalizeSearchTerm, searchHitPath } =
+const { default: Panel, Page, authQueueFor, getSearchResults, normalizeSearchTerm, searchHitPath } =
   await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`);
 
 function detach(node) {
@@ -85,6 +85,17 @@ function response(sections, nextCursor = null) {
       Object.entries(sections).map(([kind, items]) => [kind, items.length])) }
   }, meta: { limit: 20, next_cursor: nextCursor } };
 }
+
+test('opaque cursor limit remains 2048 UTF-16 units independently of search term length', async t => {
+  const signal = new AbortController().signal;
+  const cursor = '🐈'.repeat(1024);
+  t.after(() => { delete globalThis.__searchRequest; });
+  globalThis.__searchRequest = () => response({}, cursor);
+  assert.equal((await getSearchResults('cat', null, signal)).nextCursor, cursor);
+  globalThis.__searchRequest = () => response({}, cursor + 'x');
+  await assert.rejects(getSearchResults('cat', null, signal), error =>
+    error.issues?.some(issue => issue.path.join('.') === 'meta.next_cursor'));
+});
 
 test('normalization counts NFC Unicode scalars and resource routes use canonical IDs', () => {
   assert.equal(normalizeSearchTerm('\u0085Cafe\u0301\u3000'), 'Café');

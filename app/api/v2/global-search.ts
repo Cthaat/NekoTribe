@@ -16,7 +16,7 @@ const envelope = z.object({
     sections: z.object({ posts: hits, users: hits, groups: hits, tags: hits }),
     counts: z.object({ posts: count, users: count, groups: count, tags: count })
   }),
-  meta: z.object({ limit: z.literal(pageSize), next_cursor: z.string().min(1).max(2048).nullable() })
+  meta: z.object({ limit: z.literal(pageSize), next_cursor: z.string().min(1).refine(value => value.length <= 2048).nullable() })
 });
 
 export type SearchHit = z.infer<typeof hit>;

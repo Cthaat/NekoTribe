@@ -118,12 +118,12 @@ const profileFormSchema = z.object({
   displayName: z
     .string()
     .trim()
-    .min(2, {
+    .refine(value => value.length >= 2, {
       message: t(
         'account.profile.profilePage.displayNameMinLength'
       )
     })
-    .max(30, {
+    .refine(value => value.length <= 30, {
       message: t(
         'account.profile.profilePage.displayNameMaxLength'
       )
@@ -131,13 +131,13 @@ const profileFormSchema = z.object({
   bio: z
     .string()
     .trim()
-    .max(160, {
+    .refine(value => value.length <= 160, {
       message: t('account.profile.profilePage.bioMaxLength')
     })
     .refine(value => value.length === 0 || value.length >= 4, {
       message: t('account.profile.profilePage.bioMinLength')
     }),
-  location: z.string().trim().max(30, {
+  location: z.string().trim().refine(value => value.length <= 30, {
     message: t(
       'account.profile.profilePage.locationMaxLength'
     )

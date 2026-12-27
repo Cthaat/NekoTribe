@@ -74,6 +74,7 @@ useHead({
   ]
 });
 
+// Account and password contracts count UTF-16 code units after trimming.
 const signUpFormSchema = z
   .object({
     email: z
@@ -83,23 +84,23 @@ const signUpFormSchema = z
     username: z
       .string()
       .trim()
-      .min(2, {
+      .refine(value => value.length >= 2, {
         message: t('auth.signUp.usernameRequired')
       }),
     displayName: z
       .string()
       .trim()
-      .min(2, {
+      .refine(value => value.length >= 2, {
         message: t('auth.signUp.displayNameRequired')
       }),
     phone: z.string(),
     birthDate: z.custom<DateValue>().optional(),
     location: z.string(),
     bio: z.string(),
-    password: z.string().trim().min(6, {
+    password: z.string().trim().refine(value => value.length >= 6, {
       message: t('auth.signUp.passwordTooShort')
     }),
-    confirmPassword: z.string().trim().min(6, {
+    confirmPassword: z.string().trim().refine(value => value.length >= 6, {
       message: t('auth.signUp.passwordTooShort')
     }),
     captcha: z.string(),
