@@ -103,7 +103,7 @@ onUnmounted(() => { disposed = true; if (enrolling) cancelPasskeyPrompt(); });
       </li>
     </ul>
     <p v-else-if="initialized" class="text-sm text-muted-foreground">{{ t('passkeys.empty') }}</p>
-    <form v-if="supported && initialized" class="flex flex-wrap gap-2" @submit.prevent="add">
+    <form v-if="supported && initialized" class="flex flex-wrap gap-2" method="post" @submit.prevent="add">
       <Input
         v-model="label" :aria-label="t('passkeys.label')" :placeholder="t('passkeys.label')"
         maxlength="160" class="min-w-32 flex-1" :disabled="busy" />

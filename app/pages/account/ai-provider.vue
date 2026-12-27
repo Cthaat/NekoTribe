@@ -332,7 +332,7 @@ onMounted(() => {
           <span>{{ t('aiUserProvider.unavailable') }}</span>
         </div>
 
-        <form v-else class="space-y-5" @submit.prevent="saveCurrent(true)">
+        <form v-else class="space-y-5" method="post" @submit.prevent="saveCurrent(true)">
           <div
             v-if="view.config?.reconnect_required"
             class="flex items-start gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3.5 text-sm text-amber-800 dark:text-amber-300"

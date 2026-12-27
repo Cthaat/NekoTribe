@@ -57,6 +57,7 @@ const formComponentProps = computed(() => {
 <template>
   <component
     :is="formComponent"
+    method="post"
     v-bind="formComponentProps"
   >
     <slot name="customAutoForm" :fields="fields">

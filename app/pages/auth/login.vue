@@ -292,6 +292,7 @@ const onSubmit = form.handleSubmit(onValidSubmit);
 
             <CardContent class="px-0">
               <form
+                method="post"
                 class="grid gap-5"
                 @submit.prevent="onSubmit"
               >

@@ -265,7 +265,7 @@ const onSubmit = handleSubmit(
 </script>
 
 <template>
-  <form class="grid gap-5" @submit="onSubmit">
+  <form class="grid gap-5" method="post" @submit="onSubmit">
     <FormField v-slot="{ componentField }" name="email">
       <FormItem class="grid gap-2">
         <FormLabel class="text-xs font-medium">

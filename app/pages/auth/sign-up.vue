@@ -387,7 +387,7 @@ watch(agreeToTermsValue, newValue => {
 
       <Card class="overflow-hidden p-6 sm:p-8">
         <div>
-          <form class="grid gap-6" @submit="onSubmit">
+          <form class="grid gap-6" method="post" @submit="onSubmit">
             <!-- Section: Account -->
             <section class="grid gap-4">
               <div class="flex items-start gap-3">
