@@ -22,7 +22,11 @@ type StoredDraft = V2PostDraft & { ownerId: number };
 type DraftWrite = { draft: V2PostDraft; created?: number };
 
 const { sql } = policy;
-const dateTime = z.string().datetime({offset: true});
+// Existing clients may omit seconds or send a compact offset such as +0800.
+const dateTime = z.string().transform(value => value
+  .replace(/([+-]\d{2})(\d{2})$/, '$1:$2')
+  .replace(/(T\d{2}:\d{2})(Z|[+-]\d{2}:\d{2})$/, '$1:00$2'))
+  .pipe(z.string().datetime({offset: true}));
 const plainFields = ['visibility', 'media_ids', 'tag_names', 'mention_user_ids', 'location'];
 const groupedFields = ['media_urls', 'is_announcement'];
 const visibilities = ['public', 'followers', 'mentioned', 'private'] as const;

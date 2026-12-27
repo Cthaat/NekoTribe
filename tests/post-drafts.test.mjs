@@ -136,6 +136,19 @@ test('owner can resume and edit an incomplete draft, schedule and cancel, while 
   assert.equal(await request(db,'remove',{id}),null);
 });
 
+test('draft scheduling accepts legacy timezone formats and rejects invalid timestamps',async()=>{
+  const db=fixture().connection();
+  const {draft_id:id}=await request(db,'create',{body:{group_id:null,content:'Scheduled draft'}});
+  for(const scheduled_at of ['2099-05-02T05:00','2099-02-29T05:00Z','2099-05-02T05:00+2560',null]){
+    await assert.rejects(request(db,'schedule',{id,body:{scheduled_at}}),{statusCode:400});
+  }
+  for(const scheduled_at of ['2099-05-02T05:00Z','2099-05-02T13:00+0800','2099-05-02T01:00:00-0400']){
+    const result=await request(db,'schedule',{id,body:{scheduled_at}});
+    assert.equal(result.scheduled_at,'2099-05-02T05:00:00.000Z');
+    await request(db,'unschedule',{id});
+  }
+});
+
 test('two due workers and a subsequent manual retry create exactly one group post and send one notice',async()=>{
   const state=fixture(), first=state.connection(), second=state.connection();
   const groupId=10_000_000_012;
