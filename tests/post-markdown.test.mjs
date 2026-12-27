@@ -8,11 +8,15 @@ import { renderPostMarkdown } from '../app/utils/render-post-markdown.ts';
 const { sql } = JSON.parse(readFileSync(new URL('../specifications/requirements/post-markdown.json', import.meta.url), 'utf8'));
 const compiled = await build({
   stdin: {contents:`export * from './server/services/v2/post-markdown';
+    export {stagePostRevision} from './server/services/v2/post-revision-write';
     export {markdownExcerpt,validMarkdownBody} from './app/utils/post-markdown';`,
     resolveDir:fileURLToPath(new URL('../',import.meta.url))},
   bundle:true,write:false,platform:'node',format:'esm',plugins:[{name:'markdown-oracle-fixture',setup(builder) {
     const deps={
       oracledb:`export default {OUT_FORMAT_OBJECT:4002,STRING:2001};`,
+      '~/server/database/readiness':`export const readOnlyAdapter=db=>db;
+        export const requireFeatureSchema=(_db,feature)=>{if(feature!=='post-revisions')throw Error(feature);};`,
+      '../../database/post-revision-markdown.mjs':`export const postRevisionMarkdownState=db=>db.markdownState;`,
       '~/server/utils/v2':`const fail=statusCode=>{throw Object.assign(new Error(),{statusCode});};
         export const v2BadRequest=()=>fail(400),v2ServerError=()=>fail(500),v2Execute=(db,query,binds,commit)=>db.write(query,binds,commit);`,
       '~/server/utils/auth-entry-errors':`export const v2ServiceUnavailable=()=>{throw Object.assign(new Error(),{statusCode:503});};`,
@@ -52,6 +56,44 @@ test('ordinary and group Markdown preserve raw text and use the caller transacti
   assert.equal(await api.readPostMarkdown(db,'post',25),'# Replacement');
   await api.updatePostMarkdown(db,25,null);
   assert.equal(await api.readPostMarkdown(db,'post',25),undefined);
+});
+
+test('revision snapshots archive the previous Markdown or a typed null in the caller transaction',async()=>{
+  for (const [markdownState, previous, edit] of [
+    ['absent', undefined, {content:'edited'}],
+    ['ready', undefined, {content:'edited'}],
+    ['ready', undefined, {markdown:'# First body'}],
+    ['ready', '# Previous body', {markdown:null}],
+  ]) {
+    const writes=[];
+    const db={
+      markdownState,
+      execute(query,binds) {
+        assert.equal(binds.post_id,25);
+        if (query.startsWith('SELECT content FROM n_posts')) return {rows:[{CONTENT:'original'}]};
+        assert.equal(markdownState,'ready');
+        assert.equal(query,sql.read);
+        assert.equal(binds.is_group,0);
+        return {rows:previous===undefined ? [] : [{MARKDOWN_BODY:previous}]};
+      },
+      write(query,binds,commit) {
+        assert.equal(commit,false);
+        assert.deepEqual(binds,{post_id:25});
+        writes.push(query.trim().replace(/\s+/g,' '));
+        return 1;
+      },
+    };
+    assert.equal(await api.stagePostRevision(db,25,edit),'original');
+    assert.equal(writes.length,2);
+    assert.match(writes[0],/^UPDATE n_posts SET post_revision_seq/);
+    assert.match(writes[1],/^INSERT INTO n_post_revisions /);
+    if (previous===undefined) {
+      assert.match(writes[1],/content, TO_CLOB\(NULL\), SYS_EXTRACT_UTC/);
+      assert.doesNotMatch(writes[1],/n_post_markdown/i);
+    } else {
+      assert.match(writes[1],/\(SELECT markdown_body FROM n_post_markdown WHERE post_id = :post_id\)/);
+    }
+  }
 });
 
 test('body limit uses UTF-8 bytes and legacy post reads tolerate a missing table',async()=>{

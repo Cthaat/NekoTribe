@@ -46,7 +46,7 @@ export const stagePostRevision: StagePostRevision = async (connection, postId, e
     `, binds, false) !== 1) v2ServiceUnavailable();
 
     const markdown = oldMarkdown === null
-      ? 'CAST(NULL AS CLOB)'
+      ? 'TO_CLOB(NULL)'
       : '(SELECT markdown_body FROM n_post_markdown WHERE post_id = :post_id)';
     if (await v2Execute(connection, `
       INSERT INTO n_post_revisions (post_id, revision_no, content, markdown, archived_at)
