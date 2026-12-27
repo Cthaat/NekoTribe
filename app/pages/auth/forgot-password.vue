@@ -3,11 +3,11 @@ definePageMeta({
   layout: false
 });
 
-import { toTypedSchema } from '@vee-validate/zod';
+import { toTypedSchema } from '@/lib/zod-form';
 import { useForm } from 'vee-validate';
 import { ref, watch, onUnmounted } from 'vue';
 import { otpRetryDelay } from '~/utils/otpRetryAfter';
-import * as z from 'zod/v3';
+import * as z from 'zod';
 import {
   Cat,
   Eye,
@@ -148,7 +148,7 @@ async function sendCaptcha(): Promise<void> {
   if (isCaptchaSending.value || isLoading.value || otpDisposed) return;
   const account = email.value.trim();
   if (!account) return;
-  if (!z.string().email().safeParse(account).success) {
+  if (!z.email().safeParse(account).success) {
     toast.error(t('auth.forgotPassword.emailInvalid'));
     return;
   }
@@ -204,7 +204,7 @@ const forgotPasswordFormSchema = z
     email: z
       .string()
       .trim()
-      .email(t('auth.forgotPassword.emailInvalid')),
+      .pipe(z.email(t('auth.forgotPassword.emailInvalid'))),
     newPassword: z.string().trim().min(6, {
       message: t('auth.forgotPassword.passwordTooShort')
     }),

@@ -1,12 +1,11 @@
 import type { Ref } from 'vue'
-import type * as z from 'zod/v3'
 import { createContext } from 'reka-ui'
 import { useFieldValue, useFormValues } from 'vee-validate'
 import { computed, ref, watch } from 'vue'
 import { type Dependency, DependencyType, type EnumValues } from './interface'
 import { getFromPath, getIndexIfArray } from './utils'
 
-export const [injectDependencies, provideDependencies] = createContext<Ref<Dependency<z.infer<z.AnyZodObject>>[] | undefined>>('AutoFormDependencies')
+export const [injectDependencies, provideDependencies] = createContext<Ref<Dependency<Record<string, unknown>>[] | undefined>>('AutoFormDependencies')
 
 export default function useDependencies(
   fieldName: string,
@@ -29,7 +28,7 @@ export default function useDependencies(
     dependency => dependency.targetField === currentFieldName,
   ))
 
-  function getSourceValue(dep: Dependency<z.infer<z.AnyZodObject>>) {
+  function getSourceValue(dep: Dependency<Record<string, unknown>>) {
     const source = dep.sourceField as string
     const index = getIndexIfArray(fieldName) ?? -1
     const [sourceLast, ...sourceInitial] = source.split('.').toReversed()

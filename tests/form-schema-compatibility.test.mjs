@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { toTypedSchema } from '@vee-validate/zod';
-import * as z from 'zod/v3';
+import { toTypedSchema } from '../app/lib/zod-form.ts';
+import * as z from 'zod';
 
 test('the installed form adapter validates values and reports union errors', async () => {
   const schema = toTypedSchema(z.object({

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const count = z.number().int().nonnegative().safe();
+const count = z.int().nonnegative();
 const counters = {
   notifications_unread: count,
   dm_unread: count,
@@ -10,12 +10,12 @@ const counters = {
   moderation_pending: count
 };
 export const unreadFields = Object.keys(counters) as (keyof typeof counters)[];
-export const unreadEnvelope = z.object({
+export const unreadEnvelope = z.strictObject({
   code: z.literal(200),
   message: z.string(),
-  data: z.object({ ...counters, updated_at: z.string().datetime({ precision: 3 }) }).strict(),
+  data: z.strictObject({ ...counters, updated_at: z.iso.datetime({ precision: 3 }) }),
   meta: z.null()
-}).strict();
+});
 export type UnreadSummary = z.infer<typeof unreadEnvelope>['data'];
 export interface UnreadView { summary: UnreadSummary | null; stale: boolean }
 

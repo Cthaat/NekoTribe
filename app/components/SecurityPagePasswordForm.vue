@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { toTypedSchema } from '@vee-validate/zod';
+import { toTypedSchema } from '@/lib/zod-form';
 import { useForm } from 'vee-validate';
 import { ref, watch, onUnmounted } from 'vue';
 import { otpRetryDelay } from '~/utils/otpRetryAfter';
-import * as z from 'zod/v3';
+import * as z from 'zod';
 import { Eye, EyeOff } from 'lucide-vue-next';
 import {
   FormControl,

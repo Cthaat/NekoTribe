@@ -1,4 +1,4 @@
-<script setup lang="ts" generic="T extends z.ZodAny">
+<script setup lang="ts" generic="T extends z.ZodType">
 import type { Config, ConfigItem } from './interface'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Button } from '@/components/ui/button'
@@ -7,10 +7,10 @@ import { Separator } from '@/components/ui/separator'
 import { PlusIcon, TrashIcon } from 'lucide-vue-next'
 import { FieldArray, FieldContextKey, useField } from 'vee-validate'
 import { computed, provide } from 'vue'
-import * as z from 'zod/v3'
+import type * as z from 'zod'
 import AutoFormField from './AutoFormField.vue'
 import AutoFormLabel from './AutoFormLabel.vue'
-import { beautifyObjectName, getBaseType } from './utils'
+import { beautifyObjectName, getFieldShape } from './utils'
 
 const { t } = useAppLocale()
 
@@ -22,34 +22,7 @@ const props = defineProps<{
   disabled?: boolean
 }>()
 
-function isZodArray(
-  item: z.ZodArray<z.ZodAny> | z.ZodDefault<z.ZodAny>,
-): item is z.ZodArray<z.ZodAny> {
-  return item instanceof z.ZodArray
-}
-
-function isZodDefault(
-  item: z.ZodArray<z.ZodAny> | z.ZodDefault<z.ZodAny>,
-): item is z.ZodDefault<z.ZodAny> {
-  return item instanceof z.ZodDefault
-}
-
-const itemShape = computed(() => {
-  if (!props.schema)
-    return
-
-  const schema: z.ZodAny = isZodArray(props.schema)
-    ? props.schema._def.type
-    : isZodDefault(props.schema)
-    // @ts-expect-error missing schema
-      ? props.schema._def.innerType._def.type
-      : null
-
-  return {
-    type: getBaseType(schema),
-    schema,
-  }
-})
+const itemShape = computed(() => props.schema ? getFieldShape(props.schema.element) : undefined)
 
 const fieldContext = useField(props.fieldName)
 // @ts-expect-error ignore missing `id`

@@ -17,8 +17,8 @@ import {
   CardTitle,
   CardFooter
 } from '@/components/ui/card';
-import * as z from 'zod/v3';
-import { toTypedSchema } from '@vee-validate/zod';
+import * as z from 'zod';
+import { toTypedSchema } from '@/lib/zod-form';
 import { useForm } from 'vee-validate';
 import { toast } from 'vue-sonner';
 import { usePreferenceStore } from '~/stores/user';

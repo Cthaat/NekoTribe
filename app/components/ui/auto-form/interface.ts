@@ -1,5 +1,5 @@
 import type { Component, InputHTMLAttributes } from 'vue'
-import type { z, ZodAny } from 'zod/v3'
+import type { ZodType } from 'zod'
 import type { INPUT_COMPONENTS } from './constant'
 
 export interface FieldProps {
@@ -15,7 +15,7 @@ export interface Shape {
   default?: unknown
   required?: boolean
   options?: string[]
-  schema?: ZodAny
+  schema?: ZodType
 }
 
 export interface InputComponents {
@@ -64,14 +64,14 @@ export enum DependencyType {
   SETS_OPTIONS,
 }
 
-interface BaseDependency<SchemaType extends z.infer<z.AnyZodObject>> {
+interface BaseDependency<SchemaType extends object> {
   sourceField: keyof SchemaType
   type: DependencyType
   targetField: keyof SchemaType
   when: (sourceFieldValue: unknown, targetFieldValue: unknown) => boolean
 }
 
-export type ValueDependency<SchemaType extends z.infer<z.AnyZodObject>> =
+export type ValueDependency<SchemaType extends object> =
   BaseDependency<SchemaType> & {
     type:
       | DependencyType.DISABLES
@@ -82,7 +82,7 @@ export type ValueDependency<SchemaType extends z.infer<z.AnyZodObject>> =
 export type EnumValues = readonly [string, ...string[]]
 
 export type OptionsDependency<
-  SchemaType extends z.infer<z.AnyZodObject>,
+  SchemaType extends object,
 > = BaseDependency<SchemaType> & {
   type: DependencyType.SETS_OPTIONS
 
@@ -90,6 +90,6 @@ export type OptionsDependency<
   options: EnumValues
 }
 
-export type Dependency<SchemaType extends z.infer<z.AnyZodObject>> =
+export type Dependency<SchemaType extends object> =
   | ValueDependency<SchemaType>
   | OptionsDependency<SchemaType>

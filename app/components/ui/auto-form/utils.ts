@@ -1,9 +1,10 @@
-import type { z } from 'zod/v3'
+import { z } from 'zod'
+import type { Shape } from './interface'
+import { getBaseSchema, getFieldInfo } from '../../../lib/zod-form.ts'
 
-// TODO: This should support recursive ZodEffects but TypeScript doesn't allow circular type definitions.
-export type ZodObjectOrWrapped =
-  | z.AnyZodObject
-  | z.ZodEffects<z.AnyZodObject>
+export { getBaseSchema }
+
+export type ZodObjectOrWrapped = z.ZodObject | z.ZodPipe<z.ZodObject, z.ZodType<Record<string, unknown>>>
 
 /**
  * Beautify a camelCase string.
@@ -31,66 +32,34 @@ export function getIndexIfArray(string: string) {
   return index
 }
 
-/**
- * Get the lowest level Zod type.
- * This will unpack optionals, refinements, etc.
- */
-export function getBaseSchema<
-  ChildType extends z.ZodAny | z.AnyZodObject = z.ZodAny,
->(schema: ChildType | z.ZodEffects<ChildType>): ChildType | null {
-  if (!schema)
-    return null
-  if ('innerType' in schema._def)
-    return getBaseSchema(schema._def.innerType as ChildType)
-
-  if ('schema' in schema._def)
-    return getBaseSchema(schema._def.schema as ChildType)
-
-  return schema as ChildType
+export function getBaseType(schema: z.ZodType) {
+  const type = getBaseSchema(schema).type
+  return 'Zod' + type.charAt(0).toUpperCase() + type.slice(1)
 }
 
-/**
- * Get the type name of the lowest level Zod type.
- * This will unpack optionals, refinements, etc.
- */
-export function getBaseType(schema: z.ZodAny) {
-  const baseSchema = getBaseSchema(schema)
-  return baseSchema ? baseSchema._def.typeName : ''
+export function getObjectFormSchema(schema: ZodObjectOrWrapped): z.ZodObject {
+  return schema instanceof z.ZodPipe ? schema.in : schema
 }
 
-/**
- * Search for a "ZodDefault" in the Zod stack and return its value.
- */
-export function getDefaultValueInZodStack(schema: z.ZodAny): unknown {
-  const typedSchema = schema as unknown as z.ZodDefault<
-    z.ZodNumber | z.ZodString
-  >
-
-  if (typedSchema._def.typeName === 'ZodDefault')
-    return typedSchema._def.defaultValue()
-
-  if ('innerType' in typedSchema._def) {
-    return getDefaultValueInZodStack(
-      typedSchema._def.innerType as unknown as z.ZodAny,
-    )
+export function getFieldShape(item: z.ZodType): Shape {
+  const schema = getBaseSchema(item)
+  const info = getFieldInfo(item)
+  return {
+    schema,
+    type: getBaseType(schema),
+    default: info.default,
+    options: schema instanceof z.ZodEnum ? schema.options.map(String) : undefined,
+    required: info.required && !(item instanceof z.ZodNullable),
   }
-  if ('schema' in typedSchema._def) {
-    return getDefaultValueInZodStack(
-      (typedSchema._def as { schema: z.ZodAny }).schema,
-    )
-  }
-
-  return undefined
 }
 
-export function getObjectFormSchema(
-  schema: ZodObjectOrWrapped,
-): z.AnyZodObject {
-  if (schema?._def.typeName === 'ZodEffects') {
-    const typedSchema = schema as z.ZodEffects<z.AnyZodObject>
-    return getObjectFormSchema(typedSchema._def.schema)
-  }
-  return schema as z.AnyZodObject
+export function getObjectFields(schema: ZodObjectOrWrapped): Record<string, Shape> {
+  const shape = getObjectFormSchema(schema).shape
+  return Object.fromEntries(Object.entries(shape).map(([name, item]) => {
+    if (!(item instanceof z.ZodType))
+      throw new TypeError(`Unsupported form schema for ${name}`)
+    return [name, getFieldShape(item)]
+  }))
 }
 
 function isIndex(value: unknown): value is number {

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { toTypedSchema } from '@vee-validate/zod';
+import { toTypedSchema } from '@/lib/zod-form';
 import { useForm } from 'vee-validate';
 import { ref, watch, onUnmounted } from 'vue';
 import { otpRetryDelay } from '~/utils/otpRetryAfter';
-import * as z from 'zod/v3';
+import * as z from 'zod';
 import {
   FormControl,
   FormDescription,
@@ -111,7 +111,7 @@ async function sendCaptcha(): Promise<void> {
   if (isCaptchaSending.value || isLoading.value || otpDisposed || !preferenceStore.isAuthCurrent(ownerRevision)) return;
   const account = form.values.email?.trim();
   if (!account) return;
-  if (!z.string().email().safeParse(account).success) {
+  if (!z.email().safeParse(account).success) {
     toast.error(t('account.security.securityPage.email.emailInvalid'));
     return;
   }
@@ -174,9 +174,7 @@ const emailChangeFormSchema = z.object({
   email: z
     .string()
     .trim()
-    .email(
-      t('account.security.securityPage.email.emailInvalid')
-    ),
+    .pipe(z.email(t('account.security.securityPage.email.emailInvalid'))),
   captcha: z.string()
 });
 type EmailChangeFormValues = z.infer<typeof emailChangeFormSchema>;

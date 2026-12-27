@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {parse, compileScript} from '@vue/compiler-sfc';
 import {transform} from 'esbuild';
-import {z} from 'zod/v3';
+import {z} from 'zod';
 
 // Exercise the actual SFC callbacks with an isolated network and UI boundary.
 const {descriptor} = parse(readFileSync(new URL('../app/pages/auth/login.vue', import.meta.url), 'utf8'));

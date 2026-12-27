@@ -36,8 +36,8 @@ import {
   PopoverTrigger
 } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
-import * as z from 'zod/v3';
-import { toTypedSchema } from '@vee-validate/zod';
+import * as z from 'zod';
+import { toTypedSchema } from '@/lib/zod-form';
 import { useForm } from 'vee-validate';
 import { toast as rawToast } from 'vue-sonner';
 import {
@@ -79,7 +79,7 @@ const signUpFormSchema = z
     email: z
       .string()
       .trim()
-      .email({ message: t('auth.signUp.emailInvalid') }),
+      .pipe(z.email(t('auth.signUp.emailInvalid'))),
     username: z
       .string()
       .trim()

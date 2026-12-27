@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { toTypedSchema } from '@vee-validate/zod';
+import { toTypedSchema } from '@/lib/zod-form';
 import { FieldArray, useForm } from 'vee-validate';
 import { onMounted, onUnmounted, ref } from 'vue';
 import { useNuxtApp } from '#app';
 import { authQueueFor } from '@/services/auth-request-queue';
-import * as z from 'zod/v3';
+import * as z from 'zod';
 import { cn } from '@/lib/utils';
 import { CalendarIcon, Globe, Trash2 } from 'lucide-vue-next';
 import {

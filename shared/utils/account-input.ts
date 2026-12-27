@@ -1,7 +1,7 @@
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 // Keep new identifiers aligned with the existing Nuxt registration forms.
-const email = z.string().email();
+const email = z.email();
 export function validNewEmail(value: string): boolean {
   return email.safeParse(value).success;
 }

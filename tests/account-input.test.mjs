@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {parse,compileScript} from '@vue/compiler-sfc';
 import {transform} from 'esbuild';
-import {z} from 'zod/v3';
+import {z} from 'zod';
 const rules=JSON.parse(readFileSync(new URL('../specifications/scenarios/auth-account-input.json',import.meta.url)));
 for(const [file,name] of [['pages/auth/sign-up.vue','signUpFormSchema'],['pages/auth/forgot-password.vue','forgotPasswordFormSchema'],['components/SecurityPageEmail.vue','emailChangeFormSchema']]){
  const {descriptor}=parse(readFileSync(new URL('../app/'+file,import.meta.url),'utf8'));

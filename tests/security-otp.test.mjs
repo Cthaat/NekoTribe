@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {parse, compileScript} from '@vue/compiler-sfc';
 import {transform} from 'esbuild';
 import * as vue from 'vue';
-import {z} from 'zod/v3';
+import {z} from 'zod';
 globalThis.__securityOtpZod=z;
 
 globalThis.__securityOtpVue = vue;

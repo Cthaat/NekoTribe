@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {parse,compileScript} from '@vue/compiler-sfc';
 import {transform} from 'esbuild';
-import {z} from 'zod/v3';
+import {z} from 'zod';
 const fixture=JSON.parse(readFileSync(new URL('../specifications/scenarios/auth-password-input.json',import.meta.url),'utf8'));
 const pages=[['pages/auth/login.vue','loginFormSchema','password',true],['pages/auth/sign-up.vue','signUpFormSchema','password',false],['pages/auth/forgot-password.vue','forgotPasswordFormSchema','newPassword',false],['components/SecurityPagePasswordForm.vue','passwordChangeFormSchema','newPassword',false]];
 for(const [file,name,key,login]of pages){

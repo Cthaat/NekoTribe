@@ -1,13 +1,13 @@
 <script setup lang="ts" generic="T extends ZodRawShape">
-import type { ZodAny, ZodObject, ZodRawShape } from 'zod/v3'
-import type { Config, ConfigItem, Shape } from './interface'
+import type { ZodObject, ZodRawShape } from 'zod'
+import type { Config, ConfigItem } from './interface'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { FormItem } from '@/components/ui/form'
 import { FieldContextKey, useField } from 'vee-validate'
 import { computed, provide } from 'vue'
 import AutoFormField from './AutoFormField.vue'
 import AutoFormLabel from './AutoFormLabel.vue'
-import { beautifyObjectName, getBaseSchema, getBaseType, getDefaultValueInZodStack } from './utils'
+import { beautifyObjectName, getObjectFields } from './utils'
 
 const props = defineProps<{
   fieldName: string
@@ -17,31 +17,7 @@ const props = defineProps<{
   disabled?: boolean
 }>()
 
-const shapes = computed(() => {
-  const val: Record<string, Shape> = {}
-
-  if (!props.schema)
-    return
-  const shape = getBaseSchema(props.schema)?.shape
-  if (!shape)
-    return
-  Object.keys(shape).forEach((name) => {
-    const item = shape[name] as ZodAny
-    const baseItem = getBaseSchema(item) as ZodAny
-    let options = (baseItem && 'values' in baseItem._def) ? baseItem._def.values as string[] : undefined
-    if (!Array.isArray(options) && typeof options === 'object')
-      options = Object.values(options)
-
-    val[name] = {
-      type: getBaseType(item),
-      default: getDefaultValueInZodStack(item),
-      options,
-      required: !['ZodOptional', 'ZodNullable'].includes(item._def.typeName),
-      schema: item,
-    }
-  })
-  return val
-})
+const shapes = computed(() => props.schema ? getObjectFields(props.schema) : undefined)
 
 const fieldContext = useField(props.fieldName)
 // @ts-expect-error ignore missing `id`
