@@ -7,7 +7,7 @@ test('Compose can select imported backend image tags while keeping defaults', {
   skip: process.env.NEKO_TEST_COMPOSE !== 'true'
 }, () => {
   const targets = [
-    ['nuxt', 'docker-compose.yml', 'app', 'NUXT_IMAGE', 'ghcr.io/cthaat/nekotribe:master'],
+    ['nuxt', 'docker-compose.yml', 'app', 'NUXT_IMAGE', 'ghcr.io/cthaat/nekotribe-nuxt:master'],
     ['nuxt', 'docker-compose.local.yml', 'app', 'NUXT_IMAGE', 'nekotribe:local'],
     ['nuxt', 'docker-compose.external.yml', 'app', 'NUXT_IMAGE', 'nekotribe:external'],
     ['go', 'compose.yaml', 'go', 'GO_APP_IMAGE', undefined],
