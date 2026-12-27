@@ -16,7 +16,7 @@ const vueExports = Object.keys(vue).filter(name => /^[a-zA-Z_$][\w$]*$/.test(nam
 const wrapper = tag => `{setup(_, {slots}) { return () => globalThis.__searchVue.h('${tag}', slots.default?.()); }}`;
 const stubs = new Map([
   ['vue', vueExports],
-  ['lucide-vue-next', 'export const Search = {}, AlertTriangle = {}, ArrowLeft = {}, Hash = {};'],
+  ['lucide-vue-next', `export const Search = ${wrapper('svg')}, AlertTriangle = Search, ArrowLeft = Search, Hash = Search;`],
   ['vue-router', 'export const useRoute = () => globalThis.__searchRoute;'],
   ['vue-sonner', 'export const toast = {};'],
   ['@/stores/user', 'export const usePreferenceStore = () => globalThis.__searchPreferences;'],
