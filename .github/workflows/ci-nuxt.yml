@@ -56,6 +56,8 @@ jobs:
           cache-dependency-path: nuxt/yarn.lock
       - run: corepack enable
       - run: yarn install --frozen-lockfile
+      - name: Check ESLint and Nitro archive glob resolution
+        run: node --test tests/minimatch-runtime.test.mjs
       - name: Check Nitro native binding packaging and extraction
         run: node --test tests/node-pre-gyp-tar.test.mjs
       - name: Check Sharp resolution, native loading and image codecs
@@ -184,7 +186,7 @@ jobs:
         run: |
           yarn install --frozen-lockfile
           if [[ "$RUNNER_OS" == "Windows" ]]; then
-            node --test tests/node-pre-gyp-tar.test.mjs
+            node --test tests/node-pre-gyp-tar.test.mjs tests/minimatch-runtime.test.mjs
           fi
           node scripts/package-nuxt.mjs --out "$PACKAGE_DIR"
           node scripts/package-nuxt.mjs --verify "$PACKAGE_DIR"
