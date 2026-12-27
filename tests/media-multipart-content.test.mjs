@@ -12,14 +12,18 @@ const source=await build({stdin:{contents:`export * from './server/storage/media
 export * from './server/storage/ordinary-delete-keys';
 export * from './server/storage/multipart-zip'; export * from './server/storage/multipart-s3';`,
   resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'cjs',packages:'external',write:false});
-const mod={exports:{}};
-new Function('module','exports','require',source.outputFiles[0].text)(mod,mod.exports,require);
-const { renderPreviews, uploadKeys, verifyZip, InvalidMedia, element }=mod.exports;
+function loadMedia(loadDependency = require) {
+  const mod={exports:{}};
+  new Function('module','exports','require',source.outputFiles[0].text)(mod,mod.exports,loadDependency);
+  return mod.exports;
+}
+const media=loadMedia();
+const { renderPreviews, uploadKeys, verifyZip, InvalidMedia, element }=media;
 
 test('ordinary delete replay only accepts original and derivative keys owned by the locked asset',()=>{
   const original='posts/images/42/2026/11/123e4567-e89b-42d3-a456-426614174000.png';
   const thumb=original+'.thumb.jpg', medium=original+'.medium.jpg';
-  const keys=mod.exports.ordinaryDeleteKeys;
+  const keys=media.ordinaryDeleteKeys;
   assert.deepEqual(keys(42,'public',original,thumb,medium),[original,thumb,medium]);
   assert.equal(keys(43,'public',original,thumb,medium),null);
   assert.equal(keys(42,'public',original,thumb,medium+'x'),null);
@@ -43,6 +47,23 @@ test('R2 fixed final and quarantine identities in every scope',()=>{
     assert.equal(keys.staging,'temp/'+stem+'/source');
     assert.equal(keys.original,(scope==='public'?'posts':'private/'+scope)+'/'+stem+'/original');
   }
+});
+
+test('only a known libvips PNG decoder error skips previews; I/O and unexpected failures remain retryable',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'b13-png-error-'));
+  try {
+    const png=join(dir,'source.png');
+    await sharp({create:{width:2,height:2,channels:3,background:'black'}}).png().toFile(png);
+    const renderWithError=error=>{
+      const decoder=()=>({metadata:async()=>{throw error;}});
+      const fixture=loadMedia(id=>id==='sharp' ? decoder : require(id));
+      return fixture.renderPreviews(png,dir);
+    };
+    const message='vipspng: libpng read error';
+    assert.equal(await renderWithError(new Error(message)),null);
+    await assert.rejects(renderWithError(Object.assign(new Error(message),{code:'EIO'})),{statusCode:503});
+    await assert.rejects(renderWithError(new Error('unexpected decoder failure')),{statusCode:503});
+  } finally {await rm(dir,{recursive:true,force:true});}
 });
 
 test('public black PNG produces the exact 4x3 hash and both JPEG sizes',async()=>{

@@ -2270,7 +2270,7 @@
       },
       {
         "path": "server/storage/media-previews.ts",
-        "sha256": "843724370265d89a9b774d0e2cf40a55586f6c5f697f493772a5e8e9a7aa4339"
+        "sha256": "37afe5c7c53808b438fa6b081f46717617fc382431efc381954aabaaa4f60492"
       },
       {
         "path": "server/storage/media-probe.ts",

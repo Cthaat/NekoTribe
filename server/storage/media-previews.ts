@@ -80,7 +80,7 @@ async function decode<T>(operation: () => Promise<T>): Promise<T | null> {
     return await operation();
   } catch (error) {
     if (error instanceof Error && !('code' in error) &&
-      /unsupported image format|pixel limit|corrupt header|premature end|unexpected end|invalid (?:PNG|JPEG)|bad (?:header|Huffman)|IDAT.*(?:error|invalid)|not enough (?:image )?data|libspng read error|VipsJpeg:.*(?:corrupt|truncated)/i.test(error.message)) return null;
+      /unsupported image format|pixel limit|corrupt header|premature end|unexpected end|invalid (?:PNG|JPEG)|bad (?:header|Huffman)|IDAT.*(?:error|invalid)|not enough (?:image )?data|libspng read error|vipspng:.*libpng read error|VipsJpeg:.*(?:corrupt|truncated)/i.test(error.message)) return null;
     throw error;
   }
 }
