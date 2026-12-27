@@ -88,7 +88,7 @@ publicMessages[400] = new Set([...publicMessages[400]!,
   '投票截止时间必须晚于当前时间', '只有普通帖可以附带投票', '只有普通帖支持 Markdown 长文',
   'markdown 必须为非空正文且不超过 16 KiB']);
 
-export { v2ServiceUnavailable } from './v2-service-unavailable';
+export { v2ServiceUnavailable } from '../errors/v2-service-unavailable';
 
 function sanitizedPublicError(error: unknown): ReturnType<typeof createError> | null {
   if (!isError(error)) return null;

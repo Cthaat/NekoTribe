@@ -1398,7 +1398,7 @@
       },
       {
         "path": "server/database/readiness.ts",
-        "sha256": "4f1c0550efdfac9be6f069d6629b38bc74d5f969277274cae40ccb3e3fde204f"
+        "sha256": "4ae5681475b93c444d73f2ed0283dc463cebf6f423524c427fbcc1d1529da44b"
       },
       {
         "path": "server/database/schema-definition.d.mts",
@@ -1415,6 +1415,10 @@
       {
         "path": "server/database/schema.mjs",
         "sha256": "5d5339e77aabf1f90de8b7e7a11c5752496665ba38ba0a6bf9ff121faf119161"
+      },
+      {
+        "path": "server/errors/v2-service-unavailable.ts",
+        "sha256": "3830747217d0314eca050c67e595cf85a8f408b03180ba72319bb3a1ca68eb20"
       },
       {
         "path": "server/handlers/ai-channel-digest/digest.post.ts",
@@ -1622,7 +1626,7 @@
       },
       {
         "path": "server/middleware/rate-limit.ts",
-        "sha256": "6edc1614a1836fc57b15d5e9d0a224d64b79ce3d7a261327dbf5cb872f85dc12"
+        "sha256": "4b39af299847d194c3994343a060b80899d68af195279312ddda84b57f001d30"
       },
       {
         "path": "server/models/v2.ts",
@@ -2338,7 +2342,7 @@
       },
       {
         "path": "server/utils/auth-entry-errors.ts",
-        "sha256": "676c1485919726ca7e7e4b6267738708d3d347e925bf0cdc70cffbfae65eedff"
+        "sha256": "308fc5a0eb0e83f383c11ce4bc84cd6f7811100a618c309a8f88b5ad18971417"
       },
       {
         "path": "server/utils/auth-refresh-request.ts",
@@ -2515,10 +2519,6 @@
       {
         "path": "server/utils/userSettingsStore.ts",
         "sha256": "92673b4f5640c3326a6f79207beb840fcee7f602a8e41e1b0f6a8e7e6ff24e77"
-      },
-      {
-        "path": "server/utils/v2-service-unavailable.ts",
-        "sha256": "3830747217d0314eca050c67e595cf85a8f408b03180ba72319bb3a1ca68eb20"
       },
       {
         "path": "server/utils/v2.ts",
@@ -25480,8 +25480,8 @@
       "reason": ""
     },
     {
-      "id": "SOURCE-server-utils-v2-service-unavailable.ts",
-      "source": "server/utils/v2-service-unavailable.ts",
+      "id": "SOURCE-server-errors-v2-service-unavailable.ts",
+      "source": "server/errors/v2-service-unavailable.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""

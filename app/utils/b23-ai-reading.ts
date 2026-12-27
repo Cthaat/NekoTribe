@@ -1,3 +1,5 @@
+import { utf8ByteLength } from './utf8.ts';
+
 export const B23_MAX_ID = 999999999999999;
 export const B23_TRANSLATE_MAX_BYTES = 8192;
 export const B23_DOC_TITLE_MAX_BYTES = 256;
@@ -110,14 +112,9 @@ export interface B23KnowledgeDocPatchPayload {
   content?: string;
 }
 
-const utf8Encoder = new TextEncoder();
 const LANGUAGE_TAG_MAP = new Map<string, B23LanguageTag>(
   B23_LANGUAGE_TAGS.map(tag => [tag.toLowerCase(), tag])
 );
-
-export function utf8ByteLength(value: string): number {
-  return utf8Encoder.encode(value).length;
-}
 
 export function isB23AiReadingEnabled(
   publicConfig?: Record<string, unknown> | null

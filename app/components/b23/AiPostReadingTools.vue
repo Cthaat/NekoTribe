@@ -33,11 +33,11 @@ import {
   B23_LANGUAGE_TAGS,
   B23_TRANSLATE_MAX_BYTES,
   classifyB23Error,
-  utf8ByteLength,
   type B23LanguageTag,
   type B23PostSummaryResult,
   type B23TranslateResult
 } from '@/utils/b23-ai-reading';
+import { utf8ByteLength } from '@/utils/utf8';
 
 const props = defineProps<{
   postId: number;

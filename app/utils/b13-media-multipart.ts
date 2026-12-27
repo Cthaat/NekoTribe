@@ -1,3 +1,5 @@
+import { utf8ByteLength } from './utf8.ts';
+
 export const B13_PART_SIZE = 8388608;
 export const B13_MAX_FILE_SIZE = 524288000;
 export const B13_MAX_PARTS = 63;
@@ -14,8 +16,6 @@ const MIME_TYPE_REGEX = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/;
 const SHA256_REGEX = /^[0-9a-f]{64}$/;
 const UUID_V4_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const QUOTED_ETAG_REGEX = /^"[^"\r\n]+"$/;
-
-const utf8Encoder = new TextEncoder();
 
 export type B13AccessScope = 'public' | 'chat' | 'post';
 export type B13MediaVariantSlot = 'thumb' | 'medium' | 'original';
@@ -128,10 +128,6 @@ function usesContentRoute(value: string): boolean {
   } catch {
     return false;
   }
-}
-
-export function utf8ByteLength(value: string): number {
-  return utf8Encoder.encode(value).byteLength;
 }
 
 export function normalizeB13MimeType(raw: string | null | undefined): string {

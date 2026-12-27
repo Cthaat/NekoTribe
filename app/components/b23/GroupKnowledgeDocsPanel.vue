@@ -26,10 +26,10 @@ import {
   B23_DOC_CONTENT_MAX_BYTES,
   B23_DOC_TITLE_MAX_BYTES,
   classifyB23Error,
-  utf8ByteLength,
   type B23KnowledgeDocDetail,
   type B23KnowledgeDocMetadata
 } from '@/utils/b23-ai-reading';
+import { utf8ByteLength } from '@/utils/utf8';
 
 const props = defineProps<{
   groupId: number;

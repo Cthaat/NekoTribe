@@ -1,3 +1,5 @@
+import { utf8ByteLength } from './utf8.ts';
+
 export const B22_MAX_SAFE_ID = 9007199254740991;
 export const B22_SEARCH_QUERY_MAX_BYTES = 400;
 export const B22_DEFAULT_LIMIT = 20;
@@ -152,12 +154,6 @@ export interface B22OwnCallHistoryResult {
 }
 
 export type B22ErrorKind = 'unavailable' | 'forbidden' | 'validation' | 'error';
-
-const utf8Encoder = new TextEncoder();
-
-export function utf8ByteLength(value: string): number {
-  return utf8Encoder.encode(value).length;
-}
 
 export function isB22ChatDiscoveryEnabled(
   publicConfig?: Record<string, unknown> | null

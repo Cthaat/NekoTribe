@@ -1,3 +1,5 @@
+import { utf8ByteLength } from './utf8.ts';
+
 export const B31_MAX_PUSH_SUBSCRIPTIONS = 10;
 export const B31_MAX_PUSH_ENDPOINT_BYTES = 2048;
 export const B31_MAX_THREAD_POSTS = 25;
@@ -102,7 +104,6 @@ export type B31ErrorKind =
   | 'unauthorized'
   | 'error';
 
-const utf8Encoder = new TextEncoder();
 const BLOCKED_PUSH_SUFFIXES = [
   'localhost',
   'local',
@@ -118,10 +119,6 @@ export function isB31ClientEnabled(
   publicConfig?: Record<string, unknown> | null
 ): boolean {
   return publicConfig?.b31ClientEnabled === true;
-}
-
-export function utf8ByteLength(value: string): number {
-  return utf8Encoder.encode(value).length;
 }
 
 function isIpLikeOrInvalidFqdn(host: string): boolean {

@@ -24,11 +24,11 @@ import {
   B22_SEARCH_QUERY_MAX_BYTES,
   B22_SEARCH_SCOPES,
   classifyB22Error,
-  utf8ByteLength,
   type B22ChatGlobalSearchCursor,
   type B22ChatGlobalSearchHit,
   type B22ChatSearchScope
 } from '@/utils/b22-chat-discovery';
+import { utf8ByteLength } from '@/utils/utf8';
 
 const props = defineProps<{
   open: boolean;
