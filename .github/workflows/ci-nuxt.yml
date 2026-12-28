@@ -56,6 +56,10 @@ jobs:
           cache-dependency-path: nuxt/yarn.lock
       - run: corepack enable
       - run: yarn install --frozen-lockfile
+      - name: Check public preview visibility and cache semantics
+        run: node --test tests/b32-og-etag.test.mjs
+      - name: Check anonymous share paths, payloads and login return targets
+        run: node --experimental-transform-types --test tests/public-share.test.mjs
       - name: Check ESLint and Nitro archive glob resolution
         run: node --test tests/minimatch-runtime.test.mjs
       - name: Check bundling options, session recovery and AI policy imports
@@ -100,6 +104,13 @@ jobs:
       - name: Run core Node tests
         run: |
           node --experimental-strip-types --test tests/ai-moderation-advice.test.mjs tests/moderation-reports-sql.test.mjs tests/moderation-appeals-sql.test.mjs tests/posts-compatibility.test.mjs tests/posts-creation-transaction.test.mjs
+      - name: Verify anonymous share HTML against a loopback metadata service
+        if: github.event_name == 'pull_request'
+        env:
+          NUXT_DISABLE_SOURCEMAP: "1"
+        run: |
+          yarn build
+          node --test tests/acceptance/public-share-ssr.mjs
     if: github.event_name != 'schedule'
   contracts:
     runs-on: ubuntu-latest
