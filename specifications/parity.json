@@ -21050,24 +21050,40 @@
       },
       "clients": {
         "nuxtWeb": {
-          "state": "not-started",
+          "state": "in-progress",
           "targetRevision": 1,
           "tasks": [
             "Exercise tier, OTP and AI rejections without renewing credentials or silently replaying writes."
           ],
-          "sourceFiles": [],
+          "sourceFiles": [
+            "app/utils/otpRetryAfter.ts",
+            "app/services/ai-quota-notice.ts",
+            "app/pages/auth/forgot-password.vue"
+          ],
           "evidence": [],
-          "testFiles": []
+          "testFiles": [
+            "tests/security-otp.test.mjs",
+            "tests/public-account-flows.test.mjs",
+            "tests/ai-group-draft-client.test.mjs"
+          ]
         },
         "flutter": {
-          "state": "not-started",
+          "state": "in-progress",
           "targetRevision": 1,
           "tasks": [
             "Exercise the same three error paths and honor Retry-After on all backends."
           ],
-          "sourceFiles": [],
+          "sourceFiles": [
+            "lib/core/network/api_client.dart",
+            "lib/features/auth/domain/otp_send_cooldown.dart",
+            "lib/features/ai/data/ai_stream.dart",
+            "lib/features/ai/presentation/ai_quota_notice.dart"
+          ],
           "evidence": [],
-          "testFiles": []
+          "testFiles": [
+            "test/features/auth_public_response_test.dart",
+            "test/features/ai_group_draft_screen_test.dart"
+          ]
         }
       }
     },
@@ -21134,24 +21150,36 @@
       },
       "clients": {
         "nuxtWeb": {
-          "state": "not-started",
+          "state": "in-progress",
           "targetRevision": 2,
           "tasks": [
             "Exercise search pagination and account-scoped history on all three backends."
           ],
-          "sourceFiles": [],
+          "sourceFiles": [
+            "app/components/AppGlobalSearch.vue",
+            "app/components/GlobalSearchResults.vue",
+            "app/api/v2/global-search.ts"
+          ],
           "evidence": [],
-          "testFiles": []
+          "testFiles": [
+            "tests/global-search-client.test.mjs"
+          ]
         },
         "flutter": {
-          "state": "not-started",
+          "state": "in-progress",
           "targetRevision": 2,
           "tasks": [
             "Exercise search pagination and account-scoped history on all three backends."
           ],
-          "sourceFiles": [],
+          "sourceFiles": [
+            "lib/features/search/data/global_search_api.dart",
+            "lib/features/search/domain/global_search_page.dart",
+            "lib/features/search/presentation/global_search_results.dart"
+          ],
           "evidence": [],
-          "testFiles": []
+          "testFiles": [
+            "test/features/global_search_results_test.dart"
+          ]
         }
       }
     },
@@ -21213,24 +21241,37 @@
       },
       "clients": {
         "nuxtWeb": {
-          "state": "not-started",
+          "state": "in-progress",
           "targetRevision": 3,
           "tasks": [
             "Replace all counts on HTTP reconciliation and discard responses from obsolete identities and backends."
           ],
-          "sourceFiles": [],
+          "sourceFiles": [
+            "app/plugins/00.unread-summary.client.ts",
+            "app/services/unread-summary.ts",
+            "app/composables/useUnreadSummaryView.ts",
+            "app/components/UnreadSummaryBadges.vue"
+          ],
           "evidence": [],
-          "testFiles": []
+          "testFiles": [
+            "tests/unread-summary-client.test.mjs"
+          ]
         },
         "flutter": {
-          "state": "not-started",
+          "state": "in-progress",
           "targetRevision": 3,
           "tasks": [
             "Replace all counts on HTTP reconciliation and discard responses from obsolete identities and backends."
           ],
-          "sourceFiles": [],
+          "sourceFiles": [
+            "lib/features/notifications/data/unread_summary.dart",
+            "lib/features/notifications/presentation/unread_summary_controller.dart",
+            "lib/features/notifications/presentation/unread_summary_sheet.dart"
+          ],
           "evidence": [],
-          "testFiles": []
+          "testFiles": [
+            "test/features/unread_summary_test.dart"
+          ]
         }
       }
     },
@@ -21306,24 +21347,37 @@
       },
       "clients": {
         "nuxtWeb": {
-          "state": "not-started",
+          "state": "in-progress",
           "targetRevision": 3,
           "tasks": [
             "Preserve scope and authenticated reads on local fallback; upload exact part bytes and handle completion replay and optional previews."
           ],
-          "sourceFiles": [],
+          "sourceFiles": [
+            "app/composables/useB13MediaUpload.ts",
+            "app/api/v2/b13-media-multipart.ts",
+            "app/utils/b13-media-multipart.ts",
+            "app/components/b13/B13UploadProgressCard.vue"
+          ],
           "evidence": [],
-          "testFiles": []
+          "testFiles": [
+            "tests/b13-client.test.mjs"
+          ]
         },
         "flutter": {
-          "state": "not-started",
+          "state": "in-progress",
           "targetRevision": 3,
           "tasks": [
             "Preserve scope and authenticated reads on local fallback; upload exact part bytes and handle completion replay and optional previews."
           ],
-          "sourceFiles": [],
+          "sourceFiles": [
+            "lib/features/media/data/b13_media_upload_api.dart",
+            "lib/features/media/domain/b13_media_multipart.dart",
+            "lib/features/media/presentation/b13_media_widgets.dart"
+          ],
           "evidence": [],
-          "testFiles": []
+          "testFiles": [
+            "test/features/b13_media_multipart_test.dart"
+          ]
         }
       }
     },
@@ -21393,24 +21447,36 @@
       },
       "clients": {
         "nuxtWeb": {
-          "state": "not-started",
+          "state": "in-progress",
           "targetRevision": 1,
           "tasks": [
             "Adopt collection management and filtering while preserving unfiltered bookmarks."
           ],
-          "sourceFiles": [],
+          "sourceFiles": [
+            "app/components/b21/BookmarkCollectionsBar.vue",
+            "app/components/b21/BookmarkCollectionPickerDialog.vue",
+            "app/api/v2/b21-bookmarks-revisions.ts",
+            "app/utils/b21-bookmarks-revisions.ts"
+          ],
           "evidence": [],
-          "testFiles": []
+          "testFiles": [
+            "tests/b21-client.test.mjs"
+          ]
         },
         "flutter": {
-          "state": "not-started",
+          "state": "in-progress",
           "targetRevision": 1,
           "tasks": [
             "Adopt collection management and filtering while preserving unfiltered bookmarks."
           ],
-          "sourceFiles": [],
+          "sourceFiles": [
+            "lib/features/posts/data/b21_bookmarks_revisions_api.dart",
+            "lib/features/posts/presentation/b21_bookmark_collections_bar.dart"
+          ],
           "evidence": [],
-          "testFiles": []
+          "testFiles": [
+            "test/features/b21_bookmarks_revisions_test.dart"
+          ]
         }
       }
     },
@@ -21472,24 +21538,35 @@
       },
       "clients": {
         "nuxtWeb": {
-          "state": "not-started",
+          "state": "in-progress",
           "targetRevision": 1,
           "tasks": [
             "Consume protected history without caching content or retaining it after targeted access loss."
           ],
-          "sourceFiles": [],
+          "sourceFiles": [
+            "app/components/b21/PostRevisionsDialog.vue",
+            "app/api/v2/b21-bookmarks-revisions.ts",
+            "app/utils/b21-bookmarks-revisions.ts"
+          ],
           "evidence": [],
-          "testFiles": []
+          "testFiles": [
+            "tests/b21-client.test.mjs"
+          ]
         },
         "flutter": {
-          "state": "not-started",
+          "state": "in-progress",
           "targetRevision": 1,
           "tasks": [
             "Consume protected history without caching content or retaining it after targeted access loss."
           ],
-          "sourceFiles": [],
+          "sourceFiles": [
+            "lib/features/posts/data/b21_bookmarks_revisions_api.dart",
+            "lib/features/posts/presentation/b21_post_revisions_sheet.dart"
+          ],
           "evidence": [],
-          "testFiles": []
+          "testFiles": [
+            "test/features/b21_bookmarks_revisions_test.dart"
+          ]
         }
       }
     },
@@ -21558,24 +21635,39 @@
       },
       "clients": {
         "nuxtWeb": {
-          "state": "not-started",
+          "state": "in-progress",
           "targetRevision": 4,
           "tasks": [
             "Support candidate pagination and clear stale private results when permissions or account change."
           ],
-          "sourceFiles": [],
+          "sourceFiles": [
+            "app/components/b22/CallHistoryDialog.vue",
+            "app/components/b22/ChatGlobalSearchDialog.vue",
+            "app/components/b22/ChatThreadDialog.vue",
+            "app/api/v2/b22-chat-discovery.ts",
+            "app/utils/b22-chat-discovery.ts"
+          ],
           "evidence": [],
-          "testFiles": []
+          "testFiles": [
+            "tests/b22-client.test.mjs"
+          ]
         },
         "flutter": {
-          "state": "not-started",
+          "state": "in-progress",
           "targetRevision": 4,
           "tasks": [
             "Support candidate pagination and clear stale private results when permissions or account change."
           ],
-          "sourceFiles": [],
+          "sourceFiles": [
+            "lib/features/chat/data/b22_chat_discovery_api.dart",
+            "lib/features/chat/presentation/b22_call_history_sheet.dart",
+            "lib/features/chat/presentation/b22_chat_global_search_sheet.dart",
+            "lib/features/chat/presentation/b22_chat_thread_sheet.dart"
+          ],
           "evidence": [],
-          "testFiles": []
+          "testFiles": [
+            "test/features/b22_chat_discovery_test.dart"
+          ]
         }
       }
     },
