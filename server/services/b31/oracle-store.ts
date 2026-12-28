@@ -759,14 +759,15 @@ export async function b31UpsertPushSubscription(
         let subId: string;
         if (existing) {
           subId = v2String(existing.SUBSCRIPTION_ID);
-          await v2Execute(
+          const changed = await v2Execute(
             connection,
             `UPDATE n_push_subscriptions
              SET p256dh = :p256dh, auth_secret = :auth_secret,
                  user_agent = CASE WHEN :user_agent IS NOT NULL THEN :user_agent ELSE user_agent END,
                  updated_at = CURRENT_TIMESTAMP
-             WHERE subscription_id = :subscription_id`,
+             WHERE subscription_id = :subscription_id AND user_id = :user_id`,
             {
+              user_id: userId,
               p256dh: keys.p256dh,
               auth_secret: keys.auth,
               user_agent: userAgent || null,
@@ -774,6 +775,7 @@ export async function b31UpsertPushSubscription(
             },
             false
           );
+          if (changed !== 1) b31Throw(503, '推送订阅暂不可用');
         } else {
           const countRow = await v2One(
             connection,
@@ -784,9 +786,9 @@ export async function b31UpsertPushSubscription(
             b31Unprocessable(`单个用户最多绑定 ${MAX_PUSH_SUBSCRIPTIONS_PER_USER} 个 Push 订阅`);
           }
           subId = randomUUID().replaceAll('-', '');
-          await v2Execute(
+          const inserted = await v2Execute(
             connection,
-            `INSERT INTO n_push_subscriptions (subscription_id, user_id, endpoint, p256dh, auth_secret, user_agent)
+            `INSERT /*+ IGNORE_ROW_ON_DUPKEY_INDEX(n_push_subscriptions, uq_push_endpoint) */ INTO n_push_subscriptions (subscription_id, user_id, endpoint, p256dh, auth_secret, user_agent)
              VALUES (:subscription_id, :user_id, :endpoint, :p256dh, :auth_secret, :user_agent)`,
             {
               subscription_id: subId,
@@ -798,12 +800,14 @@ export async function b31UpsertPushSubscription(
             },
             false
           );
+          if (inserted === 0) b31Unprocessable('请先解除原订阅，再重新登记');
+          if (inserted !== 1) b31Throw(503, '推送订阅暂不可用');
         }
         const saved = await v2One(
           connection,
           `SELECT subscription_id, user_id, endpoint, user_agent, created_at, updated_at
-           FROM n_push_subscriptions WHERE subscription_id = :subscription_id`,
-          { subscription_id: subId }
+           FROM n_push_subscriptions WHERE subscription_id = :subscription_id AND user_id = :user_id`,
+          { subscription_id: subId, user_id: userId }
         );
         if (!saved) b31NotFound('Push 订阅不存在');
         const mapped = mapPushSubscriptionRow(saved);

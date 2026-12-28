@@ -293,6 +293,28 @@ test('push registration locks before lookup and quota but still permits renewal 
   }
 });
 
+test('a lost endpoint race rolls back without reading the other account or claiming a receipt', async () => {
+  for (const rows of [0, 2]) {
+    const event = fixture();
+    const { db } = event;
+    const writes = [];
+    db.one = (sql, binds) => {
+      assert.equal(binds.user_id, 7);
+      if (sql.includes('FROM n_users')) return { USER_ID: 7 };
+      if (sql.includes('endpoint = :endpoint')) return null;
+      if (sql.includes('COUNT(*)')) return { CNT: 0 };
+      assert.fail('unexpected readback');
+    };
+    db.write = (sql, binds, autoCommit) => {
+      writes.push([sql.includes('/*+ IGNORE_ROW_ON_DUPKEY_INDEX(n_push_subscriptions, uq_push_endpoint) */'), binds.user_id, binds.endpoint, autoCommit]);
+      return rows;
+    };
+    await assert.rejects(api.b31UpsertPushSubscription(event, 7, registration), code(rows === 0 ? 42201 : 50301));
+    assert.deepEqual(writes, [[true, 7, registration.endpoint, false]]);
+    assert.deepEqual([db.commits, db.rollbacks], [0, 1]);
+  }
+});
+
 test('push deletion requires one owner-scoped write and rolls back missing or locked subscriptions', async () => {
   for (const rows of [1, 0, 2, null]) {
     const event = fixture();
