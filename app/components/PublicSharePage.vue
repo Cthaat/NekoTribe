@@ -75,7 +75,7 @@ useHead({
       data-public-share
     >
       <div class="flex items-center gap-3 text-sm font-semibold">
-        <img src="/icon.png" alt="" width="36" height="36" class="rounded-xl" />
+        <img :src="image" alt="" width="36" height="36" class="rounded-xl" />
         NekoTribe
         <span v-if="summary" class="ml-auto text-xs font-normal text-muted-foreground">
           {{ t('publicShare.preview') }}
