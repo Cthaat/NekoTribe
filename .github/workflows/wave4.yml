@@ -1,0 +1,38 @@
+name: R10 Wave 4b focused and full dependency checks
+on:
+  push:
+    branches: [test-handoff/r10-dual-full]
+    paths: ['wave4.py', 'matrix.py', 'pins.json', '.github/workflows/wave4.yml']
+permissions:
+  contents: read
+jobs:
+  wave4:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [focused, full]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.23.5'
+      - name: Allocate a fresh lab
+        run: |
+          echo "LAB=$(mktemp -d "$RUNNER_TEMP/wave4-XXXXXXXX")" >> "$GITHUB_ENV"
+          df -h "$RUNNER_TEMP"
+      - run: python3 wave4.py ${{ matrix.mode }} prep
+      - run: python3 wave4.py ${{ matrix.mode }} install
+      - run: python3 wave4.py ${{ matrix.mode }} check
+      - name: Measure lab and retain failure context
+        if: always()
+        run: |
+          du -sh "$LAB"
+          for log in "$LAB"/${{ matrix.mode }}/logs/*.log; do
+            case "$log" in
+              *wave4.log|*install.log) tail -n 30 "$log" | cut -c1-300 ;;
+            esac
+          done
