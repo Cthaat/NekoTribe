@@ -1886,19 +1886,19 @@
       },
       {
         "path": "server/services/ai/user-provider.ts",
-        "sha256": "f9867befa22999fc8abac0ab2b5d346c1927a99d5b5c455bda677a7435d66585"
+        "sha256": "7732c485390d8962585d2acf9e183cc7d14f77009a5b4668bfff9d08596b5420"
       },
       {
         "path": "server/services/ai/vision-image-record.ts",
-        "sha256": "7ae0869e5c2689c62a7cee3fe39338bc1cca1bd38eeae8f96b7eef8b0670f1cf"
+        "sha256": "3d3407a049aba886d5ab54fe10e0da8cceec5c7aa11a65daca447639d9da23ed"
       },
       {
         "path": "server/services/ai/vision-images.ts",
-        "sha256": "93d66f407048c75ce2895cbd4c28383d4c2bbc136d1ddb73e09673825d97eb10"
+        "sha256": "628923156fcc18ced035b12532fa79bc7874509d853b2c0e51771a27f6a515ac"
       },
       {
         "path": "server/services/ai/vision-media.ts",
-        "sha256": "f305b5cdba8bfa1a6a78265c6df52973892bdde153a4315c8f45819888085e93"
+        "sha256": "e1acee4f0bfbe67383472553cbf65241082761ad085cdc9d0b946001effb62f3"
       },
       {
         "path": "server/services/ai/writing-service.ts",
