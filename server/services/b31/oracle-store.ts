@@ -13,28 +13,24 @@ import {
   v2String,
   v2WithConnection
 } from '~/server/utils/v2';
-import { b31Conflict, b31Gone, b31NotFound, b31Unprocessable } from './errors';
+import { b31Conflict, b31Gone, b31NotFound, b31Throw, b31Unprocessable } from './errors';
 import {
-  defaultUserListStore,
   MAX_LISTS_PER_USER,
   MAX_MEMBERS_PER_LIST,
   type UserListRecord
 } from './user-lists';
 import {
-  defaultPostThreadStore,
   MAX_POST_CONTENT_CHARS,
   MAX_THREAD_POSTS,
   type ThreadPostRecord
 } from './post-threads';
 import {
   defaultNotificationPreferences,
-  defaultNotificationPreferencesStore,
   isValidIanaTimeZone,
   parseHhMmMinutes,
   type NotificationPreferences
 } from './notification-preferences';
 import {
-  defaultPushSubscriptionStore,
   MAX_PUSH_SUBSCRIPTIONS_PER_USER,
   validatePushEndpoint,
   validatePushKeys,
@@ -43,7 +39,6 @@ import {
 } from './push-subscriptions';
 import {
   buildAccountExportPayload,
-  defaultAccountExportStore,
   EXPORT_TTL_SECONDS,
   type AccountExportDataInput,
   type ExportFormat,
@@ -115,8 +110,7 @@ function isBusinessHttpError(error: unknown): boolean {
 
 async function withB31Oracle<T>(
   event: H3Event,
-  oracleFn: (connection: oracledb.Connection) => Promise<T>,
-  fallback: () => T
+  oracleFn: (connection: oracledb.Connection) => Promise<T>
 ): Promise<T> {
   try {
     const response = await v2WithConnection(event, async connection => {
@@ -126,7 +120,7 @@ async function withB31Oracle<T>(
     return response.data as T;
   } catch (error) {
     if (isBusinessHttpError(error)) throw error;
-    return fallback();
+    return b31Throw(503, '持久化服务暂不可用，请稍后重试');
   }
 }
 
@@ -236,8 +230,7 @@ export async function b31ListOwnedLists(event: H3Event, ownerId: number): Promis
     async connection => {
       const rows = await v2Rows(connection, B31_ORACLE_SQL.ownedLists, { owner_id: ownerId });
       return rows.map(mapUserListRow);
-    },
-    () => defaultUserListStore.ownedLists(ownerId)
+    }
   );
 }
 
@@ -280,8 +273,7 @@ export async function b31CreateList(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultUserListStore.create(ownerId, input)
+    }
   );
 }
 
@@ -296,8 +288,7 @@ export async function b31GetList(event: H3Event, listId: number, viewerId: numbe
         b31NotFound('列表不存在');
       }
       return mapped;
-    },
-    () => defaultUserListStore.get(listId, viewerId)
+    }
   );
 }
 
@@ -347,8 +338,7 @@ export async function b31PatchList(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultUserListStore.patch(listId, actorId, input)
+    }
   );
 }
 
@@ -375,8 +365,7 @@ export async function b31DeleteList(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultUserListStore.remove(listId, actorId)
+    }
   );
 }
 
@@ -429,8 +418,7 @@ export async function b31AddListMember(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultUserListStore.addMember(listId, actorId, targetUserId)
+    }
   );
 }
 
@@ -461,8 +449,7 @@ export async function b31RemoveListMember(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultUserListStore.removeMember(listId, actorId, targetUserId)
+    }
   );
 }
 
@@ -484,8 +471,7 @@ export async function b31ListTimeline(
         CLOB_STRING_FETCH
       );
       return (rows ?? []).map(mapThreadPostRow);
-    },
-    () => defaultUserListStore.timeline(listId, viewerId, defaultPostThreadStore.getAllByAuthor(viewerId))
+    }
   );
 }
 
@@ -547,8 +533,7 @@ export async function b31CreatePostThread(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultPostThreadStore.createThread(authorId, items, visibility)
+    }
   );
 }
 
@@ -592,8 +577,7 @@ export async function b31GetPostThread(
         threadId: anchor.threadId,
         posts: (rows ?? []).map(mapThreadPostRow)
       };
-    },
-    () => defaultPostThreadStore.getThread(postId, { viewerId })
+    }
   );
 }
 
@@ -607,8 +591,7 @@ export async function b31GetNotificationPreferences(
       const row = await v2One(connection, B31_ORACLE_SQL.getNotifPrefs, { user_id: userId });
       if (!row) return defaultNotificationPreferences(userId, new Date(0));
       return mapNotificationPrefsRow(row);
-    },
-    () => defaultNotificationPreferencesStore.get(userId)
+    }
   );
 }
 
@@ -683,8 +666,7 @@ export async function b31PatchNotificationPreferences(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultNotificationPreferencesStore.patch(userId, input)
+    }
   );
 }
 
@@ -697,8 +679,7 @@ export async function b31ListPushSubscriptions(
     async connection => {
       const rows = await v2Rows(connection, B31_ORACLE_SQL.listPushSubs, { user_id: userId });
       return rows.map(mapPushSubscriptionRow);
-    },
-    () => defaultPushSubscriptionStore.list(userId)
+    }
   );
 }
 
@@ -779,8 +760,7 @@ export async function b31UpsertPushSubscription(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultPushSubscriptionStore.upsert(userId, input)
+    }
   );
 }
 
@@ -811,26 +791,31 @@ export async function b31DeletePushSubscription(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultPushSubscriptionStore.remove(userId, id)
+    }
   );
+}
+
+// Export jobs must stay available to the owner across restarts and instances.
+function exportUnavailable(): never {
+  return b31Throw(503, '导出服务暂不可用，请稍后重试');
 }
 
 export async function b31CreateAccountExportJob(
   event: H3Event,
   userId: number,
-  rawFormat: unknown,
-  data?: AccountExportDataInput
+  format: ExportFormat,
+  data: Required<AccountExportDataInput>
 ): Promise<ExportJobRecord> {
-  if (rawFormat !== 'json' && rawFormat !== 'markdown' && rawFormat !== 'zip') {
-    b31Unprocessable('导出格式仅支持 json、markdown 或 zip');
-  }
-  const format: ExportFormat = rawFormat;
+  if (!Array.isArray(data?.posts) || !Array.isArray(data.bookmarks)) exportUnavailable();
 
   return withB31Oracle(
     event,
     async connection => {
       try {
+        const owner = await v2One(connection, 'SELECT user_id FROM n_users WHERE user_id = :user_id FOR UPDATE', {
+          user_id: userId
+        });
+        if (!owner) exportUnavailable();
         await v2Execute(
           connection,
           `UPDATE n_account_export_jobs
@@ -853,7 +838,7 @@ export async function b31CreateAccountExportJob(
         const built = buildAccountExportPayload(userId, format, createdAt, data);
         const jobId = randomUUID().replaceAll('-', '');
 
-        await v2Execute(
+        const inserted = await v2Execute(
           connection,
           `INSERT INTO n_account_export_jobs (
             job_id, user_id, export_format, status, content_type, artifact_bytes, payload_base64, created_at, expires_at
@@ -872,31 +857,26 @@ export async function b31CreateAccountExportJob(
           },
           false
         );
+        if (inserted !== 1) exportUnavailable();
         const saved = await v2One(
           connection,
           `SELECT job_id, user_id, export_format, status, content_type, artifact_bytes, created_at, expires_at
            FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id`,
           { job_id: jobId, user_id: userId }
         );
-        const mapped: ExportJobRecord = saved
-          ? mapExportJobRow(saved)
-          : {
-              id: jobId,
-              userId,
-              format,
-              status: 'ready',
-              createdAt,
-              expiresAt: expiresAt.toISOString(),
-              artifactBytes: built.payload.length
-            };
+        if (!saved) exportUnavailable();
+        const mapped = mapExportJobRow(saved);
+        if (mapped.id !== jobId || mapped.userId !== userId || mapped.status !== 'ready' ||
+            saved.EXPORT_FORMAT !== format || mapped.artifactBytes !== built.payload.length) {
+          exportUnavailable();
+        }
         await connection.commit();
         return mapped;
       } catch (error) {
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultAccountExportStore.createJob(userId, rawFormat, { data })
+    }
   );
 }
 
@@ -934,8 +914,7 @@ export async function b31GetAccountExportStatus(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultAccountExportStore.getStatus(userId, jobId)
+    }
   );
 }
 
@@ -965,16 +944,21 @@ export async function b31DownloadAccountExport(
             { job_id: jobId, user_id: userId },
             true
           );
-        } catch {}
+        } catch {
+          exportUnavailable();
+        }
         b31Gone('导出链接已过期并清理');
       }
       const b64 = row.PAYLOAD_BASE64 === null || row.PAYLOAD_BASE64 === undefined ? '' : v2String(row.PAYLOAD_BASE64);
-      if (mapped.status !== 'ready' || !b64) b31Conflict('导出任务尚未就绪');
+      if (mapped.status !== 'ready') b31Conflict('导出任务尚未就绪');
+      const payload = Buffer.from(b64, 'base64');
+      if (!payload.length || payload.length !== mapped.artifactBytes || payload.toString('base64') !== b64) {
+        exportUnavailable();
+      }
       return {
         contentType: v2String(row.CONTENT_TYPE) || 'application/octet-stream',
-        payload: Buffer.from(b64, 'base64')
+        payload
       };
-    },
-    () => defaultAccountExportStore.download(userId, jobId)
+    }
   );
 }
