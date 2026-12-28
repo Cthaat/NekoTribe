@@ -18,13 +18,13 @@ func TestB31CatalogDirectionalIndexes(t *testing.T) {
 			continue
 		}
 		indexes++
-		index, err := b31DirectionalIndex(step)
+		index, err := inlineDirectionalIndex(step)
 		if step.Name == "UQ_PUSH_ENDPOINT" {
 			if err != nil || !index.Unique || string(index.Columns) != `["ENDPOINT"]` || index.Directions[0] != "ASC" {
 				t.Fatal("push endpoint must be globally unique")
 			}
 			step.Columns = json.RawMessage(`["USER_ID ASC","ENDPOINT ASC"]`)
-			if _, err := b31DirectionalIndex(step); err == nil {
+			if _, err := inlineDirectionalIndex(step); err == nil {
 				t.Fatal("per-owner uniqueness must not pass")
 			}
 			continue
@@ -51,7 +51,7 @@ func TestB31CatalogDirectionalIndexes(t *testing.T) {
 		t.Fatal("unknown catalog revision accepted")
 	}
 	for _, raw := range []string{`[]`, `["POST_ID"]`, `["POST_ID SIDEWAYS"]`, `["POST_ID DESC EXTRA"]`} {
-		if _, err := b31DirectionalIndex(schemaStep{Columns: json.RawMessage(raw)}); err == nil {
+		if _, err := inlineDirectionalIndex(schemaStep{Columns: json.RawMessage(raw)}); err == nil {
 			t.Fatalf("invalid index accepted: %s", raw)
 		}
 	}

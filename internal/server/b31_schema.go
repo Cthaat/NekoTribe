@@ -10,9 +10,9 @@ func validB31Catalog(catalog schemaCatalog) bool {
 		catalog.Revision == 2 && len(catalog.Feature.Steps) == 14
 }
 
-// B3.1 publishes "COLUMN DESC" while the Oracle index checker uses parallel
+// Wave 4 catalogs publish "COLUMN DESC" while the Oracle index checker uses parallel
 // name and direction arrays. Adapt the embedded contract without changing it.
-func b31DirectionalIndex(step schemaStep) (schemaStep, error) {
+func inlineDirectionalIndex(step schemaStep) (schemaStep, error) {
 	var keys []string
 	if len(step.Directions) != 0 || json.Unmarshal(step.Columns, &keys) != nil || len(keys) == 0 {
 		return schemaStep{}, errSessionStore
