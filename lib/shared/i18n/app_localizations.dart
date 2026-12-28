@@ -441,7 +441,10 @@ class AppLocalizations {
       'ai.provider.testFailed': '试连失败，请核对已保存的模型和密钥。',
       'ai.provider.removeFailed': '未能确认移除结果。请刷新设置后再试。',
       'ai.writing.composer_source': '发送前可检查或编辑正文。采用回复时只替换当前编辑器里的正文。',
-      'ai.writing.post_too_long': '回复超过 280 字，可复制后编辑。',
+      'ai.writing.post_too_long': '请将正文精简到 280 字以内，原回复会保留。',
+      'ai.writing.edit_post': '精简为帖子',
+      'ai.writing.post_draft': '帖子草稿',
+      'ai.writing.discussion_changed': '公开讨论已变化或无法核实，请返回原帖重新选择。',
       'ai.writing.stop': '停止生成',
       'ai.writing.stopped': '已停止等待回复。请刷新会话，查看回复是否已保存。',
       'ai.writing.refresh': '刷新会话状态',
@@ -2165,7 +2168,11 @@ class AppLocalizations {
       'ai.writing.composer_source':
           'Review the text before sending. Using a reply replaces only the text in your post editor.',
       'ai.writing.post_too_long':
-          'This reply is longer than 280 characters. Copy it to edit.',
+          'Shorten the post to 280 characters or fewer. The reply stays unchanged.',
+      'ai.writing.edit_post': 'Shorten for a post',
+      'ai.writing.post_draft': 'Post draft',
+      'ai.writing.discussion_changed':
+          'The public discussion changed or could not be verified. Reopen the original post.',
       'ai.writing.stop': 'Stop generating',
       'ai.writing.stopped':
           'Stopped waiting for the response. Refresh the conversation to check whether it was saved.',

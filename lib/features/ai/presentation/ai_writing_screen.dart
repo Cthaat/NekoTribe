@@ -21,6 +21,7 @@ import '../../../shared/widgets/ui/surface_card.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/utils/ai_conversation_link.dart';
 import '../../groups/domain/group_models.dart';
+import '../../posts/domain/post_draft_metadata.dart' show DiscussionReview;
 import '../../posts/domain/post_models.dart';
 import '../../posts/presentation/compose_post_screen.dart';
 import '../data/ai_conversation_page.dart';
@@ -73,13 +74,13 @@ class AiWritingScreen extends ConsumerStatefulWidget {
     super.key,
     this.knowledge = false,
     this.initialConversationId,
-    this.initialDiscussion,
+    this.discussion,
     this.composerDraft,
     this.onCurrentConversationLink,
   });
   final bool knowledge;
   final String? initialConversationId;
-  final String? initialDiscussion;
+  final DiscussionReview? discussion;
   final String? composerDraft;
   final void Function(String?)? onCurrentConversationLink;
   @override
@@ -95,6 +96,7 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
   double _composerHeight = 148;
   String _titleDraft = '';
   _WritingMode _writingMode = _WritingMode.draft;
+  DiscussionReview? _discussion;
   String? _conversation;
   AiKnowledgeScope _knowledgeScope = AiKnowledgeScope.public;
   int? _scopeGroupId;
@@ -215,6 +217,29 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
     }
   }
 
+  Future<void> _editLongReply(String original) async {
+    if (!_active || _busy || widget.knowledge) return;
+    final tokens = ref.read(tokenStoreProvider);
+    if (tokens.isSessionChanging) return;
+    final revision = tokens.revision;
+    final conversation = _conversation;
+    final edited = await _showScopedDialog<String>(
+      builder: (_) => _ShortenPostDialog(
+        original: original,
+        embedded: widget.composerDraft != null,
+      ),
+    );
+    if (!_active ||
+        edited == null ||
+        conversation != _conversation ||
+        tokens.revision != revision ||
+        !identical(tokens, ref.read(tokenStoreProvider)) ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    _useAsPost(edited);
+  }
+
   void _useAsPost(String text) {
     if (!_active ||
         widget.knowledge ||
@@ -254,7 +279,7 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
     _expired = store.isSessionChanging;
     _stopListening = store.listenSessionChanges(_expire);
     final id = widget.initialConversationId;
-    final discussion = widget.initialDiscussion;
+    final discussion = widget.discussion;
     final draft = widget.composerDraft;
     if (!_expired && !widget.knowledge && id == null && draft != null) {
       _input.text = draft;
@@ -263,7 +288,8 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
         !widget.knowledge &&
         id == null &&
         discussion != null) {
-      _input.text = discussion;
+      _discussion = discussion;
+      _input.text = discussion.text;
       _writingMode = _WritingMode.summary;
     }
     if (widget.knowledge && !_expired) {
@@ -354,6 +380,7 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
     _search.clear();
     setState(() {
       _expired = true;
+      _discussion = null;
       _explicitSkill = false;
       _conversation = null;
       _titleDraft = '';
@@ -740,6 +767,7 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
 
   bool _updateLocation(String? id) {
     if (!_active ||
+        widget.discussion != null ||
         widget.composerDraft != null ||
         ModalRoute.of(context)?.isCurrent == false) {
       return false;
@@ -816,6 +844,7 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
       _input.clear();
       _search.clear();
       setState(() {
+        if (previous != id) _discussion = null;
         _conversation = id;
         _knowledgeScope = record.knowledgeScope;
         if (_scopeGroupId != record.groupId) _scopeGroupName = null;
@@ -899,6 +928,24 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
     return '$instruction\n\n$draft';
   }
 
+  Future<bool> _verifyDiscussion() async {
+    final review = _discussion;
+    if (review == null) return true;
+    var valid = false;
+    try {
+      valid = await review.verify();
+    } catch (_) {
+      // The original public source must still be readable.
+    }
+    if (!_active ||
+        !identical(review, _discussion) ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return false;
+    }
+    if (!valid) setState(() => _notice = 'ai.writing.discussion_changed');
+    return valid;
+  }
+
   Future<void> _send() async {
     final draft = _input.text.trim();
     if (!_active ||
@@ -922,6 +969,9 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
     });
     try {
       final api = ref.read(aiWritingApiProvider);
+      if (_discussion != null && (!await _verifyDiscussion() || !_active)) {
+        return;
+      }
       final title = _titleDraft.isEmpty ? null : _titleDraft;
       final existing = _conversation;
       final id =
@@ -936,7 +986,12 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
       if (!_active) return;
       _conversation = id;
       _titleDraft = '';
-      if (existing == null) _updateLocation(id);
+      if (existing == null) {
+        _updateLocation(id);
+        if (_discussion != null && (!await _verifyDiscussion() || !_active)) {
+          return;
+        }
+      }
       final int sequence;
       try {
         sequence = await api.appendMessage(id, content);
@@ -1069,6 +1124,9 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
     String? phrase,
     int sequence,
   ) async {
+    if (_discussion != null && (!await _verifyDiscussion() || !_active)) {
+      return false;
+    }
     final generation = CancelToken();
     setState(() {
       _generation = generation;
@@ -1189,6 +1247,7 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
     try {
       await ref.read(aiWritingApiProvider).deleteConversation(id);
       if (!_active) return;
+      _discussion = null;
       _input.clear();
       _search.clear();
       setState(() {
@@ -1435,13 +1494,16 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
             onPressed: _busy || !_scopeReady ? null : _openHistory,
             icon: const Icon(Icons.history),
           ),
-          if (_conversation != null || widget.initialConversationId != null)
+          if (_discussion != null ||
+              _conversation != null ||
+              widget.initialConversationId != null)
             IconButton(
               key: const Key('ai-writing-new'),
               tooltip: l10n.t('ai.writing.new'),
               onPressed: _busy
                   ? null
                   : () {
+                      _discussion = null;
                       _input.clear();
                       _search.clear();
                       setState(() {
@@ -1662,9 +1724,15 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
                                           ),
                                         if (!widget.knowledge &&
                                             message.content.length > 280)
-                                          Text(
-                                            l10n.t('ai.writing.post_too_long'),
-                                            style: theme.textTheme.bodySmall,
+                                          FilledButton.tonal(
+                                            onPressed: _busy
+                                                ? null
+                                                : () => _editLongReply(
+                                                    message.content,
+                                                  ),
+                                            child: Text(
+                                              l10n.t('ai.writing.edit_post'),
+                                            ),
                                           ),
                                       ],
                                     ),
@@ -1754,7 +1822,7 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
                             padding: const EdgeInsets.symmetric(horizontal: 16),
                             child: Text(l10n.t('ai.writing.composer_source')),
                           ),
-                        if (widget.initialDiscussion != null &&
+                        if (_discussion != null &&
                             _conversation == null &&
                             _input.text.isNotEmpty &&
                             _writingMode == _WritingMode.summary)
@@ -2316,6 +2384,67 @@ class _HistoryDialogState extends State<_HistoryDialog> {
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: Text(l10n.t('ai.writing.cancel')),
+        ),
+      ],
+    );
+  }
+}
+
+class _ShortenPostDialog extends StatefulWidget {
+  const _ShortenPostDialog({required this.original, required this.embedded});
+
+  final String original;
+  final bool embedded;
+
+  @override
+  State<_ShortenPostDialog> createState() => _ShortenPostDialogState();
+}
+
+class _ShortenPostDialogState extends State<_ShortenPostDialog> {
+  late final _text = TextEditingController(text: widget.original);
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final length = _text.text.length;
+    final valid = length <= 280 && _text.text.trim().isNotEmpty;
+    return AlertDialog(
+      scrollable: true,
+      title: Text(l10n.t('ai.writing.edit_post')),
+      content: TextField(
+        key: const Key('ai-post-edit-text'),
+        controller: _text,
+        minLines: 3,
+        maxLines: 6,
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(
+          labelText: l10n.t('ai.writing.post_draft'),
+          helperText: l10n.t('ai.writing.post_too_long'),
+          helperMaxLines: 3,
+          counterText: '$length / 280',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.t('common.cancel')),
+        ),
+        FilledButton(
+          key: const Key('ai-post-apply'),
+          onPressed: valid ? () => Navigator.of(context).pop(_text.text) : null,
+          child: Text(
+            l10n.t(
+              widget.embedded
+                  ? 'ai.writing.apply_to_composer'
+                  : 'ai.writing.use_as_post',
+            ),
+          ),
         ),
       ],
     );

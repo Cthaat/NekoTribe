@@ -17,6 +17,7 @@ import 'package:nekotribe/features/ai/data/ai_writing_api.dart';
 import 'package:nekotribe/features/ai/presentation/ai_writing_screen.dart';
 import 'package:nekotribe/features/groups/data/groups_api.dart';
 import 'package:nekotribe/features/groups/domain/group_models.dart';
+import 'package:nekotribe/features/posts/domain/post_draft_metadata.dart';
 import 'package:nekotribe/features/posts/presentation/compose_post_screen.dart';
 import 'package:nekotribe/shared/i18n/app_localizations.dart';
 import 'package:nekotribe/shared/providers/providers.dart';
@@ -284,6 +285,7 @@ Future<void> pumpScreen(
   WidgetTester tester,
   FakeWritingApi api, {
   bool knowledge = false,
+  DiscussionReview? discussion,
   String? initialConversationId,
   Locale locale = const Locale('zh'),
   TokenStore? store,
@@ -314,6 +316,7 @@ Future<void> pumpScreen(
           bundle: bundle ?? rootBundle,
           child: AiWritingScreen(
             knowledge: knowledge,
+            discussion: discussion,
             initialConversationId: initialConversationId,
           ),
         ),
@@ -371,6 +374,138 @@ void main() {
       expect(find.textContaining('另一台设备的消息'), findsOneWidget);
     },
   );
+
+  testWidgets('checks the public source before writing and on retry', (
+    tester,
+  ) async {
+    final api = FakeWritingApi();
+    var allowed = false;
+    var reads = 0;
+    await pumpScreen(
+      tester,
+      api,
+      discussion: DiscussionReview(
+        text: '已查看的公开讨论',
+        verify: () async {
+          reads++;
+          return allowed && api.appends == 0;
+        },
+      ),
+    );
+    final send = find.byKey(const Key('ai-writing-send'));
+    final input = find.byKey(const Key('ai-writing-input'));
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(find.text('公开讨论已变化或无法核实，请返回原帖重新选择。'), findsOneWidget);
+    expect(api.createdTitles, isEmpty);
+    expect(tester.widget<TextField>(input).controller!.text, '已查看的公开讨论');
+    allowed = true;
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(reads, 4);
+    expect(api.appends, 1);
+    expect(api.generatedSequences, isEmpty);
+    final retry = find.byKey(const Key('ai-writing-retry'));
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(reads, 5);
+    expect(api.appends, 1);
+    expect(api.generatedSequences, isEmpty);
+  });
+
+  testWidgets('source lookup failure after creation leaves the draft editable', (
+    tester,
+  ) async {
+    final api = FakeWritingApi();
+    await pumpScreen(
+      tester,
+      api,
+      discussion: DiscussionReview(
+        text: '公开讨论',
+        verify: () async {
+          if (api.createdTitles.isNotEmpty) throw StateError('offline');
+          return true;
+        },
+      ),
+    );
+    await tester.tap(find.byKey(const Key('ai-writing-send')));
+    await tester.pumpAndSettle();
+    expect(api.createdTitles, hasLength(1));
+    expect(api.appends, 0);
+    expect(find.text('公开讨论已变化或无法核实，请返回原帖重新选择。'), findsOneWidget);
+    expect(find.text('公开讨论'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ai-writing-new')));
+    await tester.pumpAndSettle();
+    expect(find.text('公开讨论'), findsNothing);
+  });
+
+  testWidgets('shortening a long reply never truncates the original', (
+    tester,
+  ) async {
+    final original = '文' * 281;
+    final api = FakeWritingApi()
+      ..messages.add(
+        AiWritingMessage(
+          id: 'long',
+          sequence: 1,
+          role: 'assistant',
+          content: original,
+        ),
+      );
+    await pumpScreen(tester, api, initialConversationId: linkedId);
+    final edit = find.text('精简为帖子');
+    final field = find.byKey(const Key('ai-post-edit-text'));
+    final apply = find.byKey(const Key('ai-post-apply'));
+    Future<void> open() async {
+      await tester.ensureVisible(edit);
+      await tester.tap(edit);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).controller!.text, original);
+      expect(tester.widget<FilledButton>(apply).onPressed, isNull);
+    }
+
+    await open();
+    await tester.enterText(field, '   ');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(apply).onPressed, isNull);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    await open();
+    await tester.enterText(field, '短' * 280);
+    await tester.pump();
+    await tester.tap(apply);
+    await tester.pumpAndSettle();
+    final editor = find.byKey(const Key('compose-content-field'));
+    expect(tester.widget<TextField>(editor).controller!.text, '短' * 280);
+    expect(api.messages.single.content, original);
+    expect(api.appends, 0);
+  });
+
+  testWidgets('session change closes the long reply editor', (tester) async {
+    final store = TokenStore();
+    final api = FakeWritingApi()
+      ..messages.add(
+        AiWritingMessage(
+          id: 'long',
+          sequence: 1,
+          role: 'assistant',
+          content: '文' * 281,
+        ),
+      );
+    await pumpScreen(tester, api, initialConversationId: linkedId, store: store);
+    final edit = find.text('精简为帖子');
+    await tester.ensureVisible(edit);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    final field = find.byKey(const Key('ai-post-edit-text'));
+    await tester.enterText(field, '未确认草稿');
+    store.beginSessionChange();
+    await tester.pumpAndSettle();
+    expect(field, findsNothing);
+    expect(find.text('未确认草稿'), findsNothing);
+    expect(find.byType(ComposePostScreen), findsNothing);
+  });
 
   testWidgets(
     'a saved AI draft opens as editable post text and expires with the session',

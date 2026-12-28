@@ -97,7 +97,7 @@ void main() {
     await tester.tap(action);
     await tester.pumpAndSettle();
     final screen = tester.widget<AiWritingScreen>(find.byType(AiWritingScreen));
-    expect(screen.initialDiscussion, 'hello group\n\nEdited comment');
+    expect(screen.discussion?.text, 'hello group\n\nEdited comment');
     expect(api.sharedReads, [
       (42, null, null),
       (42, 9, null),
@@ -109,6 +109,9 @@ void main() {
       (42, 9, null),
       (42, null, null),
     ]);
+    expect(await screen.discussion!.verify(), isTrue);
+    api.privateOnLookup = true;
+    expect(await screen.discussion!.verify(), isFalse);
   });
 
   testWidgets(

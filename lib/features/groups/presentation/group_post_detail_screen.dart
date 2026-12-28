@@ -142,51 +142,50 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
     if (!current()) return;
     setState(() => _summaryPending = true);
     try {
-      final confirmed = seen.isEmpty
-          ? const <V2GroupComment>[]
-          : (await api.comments(
-              groupId: group.groupId,
-              postId: post.postId,
-              page: 1,
-              size: 20,
-              sort: sort,
-            )).items;
-      if (!current()) return;
-      final updated = await api.getPost(
-        groupId: group.groupId,
+      final review = await prepareDiscussion(
         postId: post.postId,
+        seen: seen,
+        current: current,
+        sameSource: sameSource,
+        readComments: () async {
+          final page = await api.comments(
+            groupId: group.groupId,
+            postId: post.postId,
+            page: 1,
+            size: 20,
+            sort: sort,
+          );
+          return page.items
+              .map((comment) => (
+                    id: comment.commentId,
+                    postId: comment.postId,
+                    content: comment.content,
+                  ))
+              .toList();
+        },
+        readPost: () async {
+          final updated = await api.getPost(
+            groupId: group.groupId,
+            postId: post.postId,
+          );
+          if (!sameSource() || updated.groupId != group.groupId) {
+            throw const FormatException('Group post is unavailable');
+          }
+          final visibility = await api.getGroupById(group.groupId);
+          if (visibility.groupId != group.groupId || visibility.isActive != 1) {
+            throw const FormatException('Group is unavailable');
+          }
+          return (
+            id: updated.postId,
+            visibility: visibility.privacy,
+            content: updated.content,
+          );
+        },
       );
-      if (!current()) return;
-      final visibility = await api.getGroupById(group.groupId);
-      if (!current()) return;
-      if (updated.postId != post.postId ||
-          updated.groupId != group.groupId ||
-          visibility.groupId != group.groupId ||
-          visibility.privacy != 'public' ||
-          visibility.isActive != 1) {
-        throw const FormatException('Group discussion is unavailable');
-      }
-      final draft = discussionTextDraft(
-        postId: updated.postId,
-        visibility: visibility.privacy,
-        content: updated.content,
-        comments: confirmed
-            .where(
-              (comment) =>
-                  comment.postId == post.postId &&
-                  seen.remove(comment.commentId),
-            )
-            .map(
-              (comment) => (postId: comment.postId, content: comment.content),
-            ),
-      );
-      if (draft.isEmpty) {
-        throw const FormatException('Group discussion is unavailable');
-      }
+      if (!current() || review == null) return;
       Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
-          builder: (_) =>
-              AiWritingScreen(initialDiscussion: sameSource() ? draft : null),
+          builder: (_) => AiWritingScreen(discussion: sameSource() ? review : null),
         ),
       );
     } catch (_) {

@@ -324,6 +324,16 @@ void main() {
       'previous post\n\nEdited reply',
     );
     expect(find.text('Summarize discussion'), findsOneWidget);
+    final source = tester.widget<AiWritingScreen>(find.byType(AiWritingScreen));
+    expect(await source.discussion!.verify(), isTrue);
+    posts.visibleComments = [
+      V2Comment.fromJson({
+        'comment_id': 99,
+        'post_id': 1,
+        'content': 'Edited reply',
+      }),
+    ];
+    expect(await source.discussion!.verify(), isFalse);
     expect(find.byKey(const Key('ai-conversation-title')), findsOneWidget);
   });
 

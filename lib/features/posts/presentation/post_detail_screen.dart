@@ -173,28 +173,34 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
         .toSet();
     setState(() => _summaryPending = true);
     try {
-      final confirmed = seen.isEmpty
-          ? const <V2Comment>[]
-          : (await api.getComments(post.postId, page: 1, size: 20)).items
-                .where(
-                  (comment) =>
-                      comment.postId == post.postId &&
-                      seen.remove(comment.commentId),
-                )
-                .toList();
-      if (!current()) return;
-      final updated = await api.getPost(post.postId);
-      if (!current()) return;
-      final draft = updated.postId == post.postId
-          ? discussionSummaryDraft(updated, confirmed)
-          : '';
-      if (draft.isEmpty) {
-        throw const FormatException('Post discussion is unavailable');
-      }
+      final review = await prepareDiscussion(
+        postId: post.postId,
+        seen: seen,
+        current: current,
+        sameSource: sameSource,
+        readComments: () async {
+          final page = await api.getComments(post.postId, page: 1, size: 20);
+          return page.items
+              .map((comment) => (
+                    id: comment.commentId,
+                    postId: comment.postId,
+                    content: comment.content,
+                  ))
+              .toList();
+        },
+        readPost: () async {
+          final updated = await api.getPost(post.postId);
+          return (
+            id: updated.postId,
+            visibility: updated.visibility,
+            content: updated.content,
+          );
+        },
+      );
+      if (!current() || review == null) return;
       Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
-          builder: (_) =>
-              AiWritingScreen(initialDiscussion: sameSource() ? draft : null),
+          builder: (_) => AiWritingScreen(discussion: sameSource() ? review : null),
         ),
       );
     } catch (_) {
