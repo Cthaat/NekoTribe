@@ -107,6 +107,7 @@ test('upload refreshes authentication without resending and validates the result
   setWire(() => Promise.reject(unauthorized()));
   await assert.rejects(api.v2UploadMedia(form), {statusCode: 401});
   assert.equal(one.refreshes, 1);
+  assert.equal(one.clears, 0);
   assert.equal(calls.length, 1);
 
   const receipt = mediaReceipt('/api/v2/media/7/content');
@@ -246,7 +247,7 @@ test('a request keeps its original app after global context switches',()=>fixtur
   assert(calls.every(c=>c.options.baseURL==='http://one.example.test'));
 }));
 
-test('identity change while loading the store prevents starting refresh',()=>fixture(async({one,calls,setWire})=>{
+test('identity change while loading auth recovery prevents starting refresh',()=>fixture(async({one,calls,setWire})=>{
   const gate=deferred();setWire(()=>gate.promise);
   const rejected=cancelled(api.apiFetch('/api/v2/users/me'));gate.reject(unauthorized());
   await Promise.resolve();one.queue.beginIdentityChange();await rejected;

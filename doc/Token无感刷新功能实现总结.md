@@ -191,7 +191,7 @@ Token 有效？
 
 - `server/middleware/auth.ts` - 服务端 Token 验证中间件
 - `server/api/v1/auth/refresh.get.ts` - Token 刷新接口
-- `plugins/heartbeat.client.ts` - 主动心跳检测（已存在）
+- `app/composables/useRealtimeSocket.ts` - WebSocket 连接保活
 
 ## 🧪 测试建议
 
@@ -228,7 +228,7 @@ Promise.all([
 1. **Refresh Token 过期**：如果 Refresh Token 也过期，会清除认证信息并跳转登录
 2. **服务端设置**：确保 `.env` 中的 Token 过期时间设置合理
 3. **Cookie 配置**：服务端使用 HttpOnly Cookie，客户端 store 同步维护一份
-4. **心跳检测**：已有的 `heartbeat.client.ts` 会主动检测并刷新即将过期的 Token
+4. **刷新时机**　浏览器端可恢复的请求收到 401 后按需刷新。WebSocket 心跳仅维护连接。
 
 ## 🎉 功能验证
 
@@ -237,7 +237,7 @@ Promise.all([
 ✅ 自动重试失败请求
 ✅ 防止重复刷新
 ✅ 支持并发请求
-✅ 主动心跳检测
+✅ 浏览器端按需刷新
 ✅ 用户完全无感知
 ✅ 详细日志输出
 ✅ 可视化测试工具

@@ -49,7 +49,6 @@ interface ApiErrorCarrier {
   originalMessage?: string;
 }
 
-type NuxtAppContext = ReturnType<typeof tryUseNuxtApp>;
 const DEVICE_FINGERPRINT_KEY = 'nekotribe:device-fingerprint';
 
 function toSerializable(value: unknown): unknown {
@@ -401,22 +400,6 @@ function logApiError(
   console.error('[api:error]', payload);
 }
 
-async function runWithNuxtContext<T>(
-  nuxtApp: NuxtAppContext,
-  callback: () => Promise<T>
-): Promise<T> {
-  if (nuxtApp) {
-    return await nuxtApp.runWithContext(callback);
-  }
-
-  const currentNuxtApp = tryUseNuxtApp();
-  if (currentNuxtApp) {
-    return await currentNuxtApp.runWithContext(callback);
-  }
-
-  return await callback();
-}
-
 function getComponentName(): string | undefined {
   const inst = getCurrentInstance();
   const component = inst?.type as
@@ -725,25 +708,17 @@ export const apiFetch = async <T, R extends 'json' | 'blob' | 'stream' = 'json'>
         ['/api/v2/users/me/two-factor','/api/v2/users/me/two-factor/setup','/api/v2/users/me/two-factor/confirm'].includes(normalizeApiPath(path)) ||
         (normalizeApiPath(path) === '/api/v2/users/me' && String(options.method ?? 'GET').toUpperCase() === 'DELETE'))
     ) {
-      let preferenceStore: ReturnType<typeof import('~/stores/user')['usePreferenceStore']> | undefined;
-      let retried = false;
+      let clearOnRetryFailure: (() => void) | undefined;
       try {
-        // Import before entering the captured context: an await can leave it.
-        const { usePreferenceStore } = await import('~/stores/user');
-        await runWithNuxtContext(
-          nuxtApp,
-          async (): Promise<void> => {
-            assertActiveRequest();
-            preferenceStore = usePreferenceStore();
-            await preferenceStore.refreshAccessToken();
-          }
-        );
+        // The store itself uses this transport. Load recovery only on a browser 401.
+        const { refreshForRetry } = await import('../services/auth-recovery');
+        const clearAuthState = await refreshForRetry(nuxtApp, assertActiveRequest);
         assertActiveRequest();
         if (String(options.method ?? 'GET').toUpperCase() === 'POST' &&
             ['/api/v2/media', '/api/v2/media/private'].includes(normalizeApiPath(path))) {
           throw error;
         }
-        retried = true;
+        clearOnRetryFailure = clearAuthState;
         const response = await ($fetch as $Fetch)<T, R>(path, mergedOptions);
         assertActiveRequest();
         logApiResponse({
@@ -754,8 +729,8 @@ export const apiFetch = async <T, R extends 'json' | 'blob' | 'stream' = 'json'>
         return response;
       } catch (retryError) {
         assertActiveRequest();
-        if (retried && isUnauthorized(retryError)) {
-          nuxtApp.runWithContext(() => preferenceStore?.clearAuthState());
+        if (clearOnRetryFailure && isUnauthorized(retryError)) {
+          nuxtApp.runWithContext(clearOnRetryFailure);
         }
         logApiError({
           ...requestLogPayload,

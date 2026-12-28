@@ -179,15 +179,11 @@ http://localhost:3000/test-token-refresh
 5. 执行任何需要认证的操作
 6. 观察控制台日志
 
-#### 方法 C：使用心跳检测（已有功能）
+#### 方法 C：检查浏览器端的按需刷新
 
-1. 项目已有 `plugins/heartbeat.client.ts`，每 30 秒检查一次 Token
-2. 当 Token 剩余时间少于 60 秒时，自动刷新
-3. 可以观察控制台日志：
-   ```
-   [Heartbeat] Token 剩余有效期: XX 秒
-   [Heartbeat] Token 即将过期，正在主动刷新...
-   ```
+1. 在独立测试环境使访问令牌过期，保留有效的刷新会话。
+2. 发起可重试的受保护读取，在网络面板检查首次 401、会话刷新及原请求的重试。
+3. 切换账号后，旧请求不得使用新账号的会话重试。WebSocket 心跳只维护连接。
 
 ### 2. 并发请求测试
 
@@ -272,7 +268,7 @@ Token 有效？
 - `stores/user.ts` - Token 管理和刷新逻辑
 - `server/middleware/auth.ts` - 服务端 Token 验证
 - `server/api/v1/auth/refresh.get.ts` - 刷新 Token 接口
-- `plugins/heartbeat.client.ts` - 主动检测和刷新
+- `app/composables/useRealtimeSocket.ts` - WebSocket 连接保活
 
 ## 总结
 
@@ -282,5 +278,5 @@ Token 有效？
 ✅ 自动重试失败请求
 ✅ 防止重复刷新
 ✅ 支持并发请求
-✅ 主动心跳检测
+✅ 浏览器端按需刷新
 ✅ 用户完全无感知
