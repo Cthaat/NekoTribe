@@ -1,3 +1,4 @@
+import {channel} from 'node:diagnostics_channel';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {build} from 'esbuild';
@@ -7,10 +8,16 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const source={kind:'post',id:1,post_id:1,content:'公开资料',version:'a'.repeat(64)};
 const stubs={
   '~/server/utils/auth-entry-errors': `export const v2ServiceUnavailable=()=>{throw Error('503')};`,
-  './knowledge-doc-approval': `export const canReadKnowledgeDocuments=()=>false;export const requireCurrentKnowledgeActor=async()=>{throw Error('unexpected B2.3 lookup')};export const approvedGroupKnowledgeBinding=async()=>{throw Error('unexpected B2.3 approval')};`,
+  './knowledge-doc-approval': `export const canReadKnowledgeDocuments=e=>e.study===true;
+    export const requireCurrentKnowledgeActor=async e=>{if(!e.study)throw Error('unexpected B2.3 lookup')};
+    export const approvedGroupKnowledgeBinding=async group=>{
+      if(group!==812)throw Error('unexpected B2.3 approval');
+      return {categories:new Set(['group-knowledge-document']),credential:'fixture-only-secret',
+        selection:{configurationRevision:1,profileId:'study',contextWindowTokens:8192,maxOutputTokens:512,capabilities:['structured-output']}};
+    };`,
  '~/server/utils/ai-model-quota':`export const requireAiModelQuota=async(e,actor,cost)=>{if(actor!==42||cost!==1)throw Error('quota')};`,
  '~/server/utils/v2':`export const v2Auth=e=>{if(!e.user)throw Error('401');return {userId:42}};export const v2Connection=async e=>e.open();export const v2ServerError=()=>{throw Error('500')};export const v2Forbidden=()=>{throw Error('403')};export const v2Conflict=()=>{throw Error('409')}; export const v2One=async(c,sql,binds)=>(await c.execute(sql,binds)).rows?.[0];`,
- './knowledge-source':`export async function discoverKnowledgeSources(e,c,q,l){e.events.push('discover');e.search=q;return e.sources};export async function hydrateKnowledgeSources(e,c,input){e.events.push('hydrate');e.onHydrate?.();return [...e.sources,...(e.historical??[])].filter(r=>input.some(x=>x.kind===r.kind && x.id===r.id && x.version===r.version))};`,
+ './knowledge-source':`export async function discoverKnowledgeSources(e,c,q,l){e.events.push('discover');e.search=q;return e.sources};export async function hydrateKnowledgeSources(e,c,input){e.events.push('hydrate');e.onHydrate?.();return [...e.sources,...(e.historical??[])].filter(r=>input.some(x=>x.kind===r.kind && (x.doc_id??x.id)===r.id && x.version===r.version))};`,
  './model-configuration.ts':`export class AiConfigurationError extends Error {}; export class AiModelRouter {constructor(){} select(role){if(role!=='knowledge')throw Error('wrong role');return {configurationRevision:1,profileId:'test',modelVersion:'build-a',contextWindowTokens:8192,maxOutputTokens:512,capabilities:globalThis.__knowledgeCapabilities??[]}}}`,
  './user-provider':`export const personalWritingKeyReference='PERSONAL_WRITING_CREDENTIAL';export const personalAiProvider=async()=>null;`,
  './inference-transport.ts':`export class AiInferenceTransport {async infer(s,input){globalThis.__knowledgeEvents.push('infer');globalThis.__knowledgeInput=input;globalThis.__knowledgeOnInfer?.();return {text:globalThis.__knowledgeOutput??JSON.stringify({answer:'answer',citations:[{kind:'post',id:1,version:'a'.repeat(64)}]}),toolCalls:[],finishReason:'stop'}}}`
@@ -113,4 +120,60 @@ test('does not deliver a model reply when its source becomes inaccessible during
 test('does not deliver invented citations',async()=>{
  const e=event();globalThis.__knowledgeOutput=JSON.stringify({answer:'invented',citations:[{kind:'post',id:999,version:'a'.repeat(64)}]});
  try {await assert.rejects(()=>generateKnowledgeReply(e,'猫','{}'),/INVALID_CITATIONS/);} finally {delete globalThis.__knowledgeOutput;}
+});
+
+test('only an isolated, approved one-turn group study publishes verified evidence and actual index paths',async t=>{
+  const keys=['NEKO_A05_ISOLATED','NEKO_NUXT_B23_GROUP_DOCS_DRAFT','AI_KNOWLEDGE_INDEX_URL','AI_INDEX_SERVICE_TOKEN','AI_KNOWLEDGE_INDEX_FALLBACK'];
+  const original=keys.map(k=>process.env[k]);
+  const received=[];
+  const observer=data=>received.push(data);
+  const log=channel('nekotribe.knowledge.single-turn.v1');
+  log.subscribe(observer);
+  t.after(()=>{
+    log.unsubscribe(observer);
+    delete globalThis.__knowledgeOutput;
+    keys.forEach((k,i)=>{if(original[i]===undefined)delete process.env[k];else process.env[k]=original[i]});
+  });
+  delete process.env.AI_KNOWLEDGE_INDEX_URL;
+  delete process.env.NEKO_A05_ISOLATED;
+  process.env.NEKO_NUXT_B23_GROUP_DOCS_DRAFT='1';
+  const doc={kind:'group_knowledge_doc',id:12,group_id:812,revision:1,version:'a'.repeat(64),content:'private evidence'};
+  const {content,id,...rest}=doc;
+  const reference={...rest,doc_id:id};
+  const ask=async()=>{
+    const e=event([doc]);
+    e.study=true;
+    e.open=async()=>({execute:async()=>{},close:async()=>{}});
+    globalThis.__knowledgeOutput=JSON.stringify({answer:'private reply',citations:[1]});
+    return generateKnowledgeReply(e,'private question',undefined,undefined,undefined,
+      [{role:'user',sequence_no:1,content:'private question'}],undefined,{kind:'group',groupId:812},'cid');
+  };
+  await ask();
+  assert.equal(received.length,0);
+  process.env.NEKO_A05_ISOLATED='1';
+  const reply=await ask();
+  assert.equal('candidates' in reply,false);
+  process.env.AI_KNOWLEDGE_INDEX_URL='http://127.0.0.1:3818';
+  process.env.AI_INDEX_SERVICE_TOKEN='x'.repeat(32);
+  process.env.AI_KNOWLEDGE_INDEX_FALLBACK='lexical';
+  let status=200, candidates=[];
+  t.mock.method(globalThis,'fetch',async()=>Response.json({
+    version:1,group_id:812,capability:'group-knowledge-doc-v1',candidates
+  },{status}));
+  await ask();
+  candidates=[{...reference,chunk:0}];
+  await ask();
+  candidates=[{...reference,version:'b'.repeat(64),chunk:0}];
+  await ask();
+  status=503;
+  await ask();
+  status=401;
+  await ask();
+  assert.deepEqual(received.map(row=>row.path),['disabled','empty','hit','stale','unavailable','error']);
+  for (const row of received) {
+    assert.deepEqual(row.candidates,[reference]);
+    assert.deepEqual(row.evidence,[reference]);
+    assert.ok(row.retrievalMs>=0);
+    assert.doesNotMatch(JSON.stringify(row),/private|secret/);
+  }
 });
