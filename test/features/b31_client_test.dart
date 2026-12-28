@@ -383,8 +383,10 @@ void main() {
       'b31.push.quiet_end',
       'b31.push.timezone',
       'b31.push.subscriptions',
-      'b31.push.endpoint_label',
-      'b31.push.register',
+      'b31.push.browser_hint',
+      'b31.push.remove',
+      'b31.push.unknown_provider',
+      'b31.push.session_changed',
       'b31.lists.title',
       'b31.lists.name_label',
       'b31.lists.private',
@@ -410,24 +412,32 @@ void main() {
     }
   });
 
-  testWidgets('B31PushAndPrefsSheet toggles quiet hours and registers subscription', (
+  testWidgets('browser registrations hide secrets and clear on account change', (
     tester,
   ) async {
+    final store = _StubTokenStore();
     final fakeApi = _FakeB31Api();
-
+    for (final provider in ['one', 'two']) {
+      await fakeApi.upsertPushSubscription(
+        endpoint: 'https://$provider.nekotribe.example/sub/private-token',
+        p256dh: _sampleP256dh(),
+        auth: _sampleAuth(),
+      );
+    }
     await tester.pumpWidget(
-      _wrapWithLocale(
-        const B31PushAndPrefsSheet(),
-        [b31ClientApiProvider.overrideWithValue(fakeApi)],
-      ),
+      _wrapWithLocale(const B31PushAndPrefsSheet(), [
+        b31ClientApiProvider.overrideWithValue(fakeApi),
+        tokenStoreProvider.overrideWithValue(store),
+      ]),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('b31-pref-quietHoursEnabled')));
     await tester.pumpAndSettle();
     expect(fakeApi.prefs.quietHoursEnabled, isTrue);
 
+    final remove = find.byKey(const Key('b31-push-remove-sub-2'));
     await tester.scrollUntilVisible(
-      find.byKey(const Key('b31-push-register')),
+      remove,
       120,
       scrollable: find
           .descendant(
@@ -437,25 +447,22 @@ void main() {
           .first,
     );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('b31-push-endpoint')));
-    await tester.enterText(
-      find.byKey(const Key('b31-push-endpoint')),
-      'https://push.nekotribe.example/sub/1',
-    );
-    await tester.ensureVisible(find.byKey(const Key('b31-push-p256dh')));
-    await tester.enterText(
-      find.byKey(const Key('b31-push-p256dh')),
-      _sampleP256dh(),
-    );
-    await tester.ensureVisible(find.byKey(const Key('b31-push-auth')));
-    await tester.enterText(
-      find.byKey(const Key('b31-push-auth')),
-      _sampleAuth(),
-    );
-    await tester.ensureVisible(find.byKey(const Key('b31-push-register')));
-    await tester.tap(find.byKey(const Key('b31-push-register')));
+    expect(find.text('two.nekotribe.example'), findsOneWidget);
+    expect(find.textContaining('private-token'), findsNothing);
+    for (final field in ['endpoint', 'p256dh', 'auth', 'register']) {
+      expect(find.byKey(Key('b31-push-$field')), findsNothing);
+    }
+    await tester.tap(remove);
     await tester.pumpAndSettle();
-    expect(fakeApi.subs.length, 1);
+    expect(fakeApi.subs.single.id, 'sub-1');
+    expect(find.text('two.nekotribe.example'), findsNothing);
+    expect(find.text('one.nekotribe.example'), findsOneWidget);
+
+    store.beginSessionChange();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('b31-push-expired')), findsOneWidget);
+    expect(find.text('one.nekotribe.example'), findsNothing);
+    expect(find.byKey(const Key('b31-pref-quietHoursEnabled')), findsNothing);
   });
 
   testWidgets('B31ListsSheet creates list and loads member timeline', (
