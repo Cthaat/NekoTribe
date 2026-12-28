@@ -1,6 +1,6 @@
 # 群知识问答的隔离采集与人工复核
 
-[实验手册](README.md) · [双人标注复核](review/README.md) · [冻结与配对报告](report.md)
+[实验手册](README.md) · [双人标注复核](review/README.md) · [冻结与配对报告](report.md) · [词法与三端黑盒核验](lexical.md)
 
 ## 边界
 

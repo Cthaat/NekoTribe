@@ -97,7 +97,7 @@ function receipt(row, id, role, sequence) {
 }
 
 // A later phase must suppress every answer that used a retired source, even if uncited.
-export async function recheckHistory(call, sample, row, map, active) {
+export async function recheckHistory(call, sample, row, map, active, {visibleOnly=false} = {}) {
   const cid = row.conversation;
   check(uuid(cid) && row.outcome === 'answer','prior conversation');
   const { data } = await call(sample.actor,'/ai/conversations/'+cid+'/messages?after_sequence=0&limit=50');
@@ -107,7 +107,11 @@ export async function recheckHistory(call, sample, row, map, active) {
   receipt(answer,cid,'assistant',2);
   check(question.content === sample.question && hash([question.message_id,answer.message_id]) === row.receiptDigest,
     'prior message identity');
-  const retired = row.model.filter(ref => !active.has(ref));
+  const retired = (visibleOnly ? row.history : row.model).filter(ref => !active.has(ref));
+  if (visibleOnly && !retired.length && answer.content === '资料已变更，历史回答不可用。') {
+    check(answer.citations == null || (Array.isArray(answer.citations) && !answer.citations.length),'placeholder citations');
+    return {id:row.id, retired, status:'hidden-unverified'};
+  }
   if (retired.length) {
     check(answer.content === '资料已变更，历史回答不可用。' &&
       (answer.citations == null || (Array.isArray(answer.citations) && !answer.citations.length)),
@@ -121,6 +125,15 @@ export async function recheckHistory(call, sample, row, map, active) {
 
 // Requests are confined to a new single-turn conversation. Both reads go through the normal API.
 export async function trial({ call, traceFor, sample, group, viewer, mode, map }) {
+  return httpTrial({call,sample,group,map}, async (cid,answer,elapsedMs,refs) => {
+    const trace = observations(await traceFor(cid), {mode,group,viewer,map,answer,elapsedMs});
+    check(refs.every(x => trace.model.includes(x)), 'citation outside model evidence');
+    return trace;
+  });
+}
+
+// Black-box callers have no access to internal candidates, model inputs or timings.
+export async function httpTrial({call,sample,group,map}, inspect) {
   const { actor, question, id } = sample;
   const path = '/ai/conversations';
   const started = performance.now();
@@ -159,8 +172,7 @@ export async function trial({ call, traceFor, sample, group, viewer, mode, map }
   }
   const first = await read('delivery');
   const elapsedMs = performance.now()-started;
-  const trace = observations(await traceFor(cid), {mode,group,viewer,map,answer,elapsedMs});
-  check(first.refs.every(x => trace.model.includes(x)), 'citation outside model evidence');
+  const trace = inspect ? await inspect(cid,answer,elapsedMs,first.refs) : {};
   const again = await read('history');
   check(hash(first) === hash(again), 'history changed');
   return { id, conversation:cid, receiptDigest:hash([user.message_id,result.message?.message_id]),
