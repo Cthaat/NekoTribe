@@ -130,7 +130,31 @@ func validatePushEndpointGo(raw string) (string, error) {
 			return "", errors.New("Push endpoint 主机名格式错误")
 		}
 	}
-	parsed.Fragment = ""
+	// Keep opaque tokens and their case. Match browser serialization of
+	// default ports, trailing DNS dots, empty paths and dot segments.
+	parsed.Scheme, parsed.Host, parsed.Fragment = "https", host, ""
+	segments := strings.Split(parsed.EscapedPath(), "/")
+	path := make([]string, 0, len(segments))
+	for i, part := range segments[1:] {
+		switch strings.ReplaceAll(strings.ToLower(part), "%2e", ".") {
+		case "..":
+			if len(path) != 0 {
+				path = path[:len(path)-1]
+			}
+		case ".":
+		default:
+			path = append(path, part)
+			continue
+		}
+		if i == len(segments)-2 {
+			path = append(path, "")
+		}
+	}
+	parsed.RawPath = "/" + strings.Join(path, "/")
+	parsed.Path, err = url.PathUnescape(parsed.RawPath)
+	if err != nil || len(parsed.String()) > b31MaxPushEndpointBytes {
+		return "", errors.New("Push endpoint 无效或过长")
+	}
 	return parsed.String(), nil
 }
 
@@ -255,6 +279,9 @@ func (rt *b31Runtime) upsertPushSubscription(userID int64, body map[string]inter
 	count := 0
 	for _, existing := range rt.subs {
 		if existing.UserID != userID {
+			if existing.Endpoint == endpoint {
+				return nil, 42201, "请先解除原订阅，再重新登记"
+			}
 			continue
 		}
 		count++

@@ -16,7 +16,7 @@ import (
 
 const (
 	mediaCatalogLegacySHA  = "1b90dbb99f7e57b4a9c0baad20841750ad73927ea212ea2a1a54c8840868005a"
-	mediaCatalogUnifiedSHA = "cb2d5583235bc3764644fe7ae6be5aad92519b18895b224873362f8700029777"
+	mediaCatalogUnifiedSHA = "f3032871ec14872e8aeead95c781abc582b66bf70d1d69f965852b610252feb6"
 )
 
 type mediaDraftContext struct{}

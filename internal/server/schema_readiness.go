@@ -41,6 +41,7 @@ type schemaStep struct {
 	RequiresRecorded bool               `json:"requiresRecorded"`
 	MaxValue         int64              `json:"maxValue"`
 	Directions       []string           `json:"directions"`
+	Unique           bool               `json:"-"`
 }
 type schemaCatalog struct {
 	ID                 string            `json:"id"`
@@ -384,12 +385,9 @@ func schemaOwnerMatches(ctx context.Context, q schemaQueryer) bool {
 	return err == nil && len(owner) == 1 && schemaText(owner[0]["USER_NAME"]) != "" && schemaText(owner[0]["USER_NAME"]) == schemaText(owner[0]["SCHEMA_NAME"])
 }
 
-func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaCatalog, feature string) error {
-	outboxOnly := feature == "media-delete-outbox"
-	if outboxOnly {
-		feature = "media-multipart"
-	}
+func schemaCatalogMatches(catalog schemaCatalog, feature string) bool {
 	valid := feature == "two-factor" && catalog.ID == "AUTH-2FA-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 9 || feature == "media" && catalog.ID == "MEDIA-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1 || feature == "user-settings" && catalog.ID == "USER-SETTINGS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 5 || feature == "ai-conversations" && catalog.ID == "AI-CONVERSATION-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 6 || feature == "ai-skills" && catalog.ID == "AI-SKILL-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1
+	valid = valid || feature == "b31-persistence" && validB31Catalog(catalog)
 	valid = valid || feature == "ai-user-provider" && catalog.ID == "AI-USER-PROVIDER-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1
 	valid = valid || feature == "direct-message-extras" && catalog.ID == "DIRECT-MESSAGE-EXTRAS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
 	valid = valid || feature == "post-polls" && catalog.ID == "POST-POLLS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 5
@@ -403,14 +401,29 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 	valid = valid || feature == "post-revisions" && catalog.ID == "POST-REVISIONS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
 	valid = valid || feature == "chat-threads" && catalog.ID == "CHAT-THREADS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 2
 	valid = valid || feature == "call-history" && catalog.ID == "CALL-HISTORY-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 6
+	valid = valid || feature == "ui-preferences" && catalog.ID == "UI-PREFERENCES-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1
+	valid = valid || feature == "group-post-bookmarks" && catalog.ID == "GROUP-POST-BOOKMARKS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
+	valid = valid || feature == "user-feedback" && catalog.ID == "USER-FEEDBACK-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
 	revision := 1
-	if feature == "media-multipart" {
+	if feature == "media-multipart" || feature == "b31-persistence" || feature == "call-history" {
 		revision = 2
 	}
 	if feature == "ai-conversations" {
 		revision = 4
 	}
-	if !valid || catalog.Revision != revision || catalog.Feature.ID != feature || len(catalog.MigrationChecksums) == 0 {
+	return valid && catalog.Revision == revision && catalog.Feature.ID == feature && len(catalog.MigrationChecksums) > 0
+}
+
+func usesInlineIndexDirections(feature string) bool {
+	return feature == "b31-persistence" || feature == "group-post-bookmarks" || feature == "user-feedback"
+}
+
+func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaCatalog, feature string) error {
+	outboxOnly := feature == "media-delete-outbox"
+	if outboxOnly {
+		feature = "media-multipart"
+	}
+	if !schemaCatalogMatches(catalog, feature) {
 		return errSessionStore
 	}
 	if !schemaOwnerMatches(ctx, q) {
@@ -428,6 +441,13 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 	}
 	for _, step := range catalog.Feature.Steps {
 		if outboxOnly && step.Table != "N_MEDIA_DELETE_OUTBOX" && step.Table != "N_MEDIA_ASSETS" {
+			continue
+		}
+		if usesInlineIndexDirections(feature) && step.Kind == "index" {
+			index, err := inlineDirectionalIndex(step)
+			if err != nil || checkB23KnowledgeIndex(ctx, q, index) != nil {
+				return errSessionStore
+			}
 			continue
 		}
 		if checkLegacySchemaStep(ctx, q, step) != nil {
