@@ -1,12 +1,14 @@
-# NekoTribe R10+ 独立服务器复测任务
+# NekoTribe R10+ Phase 1.2 · 独立服务器补验
 
 请在 Debian 12 x86_64 执行下列四个阶段。先记录 Stage A 结果并持久化，再依次执行 B、C、D，每一阶段结束先发检查点。不要把多个阶段拼进一个脚本，不要并发构建。中断后从最后一个有证据的检查点继续。不能恢复的目录只读保留，重新创建 LAB。只有独立验证的项目才记 PASS。
 
-只拉取 https://github.com/Cthaat/NekoTribe.git 中下表的四个测试分支。禁止用默认分支、CI 合并提交或其他 PR 拼树。禁改源文件或锁文件，禁提交、推送、合并、部署、连接生产或共享环境、实际推送、发送短信、支付、未经批准调用模型。不要打印环境变量、身份令牌、密码、连接串、端点、真实数据或私密实验内容。禁止 set -x。机器未具备脱敏日志条件时只做无凭据任务。
+只拉取 https://github.com/Cthaat/NekoTribe.git 中本单指定的四个主候选分支和四个分开检出的增量分支。禁止用默认分支、CI 合并提交或其他 PR 拼树。禁改源文件或锁文件，禁提交、推送、合并、部署、连接生产或共享环境、实际推送、发送短信、支付、未经批准调用模型。不要打印环境变量、身份令牌、密码、连接串、端点、真实数据或私密实验内容。禁止 set -x。机器未具备脱敏日志条件时只做无凭据任务。
+
+本轮新建独立 LAB，旧 LAB、旧缓存和旧日志全部保留。主候选仅 Nuxt #377 有文档更新，不能将上一轮 2e095afb 的结果写成新头实测。不混入 #379。请先报告资源，确认持久化盘、inode、限额和可执行挂载。显式设置 `export PERSIST=实际获准的大盘绝对路径`。上一轮 Nuxt 安装耗尽 4 GiB overlay，单独移走 Yarn 缓存仍可能写满项目盘。6 GiB 仅为 Nuxt 补测下限估算，建议冷装全流程预留 15–20 GiB 或更多并持续监控。资源不足先报 BLOCKED，不清理旧目录，不用小盘硬跑。按可用资源继续独立步骤。
 
 | 栈 | 测试分支 | commit | tree | R10 对照 commit | R10 对照 tree |
 | --- | --- | --- | --- | --- | --- |
-| nuxt | codex/joint/nuxt/a05-writing-closure | 2e095afb1e1fadd038efee0f2bdf054a390fc588 | 2cd3b50635e55c1bf6df0c0c681d1f48f1201c97 | c979c3e2dc3c35da0a2628ba2f5861302f721a13 | 7f5f861a1b1d461e5f75de53ed1520f3f94ab7d4 |
+| nuxt | codex/joint/nuxt/a05-writing-closure | 5b04b1688f5058d13660a8e397da6f143995299f | af3278ac2c9647f3cd561c76e54371ced27755c9 | c979c3e2dc3c35da0a2628ba2f5861302f721a13 | 7f5f861a1b1d461e5f75de53ed1520f3f94ab7d4 |
 | flutter | codex/joint/flutter/a05-writing-closure | 47b935e70bed4929fceac5092ea5e6486248ddab | f8cd2ce1908c6053c858cfe457afee50ff25c81e | 2f2b918cbb8ae05bd08bd1649f32c92f72ab7ec8 | ee1a9fef373f755d50bc1f7797e1330f6a91f446 |
 | go | codex/joint/go/a05-writing-closure | 38099f622d04f37171dffe443cfc7aa7d930f03c | 1b73789fedd7eb64279bf155731fd29454def0a2 | 619c2064a7f608254f26b37ea6bb1e0088364e5a | e94e7a9acb3ac378ece2f66347a31a4b44216ed6 |
 | rust | codex/joint/rust/a05-writing-closure | 15a84a5018f0da72923e8a092f9944643e9af9f1 | a398a1d64c94c64b0dc6228432ccf28fc0da2ac7 | d97d492a23d9450794b1b4f501771b51cd6e7a8c | adec3edd0be9d5031d97849598ad4b39828cb566 |
@@ -16,12 +18,24 @@
 先确认持久化盘目录 PERSIST 已存在、可写且不在项目目录中。Bash 中分段执行，工作路径必须为绝对路径。参考 Git ≥2.39、Python 3、Node 22.23.5、Yarn 1.22.22、Go 1.26.9、Rust 1.95.0、Flutter 3.41.9，实际版本单列。不要把安装耗时计入 A。每行 step 单独执行，检查成功才能继续。参数 3 为预期退出码。日志文件采用排他创建。progress.json 记录开始和完成，重试必须更换步骤名，不能覆盖前次日志。step 仅用于确认不含秘密且输出可安全记录的命令。联网和数据库环境先配置服务端日志脱敏。不能保证安全时不得原样保存，改用受限环境仅输出脱敏摘要，标出未取到的证据。
 
 ```bash
+unset BASH_ENV ENV
+test -d "${PERSIST:?}" && test -w "$PERSIST" || exit 1
+df -h "$PERSIST" /tmp
+df -i "$PERSIST" /tmp
+free -h
 umask 077
 export LAB="$(mktemp -d "${PERSIST:?}/neko-r10plus-XXXXXXXX")"
 test -n "$LAB" && test -d "$LAB" || exit 1
 mkdir "$LAB/logs" "$LAB/combined" || exit 1
 export CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 YARN_CACHE_FOLDER="$LAB/yarn-cache"
 export GIT_TERMINAL_PROMPT=0
+mkdir "$LAB/tmp" "$LAB/patches" || exit 1
+export TMPDIR="$LAB/tmp" CARGO_TARGET_DIR="$LAB/rust-target"
+export GOCACHE="$LAB/go-cache" GOMODCACHE="$LAB/go-mod"
+export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+# 若复现原机 rust-lld 不可用，记录原错误后，以新步骤名在本会话设置
+# export RUSTFLAGS="-C linker-features=-lld"
+# 并重试。记录所有实际使用的环境调整，不回写历史退出码。
 cat > "$LAB/record.py" <<'PY'
 import sys, os, pathlib, subprocess, time, json, re
 root=pathlib.Path(os.environ['LAB'])
@@ -51,7 +65,7 @@ sys.exit(0 if rc==int(want) else 1)
 PY
 step() { python3 "$LAB/record.py" "$@"; }
 cat > "$LAB/pins" <<'PINS'
-nuxt codex/joint/nuxt/a05-writing-closure 2e095afb1e1fadd038efee0f2bdf054a390fc588 2cd3b50635e55c1bf6df0c0c681d1f48f1201c97
+nuxt codex/joint/nuxt/a05-writing-closure 5b04b1688f5058d13660a8e397da6f143995299f af3278ac2c9647f3cd561c76e54371ced27755c9
 flutter codex/joint/flutter/a05-writing-closure 47b935e70bed4929fceac5092ea5e6486248ddab f8cd2ce1908c6053c858cfe457afee50ff25c81e
 go codex/joint/go/a05-writing-closure 38099f622d04f37171dffe443cfc7aa7d930f03c 1b73789fedd7eb64279bf155731fd29454def0a2
 rust codex/joint/rust/a05-writing-closure 15a84a5018f0da72923e8a092f9944643e9af9f1 a398a1d64c94c64b0dc6228432ccf28fc0da2ac7
@@ -131,6 +145,9 @@ step B types 0 corepack yarn typecheck --dotenv .env.example
 step B business 0 node --test tests/schema-migrations.test.mjs tests/b31-export-persistence.test.mjs tests/b31-lists-threads-exports.test.mjs tests/b32-og-etag.test.mjs tests/ai-knowledge-service.test.mjs tests/ai-knowledge-conversation-service.test.mjs
 step B web 0 node --experimental-transform-types --test tests/ai-writing-client.test.mjs tests/ai-knowledge-client.test.mjs tests/public-share.test.mjs tests/browser-push.test.mjs tests/notification-local-delivery.test.mjs tests/b31-client.test.mjs
 step B all 0 corepack yarn test
+step B prebuild-disk 0 df -h "$LAB" "$TMPDIR"
+step B prebuild-memory 0 free -h
+# 暂停核对 cgroup、磁盘和堆上限，给系统和构建子进程留余量，必要时合理限制 NODE_OPTIONS 后再构建。
 step B build 0 corepack yarn build
 step B chunks 0 node scripts/check-client-chunks.mjs
 step B ssr 0 node --test tests/acceptance/public-share-ssr.mjs
@@ -156,10 +173,66 @@ step B pub 0 flutter pub get
 step B analyze 0 flutter analyze --no-fatal-infos
 step B flutter-target 0 flutter test --dart-define=NEKOTRIBE_GROUP_KNOWLEDGE_DOC_V1=true test/features/ai_writing_screen_test.dart test/features/group_posts_screen_test.dart test/features/post_detail_scope_test.dart test/features/compose_post_screen_test.dart test/features/api_contract_test.dart
 step B flutter-all 0 flutter test
-snapshot B finish
 ```
 
+### B 增量 · 四个独立补丁
+
+每项单独取证。用同一主候选作对照，不叠加补丁，不能把这四项的成功算作已测合并组合。对已在相同环境、相同 SHA/tree 完成的 Go、Rust、Flutter 主候选步骤可以引用旧 LAB 原始日志并标明复用来源。环境不同或日志不可核对时重新执行。Nuxt 必须补齐安装至 SSR，不用云端 CI 替代。检查点日志须确认定向匹配非空。先按以下命令仅准备补丁，逐项检查 HEAD 和 tree。任何偏移停止对应项，不改分支。
+
+```bash
+cat > "$LAB/patch-pins" <<'PINS'
+cursor codex/joint/go/p12-cursor e44b109805c82ccc8a950a0ded9a4cda00a9558f 138f0a40eca0cfa760d5162ddab35af856a72ee7
+calls codex/joint/go/p12-calls 46c237cdd1561c7cc4ed7983dc3b243e52d5757a 33e2408e49f454b1adf86029e6da282bd8de3acc
+sse codex/joint/rust/p12-sse d3846ffb5c072985a52991eb78963819d8f60b5d 224b613bfe690ca27041b457fe9e60696dd76dd0
+index codex/joint/rust/p12-index ab7199a76c466aa0a6ac6d487859c4802a644d55 9bb97026a3da3b2a807213a9d07d2bf6d0410b29
+PINS
+while read -r name branch head tree; do
+  step prep "patch-$name" 0 git clone --depth 1 --single-branch -b "$branch" https://github.com/Cthaat/NekoTribe.git "$LAB/patches/$name" || break
+  step B "pin-$name" 0 bash -ec '
+    cd "$1"
+    git log -1 --format="%H %T"
+    test "$(git rev-parse HEAD)" = "$2"
+    test "$(git rev-parse HEAD^{tree})" = "$3"
+    test -z "$(git status --porcelain)"
+  ' _ "$LAB/patches/$name" "$head" "$tree" || break
+done < "$LAB/patch-pins"
+```
+
+Go 先取 `name=cursor`（#381），逐行执行并检查退出码，再手工改为 `name=calls`（#383）执行同一段。定向测试数不得与全量相加。缺 race 工具链时单列该项 BLOCKED。
+
+```bash
+name=cursor # 第二次改为 calls
+cd "$LAB/patches/$name" || exit 1
+step B "$name-vet" 0 go vet ./...
+case "$name" in
+  cursor) pattern='^TestCursorClosingConn' ;;
+  calls) pattern='^TestCallHistory' ;;
+  *) exit 1 ;;
+esac
+step B "$name-unit" 0 go test -v -count=1 ./internal/server -run "$pattern"
+step B "$name-race" 0 go test -race -count=1 ./internal/server -run "$pattern"
+step B "$name-all" 0 go test -count=1 ./...
+step B "$name-final" 0 git status --short
+```
+
+Rust 先取 `name=sse`（#380），再手工改为 `name=index`（#382）。分别检查 summary_stream_disables_proxy_buffering、generation_stream_terminates_after_the_handler_result、restricted_knowledge_sse_never_requests_or_returns_provisional_text 与 feedback_and_group_bookmark_indexes_check_both_descending_columns。确认对应测试实际运行，空匹配无效。
+
+```bash
+name=sse # 第二次改为 index
+export CARGO_TARGET_DIR="$LAB/rust-target-$name"
+cd "$LAB/patches/$name" || exit 1
+step B "$name-check" 0 cargo check --locked
+step B "$name-tests" 0 cargo test --locked --lib --test contract_test --test ai_knowledge_route_test --test ai_conversation_route_test --test notification_store_test --test post_comment_notification_test --test post_create_notification_test --test post_like_repository_test
+step B "$name-final" 0 git status --short
+```
+
+两份 Rust 补丁结束后单独执行一次 `snapshot B finish`。每端复核最终 HEAD、tree 与工作区，出现改动只报差异，不清理。补丁失败先同环境对照 Go #375 或 Rust #374，再查 R10。先发 B 检查点。
+
 ## Stage C · 真实联调
+
+先查隔离服务与授权，缺失只算探针完成。原单主候选验收之外，每次仅替换一个补丁，在新的可恢复副本对照，单列 SHA 和前置。#381 比较固定会话负载的打开游标趋势、命名绑定、只读事务、提前关闭、异常、取消及并发。没有获准观察权限则该指标 BLOCKED。#383 在专用服务进程核对未设、0、1、显式空串、非法值、来源与发布器缺失、授权完整时的启停与实际落库。#380 观察两类 SSE 源站响应头和反向代理首事件时序，代理可能消费该头。#382 记录真实降序索引元数据。不得用模拟结果证明真库表现。
+
+若下文 a08-oracle-race、a08-two-owners、a08-prefs 的子进程退出 2 且明确为缺前置，记 BLOCKED，保留 progress.json 原退出码。空白副本迁移前首次 --check 非零须先核对是否只缺待应用步骤。漂移、异常结构或连接失败时停下，不执行 --apply。
 
 先单独执行 `snapshot C start`。仅在已批准可销毁、可恢复的专用 Oracle 和独立 Redis 上执行。缺一则相关项目 BLOCKED，禁止连共享环境。先关闭其他写入、队列和外发，确认没有真实账号。按文末 R10 联调附录逐项验证，文中的 R10 应用一律取上表 R10+，旧库准备版本保留。SQL、手工操作和设备观察也须逐项给出脱敏日志与进度，人工项退出码填不适用。
 
