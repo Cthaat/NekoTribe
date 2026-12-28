@@ -217,6 +217,28 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
     }
   }
 
+  void _shortenWithAI(String original) {
+    if (!_active || _busy || widget.knowledge || original.length <= 280 ||
+        ref.read(tokenStoreProvider).isSessionChanging) {
+      return;
+    }
+    if (_input.text.isNotEmpty) {
+      setState(() => _notice = 'ai.writing.keep_input');
+      return;
+    }
+    final prompt = AppLocalizations.of(context).t('ai.writing.shorten_prompt');
+    final draft = '$prompt\n\n${original.trim()}';
+    if (utf8.encode(draft).length > _messageMaxBytes) {
+      setState(() => _notice = 'ai.writing.too_long');
+      return;
+    }
+    setState(() {
+      _notice = null;
+      _writingMode = _WritingMode.draft;
+      _input.text = draft;
+    });
+  }
+
   Future<void> _editLongReply(String original) async {
     if (!_active || _busy || widget.knowledge) return;
     final tokens = ref.read(tokenStoreProvider);
@@ -1720,6 +1742,18 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
                                                     ? 'ai.writing.use_as_post'
                                                     : 'ai.writing.apply_to_composer',
                                               ),
+                                            ),
+                                          ),
+                                        if (!widget.knowledge &&
+                                            message.content.length > 280)
+                                          FilledButton.tonal(
+                                            onPressed: _busy
+                                                ? null
+                                                : () => _shortenWithAI(
+                                                    message.content,
+                                                  ),
+                                            child: Text(
+                                              l10n.t('ai.writing.shorten'),
                                             ),
                                           ),
                                         if (!widget.knowledge &&

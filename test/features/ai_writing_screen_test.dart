@@ -77,6 +77,7 @@ class FakeWritingApi extends AiWritingApi {
         ),
       );
   final messages = <AiWritingMessage>[];
+  String replyText = '草稿';
   int appends = 0;
   int generations = 0;
   int deletions = 0;
@@ -244,7 +245,7 @@ class FakeWritingApi extends AiWritingApi {
         'message_id': 'a',
         'sequence_no': messages.length + 1,
         'role': 'assistant',
-        'content': '草稿',
+        'content': replyText,
         'model_version': 'writing-build-4',
         'config_revision': 4,
       }),
@@ -328,6 +329,13 @@ Future<void> pumpScreen(
 
 void main() {
   const linkedId = 'f1b5c80f-a1f4-44d6-898d-a5df6bc18bbb';
+  const anchor = (
+    sourceType: 'post',
+    postId: 1,
+    groupId: null,
+    visibility: 'public',
+    snapshotDigest: 'fixture',
+  );
 
   testWidgets(
     'message bytes disable overlong drafts and allow the exact limit',
@@ -385,6 +393,7 @@ void main() {
       tester,
       api,
       discussion: DiscussionReview(
+        anchor: anchor,
         text: '已查看的公开讨论',
         verify: () async {
           reads++;
@@ -422,6 +431,7 @@ void main() {
       tester,
       api,
       discussion: DiscussionReview(
+        anchor: anchor,
         text: '公开讨论',
         verify: () async {
           if (api.createdTitles.isNotEmpty) throw StateError('offline');
@@ -440,6 +450,91 @@ void main() {
     expect(find.text('公开讨论'), findsNothing);
   });
 
+  testWidgets('late source verification cannot create under another account', (
+    tester,
+  ) async {
+    final store = TokenStore();
+    final api = FakeWritingApi();
+    final pending = Completer<bool>();
+    await pumpScreen(
+      tester,
+      api,
+      store: store,
+      discussion: DiscussionReview(
+        text: '上个账号的正文',
+        anchor: anchor,
+        verify: () => pending.future,
+      ),
+    );
+    await tester.tap(find.byKey(const Key('ai-writing-send')));
+    await tester.pump();
+    store.beginSessionChange();
+    pending.complete(true);
+    await tester.pumpAndSettle();
+    expect(api.createdTitles, isEmpty);
+    expect(api.appends, 0);
+    expect(find.text('上个账号的正文'), findsNothing);
+  });
+
+  testWidgets('deleted discussion keeps handwritten text and stops sending', (
+    tester,
+  ) async {
+    final api = FakeWritingApi();
+    await pumpScreen(
+      tester,
+      api,
+      discussion: DiscussionReview(
+        text: '公开来源',
+        anchor: anchor,
+        verify: () async => throw StateError('deleted'),
+      ),
+    );
+    final input = find.byKey(const Key('ai-writing-input'));
+    await tester.enterText(input, '公开来源与自己的笔记');
+    await tester.tap(find.byKey(const Key('ai-writing-send')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(input).controller!.text, '公开来源与自己的笔记');
+    expect(api.createdTitles, isEmpty);
+    expect(api.appends, 0);
+  });
+
+  testWidgets('shortening requires send and never posts the model result', (
+    tester,
+  ) async {
+    final original = '篇' * 281;
+    final api = FakeWritingApi()
+      ..messages.add(
+        AiWritingMessage(id: 'long', sequence: 1, role: 'assistant', content: original),
+      );
+    await pumpScreen(tester, api, initialConversationId: linkedId);
+    final shorten = find.text('精简至 280 字内');
+    final input = find.byKey(const Key('ai-writing-input'));
+    await tester.ensureVisible(shorten);
+    await tester.tap(shorten);
+    await tester.pumpAndSettle();
+    final prompt = tester.widget<TextField>(input).controller!.text;
+    expect(prompt, contains('280'));
+    expect(prompt, endsWith(original));
+    expect(api.appends, 0);
+    await tester.enterText(input, '保留这条草稿');
+    await tester.ensureVisible(shorten);
+    await tester.tap(shorten);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(input).controller!.text, '保留这条草稿');
+    await tester.enterText(input, prompt);
+    await tester.tap(find.byKey(const Key('ai-writing-send')));
+    await tester.pumpAndSettle();
+    expect(api.appends, 1);
+    expect(api.messages[1].content, prompt);
+    expect(find.byType(ComposePostScreen), findsNothing);
+    final apply = find.text('用作帖子');
+    await tester.ensureVisible(apply);
+    await tester.tap(apply);
+    await tester.pumpAndSettle();
+    final editor = find.byKey(const Key('compose-content-field'));
+    expect(tester.widget<TextField>(editor).controller!.text, '草稿');
+  });
+
   testWidgets('shortening a long reply never truncates the original', (
     tester,
   ) async {
@@ -454,7 +549,7 @@ void main() {
         ),
       );
     await pumpScreen(tester, api, initialConversationId: linkedId);
-    final edit = find.text('精简为帖子');
+    final edit = find.text('编辑后用作帖子');
     final field = find.byKey(const Key('ai-post-edit-text'));
     final apply = find.byKey(const Key('ai-post-apply'));
     Future<void> open() async {
@@ -494,7 +589,7 @@ void main() {
         ),
       );
     await pumpScreen(tester, api, initialConversationId: linkedId, store: store);
-    final edit = find.text('精简为帖子');
+    final edit = find.text('编辑后用作帖子');
     await tester.ensureVisible(edit);
     await tester.tap(edit);
     await tester.pumpAndSettle();

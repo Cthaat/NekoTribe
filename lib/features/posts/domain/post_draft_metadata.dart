@@ -1,18 +1,35 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+
 import 'post_models.dart';
 
 typedef DiscussionReply = ({int id, int postId, String content});
 typedef DiscussionSource = ({int id, String visibility, String content});
 
+typedef DiscussionAnchor = ({
+  String sourceType,
+  int postId,
+  int? groupId,
+  String visibility,
+  String snapshotDigest,
+});
+
 class DiscussionReview {
-  const DiscussionReview({required this.text, required this.verify});
+  const DiscussionReview({
+    required this.text,
+    required this.verify,
+    required this.anchor,
+  });
+
+  final DiscussionAnchor anchor;
 
   final String text;
   final Future<bool> Function() verify;
 }
 
 Future<DiscussionReview?> prepareDiscussion({
+  int? groupId,
   required int postId,
   required Set<int> seen,
   required Future<List<DiscussionReply>> Function() readComments,
@@ -42,7 +59,20 @@ Future<DiscussionReview?> prepareDiscussion({
   }
 
   // A new comment with identical text cannot replace a removed source.
+  final snapshot = jsonEncode([
+    groupId,
+    postId,
+    post.content,
+    [for (final row in included) [row.id, row.content]],
+  ]);
   return DiscussionReview(
+    anchor: (
+      sourceType: groupId == null ? 'post' : 'group_post',
+      postId: postId,
+      groupId: groupId,
+      visibility: post.visibility,
+      snapshotDigest: sha256.convert(utf8.encode(snapshot)).toString(),
+    ),
     text: text,
     verify: () async {
       if (!sameSource()) return false;

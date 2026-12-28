@@ -19,6 +19,8 @@ import 'package:nekotribe/features/posts/presentation/compose_post_screen.dart';
 import 'package:nekotribe/features/users/domain/user_models.dart';
 import 'package:nekotribe/shared/providers/providers.dart';
 
+import 'ai_writing_screen_test.dart' show FakeWritingApi;
+
 void main() {
   testWidgets('Markdown composer submits source and a bounded plain excerpt', (
     tester,
@@ -177,6 +179,67 @@ void main() {
     expect(backend.requests.last.method, 'PATCH');
     expect(find.byType(InputChip), findsNothing);
     expect(find.text('Possible image description'), findsNothing);
+  });
+
+  testWidgets('cancelling AI shortening retains body, attachment and tags', (
+    tester,
+  ) async {
+    final writing = FakeWritingApi()..replyText = '长' * 281;
+    FilePicker? original;
+    try {
+      original = FilePicker.platform;
+    } catch (_) {}
+    FilePicker.platform = _ComposerFilePicker();
+    addTearDown(
+      () => FilePicker.platform = original ?? _ComposerFilePicker(),
+    );
+    final media = _FakeMediaApi();
+    final tokens = _AuthenticatedTokenStore();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appConfigBundleProvider.overrideWithValue(_testBundle),
+          appConfigInitialProvider.overrideWithValue(_testConfig),
+          tokenStoreProvider.overrideWithValue(tokens),
+          authSessionProvider.overrideWith(
+            (ref) => AuthSessionController(tokens)..markLoggedIn(),
+          ),
+          mediaApiProvider.overrideWithValue(media),
+          aiWritingApiProvider.overrideWithValue(writing),
+          b13MediaMultipartEnabledProvider.overrideWithValue(false),
+        ],
+        child: const MaterialApp(home: ComposePostScreen()),
+      ),
+    );
+    final add = find.byTooltip('添加图片');
+    await tester.ensureVisible(add);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(media.scopes, [null]);
+    final remove = find.byKey(const ValueKey('compose-remove-media-7'));
+    final body = find.byKey(const Key('compose-content-field'));
+    final tags = find.byKey(const Key('compose-tags-field'));
+    await tester.enterText(body, '原稿');
+    await tester.enterText(tags, '手动标签');
+    final assistant = find.byTooltip('AI 写作助手');
+    await tester.ensureVisible(assistant);
+    await tester.tap(assistant);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('ai-writing-send')));
+    await tester.pumpAndSettle();
+    final edit = find.text('编辑后用作帖子');
+    await tester.ensureVisible(edit);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('ai-post-edit-text')), '不要采用');
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(body).controller!.text, '原稿');
+    expect(tester.widget<TextField>(tags).controller!.text, '手动标签');
+    expect(remove, findsOneWidget);
+    expect(media.deleted, isEmpty);
   });
 
   testWidgets(

@@ -442,7 +442,10 @@ class AppLocalizations {
       'ai.provider.removeFailed': '未能确认移除结果。请刷新设置后再试。',
       'ai.writing.composer_source': '发送前可检查或编辑正文。采用回复时只替换当前编辑器里的正文。',
       'ai.writing.post_too_long': '请将正文精简到 280 字以内，原回复会保留。',
-      'ai.writing.edit_post': '精简为帖子',
+      'ai.writing.edit_post': '编辑后用作帖子',
+      'ai.writing.shorten': '精简至 280 字内',
+      'ai.writing.shorten_prompt': '请保留事实和关键限定，将以下回复精简为不超过 280 个字符的帖子正文，只输出正文。',
+      'ai.writing.keep_input': '请先处理输入框中的草稿，以免被覆盖。',
       'ai.writing.post_draft': '帖子草稿',
       'ai.writing.discussion_changed': '公开讨论已变化或无法核实，请返回原帖重新选择。',
       'ai.writing.stop': '停止生成',
@@ -2169,7 +2172,12 @@ class AppLocalizations {
           'Review the text before sending. Using a reply replaces only the text in your post editor.',
       'ai.writing.post_too_long':
           'Shorten the post to 280 characters or fewer. The reply stays unchanged.',
-      'ai.writing.edit_post': 'Shorten for a post',
+      'ai.writing.edit_post': 'Edit and use as post',
+      'ai.writing.shorten': 'Shorten to 280 characters',
+      'ai.writing.shorten_prompt':
+          'Shorten the following reply to a post of at most 280 characters. Preserve facts and qualifications. Return only the post text.',
+      'ai.writing.keep_input':
+          'Finish the current draft first to avoid overwriting it.',
       'ai.writing.post_draft': 'Post draft',
       'ai.writing.discussion_changed':
           'The public discussion changed or could not be verified. Reopen the original post.',

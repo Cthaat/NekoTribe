@@ -325,7 +325,13 @@ void main() {
     );
     expect(find.text('Summarize discussion'), findsOneWidget);
     final source = tester.widget<AiWritingScreen>(find.byType(AiWritingScreen));
+    expect(source.discussion!.anchor.sourceType, 'post');
+    expect(source.discussion!.anchor.postId, 1);
+    expect(source.discussion!.anchor.snapshotDigest, hasLength(64));
     expect(await source.discussion!.verify(), isTrue);
+    posts.postVisibility = 'followers';
+    expect(await source.discussion!.verify(), isFalse);
+    posts.postVisibility = 'public';
     posts.visibleComments = [
       V2Comment.fromJson({
         'comment_id': 99,

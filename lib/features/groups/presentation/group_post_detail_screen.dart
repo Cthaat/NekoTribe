@@ -73,6 +73,8 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
       _error == null &&
       widget.commentId == null &&
       _group?.privacy == 'public' &&
+      _group?.membership.isMember == true &&
+      _group?.membership.status == 'active' &&
       _group?.isActive == 1 &&
       _post?.content.trim().isNotEmpty == true;
 
@@ -143,6 +145,7 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
     setState(() => _summaryPending = true);
     try {
       final review = await prepareDiscussion(
+        groupId: group.groupId,
         postId: post.postId,
         seen: seen,
         current: current,
@@ -172,7 +175,10 @@ class _GroupPostDetailScreenState extends ConsumerState<GroupPostDetailScreen> {
             throw const FormatException('Group post is unavailable');
           }
           final visibility = await api.getGroupById(group.groupId);
-          if (visibility.groupId != group.groupId || visibility.isActive != 1) {
+          if (visibility.groupId != group.groupId ||
+              visibility.isActive != 1 ||
+              !visibility.membership.isMember ||
+              visibility.membership.status != 'active') {
             throw const FormatException('Group is unavailable');
           }
           return (

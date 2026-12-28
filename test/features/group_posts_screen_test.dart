@@ -109,7 +109,13 @@ void main() {
       (42, 9, null),
       (42, null, null),
     ]);
+    expect(screen.discussion!.anchor.sourceType, 'group_post');
+    expect(screen.discussion!.anchor.groupId, 42);
+    expect(screen.discussion!.anchor.postId, 9);
     expect(await screen.discussion!.verify(), isTrue);
+    api.removedOnLookup = true;
+    expect(await screen.discussion!.verify(), isFalse);
+    api.removedOnLookup = false;
     api.privateOnLookup = true;
     expect(await screen.discussion!.verify(), isFalse);
   });
@@ -290,6 +296,7 @@ class _FakeGroupsApi extends GroupsApi {
   final createdReplies = <(int, int, int?, String)>[];
   bool paginateComments = false;
   bool privateOnLookup = false;
+  bool removedOnLookup = false;
   String? summaryCommentText;
   int? deletedPostId;
   bool _deleted = false;
@@ -297,10 +304,10 @@ class _FakeGroupsApi extends GroupsApi {
   @override
   Future<V2Group> getGroupById(int groupId) async {
     sharedReads.add((groupId, null, null));
-    if (privateOnLookup) {
+    if (privateOnLookup || removedOnLookup) {
       return V2Group.fromJson({
         'group_id': groupId,
-        'privacy': 'private',
+        'privacy': removedOnLookup ? 'public' : 'private',
         'is_active': 1,
       });
     }
