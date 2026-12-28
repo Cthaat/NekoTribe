@@ -15,26 +15,22 @@ import {
 } from '~/server/utils/v2';
 import { b31Conflict, b31Gone, b31NotFound, b31Throw, b31Unprocessable } from './errors';
 import {
-  defaultUserListStore,
   MAX_LISTS_PER_USER,
   MAX_MEMBERS_PER_LIST,
   type UserListRecord
 } from './user-lists';
 import {
-  defaultPostThreadStore,
   MAX_POST_CONTENT_CHARS,
   MAX_THREAD_POSTS,
   type ThreadPostRecord
 } from './post-threads';
 import {
   defaultNotificationPreferences,
-  defaultNotificationPreferencesStore,
   isValidIanaTimeZone,
   parseHhMmMinutes,
   type NotificationPreferences
 } from './notification-preferences';
 import {
-  defaultPushSubscriptionStore,
   MAX_PUSH_SUBSCRIPTIONS_PER_USER,
   validatePushEndpoint,
   validatePushKeys,
@@ -114,8 +110,7 @@ function isBusinessHttpError(error: unknown): boolean {
 
 async function withB31Oracle<T>(
   event: H3Event,
-  oracleFn: (connection: oracledb.Connection) => Promise<T>,
-  fallback: () => T
+  oracleFn: (connection: oracledb.Connection) => Promise<T>
 ): Promise<T> {
   try {
     const response = await v2WithConnection(event, async connection => {
@@ -125,7 +120,7 @@ async function withB31Oracle<T>(
     return response.data as T;
   } catch (error) {
     if (isBusinessHttpError(error)) throw error;
-    return fallback();
+    return b31Throw(503, '持久化服务暂不可用，请稍后重试');
   }
 }
 
@@ -235,8 +230,7 @@ export async function b31ListOwnedLists(event: H3Event, ownerId: number): Promis
     async connection => {
       const rows = await v2Rows(connection, B31_ORACLE_SQL.ownedLists, { owner_id: ownerId });
       return rows.map(mapUserListRow);
-    },
-    () => defaultUserListStore.ownedLists(ownerId)
+    }
   );
 }
 
@@ -279,8 +273,7 @@ export async function b31CreateList(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultUserListStore.create(ownerId, input)
+    }
   );
 }
 
@@ -295,8 +288,7 @@ export async function b31GetList(event: H3Event, listId: number, viewerId: numbe
         b31NotFound('列表不存在');
       }
       return mapped;
-    },
-    () => defaultUserListStore.get(listId, viewerId)
+    }
   );
 }
 
@@ -346,8 +338,7 @@ export async function b31PatchList(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultUserListStore.patch(listId, actorId, input)
+    }
   );
 }
 
@@ -374,8 +365,7 @@ export async function b31DeleteList(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultUserListStore.remove(listId, actorId)
+    }
   );
 }
 
@@ -428,8 +418,7 @@ export async function b31AddListMember(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultUserListStore.addMember(listId, actorId, targetUserId)
+    }
   );
 }
 
@@ -460,8 +449,7 @@ export async function b31RemoveListMember(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultUserListStore.removeMember(listId, actorId, targetUserId)
+    }
   );
 }
 
@@ -483,8 +471,7 @@ export async function b31ListTimeline(
         CLOB_STRING_FETCH
       );
       return (rows ?? []).map(mapThreadPostRow);
-    },
-    () => defaultUserListStore.timeline(listId, viewerId, defaultPostThreadStore.getAllByAuthor(viewerId))
+    }
   );
 }
 
@@ -546,8 +533,7 @@ export async function b31CreatePostThread(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultPostThreadStore.createThread(authorId, items, visibility)
+    }
   );
 }
 
@@ -591,8 +577,7 @@ export async function b31GetPostThread(
         threadId: anchor.threadId,
         posts: (rows ?? []).map(mapThreadPostRow)
       };
-    },
-    () => defaultPostThreadStore.getThread(postId, { viewerId })
+    }
   );
 }
 
@@ -606,8 +591,7 @@ export async function b31GetNotificationPreferences(
       const row = await v2One(connection, B31_ORACLE_SQL.getNotifPrefs, { user_id: userId });
       if (!row) return defaultNotificationPreferences(userId, new Date(0));
       return mapNotificationPrefsRow(row);
-    },
-    () => defaultNotificationPreferencesStore.get(userId)
+    }
   );
 }
 
@@ -682,8 +666,7 @@ export async function b31PatchNotificationPreferences(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultNotificationPreferencesStore.patch(userId, input)
+    }
   );
 }
 
@@ -696,8 +679,7 @@ export async function b31ListPushSubscriptions(
     async connection => {
       const rows = await v2Rows(connection, B31_ORACLE_SQL.listPushSubs, { user_id: userId });
       return rows.map(mapPushSubscriptionRow);
-    },
-    () => defaultPushSubscriptionStore.list(userId)
+    }
   );
 }
 
@@ -778,8 +760,7 @@ export async function b31UpsertPushSubscription(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultPushSubscriptionStore.upsert(userId, input)
+    }
   );
 }
 
@@ -810,8 +791,7 @@ export async function b31DeletePushSubscription(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultPushSubscriptionStore.remove(userId, id)
+    }
   );
 }
 
@@ -832,6 +812,10 @@ export async function b31CreateAccountExportJob(
     event,
     async connection => {
       try {
+        const owner = await v2One(connection, 'SELECT user_id FROM n_users WHERE user_id = :user_id FOR UPDATE', {
+          user_id: userId
+        });
+        if (!owner) exportUnavailable();
         await v2Execute(
           connection,
           `UPDATE n_account_export_jobs
@@ -892,8 +876,7 @@ export async function b31CreateAccountExportJob(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    exportUnavailable
+    }
   );
 }
 
@@ -931,8 +914,7 @@ export async function b31GetAccountExportStatus(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    exportUnavailable
+    }
   );
 }
 
@@ -962,7 +944,9 @@ export async function b31DownloadAccountExport(
             { job_id: jobId, user_id: userId },
             true
           );
-        } catch {}
+        } catch {
+          exportUnavailable();
+        }
         b31Gone('导出链接已过期并清理');
       }
       const b64 = row.PAYLOAD_BASE64 === null || row.PAYLOAD_BASE64 === undefined ? '' : v2String(row.PAYLOAD_BASE64);
@@ -975,7 +959,6 @@ export async function b31DownloadAccountExport(
         contentType: v2String(row.CONTENT_TYPE) || 'application/octet-stream',
         payload
       };
-    },
-    exportUnavailable
+    }
   );
 }

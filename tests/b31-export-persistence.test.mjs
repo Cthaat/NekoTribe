@@ -31,7 +31,9 @@ const built = await build({
     contents: `
       export { default as create } from './server/handlers/b31/account-exports.post.ts';
       export {
-        b31GetAccountExportStatus as status, b31DownloadAccountExport as download
+        b31GetAccountExportStatus as status, b31DownloadAccountExport as download,
+        b31ListOwnedLists, b31CreateList, b31CreatePostThread, b31GetPostThread,
+        b31GetNotificationPreferences, b31ListPushSubscriptions
       } from './server/services/b31/oracle-store.ts';
     `,
     resolveDir: fileURLToPath(new URL('../', import.meta.url)),
@@ -71,6 +73,7 @@ function fixture(format = 'json') {
       return 1;
     },
     one(sql, binds) {
+      if (sql.includes('FOR UPDATE')) return { USER_ID: binds.user_id };
       if (!binds.job_id) return null;
       return this.row?.USER_ID === binds.user_id && this.row.JOB_ID === binds.job_id ? this.row : null;
     },
@@ -142,7 +145,7 @@ test('an unavailable store cannot create or serve process-local jobs', async () 
 test('missing writes, failed readback and failed commit roll back instead of reporting ready', async () => {
   for (const override of [
     { write: () => 0 },
-    { one: () => null },
+    { one: sql => sql.includes('FOR UPDATE') ? { USER_ID: 7 } : null },
     { commit: () => { throw Error('commit failed'); } }
   ]) {
     const event = fixture();
@@ -157,5 +160,28 @@ test('a corrupt ready payload is not returned as a successful download', async (
   const event = fixture();
   const { data } = await api.create(event);
   event.db.row.PAYLOAD_BASE64 = 'YQ==';
+  await assert.rejects(api.download(event, 7, data.id), code(50301));
+});
+
+test('social and notification reads and writes cannot fall back to process-local storage', async () => {
+  const event = fixture();
+  event.db.ready = () => { throw Error('schema missing'); };
+  for (const request of [
+    () => api.b31ListOwnedLists(event, 7),
+    () => api.b31CreateList(event, 7, { name: 'offline', visibility: 'private' }),
+    () => api.b31CreatePostThread(event, 7, ['offline']),
+    () => api.b31GetPostThread(event, 5, 7),
+    () => api.b31GetNotificationPreferences(event, 7),
+    () => api.b31ListPushSubscriptions(event, 7)
+  ]) {
+    await assert.rejects(request(), code(50301));
+  }
+});
+
+test('a failed expiry write cannot report completed cleanup', async () => {
+  const event = fixture();
+  const { data } = await api.create(event);
+  event.db.row.EXPIRES_AT = new Date(0);
+  event.db.write = () => { throw Error('storage unavailable'); };
   await assert.rejects(api.download(event, 7, data.id), code(50301));
 });
