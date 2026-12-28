@@ -87,7 +87,7 @@ test('three phases bind 60 private observations to separate human decisions',asy
   process.env.NEKO_A05_TRACE_DIR=dir;
   process.env.NEKO_A05_ISOLATED='1';
   await import('../scripts/knowledge-evaluation/observe.mjs');
-  const config={groups,mode:'lexical',port:3919,commit:'b'.repeat(40),dataset:dataset.digest,
+  const config={groups,mode:'lexical',labels:hash('fixture labels'),port:3919,commit:'b'.repeat(40),dataset:dataset.digest,
     model:'fixture',prompt:'fixture',profile:'test'};
   const users={lab:1,club:2,member:3,outsider:4};
   let phase,conversation,user,assistant,question,reads=0,oldAnswer;
@@ -153,6 +153,9 @@ test('three phases bind 60 private observations to separate human decisions',asy
   }
   const raw=await read(join(root,'observed.json'));
   const review=await read(join(root,'review.json'));
+  assert.equal(raw.labels,config.labels);
+  assert.match(raw.environment,/^[a-f0-9]{64}$/);
+  assert.equal(raw.phases.length,3);
   assert.equal(raw.rows.length,60);
   assert.equal(review.rows.length,55);
   assert.doesNotMatch(JSON.stringify(raw),/fixture answer|权限不足|Bearer/);

@@ -3,6 +3,7 @@ import { documentId, documentKind, documentVersion } from '../knowledge-index/gr
 
 export const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export const phases = ['initial','updated','deleted'];
+export const retiredAt = { initial:[], updated:['D01@1','D04@1','D15@1'], deleted:['D01@2'] };
 export const roles = ['lab','club','member','outsider'];
 export class StudyError extends Error {}
 export function check(ok, reason) {
@@ -15,6 +16,9 @@ export function validateConfig(config) {
   check(Number.isInteger(port) && port > 0 && port <= 65535, 'loopback port');
   check(['lexical','index','outage'].includes(mode), 'mode');
   check([model,prompt,profile].every(x => typeof x === 'string' && /^[A-Za-z0-9._-]{1,96}$/.test(x)), 'profile');
+  if (Object.hasOwn(config,'labels')) {
+    check(typeof config.labels === 'string' && /^[a-f0-9]{64}$/.test(config.labels),'label digest');
+  }
   check(typeof commit === 'string' && /^[a-f0-9]{40}$/.test(commit), 'commit');
 }
 

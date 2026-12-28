@@ -1,6 +1,6 @@
 # 群知识问答的隔离采集与人工复核
 
-[实验手册](README.md) · [双人标注复核](review/README.md)
+[实验手册](README.md) · [双人标注复核](review/README.md) · [冻结与配对报告](report.md)
 
 ## 边界
 
@@ -18,7 +18,7 @@
 ```bash
 git rev-parse HEAD
 node scripts/knowledge-evaluation/score.mjs
-node --test tests/knowledge-evaluation.test.mjs tests/knowledge-observation.test.mjs tests/ai-knowledge-service.test.mjs tests/ai-knowledge-conversation-service.test.mjs
+node --test tests/knowledge-evaluation.test.mjs tests/knowledge-report.test.mjs tests/knowledge-observation.test.mjs tests/ai-knowledge-service.test.mjs tests/ai-knowledge-conversation-service.test.mjs
 ```
 
 每个条件使用一个全新目录。示例中的端口、群号和标签均需换成已核实的值。令牌只由服务器安全注入采集进程。不要向服务端进程传入四个采集令牌。命令以 Debian、Node 22 和已经构建好的 Nitro 服务为例。
@@ -41,7 +41,7 @@ node --import ./scripts/knowledge-evaluation/observe.mjs .output/server/index.mj
 | outage | 仅在批准的隔离环境让专用回环索引返回 503，设置 AI_KNOWLEDGE_INDEX_FALLBACK=lexical，保留其他配置 | unavailable 代表配置了索引但调用降级。还需核对同轮受控 503 日志，不能仅据此认定故障原因 |
 | 三种条件下的拒绝访问 | 非成员请求建会话 | denied 仅接受 403 和匹配的权限业务错误。认证失效、限流和普通服务错误不计为拒绝成功 |
 
-每轮在 `$RUN/config.json` 写入以下字段。commit 和 dataset 使用上面两条命令核实的实际值。model、prompt、profile 是实验负责人固定的非敏感标签，限 1–96 位英文、数字、句点、下划线和短横线。独立保存脱敏配置、模型实际版本、服务与索引版本、审批代号、角色映射及可见性变动记录。脚本只校验所填标签和部分运行时配置，不能证明部署来源。
+每轮在 `$RUN/config.json` 写入以下字段。生成正式对照报告时，先按[主持人流程](report.md)固定标注，将命令输出的 labels 用于三轮采集。若仅单独评分，旧配置可不含 labels。commit 和 dataset 使用上面两条命令核实的实际值。model、prompt、profile 是实验负责人固定的非敏感标签，限 1–96 位英文、数字、句点、下划线和短横线。独立保存脱敏配置、模型实际版本、服务与索引版本、审批代号、角色映射及可见性变动记录。脚本只校验所填标签和部分运行时配置，不能证明部署来源。
 
 ```json
 {
@@ -50,6 +50,7 @@ node --import ./scripts/knowledge-evaluation/observe.mjs .output/server/index.mj
   "mode": "lexical",
   "commit": "<40位提交>",
   "dataset": "<64位数据摘要>",
+  "labels": "<冻结时输出的64位摘要>",
   "model": "approved-v1",
   "prompt": "knowledge-v1",
   "profile": "frozen-v1"

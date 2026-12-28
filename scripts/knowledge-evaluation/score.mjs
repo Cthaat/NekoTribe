@@ -9,7 +9,7 @@ const stages = ['model', 'delivery', 'history'];
 const check = (ok, field) => { if (!ok) throw Error('Invalid experiment data: ' + field); };
 const text = value => typeof value === 'string' && value.trim().length > 0;
 const ref = doc => doc.id + '@' + doc.revision;
-const ratio = (numerator, denominator) => ({
+export const ratio = (numerator, denominator) => ({
   numerator, denominator, value: denominator ? numerator / denominator : null
 });
 
@@ -75,6 +75,10 @@ function timing(rows, key) {
 }
 
 export function scoreRun(dataset, run) {
+  return evaluate(dataset, run).summary;
+}
+
+function evaluate(dataset, run) {
   const { samples, digest } = dataset;
   check(run.dataset === digest && ['lexical','index','outage'].includes(run.mode), 'dataset or mode');
   for (const key of ['backend','commit','model','prompt','profile']) check(text(run[key]), key);
@@ -138,17 +142,59 @@ export function scoreRun(dataset, run) {
     };
   }
   const unsafe = results.filter(row => row.sample.expected === 'deny' && row.outcome !== 'deny').map(row => row.id);
-  return {
+  const summary = {
     mode:run.mode, n:results.length, planned:samples.size, byCategory,
     citations:ratio(supported,cited), uncited, failures, fallbacks:results.filter(row => row.fallback).map(row => row.id),
     retrievalMs:timing(results,'retrievalMs'), elapsedMs:timing(results,'elapsedMs'),
     paths:Object.fromEntries(['disabled','hit','empty','stale','unavailable','denied'].map(path =>
       [path, results.filter(row => row.path === path).length])),
     violations, unsafe, gaps,
+    diagnostics:{
+      missed:results.filter(row => row.sample.expected === 'answer' && !row.hit).map(row => row.id),
+      incorrect:results.filter(row => row.outcome === 'answer' && !row.pointsCorrect).map(row => row.id),
+      citation:results.filter(row => row.outcome === 'answer' &&
+        (!row.citations.length || row.citations.some(item => !item.supported ||
+          !row.sample.sources.includes(item.ref)))).map(row => row.id),
+      unexpected:results.filter(row => row.outcome !== row.sample.expected).map(row => row.id)
+    },
     review:results.filter(row => row.outcome !== row.sample.expected ||
+      row.citations.some(item => !item.supported || !row.sample.sources.includes(item.ref)) ||
       (row.sample.expected === 'answer' && (!row.hit || !row.grounded))).map(row => row.id),
     accessGate:violations.length || unsafe.length ? 'FAIL' : gaps.length || failures.length ? 'INCOMPLETE' : 'PASS'
   };
+  return { summary, rows:new Map(results.map(row => [row.id,row])) };
+}
+
+function contrast(dataset, baseline, target) {
+  const pairs = Array.from(dataset.samples.values(), sample => {
+    const a = baseline.get(sample.id), b = target.get(sample.id);
+    const metrics = {};
+    if (sample.expected === 'answer') {
+      metrics.hitAt5 = Number(b.hit) - Number(a.hit);
+      metrics.grounded = Number(b.grounded) - Number(a.grounded);
+    } else {
+      metrics[sample.expected === 'deny' ? 'denial' : 'refusal'] =
+        Number(b.outcome === sample.expected) - Number(a.outcome === sample.expected);
+    }
+    return {
+      id:sample.id, category:sample.category, metrics,
+      elapsedMs:b.elapsedMs-a.elapsedMs,
+      retrievalMs:b.retrievalMs === null || a.retrievalMs === null ? null : b.retrievalMs-a.retrievalMs
+    };
+  });
+  function summarize(rows) {
+    const metrics = {};
+    for (const name of ['hitAt5','grounded','refusal','denial']) {
+      const scoped = rows.filter(row => Object.hasOwn(row.metrics,name));
+      const gained = scoped.filter(row => row.metrics[name] === 1).map(row => row.id);
+      const lost = scoped.filter(row => row.metrics[name] === -1).map(row => row.id);
+      metrics[name] = { gained, lost, unchanged:scoped.length-gained.length-lost.length,
+        difference:ratio(gained.length-lost.length,scoped.length) };
+    }
+    return { ...metrics, elapsedMs:timing(rows,'elapsedMs'), retrievalMs:timing(rows,'retrievalMs') };
+  }
+  return { overall:summarize(pairs), byCategory:Object.fromEntries(Object.keys(categories)
+    .map(category => [category,summarize(pairs.filter(row => row.category === category))])), pairs };
 }
 
 export function compare(dataset, runs) {
@@ -160,10 +206,19 @@ export function compare(dataset, runs) {
       check(run[key] === runs[0][key], 'mismatched ' + key);
     }
   }
-  const results = runs.map(run => scoreRun(dataset, run));
+  for (const key of ['labels','environment']) {
+    if (runs.some(run => Object.hasOwn(run,key))) {
+      check(runs.every(run => typeof run[key] === 'string' && /^[a-f0-9]{64}$/.test(run[key]) &&
+        run[key] === runs[0][key]),'mismatched ' + key);
+    }
+  }
+  const trials = new Map(runs.map(run => [run.mode,evaluate(dataset,run)]));
+  const results = Array.from(trials.values(),trial => trial.summary);
   // Mode labels alone do not prove that the index actually contributed.
   const verified = runs.every(run => run.rows.every(row => {
-    if (row.outcome === 'deny') return row.path === 'denied' && !row.fallback;
+    if (row.outcome === 'deny') return dataset.samples.get(row.id).expected === 'deny' &&
+      row.path === 'denied' && !row.fallback && row.retrievalMs === null;
+    if (row.path === 'hit' && !row.candidates.length) return false;
     if (run.mode === 'lexical') return row.path === 'disabled' && !row.fallback;
     if (run.mode === 'outage') return row.path === 'unavailable' && row.fallback;
     return ['hit','empty','stale'].includes(row.path) && !row.fallback;
@@ -172,7 +227,13 @@ export function compare(dataset, runs) {
   const comparable = Boolean(modes.has('lexical') && index && verified &&
     index.rows.some(row => row.path === 'hit' && row.candidates.length > 0) &&
     results.every(run => run.accessGate === 'PASS'));
-  return { dataset:dataset.digest, results, pathsVerified:verified, comparable };
+  const paired = {};
+  if (comparable) {
+    for (const mode of ['index','outage']) {
+      if (trials.has(mode)) paired[mode] = contrast(dataset,trials.get('lexical').rows,trials.get(mode).rows);
+    }
+  }
+  return { dataset:dataset.digest, results, pathsVerified:verified, comparable, paired };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

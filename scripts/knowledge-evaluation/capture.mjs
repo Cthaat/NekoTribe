@@ -3,7 +3,7 @@ import { join, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { documentId, documentCapabilityHeader, documentCapability } from '../knowledge-index/group-doc-contract.mjs';
 import { loadDataset } from './score.mjs';
-import { check, hash, phases, recheckHistory, referenceMapper, roles, snapshot, StudyError, trial, validateConfig } from './study.mjs';
+import { check, hash, phases, recheckHistory, retiredAt, referenceMapper, roles, snapshot, StudyError, trial, validateConfig } from './study.mjs';
 
 const json = async path => JSON.parse(await readFile(path,'utf8'));
 const save = (file,value) => writeFile(file,JSON.stringify(value,null,2)+'\n',{flag:'wx',mode:0o600});
@@ -93,13 +93,13 @@ export async function capture(config, phase, root, env) {
     }
     stage = 'inventory recheck';
     await snapshot(call,config.groups,corpus,phase,ids);
-    const retired = phase === 'updated' ? ['D01@1','D04@1','D15@1'] : phase === 'deleted' ? ['D01@2'] : [];
+    const retired = retiredAt[phase];
     const coverage = Object.fromEntries(retired.map(key => [key,
       lifecycle.filter(item => item.retired.includes(key)).length]));
     const controls = lifecycle.filter(item => item.status === 'retained').length;
     const state = {run,phase,ids,configuration,count:rows.length,observations:hash(rows),lifecycle,coverage,controls};
     await save(join(dir,'complete.json'),state);
-    if (phase === 'deleted') await assemble(root,config,dataset,run,configuration);
+    if (phase === 'deleted') await assemble(root,config,dataset,run,configuration,actors);
   } catch (error) {
     const reason = error instanceof StudyError ? error.message :
       error?.name === 'TimeoutError' ? 'timeout' : 'missing trace, transport or storage failure';
@@ -123,13 +123,16 @@ async function readPhase(root,dataset,phase,run,configuration) {
   return batch;
 }
 
-async function assemble(root,config,dataset,run,configuration) {
+async function assemble(root,config,dataset,run,configuration,actors) {
+  const states = await Promise.all(phases.map(phase => json(join(root,phase,'complete.json'))));
   const rows = [];
   for (const phase of phases) rows.push(...await readPhase(root,dataset,phase,run,configuration));
   const turns = rows.filter(row => row.outcome !== 'deny');
   check(new Set(turns.map(row => row.conversation)).size === turns.length,'reused conversation');
   const { mode,model,prompt,profile,commit } = config;
   const report = {dataset:dataset.digest,mode,backend:'nuxt',commit,model,prompt,
+    environment:hash([config.groups,actors,states[0].ids]),
+    phases:states.map(hash), ...(config.labels ? {labels:config.labels} : {}),
     profile:hash([profile,configuration,'question-verbatim-v1']),rows};
   await save(join(root,'observed.json'),report);
   const review = turns.map(row => ({ id:row.id, answerDigest:row.answerDigest,
