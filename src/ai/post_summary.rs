@@ -427,3 +427,14 @@ fn sse(stream: impl Stream<Item = Result<Event, Infallible>> + Send + 'static) -
     );
     response
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn summary_stream_disables_proxy_buffering() {
+        let response = sse(stream::once(async { Ok(Event::default().comment("pending")) }));
+        assert_eq!(response.headers()["x-accel-buffering"], "no");
+    }
+}

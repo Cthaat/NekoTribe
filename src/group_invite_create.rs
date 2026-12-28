@@ -48,10 +48,6 @@ const TARGET: &str =
     "SELECT user_id FROM n_users WHERE user_id=:target AND is_active=1 AND status='active'";
 const PREFERENCE: &str = "SELECT is_enabled FROM n_group_notification_preferences WHERE group_id=:group_id AND user_id=:user_id";
 const NAMES: &str = "SELECT g.name,COALESCE(u.display_name,u.username) AS inviter_name FROM n_groups g JOIN n_users u ON u.user_id=:inviter_id WHERE g.group_id=:group_id";
-const DELIVERY:&str="SELECT NVL(us.push_notification_enabled,1) AS push_enabled,NVL(np.is_enabled,1) AS type_enabled
-FROM n_users u LEFT JOIN n_user_settings us ON us.user_id=u.user_id
-LEFT JOIN n_notification_preferences np ON np.user_id=u.user_id AND np.notification_type='group_invite'
-WHERE u.user_id=:user_id AND u.is_active=1";
 const NOTICE:&str="INSERT INTO n_notifications
 (notification_id,user_id,actor_id,type,title,message,resource_type,resource_id,priority,metadata_json)
 VALUES (:notification_id,:user_id,:inviter_id,'group_invite',:title,:message,'group_invite',:invite_id,'normal',:metadata)";
@@ -125,7 +121,7 @@ fn notice(
     {
         return Ok(None);
     }
-    let preferences = query(conn, DELIVERY, target_binds.clone())?;
+    let (preferences, loaded) = crate::b31::alerts::read(conn, target, "group_invite")?;
     let Some(pref) = preferences
         .first()
         .filter(|r| row_number(r, "TYPE_ENABLED") != 0)
@@ -171,7 +167,8 @@ fn notice(
         ),
     ]);
     write_one(tx, NOTICE, binds)?;
-    Ok((row_number(pref, "PUSH_ENABLED") != 0).then_some((target as u64, id as u64)))
+    Ok(crate::b31::alerts::allows(pref, target, "group_invite", loaded, chrono::Utc::now())
+        .then_some((target as u64, id as u64)))
 }
 
 pub(crate) fn execute(

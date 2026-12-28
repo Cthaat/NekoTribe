@@ -13,6 +13,7 @@ struct Store {
     active: bool,
     enabled: bool,
     push: bool,
+    pref: &'static str,
     fail_write: bool,
     calls: Mutex<Vec<(&'static str, BindMap)>>,
 }
@@ -24,6 +25,19 @@ impl SessionExecutor for Store {
         Box::pin(async move {
             self.calls.lock().unwrap().push((sql, binds));
             if sql.contains("notification_preferences") {
+                if sql.contains("n_user_notif_prefs") && self.pref != "default" {
+                    if self.pref == "error" {
+                        return Err(SessionStoreError);
+                    }
+                    return Ok(vec![DbRow::from([
+                        ("TYPE_ENABLED".into(), DbValue::I64(1)),
+                        ("PUSH_NOTIFICATION_ENABLED".into(), DbValue::I64(1)),
+                        ("PREF_OWNER".into(), DbValue::I64(42)),
+                        ("PREF_PUSH".into(), DbValue::I64(1)),
+                        ("LIKES".into(), DbValue::I64(i64::from(self.pref != "muted"))),
+                        ("QUIET_HOURS_ENABLED".into(), DbValue::I64(0)),
+                    ])]);
+                }
                 Ok(if self.active {
                     vec![DbRow::from([
                         ("TYPE_ENABLED".into(), DbValue::I64(i64::from(self.enabled))),
@@ -79,6 +93,7 @@ async fn stores_notification_only_when_allowed_and_preserves_push_preference() {
                 active,
                 enabled,
                 push,
+                pref: "default",
                 fail_write: false,
                 calls: Mutex::new(vec![]),
             },
@@ -111,6 +126,7 @@ async fn failure_is_not_reported_as_stored() {
             active: true,
             enabled: true,
             push: true,
+            pref: "default",
             fail_write: true,
             calls: Mutex::new(vec![]),
         },
@@ -125,6 +141,7 @@ async fn invalid_recipient_and_out_of_range_ids_never_reach_database() {
             active: true,
             enabled: true,
             push: true,
+            pref: "default",
             fail_write: false,
             calls: Mutex::new(vec![]),
         },
@@ -136,4 +153,26 @@ async fn invalid_recipient_and_out_of_range_ids_never_reach_database() {
     overflow.actor_id = Some(u64::MAX);
     assert!(repo.store_notification(overflow).await.is_err());
     assert!(repo.executor.calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn preference_failure_or_mute_keeps_the_inbox_write() {
+    for pref in ["error", "muted", "enabled"] {
+        let repo = OracleSessions {
+            executor: Store {
+                active: true,
+                enabled: true,
+                push: true,
+                pref,
+                fail_write: false,
+                calls: Mutex::new(vec![]),
+            },
+        };
+        let notice = repo.store_notification(input(7)).await.unwrap().unwrap();
+        assert_eq!(notice.id, 44);
+        assert_eq!(notice.push_enabled, pref == "enabled");
+        let calls = repo.executor.calls.lock().unwrap();
+        assert!(calls[0].0.contains("LEFT JOIN n_user_notif_prefs"));
+        assert_eq!(calls.iter().filter(|(sql, _)| sql.starts_with("INSERT INTO n_notifications")).count(), 1);
+    }
 }
