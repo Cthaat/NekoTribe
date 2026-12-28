@@ -48,16 +48,25 @@ const title = computed(() => summary.value?.title ?? t('publicShare.unavailable'
 const description = computed(() => summary.value?.description ??
   t(data.value?.status === 404 ? 'publicShare.hidden' : 'publicShare.retry'));
 const image = origin + '/icon.png';
+// Unhead quotes attribute values but leaves angle brackets literal on SSR.
+// Keep the visible excerpt verbatim and encode the HTML attributes only.
+function attributeText(value: string): string {
+  return import.meta.server
+    ? value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    : value;
+}
+const metaTitle = computed(() => attributeText(title.value));
+const metaDescription = computed(() => attributeText(description.value));
 useSeoMeta({
   title,
-  description,
-  ogTitle: title,
-  ogDescription: description,
+  description: metaDescription,
+  ogTitle: metaTitle,
+  ogDescription: metaDescription,
   ogUrl: canonical,
   ogImage: image,
   ogSiteName: 'NekoTribe',
-  twitterTitle: title,
-  twitterDescription: description,
+  twitterTitle: metaTitle,
+  twitterDescription: metaDescription,
   twitterImage: image,
   twitterCard: 'summary',
   robots: summary.value ? 'noarchive' : 'noindex, noarchive',

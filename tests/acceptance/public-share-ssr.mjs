@@ -94,9 +94,10 @@ test('built Nuxt serves anonymous summaries, rechecks visibility and protects al
         assert.equal(entries.length, 1, name);
         assert.ok(entries[0].includes('="' + expected + '"'), entries[0]);
       }
-      assert.ok(html.includes('Summary ' + id));
+      assert.ok(tags.some(tag => tag.includes('property="og:description"') &&
+        tag.includes('Summary ' + id + ' &lt;script&gt;notMarkup()&lt;/script&gt;')), path);
       assert.match(html, /\/auth\/login\?share=/);
-      assert.doesNotMatch(html, /private\.example|do-not-publish|<script>notMarkup/);
+      assert.ok(!/private\.example|do-not-publish|<script>notMarkup/.test(html), path);
       assert.deepEqual(calls.at(-1), { type, id, path: '/api/v2/public/og-meta', credentials: false });
     }
     hidden.add('101');
@@ -104,7 +105,7 @@ test('built Nuxt serves anonymous summaries, rechecks visibility and protects al
       const response = await load('/en/tweet/' + id);
       assert.equal(response.status, status);
       assert.match(response.headers.get('cache-control'), /no-store/);
-      assert.doesNotMatch(await response.text(), /Summary 101|Object 101|do-not-publish|rel="canonical"/);
+      assert.ok(!/Summary 101|Object 101|do-not-publish|rel="canonical"/.test(await response.text()), id);
     }
     assert.match(await (await load('/zh/tweet/102')).text(), /Summary 102/);
     const before = calls.length;
