@@ -33,6 +33,20 @@ func main() {
 		fmt.Println("go backend configuration valid (offline)")
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "push-check" {
+		if len(os.Args) != 3 || os.Args[2] != "--send" {
+			fmt.Fprintln(os.Stderr, "usage: nekotribe-go push-check --send")
+			os.Exit(2)
+		}
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		err := server.RunPushCheck(ctx, os.Stdin, os.Stdout)
+		cancel()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "push check incomplete")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "export-worker" {
 		once := len(os.Args) == 3 && os.Args[2] == "--once"
 		if len(os.Args) != 2 && !once {
