@@ -105,19 +105,39 @@ func TestWave5EmbeddedSchemaCatalogs(t *testing.T) {
 		featureID string
 		steps     int
 	}{
+		{"call-history", contracts.CallHistorySchemaCatalog, "call-history", 6},
 		{"ui-preferences", contracts.UIPreferencesSchemaCatalog, "ui-preferences", 1},
 		{"group-post-bookmarks", contracts.GroupPostBookmarksSchemaCatalog, "group-post-bookmarks", 3},
 		{"user-feedback", contracts.UserFeedbackSchemaCatalog, "user-feedback", 3},
-		{"b31-persistence", contracts.B31PersistenceSchemaCatalog, "b31-persistence", 13},
+		{"b31-persistence", contracts.B31PersistenceSchemaCatalog, "b31-persistence", 14},
 	}
 	for _, tc := range cases {
 		var cat schemaCatalog
 		if err := json.Unmarshal(tc.raw, &cat); err != nil {
 			t.Fatalf("%s failed to unmarshal: %v", tc.name, err)
 		}
-		if cat.Feature.ID != tc.featureID || len(cat.Feature.Steps) != tc.steps {
+		if !schemaCatalogMatches(cat, tc.featureID) || cat.Feature.ID != tc.featureID || len(cat.Feature.Steps) != tc.steps {
 			t.Fatalf("%s mismatch: got feature=%q steps=%d, want feature=%q steps=%d",
 				tc.name, cat.Feature.ID, len(cat.Feature.Steps), tc.featureID, tc.steps)
+		}
+		cat.Revision++
+		if schemaCatalogMatches(cat, tc.featureID) {
+			t.Fatalf("%s accepted a different revision", tc.name)
+		}
+		for _, step := range cat.Feature.Steps {
+			if step.Kind != "index" || tc.featureID == "call-history" {
+				continue
+			}
+			index, err := inlineDirectionalIndex(step)
+			if err != nil || !usesInlineIndexDirections(tc.featureID) {
+				t.Fatalf("unhandled catalog index %s", step.Name)
+			}
+			switch step.Name {
+			case "IDX_GROUP_POST_BOOKMARKS_USER", "IDX_USER_FEEDBACK_USER":
+				if strings.Join(index.Directions, ",") != "ASC,DESC,DESC" {
+					t.Fatalf("wrong index directions for %s", step.Name)
+				}
+			}
 		}
 	}
 }
