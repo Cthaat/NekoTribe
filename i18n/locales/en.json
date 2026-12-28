@@ -3288,6 +3288,7 @@
     "group_post": "Group post",
     "group_comment": "Group comment",
     "group_knowledge_doc": "Group knowledge document",
+    "documentRevision": "Group document #{id} · Revision {revision}",
     "terms": "Platform terms",
     "recheckSources": "Recheck sources"
   },
@@ -3419,6 +3420,10 @@
       "create": "Create",
       "empty": "No custom lists yet.",
       "membersLabel": "{count} members",
+      "searchHint": "Search by name or username",
+      "noResults": "No matching users.",
+      "searchFailed": "Could not search users. Try again.",
+      "openPost": "View post",
       "userIdPlaceholder": "User ID",
       "addMember": "Add member",
       "emptyTimeline": "No visible posts in this list timeline yet.",

@@ -52,6 +52,40 @@ test('Flutter request metadata passes exact-origin credentialed preflight', () =
   }), null);
 });
 
+test('group knowledge capability preflight requires compatibility, origin, exact route and method', t => {
+  const draft = 'NEKO_NUXT_B23_GROUP_DOCS_DRAFT';
+  const history = 'AI_B23_KNOWLEDGE_DOC_HISTORY_COMPATIBLE';
+  for (const key of [draft, history]) {
+    const previous = process.env[key];
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+  const base = '/api/v2/ai/conversations/12345678-1234-4abc-8abc-123456789abc/';
+  const request = {
+    path: base + 'messages', requestMethod: 'GET', origin: 'https://app.example',
+    allowedOrigins: ['https://app.example'], requestHeaders: 'Authorization,X-Neko-Knowledge-Capability'
+  };
+  process.env[draft] = '1';
+  delete process.env[history];
+  assert.equal(corsHeadersForRequest(request), null);
+  process.env[history] = 'group-knowledge-doc-v1';
+  for (const [requestMethod, action] of [['GET', 'messages'], ['POST', 'knowledge-generate']] as const) {
+    const headers = corsHeadersForRequest({...request, requestMethod, path: base + action});
+    assert.equal(headers?.['Access-Control-Allow-Headers'], 'authorization,x-neko-knowledge-capability');
+    assert.equal(headers?.['Access-Control-Allow-Methods'], requestMethod);
+  }
+  for (const change of [
+    {origin: 'https://other.example'}, {requestMethod: 'POST'}, {path: base + 'knowledge-generate'},
+    {path: base + 'messages/extra'}, {path: base + 'generate', requestMethod: 'POST'},
+    {path: '/api/v2/ai/conversations/invalid/messages'}, {requestHeaders: request.requestHeaders + ',x-other'}
+  ]) assert.equal(corsHeadersForRequest({...request,...change}), null);
+  process.env[draft] = '0';
+  assert.equal(corsHeadersForRequest(request), null);
+  assert.ok(corsHeadersForRequest({...request, requestHeaders: 'Authorization'}));
+});
+
 test('Vary preserves existing values and wildcard and avoids duplicate Origin', () => {
   assert.equal(mergeCorsVary('*'), '*');
   const merged = mergeCorsVary(['Accept-Encoding', 'origin']);
