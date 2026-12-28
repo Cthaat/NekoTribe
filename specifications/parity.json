@@ -1754,7 +1754,7 @@
       },
       {
         "path": "server/services/ai/knowledge-document-source.ts",
-        "sha256": "b9de9f3f35711f8d42c091301ea6e08a2564ac6b353d7dddf1d203f61013ff15"
+        "sha256": "f8d3da81704c36d286152c5ba97373afa95e0dc04605117f4090a8f795266f9c"
       },
       {
         "path": "server/services/ai/knowledge-history.ts",
