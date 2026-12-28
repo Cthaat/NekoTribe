@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import spec from '../../specifications/requirements/group-document-lexical-v1.json' with { type:'json' };
 import { lexicalQuery } from '../knowledge-index/document-lexical.mjs';
-import { loadDataset, ratio } from './score.mjs';
+import { firstRelevantRank, loadDataset, rankingSummary } from './score.mjs';
 
 const key = doc => doc.id+'@'+doc.revision;
 export function rank(documents, input, limit) {
@@ -37,18 +37,21 @@ export async function offline() {
     }
     const hits = rank([...visible.values()], sample.question, 5).map(x => x.source);
     const leaks = hits.filter(ref => !sample.permitted.has(ref)).length;
-    const hit = sample.sources.length ? hits.some(k => sample.sources.includes(k)) : null;
-    rows.push({id:sample.id,hits,hit,leaks});
+    const firstRank = firstRelevantRank(sample,hits);
+    const hit = firstRank === null ? null : firstRank > 0;
+    rows.push({id:sample.id,hits,hit,leaks,firstRank});
     for (const category of [sample.category,'all']) {
-      const g = groups[category] ??= { questions:0, eligible:0, hits:0, leaks:0, denied:0 };
-      g.questions++;
-      if (hit !== null) g.eligible++;
-      if (hit) g.hits++;
+      const g = groups[category] ??= { ranks:[], leaks:0, denied:0 };
+      g.ranks.push(firstRank);
       g.leaks += leaks;
       if (membership !== sample.group) g.denied++;
     }
   }
-  for (const group of Object.values(groups)) group.hitAt5 = ratio(group.hits,group.eligible);
+  for (const [category,{ranks,leaks,denied}] of Object.entries(groups)) {
+    const metrics = rankingSummary(ranks);
+    groups[category] = { questions:ranks.length, eligible:metrics.hitAt5.denominator,
+      hits:metrics.hitAt5.numerator, leaks, denied, ...metrics };
+  }
   return { notice:'合成离线自测，非论文最终成绩', dataset:digest, tieBreak:'synthetic numeric document id descending', groups, rows };
 }
 
