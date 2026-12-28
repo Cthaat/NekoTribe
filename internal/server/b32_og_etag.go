@@ -13,7 +13,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -36,54 +37,15 @@ type b32OgMetaPayload struct {
 	URL         string  `json:"url"`
 }
 
-type b32OgRecord struct {
-	payload    b32OgMetaPayload
-	visibility string
-}
+const b32PublicAccount = `u.is_active = 1 AND u.status = 'active'
+	AND NOT EXISTS (SELECT 1 FROM n_user_settings s WHERE s.user_id = u.user_id
+	                AND (s.profile_visibility IS NULL OR s.profile_visibility <> 'public'))`
 
-var b32DefaultRecords = map[string]b32OgRecord{
-	"post:101": {
-		visibility: "public",
-		payload: b32OgMetaPayload{
-			Description: "Public post description for OG meta preview.",
-			ID:          "101",
-			Image:       strPtr("https://cdn.nekotribe.example/media/post-101.png"),
-			SiteName:    "NekoTribe",
-			Title:       "Hello NekoTribe Public Post",
-			Type:        "post",
-			UpdatedAt:   "2026-12-01T00:00:00Z",
-			URL:         "https://nekotribe.example/posts/101",
-		},
-	},
-	"tag:rust": {
-		visibility: "public",
-		payload: b32OgMetaPayload{
-			Description: "Topic #rust discussions and community showcases.",
-			ID:          "rust",
-			Image:       nil,
-			SiteName:    "NekoTribe",
-			Title:       "#rust",
-			Type:        "tag",
-			UpdatedAt:   "2026-12-01T00:00:00Z",
-			URL:         "https://nekotribe.example/tags/rust",
-		},
-	},
-	"post:private-999": {
-		visibility: "private",
-		payload: b32OgMetaPayload{
-			Description: "Must never leak",
-			ID:          "private-999",
-			Image:       strPtr("https://cdn.nekotribe.example/private/secret.png"),
-			SiteName:    "NekoTribe",
-			Title:       "Secret Draft",
-			Type:        "post",
-			UpdatedAt:   "2026-12-01T00:00:00Z",
-			URL:         "https://nekotribe.example/posts/private-999",
-		},
-	},
-}
+const b32PublicPost = `p.visibility = 'public' AND p.is_deleted = 0 AND ` + b32PublicAccount
 
-func strPtr(v string) *string { return &v }
+const b32PublicGroup = `privacy = 'public' AND is_active = 1 AND is_deleted = 0
+	AND EXISTS (SELECT 1 FROM n_users u WHERE u.user_id = n_groups.owner_id
+	            AND u.is_active = 1 AND u.status = 'active')`
 
 func b32Enabled() bool {
 	return os.Getenv("GO_B32_ENABLE") != "0"
@@ -138,12 +100,11 @@ func b32ResolveFromOracleGo(ctx context.Context, repository SessionRepository, o
 	if db == nil {
 		return out, false
 	}
-	fallbackISO := time.Now().UTC().Format(time.RFC3339)
 
 	switch typ {
 	case "post":
 		numID, err := strconv.ParseInt(id, 10, 64)
-		if err != nil || numID <= 0 {
+		if err != nil || numID <= 0 || strconv.FormatInt(numID, 10) != id {
 			return out, false
 		}
 		var contentText, updatedISO, displayName, username sql.NullString
@@ -153,7 +114,7 @@ func b32ResolveFromOracleGo(ctx context.Context, repository SessionRepository, o
 			        u.display_name, u.username
 			   FROM n_posts p
 			   JOIN n_users u ON u.user_id = p.author_id
-			  WHERE p.post_id = :id AND p.visibility = 'public' AND p.is_deleted = 0 AND u.is_active = 1`,
+			  WHERE p.post_id = :id AND `+b32PublicPost,
 			sql.Named("id", numID),
 		).Scan(&contentText, &updatedISO, &displayName, &username)
 		if err != nil {
@@ -168,7 +129,7 @@ func b32ResolveFromOracleGo(ctx context.Context, repository SessionRepository, o
 		}
 		iso := updatedISO.String
 		if iso == "" {
-			iso = fallbackISO
+			return out, false
 		}
 		return b32OgMetaPayload{
 			Description: b32ExcerptGo(contentText.String, "NekoTribe public post"),
@@ -183,15 +144,15 @@ func b32ResolveFromOracleGo(ctx context.Context, repository SessionRepository, o
 
 	case "user":
 		numID, err := strconv.ParseInt(id, 10, 64)
-		if err != nil || numID <= 0 {
+		if err != nil || numID <= 0 || strconv.FormatInt(numID, 10) != id {
 			return out, false
 		}
 		var username, displayName, bio, avatarURL, updatedISO sql.NullString
 		err = db.QueryRowContext(ctx,
 			`SELECT username, display_name, bio, avatar_url,
 			        TO_CHAR(updated_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
-			   FROM n_users
-			  WHERE user_id = :id AND is_active = 1`,
+			   FROM n_users u
+			  WHERE u.user_id = :id AND `+b32PublicAccount,
 			sql.Named("id", numID),
 		).Scan(&username, &displayName, &bio, &avatarURL, &updatedISO)
 		if err != nil {
@@ -208,7 +169,7 @@ func b32ResolveFromOracleGo(ctx context.Context, repository SessionRepository, o
 		}
 		iso := updatedISO.String
 		if iso == "" {
-			iso = fallbackISO
+			return out, false
 		}
 		return b32OgMetaPayload{
 			Description: b32ExcerptGo(bio.String, name+" on NekoTribe"),
@@ -229,7 +190,7 @@ func b32ResolveFromOracleGo(ctx context.Context, repository SessionRepository, o
 				`SELECT slug, name, description, avatar_url,
 				        TO_CHAR(updated_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
 				   FROM n_groups
-				  WHERE group_id = :val AND privacy = 'public' AND is_active = 1 AND is_deleted = 0`,
+				  WHERE group_id = :val AND `+b32PublicGroup,
 				sql.Named("val", numID),
 			).Scan(&slug, &name, &desc, &avatarURL, &updatedISO)
 		} else {
@@ -237,7 +198,7 @@ func b32ResolveFromOracleGo(ctx context.Context, repository SessionRepository, o
 				`SELECT slug, name, description, avatar_url,
 				        TO_CHAR(updated_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
 				   FROM n_groups
-				  WHERE slug = :val AND privacy = 'public' AND is_active = 1 AND is_deleted = 0`,
+				  WHERE slug = :val AND `+b32PublicGroup,
 				sql.Named("val", id),
 			).Scan(&slug, &name, &desc, &avatarURL, &updatedISO)
 		}
@@ -255,7 +216,7 @@ func b32ResolveFromOracleGo(ctx context.Context, repository SessionRepository, o
 		}
 		iso := updatedISO.String
 		if iso == "" {
-			iso = fallbackISO
+			return out, false
 		}
 		return b32OgMetaPayload{
 			Description: b32ExcerptGo(desc.String, "NekoTribe group "+name.String),
@@ -272,10 +233,14 @@ func b32ResolveFromOracleGo(ctx context.Context, repository SessionRepository, o
 		var tagName, updatedISO sql.NullString
 		var usageCount sql.NullInt64
 		err := db.QueryRowContext(ctx,
-			`SELECT name, usage_count,
-			        TO_CHAR(updated_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
-			   FROM n_tags
-			  WHERE name_lower = LOWER(:name)`,
+			`SELECT t.name, COUNT(*),
+			        TO_CHAR(MAX(p.updated_at), 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+			   FROM n_tags t
+			   JOIN n_post_tags pt ON pt.tag_id = t.tag_id
+			   JOIN n_posts p ON p.post_id = pt.post_id
+			   JOIN n_users u ON u.user_id = p.author_id
+			  WHERE t.name_lower = LOWER(:name) AND `+b32PublicPost+`
+			  GROUP BY t.tag_id, t.name`,
 			sql.Named("name", id),
 		).Scan(&tagName, &usageCount, &updatedISO)
 		if err != nil {
@@ -283,7 +248,7 @@ func b32ResolveFromOracleGo(ctx context.Context, repository SessionRepository, o
 		}
 		iso := updatedISO.String
 		if iso == "" {
-			iso = fallbackISO
+			return out, false
 		}
 		return b32OgMetaPayload{
 			Description: fmt.Sprintf("Topic #%s on NekoTribe (%d posts).", tagName.String, usageCount.Int64),
@@ -299,48 +264,39 @@ func b32ResolveFromOracleGo(ctx context.Context, repository SessionRepository, o
 	return out, false
 }
 
-func b32OgMetaRoute(w http.ResponseWriter, r *http.Request) bool {
-	return b32OgMetaRouteWithRepo(w, r, nil)
+func b32OgMetaRouteWithRepo(w http.ResponseWriter, r *http.Request, repository SessionRepository) bool {
+	return b32ServePreview(w, r, func(typ, id string) (b32OgMetaPayload, bool) {
+		scheme := "https"
+		host := (&url.URL{Host: r.Host}).Hostname()
+		if r.TLS == nil && (host == "127.0.0.1" || host == "localhost" || host == "::1") {
+			scheme = "http"
+		}
+		return b32ResolveFromOracleGo(r.Context(), repository, scheme+"://"+r.Host, typ, id)
+	})
 }
 
-func b32OgMetaRouteWithRepo(w http.ResponseWriter, r *http.Request, repository SessionRepository) bool {
+func b32ServePreview(w http.ResponseWriter, r *http.Request, resolve func(string, string) (b32OgMetaPayload, bool)) bool {
 	if !b32Enabled() || r.URL.EscapedPath() != "/api/v2/public/og-meta" || r.Method != http.MethodGet {
 		return false
 	}
+	w.Header().Set("Cache-Control", b32PrivateCacheControl)
+	w.Header().Set("Vary", b32VaryHeader)
 	q := r.URL.Query()
 	typ := q.Get("type")
-	id := strings.TrimSpace(q.Get("id"))
-	if (typ != "post" && typ != "user" && typ != "group" && typ != "tag") || id == "" || len(id) > 128 || strings.ContainsAny(id, " \t\r\n") {
-		w.Header().Set("Cache-Control", b32PrivateCacheControl)
+	id := q.Get("id")
+	if (typ != "post" && typ != "user" && typ != "group" && typ != "tag") || id == "" || len(q["type"]) != 1 || len(q["id"]) != 1 || !utf8.ValidString(id) || utf8.RuneCountInString(id) > 128 ||
+		strings.IndexFunc(id, unicode.IsSpace) >= 0 || strings.IndexFunc(id, unicode.IsControl) >= 0 {
 		respond(w, 422, 42201, "无效 OG 查询参数", nil)
 		return true
 	}
-	var payload b32OgMetaPayload
-	if rec, ok := b32DefaultRecords[typ+":"+id]; ok {
-		if rec.visibility != "public" {
-			w.Header().Set("Cache-Control", b32PrivateCacheControl)
-			respond(w, 404, 40401, "公开元数据不存在", nil)
-			return true
-		}
-		payload = rec.payload
-	} else {
-		scheme := "https"
-		if r.TLS == nil && (strings.HasPrefix(r.Host, "127.0.0.1") || strings.HasPrefix(r.Host, "localhost")) {
-			scheme = "http"
-		}
-		origin := scheme + "://" + r.Host
-		resolved, found := b32ResolveFromOracleGo(r.Context(), repository, origin, typ, id)
-		if !found {
-			w.Header().Set("Cache-Control", b32PrivateCacheControl)
-			respond(w, 404, 40401, "公开元数据不存在", nil)
-			return true
-		}
-		payload = resolved
+	payload, found := resolve(typ, id)
+	if !found {
+		respond(w, 404, 40401, "公开元数据不存在", nil)
+		return true
 	}
 
 	etag := computeGoETag(payload)
 	authenticated := strings.TrimSpace(r.Header.Get("Authorization")) != "" || strings.TrimSpace(r.Header.Get("Cookie")) != ""
-	w.Header().Set("Vary", b32VaryHeader)
 	w.Header().Set("ETag", etag)
 	if authenticated {
 		w.Header().Set("Cache-Control", b32PrivateCacheControl)

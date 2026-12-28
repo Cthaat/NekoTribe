@@ -70,9 +70,17 @@ func (s OracleSessions) AccountUsage(ctx context.Context, actor int64) (accountU
 }
 
 func (s OracleSessions) AccountExport(ctx context.Context, actor int64) (accountExport, error) {
+	return readAccountExport(ctx, s.DB, actor)
+}
+
+type accountExportQueryer interface {
+	QueryContext(context.Context, string, ...interface{}) (*sql.Rows, error)
+}
+
+func readAccountExport(ctx context.Context, db accountExportQueryer, actor int64) (accountExport, error) {
 	data := accountExport{Posts: []exportPost{}, Bookmarks: []exportBookmark{}}
 	bind := sql.Named("user_id", actor)
-	err := readAccountRows(ctx, s.DB, accountResourceSQL["posts"], bind, func(rows *sql.Rows) error {
+	err := readAccountRows(ctx, db, accountResourceSQL["posts"], bind, func(rows *sql.Rows) error {
 		var post exportPost
 		if err := rows.Scan(&post.PostID, &post.Content, &post.CreatedAt); err != nil {
 			return err
@@ -83,7 +91,7 @@ func (s OracleSessions) AccountExport(ctx context.Context, actor int64) (account
 	if err != nil {
 		return accountExport{}, err
 	}
-	err = readAccountRows(ctx, s.DB, accountResourceSQL["bookmarks"], bind, func(rows *sql.Rows) error {
+	err = readAccountRows(ctx, db, accountResourceSQL["bookmarks"], bind, func(rows *sql.Rows) error {
 		var bookmark exportBookmark
 		if err := rows.Scan(&bookmark.PostID, &bookmark.CreatedAt); err != nil {
 			return err
@@ -94,7 +102,7 @@ func (s OracleSessions) AccountExport(ctx context.Context, actor int64) (account
 	return data, err
 }
 
-func readAccountRows(ctx context.Context, db *sql.DB, query string, actor sql.NamedArg, scan func(*sql.Rows) error) error {
+func readAccountRows(ctx context.Context, db accountExportQueryer, query string, actor sql.NamedArg, scan func(*sql.Rows) error) error {
 	rows, err := db.QueryContext(ctx, query, actor)
 	if err != nil {
 		return err
@@ -121,8 +129,12 @@ func (l *RedisAIModelQuota) readQuotaUnits(ctx context.Context, scope string) *i
 }
 
 func (e accountExport) markdown() string {
+	return "# NekoTribe account export\n\n" + e.markdownBody()
+}
+
+func (e accountExport) markdownBody() string {
 	var out strings.Builder
-	out.WriteString("# NekoTribe account export\n\n## Posts\n\n")
+	out.WriteString("## Posts\n\n")
 	for _, post := range e.Posts {
 		fmt.Fprintf(&out, "### Post %d\n\n%s\n\n", post.PostID, post.CreatedAt)
 		if post.Content != nil && *post.Content != "" {
