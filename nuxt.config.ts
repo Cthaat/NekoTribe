@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 const posixPath = (relativePath: string) =>
   fileURLToPath(new URL(relativePath, import.meta.url)).replace(/\\/g, '/');
 import { searchDraftRoutes } from './config/search-draft';
+import { clientRuntimeChunk, normalizeCssSourcemap } from './config/vite-build';
 import tailwindcss from '@tailwindcss/vite';
 import publicTermsCatalog from './specifications/requirements/ai-public-terms-catalog.json';
 import { b31NitroHandlers } from './server/utils/b31-draft';
@@ -110,8 +111,11 @@ export default defineNuxtConfig({
 
   css: ['~/assets/css/tailwind.css', '~/assets/css/content-motion.css'],
 
+  hooks: {
+    'vite:extendConfig': normalizeCssSourcemap
+  },
   vite: {
-    plugins: [tailwindcss()],
+    plugins: [tailwindcss(), clientRuntimeChunk()],
     // Nuxt imports unctx both by package name and by its resolved transform-helper path.
     ssr: { noExternal: ['unctx'] },
     ...(viteServerConfig ? { server: viteServerConfig } : {})

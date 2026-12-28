@@ -58,6 +58,13 @@ jobs:
       - run: yarn install --frozen-lockfile
       - name: Check ESLint and Nitro archive glob resolution
         run: node --test tests/minimatch-runtime.test.mjs
+      - name: Check bundling options, session recovery and AI policy imports
+        run: >-
+          node --experimental-transform-types --test
+          tests/vite-build.test.mjs tests/web-api-identity.test.mjs
+          tests/web-api-session-integration.test.mjs tests/web-use-api-fetch.test.mjs
+          tests/web-realtime-ownership.test.mjs tests/api-accept-wiring.test.mjs
+          tests/ai-inference-transport.test.mjs tests/ai-vision.test.mjs tests/ai-user-provider.test.mjs
       - name: Check Nitro native binding packaging and extraction
         run: node --test tests/node-pre-gyp-tar.test.mjs
       - name: Check Sharp resolution, native loading and image codecs
@@ -190,6 +197,7 @@ jobs:
           fi
           node scripts/package-nuxt.mjs --out "$PACKAGE_DIR"
           node scripts/package-nuxt.mjs --verify "$PACKAGE_DIR"
+          node scripts/check-client-chunks.mjs "$PACKAGE_DIR"
       - name: Archive package and compute SHA-256
         env:
           PACKAGE_NAME: ${{ steps.package.outputs.name }}
