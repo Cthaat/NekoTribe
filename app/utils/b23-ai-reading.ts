@@ -122,6 +122,18 @@ export function isB23AiReadingEnabled(
   return publicConfig?.b23AiReadingEnabled === true;
 }
 
+export function supportsKnowledgeDocuments(config: Record<string, unknown>, origin: string): boolean {
+  if (!isB23AiReadingEnabled(config)) return false;
+  const mode = config.b23KnowledgeDocumentsEnabled;
+  if (mode === true || mode === 'true') return true;
+  if (mode !== 'auto') return false;
+  try {
+    return new URL(String(config.apiBase ?? ''), origin).origin === origin;
+  } catch {
+    return false;
+  }
+}
+
 export function isB23SafeId(value: unknown): value is number {
   return (
     typeof value === 'number' &&
