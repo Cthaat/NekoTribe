@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::{Arc, Mutex, OnceLock};
 
+use super::{execute_json, B31OracleOp};
 use axum::{
     extract::{Path, State},
     http::HeaderMap,
@@ -9,7 +9,7 @@ use axum::{
     Json, Router,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use chrono::{DateTime, FixedOffset, Timelike, Utc};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use url::Url;
@@ -114,11 +114,6 @@ pub struct PushPrefsStore {
     prefs: HashMap<u64, NotificationPrefs>,
 }
 
-fn shared_store() -> &'static Arc<Mutex<PushPrefsStore>> {
-    static STORE: OnceLock<Arc<Mutex<PushPrefsStore>>> = OnceLock::new();
-    STORE.get_or_init(|| Arc::new(Mutex::new(PushPrefsStore::default())))
-}
-
 fn is_valid_dns_label(label: &str) -> bool {
     let bytes = label.as_bytes();
     if bytes.is_empty() || bytes.len() > 63 {
@@ -178,7 +173,11 @@ pub fn validate_push_endpoint(raw: &str) -> Result<String, ApiError> {
     if !host.split('.').all(is_valid_dns_label) {
         return Err(err("Push endpoint 主机名格式错误"));
     }
+    parsed.set_host(Some(&host)).map_err(|_| err("Push endpoint 主机名格式错误"))?;
     parsed.set_fragment(None);
+    if parsed.as_str().len() > MAX_PUSH_ENDPOINT_BYTES {
+        return Err(err("Push endpoint 过长"));
+    }
     Ok(parsed.into())
 }
 
@@ -210,7 +209,9 @@ pub fn validate_push_keys(keys: &PushKeysInput) -> Result<(), ApiError> {
 
 pub fn parse_hh_mm_minutes(raw: &str) -> Result<u32, ApiError> {
     let bytes = raw.as_bytes();
-    if bytes.len() != 5 || bytes[2] != b':' {
+    if bytes.len() != 5 || bytes[2] != b':'
+        || !bytes[..2].iter().chain(&bytes[3..]).all(u8::is_ascii_digit)
+    {
         return Err(ApiError::unprocessable("时间格式必须为 HH:MM"));
     }
     let h: u32 = raw[0..2]
@@ -225,21 +226,11 @@ pub fn parse_hh_mm_minutes(raw: &str) -> Result<u32, ApiError> {
     Ok(h * 60 + m)
 }
 
-pub fn resolve_iana_offset_seconds(tz: &str) -> Option<i32> {
-    match tz {
-        "UTC" | "Etc/UTC" | "GMT" | "Europe/London" => Some(0),
-        "Europe/Paris" | "Europe/Berlin" => Some(3600),
-        "Asia/Kolkata" => Some(5 * 3600 + 1800),
-        "Asia/Bangkok" => Some(7 * 3600),
-        "Asia/Shanghai" | "Asia/Singapore" | "Asia/Taipei" | "Asia/Hong_Kong" => Some(8 * 3600),
-        "Asia/Tokyo" | "Asia/Seoul" => Some(9 * 3600),
-        "Australia/Sydney" => Some(10 * 3600),
-        "America/New_York" => Some(-5 * 3600),
-        "America/Chicago" => Some(-6 * 3600),
-        "America/Denver" => Some(-7 * 3600),
-        "America/Los_Angeles" => Some(-8 * 3600),
-        _ => None,
+pub fn resolve_iana_timezone(tz: &str) -> Option<jiff::tz::TimeZone> {
+    if tz.is_empty() || tz.len() > 64 || tz == "Local" {
+        return None;
     }
+    jiff::tz::TimeZone::get(tz).ok().filter(|zone| !zone.is_unknown())
 }
 
 pub fn is_in_quiet_hours(
@@ -249,12 +240,12 @@ pub fn is_in_quiet_hours(
     if !prefs.quiet_hours_enabled {
         return Ok(false);
     }
-    let offset_sec = resolve_iana_offset_seconds(&prefs.timezone)
+    let zone = resolve_iana_timezone(&prefs.timezone)
         .ok_or_else(|| ApiError::unprocessable("timezone 必须为合法 IANA 时区标识"))?;
-    let offset =
-        FixedOffset::east_opt(offset_sec).ok_or_else(|| ApiError::unprocessable("无效时区偏移"))?;
-    let local = utc_time.with_timezone(&offset);
-    let now_min = local.hour() * 60 + local.minute();
+    let stamp = jiff::Timestamp::from_second(utc_time.timestamp())
+        .map_err(|_| ApiError::unprocessable("无效时间戳"))?;
+    let local = zone.to_datetime(stamp);
+    let now_min = local.hour() as u32 * 60 + local.minute() as u32;
     let start = parse_hh_mm_minutes(&prefs.quiet_start)?;
     let end = parse_hh_mm_minutes(&prefs.quiet_end)?;
     if start == end {
@@ -299,8 +290,11 @@ impl PushPrefsStore {
         if let Some(existing) = self
             .subs
             .values_mut()
-            .find(|s| s.user_id == user_id && s.endpoint == endpoint)
+            .find(|s| s.endpoint == endpoint)
         {
+            if existing.user_id != user_id {
+                return Err(ApiError::unprocessable("请先解除原订阅，再重新登记"));
+            }
             existing.p256dh = input.keys.p256dh;
             existing.auth = input.keys.auth;
             if !ua.is_empty() {
@@ -385,7 +379,7 @@ impl PushPrefsStore {
             next.quiet_end = s.clone();
         }
         if let Some(ref tz) = patch.timezone {
-            if resolve_iana_offset_seconds(tz).is_none() {
+            if resolve_iana_timezone(tz).is_none() {
                 return Err(ApiError::unprocessable("timezone 必须为合法 IANA 时区标识"));
             }
             next.timezone = tz.clone();
@@ -414,19 +408,7 @@ async fn list_push(
     headers: HeaderMap,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
-    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
-        .repository
-        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::ListPushSubs { user })
-        .await
-    {
-        return Ok(Json(V2Response::ok(res?)));
-    }
-    let guard = shared_store()
-        .lock()
-        .map_err(|_| ApiError::server_error("lock poisoned"))?;
-    Ok(Json(V2Response::ok(
-        serde_json::to_value(guard.list_subs(user)).unwrap_or_else(|_| json!([])),
-    )))
+    execute_json(&state, B31OracleOp::ListPushSubs { user }).await
 }
 
 async fn upsert_push(
@@ -440,23 +422,11 @@ async fn upsert_push(
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default()
         .to_owned();
-    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
-        .repository
-        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::UpsertPushSub {
-            user,
-            input: input.clone(),
-            fallback_ua: ua.clone(),
-        })
-        .await
-    {
-        return Ok(Json(V2Response::ok(res?)));
-    }
-    let mut guard = shared_store()
-        .lock()
-        .map_err(|_| ApiError::server_error("lock poisoned"))?;
-    Ok(Json(V2Response::ok(
-        serde_json::to_value(guard.upsert_sub(user, input, &ua)?).unwrap_or(Value::Null),
-    )))
+    execute_json(&state, B31OracleOp::UpsertPushSub {
+        user,
+        input,
+        fallback_ua: ua,
+    }).await
 }
 
 async fn delete_push(
@@ -465,20 +435,10 @@ async fn delete_push(
     Path(id): Path<String>,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
-    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
-        .repository
-        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::DeletePushSub {
-            user,
-            id: id.clone(),
-        })
-        .await
-    {
-        return Ok(Json(V2Response::ok(res?)));
-    }
-    let mut guard = shared_store()
-        .lock()
-        .map_err(|_| ApiError::server_error("lock poisoned"))?;
-    Ok(Json(V2Response::ok(guard.remove_sub(user, &id)?)))
+    execute_json(&state, B31OracleOp::DeletePushSub {
+        user,
+        id,
+    }).await
 }
 
 async fn get_prefs(
@@ -486,19 +446,7 @@ async fn get_prefs(
     headers: HeaderMap,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
-    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
-        .repository
-        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::GetNotifPrefs { user })
-        .await
-    {
-        return Ok(Json(V2Response::ok(res?)));
-    }
-    let guard = shared_store()
-        .lock()
-        .map_err(|_| ApiError::server_error("lock poisoned"))?;
-    Ok(Json(V2Response::ok(
-        serde_json::to_value(guard.get_prefs(user)).unwrap_or(Value::Null),
-    )))
+    execute_json(&state, B31OracleOp::GetNotifPrefs { user }).await
 }
 
 async fn patch_prefs(
@@ -507,22 +455,10 @@ async fn patch_prefs(
     Json(patch): Json<NotificationPrefsPatch>,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
-    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
-        .repository
-        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::PatchNotifPrefs {
-            user,
-            patch: patch.clone(),
-        })
-        .await
-    {
-        return Ok(Json(V2Response::ok(res?)));
-    }
-    let mut guard = shared_store()
-        .lock()
-        .map_err(|_| ApiError::server_error("lock poisoned"))?;
-    Ok(Json(V2Response::ok(
-        serde_json::to_value(guard.patch_prefs(user, patch)?).unwrap_or(Value::Null),
-    )))
+    execute_json(&state, B31OracleOp::PatchNotifPrefs {
+        user,
+        patch,
+    }).await
 }
 
 #[cfg(test)]
@@ -568,6 +504,25 @@ mod tests {
             }).unwrap_err().status(),
             axum::http::StatusCode::UNPROCESSABLE_ENTITY
         );
+    }
+
+    #[test]
+    fn endpoint_ownership_survives_aliases_and_changes_only_after_removal() {
+        let mut store = PushPrefsStore::default();
+        let input = |endpoint: &str| PushSubscriptionInput {
+            endpoint: endpoint.into(),
+            keys: valid_keys(),
+            user_agent: None,
+        };
+        let first = store.upsert_sub(7, input("https://PUSH.example.org.:443/tmp/%2e%2e/Device?a=B#ignore"), "original").unwrap();
+        assert_eq!(first.endpoint, "https://push.example.org/Device?a=B");
+        assert_eq!(store.upsert_sub(8, input(&first.endpoint), "other").unwrap_err().status(),
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(store.subs.len(), 1);
+        assert_eq!(store.subs[&first.id].user_agent, "original");
+        assert_eq!(store.upsert_sub(7, input(&first.endpoint), "owner").unwrap().id, first.id);
+        store.remove_sub(7, &first.id).unwrap();
+        assert_ne!(store.upsert_sub(8, input(&first.endpoint), "new").unwrap().id, first.id);
     }
 
     #[test]
