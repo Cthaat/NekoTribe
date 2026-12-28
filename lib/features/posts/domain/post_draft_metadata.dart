@@ -75,19 +75,24 @@ Future<DiscussionReview?> prepareDiscussion({
     ),
     text: text,
     verify: () async {
-      if (!sameSource()) return false;
-      if (included.isNotEmpty) {
-        final visible = await readComments();
+      try {
         if (!sameSource()) return false;
-        for (final row in included) {
-          final matches = visible.where(
-            (item) => item.postId == postId && item.id == row.id,
-          );
-          if (matches.length != 1 || matches.single != row) return false;
+        if (included.isNotEmpty) {
+          final visible = await readComments();
+          if (!sameSource()) return false;
+          for (final row in included) {
+            final matches = visible.where(
+              (item) => item.postId == postId && item.id == row.id,
+            );
+            if (matches.length != 1 || matches.single != row) return false;
+          }
         }
+        final fresh = await readPost();
+        return sameSource() && fresh == post;
+      } on Exception {
+        // A revoked membership or failed refresh cannot authorize the snapshot.
+        return false;
       }
-      final fresh = await readPost();
-      return sameSource() && fresh == post;
     },
   );
 }
