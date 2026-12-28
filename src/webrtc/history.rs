@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 const CATALOG: &str = "b9a43300d428f7003a8458862e1ff643d6e764b807681eeff2bf11ce200e243d";
-const UNIFIED_CATALOG: &str = "6baaa83a2ab87ae2baaa8ac4a35ede2bf960ae53f97a297737888cca4b7b7b86";
+const UNIFIED_CATALOG: &str = "6d1bb40d0910e3abc0d3cf47fa0d2e21a01baf3f46043f77d5af098ee06f987c";
 
 pub(crate) fn load_catalog() -> Option<Value> {
     readiness::load_b22_catalog(

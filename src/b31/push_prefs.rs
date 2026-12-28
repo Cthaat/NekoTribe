@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::{Arc, Mutex, OnceLock};
 
+use super::{execute_json, B31OracleOp};
 use axum::{
     extract::{Path, State},
     http::HeaderMap,
@@ -114,11 +114,6 @@ pub struct PushPrefsStore {
     prefs: HashMap<u64, NotificationPrefs>,
 }
 
-fn shared_store() -> &'static Arc<Mutex<PushPrefsStore>> {
-    static STORE: OnceLock<Arc<Mutex<PushPrefsStore>>> = OnceLock::new();
-    STORE.get_or_init(|| Arc::new(Mutex::new(PushPrefsStore::default())))
-}
-
 fn is_valid_dns_label(label: &str) -> bool {
     let bytes = label.as_bytes();
     if bytes.is_empty() || bytes.len() > 63 {
@@ -178,7 +173,11 @@ pub fn validate_push_endpoint(raw: &str) -> Result<String, ApiError> {
     if !host.split('.').all(is_valid_dns_label) {
         return Err(err("Push endpoint 主机名格式错误"));
     }
+    parsed.set_host(Some(&host)).map_err(|_| err("Push endpoint 主机名格式错误"))?;
     parsed.set_fragment(None);
+    if parsed.as_str().len() > MAX_PUSH_ENDPOINT_BYTES {
+        return Err(err("Push endpoint 过长"));
+    }
     Ok(parsed.into())
 }
 
@@ -299,8 +298,11 @@ impl PushPrefsStore {
         if let Some(existing) = self
             .subs
             .values_mut()
-            .find(|s| s.user_id == user_id && s.endpoint == endpoint)
+            .find(|s| s.endpoint == endpoint)
         {
+            if existing.user_id != user_id {
+                return Err(ApiError::unprocessable("请先解除原订阅，再重新登记"));
+            }
             existing.p256dh = input.keys.p256dh;
             existing.auth = input.keys.auth;
             if !ua.is_empty() {
@@ -414,19 +416,7 @@ async fn list_push(
     headers: HeaderMap,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
-    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
-        .repository
-        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::ListPushSubs { user })
-        .await
-    {
-        return Ok(Json(V2Response::ok(res?)));
-    }
-    let guard = shared_store()
-        .lock()
-        .map_err(|_| ApiError::server_error("lock poisoned"))?;
-    Ok(Json(V2Response::ok(
-        serde_json::to_value(guard.list_subs(user)).unwrap_or_else(|_| json!([])),
-    )))
+    execute_json(&state, B31OracleOp::ListPushSubs { user }).await
 }
 
 async fn upsert_push(
@@ -440,23 +430,11 @@ async fn upsert_push(
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default()
         .to_owned();
-    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
-        .repository
-        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::UpsertPushSub {
-            user,
-            input: input.clone(),
-            fallback_ua: ua.clone(),
-        })
-        .await
-    {
-        return Ok(Json(V2Response::ok(res?)));
-    }
-    let mut guard = shared_store()
-        .lock()
-        .map_err(|_| ApiError::server_error("lock poisoned"))?;
-    Ok(Json(V2Response::ok(
-        serde_json::to_value(guard.upsert_sub(user, input, &ua)?).unwrap_or(Value::Null),
-    )))
+    execute_json(&state, B31OracleOp::UpsertPushSub {
+        user,
+        input,
+        fallback_ua: ua,
+    }).await
 }
 
 async fn delete_push(
@@ -465,20 +443,10 @@ async fn delete_push(
     Path(id): Path<String>,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
-    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
-        .repository
-        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::DeletePushSub {
-            user,
-            id: id.clone(),
-        })
-        .await
-    {
-        return Ok(Json(V2Response::ok(res?)));
-    }
-    let mut guard = shared_store()
-        .lock()
-        .map_err(|_| ApiError::server_error("lock poisoned"))?;
-    Ok(Json(V2Response::ok(guard.remove_sub(user, &id)?)))
+    execute_json(&state, B31OracleOp::DeletePushSub {
+        user,
+        id,
+    }).await
 }
 
 async fn get_prefs(
@@ -486,19 +454,7 @@ async fn get_prefs(
     headers: HeaderMap,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
-    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
-        .repository
-        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::GetNotifPrefs { user })
-        .await
-    {
-        return Ok(Json(V2Response::ok(res?)));
-    }
-    let guard = shared_store()
-        .lock()
-        .map_err(|_| ApiError::server_error("lock poisoned"))?;
-    Ok(Json(V2Response::ok(
-        serde_json::to_value(guard.get_prefs(user)).unwrap_or(Value::Null),
-    )))
+    execute_json(&state, B31OracleOp::GetNotifPrefs { user }).await
 }
 
 async fn patch_prefs(
@@ -507,22 +463,10 @@ async fn patch_prefs(
     Json(patch): Json<NotificationPrefsPatch>,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
-    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
-        .repository
-        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::PatchNotifPrefs {
-            user,
-            patch: patch.clone(),
-        })
-        .await
-    {
-        return Ok(Json(V2Response::ok(res?)));
-    }
-    let mut guard = shared_store()
-        .lock()
-        .map_err(|_| ApiError::server_error("lock poisoned"))?;
-    Ok(Json(V2Response::ok(
-        serde_json::to_value(guard.patch_prefs(user, patch)?).unwrap_or(Value::Null),
-    )))
+    execute_json(&state, B31OracleOp::PatchNotifPrefs {
+        user,
+        patch,
+    }).await
 }
 
 #[cfg(test)]
@@ -568,6 +512,25 @@ mod tests {
             }).unwrap_err().status(),
             axum::http::StatusCode::UNPROCESSABLE_ENTITY
         );
+    }
+
+    #[test]
+    fn endpoint_ownership_survives_aliases_and_changes_only_after_removal() {
+        let mut store = PushPrefsStore::default();
+        let input = |endpoint: &str| PushSubscriptionInput {
+            endpoint: endpoint.into(),
+            keys: valid_keys(),
+            user_agent: None,
+        };
+        let first = store.upsert_sub(7, input("https://PUSH.example.org.:443/tmp/%2e%2e/Device?a=B#ignore"), "original").unwrap();
+        assert_eq!(first.endpoint, "https://push.example.org/Device?a=B");
+        assert_eq!(store.upsert_sub(8, input(&first.endpoint), "other").unwrap_err().status(),
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(store.subs.len(), 1);
+        assert_eq!(store.subs[&first.id].user_agent, "original");
+        assert_eq!(store.upsert_sub(7, input(&first.endpoint), "owner").unwrap().id, first.id);
+        store.remove_sub(7, &first.id).unwrap();
+        assert_ne!(store.upsert_sub(8, input(&first.endpoint), "new").unwrap().id, first.id);
     }
 
     #[test]
