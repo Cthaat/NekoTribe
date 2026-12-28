@@ -3,6 +3,8 @@ import { usePreferenceStore } from '~/stores/user';
 import { toast } from 'vue-sonner';
 import { normalizeGroupInviteCode } from '~/utils/group-invite';
 
+import { publicShareTarget } from '~/utils/public-share';
+
 export default defineNuxtRouteMiddleware((to, from) => {
   const preferenceStore = usePreferenceStore();
   const localePath = useLocalePath();
@@ -30,6 +32,9 @@ export default defineNuxtRouteMiddleware((to, from) => {
   //    b. 检查用户是否未登录
   //    c. 确保不在刷新token过程中（避免干扰token刷新）
   if (!isAuthRoute && !preferenceStore.isLoggedIn) {
+    // app.vue mounts only the public summary for these anonymous routes.
+    if (publicShareTarget(to.path)) return;
+
     // 如果正在刷新token，暂时不跳转，等待刷新完成
     if (preferenceStore.isRefreshingToken) {
       return;

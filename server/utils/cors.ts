@@ -1,3 +1,6 @@
+import { documentCapability, documentCapabilityHeader } from '../../scripts/knowledge-index/group-doc-contract.mjs';
+import { groupDocsDraftEnabled } from './translation-draft.ts';
+
 export const DEFAULT_CORS_ALLOWED_HEADERS =
   'authorization,content-type,accept,origin,x-requested-with,x-request-id,' +
   'x-client-platform,x-client-route,x-client-component,' +
@@ -76,6 +79,15 @@ export function resolveCorsOrigin(
   return null;
 }
 
+function allowDocumentPreflight(path: string, method?: string | null): boolean {
+  if (!groupDocsDraftEnabled() ||
+      process.env.AI_B23_KNOWLEDGE_DOC_HISTORY_COMPATIBLE !== documentCapability) return false;
+  const match = /^\/api\/v2\/ai\/conversations\/([\da-fA-F-]+)\/(messages|knowledge-generate)$/.exec(path);
+  if (!match || !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(match[1]!)) return false;
+  return (method === 'GET' && match[2] === 'messages') ||
+    (method === 'POST' && match[2] === 'knowledge-generate');
+}
+
 export function corsHeadersForRequest(
   options: CorsHeadersOptions
 ): Record<string, string> | null {
@@ -95,11 +107,17 @@ export function corsHeadersForRequest(
   const requested = options.requestHeaders == null ? [] :
     options.requestHeaders.split(',').map(header => header.trim().toLowerCase());
   const allowed = allowedHeaders.split(',');
+  // A preflight carries only the header name. The handler still checks its value,
+  // the active session, membership, current revision and model authorization.
+  const documentRequest = requested.includes(documentCapabilityHeader);
+  if (documentRequest && allowDocumentPreflight(path, options.requestMethod)) {
+    allowed.push(documentCapabilityHeader);
+  }
   if (requested.some(header => !allowed.includes(header))) return null;
   return {
     'Access-Control-Allow-Origin': allowedOrigin,
     'Access-Control-Allow-Credentials': 'true',
-    'Access-Control-Allow-Methods': methods,
+    'Access-Control-Allow-Methods': documentRequest && options.requestMethod ? options.requestMethod : methods,
     'Access-Control-Allow-Headers': requested.length
       ? [...new Set(requested)].join(',') : allowedHeaders,
     'Access-Control-Expose-Headers': exposedHeaders,

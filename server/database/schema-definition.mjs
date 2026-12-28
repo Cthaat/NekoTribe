@@ -1469,6 +1469,12 @@ CONSTRAINT ck_export_jobs_status CHECK (status IN ('pending','running','ready','
         "kind": "index",
         "name": "IDX_ACCOUNT_EXPORT_JOBS_USER",
         "sql": `CREATE INDEX idx_account_export_jobs_user ON n_account_export_jobs (user_id ASC, created_at DESC)`
+      },
+      {
+        "id": "a08-push-endpoint-unique-v1",
+        "kind": "index",
+        "name": "UQ_PUSH_ENDPOINT",
+        "sql": `CREATE UNIQUE INDEX uq_push_endpoint ON n_push_subscriptions (endpoint ASC)`
       }
     ]
   }
