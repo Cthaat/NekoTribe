@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -64,6 +67,12 @@ func b31OracleRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenMan
 	}
 	conn, ok := b31OpenOracleConn(r.Context(), repository)
 	if !ok {
+		// A configured Oracle repository must never silently switch to process-local state.
+		if _, configured := repository.(b31OracleProvider); configured {
+			w.Header().Set("Cache-Control", "private, no-store")
+			respond(w, 503, 50301, "服务暂不可用", nil)
+			return true
+		}
 		return false
 	}
 	defer conn.Close()
@@ -102,15 +111,104 @@ func b31OracleRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenMan
 	return false
 }
 
-func b31OracleBlocked(ctx context.Context, q interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, a, b int64) bool {
-	var hit int
-	err := q.QueryRowContext(ctx,
-		`SELECT 1 FROM n_user_blocks WHERE (user_id = :a AND target_user_id = :b) OR (user_id = :b AND target_user_id = :a)`,
-		sql.Named("a", a), sql.Named("b", b),
-	).Scan(&hit)
-	return err == nil
+const b31TimelineSQL = `WITH candidates AS (
+  SELECT p.post_id, p.author_id, p.thread_id, p.thread_position, p.visibility,
+         p.created_at, 'thread' AS post_source, '1' AS source_rank
+  FROM n_post_threads p
+  JOIN n_user_list_members m ON m.member_user_id = p.author_id AND m.list_id = :list_id
+  WHERE p.is_deleted = 0 AND (p.visibility = 'public' OR p.author_id = :viewer_id OR
+        (p.visibility = 'followers' AND EXISTS (
+          SELECT 1 FROM n_user_follows f WHERE f.follower_id = :viewer_id
+            AND f.following_id = p.author_id AND f.status = 'active'
+        )))
+  UNION ALL
+  SELECT np.post_id, np.author_id, np.post_id, 1, np.visibility,
+         np.created_at, 'post', '0'
+  FROM n_posts np
+  JOIN n_user_list_members m ON m.member_user_id = np.author_id AND m.list_id = :list_id
+  WHERE np.is_deleted = 0 AND fn_can_view_post(:viewer_id, np.post_id) = 1
+    AND (np.visibility IN ('public','private','followers')
+         OR (:paged = 1 AND np.visibility = 'mentioned'))
+), eligible_entries AS (
+  SELECT c.*, TO_CHAR(CAST(c.created_at AS TIMESTAMP(9)), 'YYYYMMDDHH24MISSFF9')
+         || c.source_rank || TO_CHAR(c.post_id, 'FM0000000000000000000') AS sort_key
+  FROM candidates c
+  JOIN n_users u ON u.user_id = c.author_id
+  JOIN n_user_lists l ON l.list_id = :list_id
+  WHERE (l.visibility = 'public' OR l.owner_id = :viewer_id)
+    AND u.is_active = 1 AND u.status = 'active'
+    AND NOT EXISTS (
+      SELECT 1 FROM n_user_blocks b
+      WHERE (b.user_id = :viewer_id AND b.target_user_id = u.user_id)
+         OR (b.user_id = u.user_id AND b.target_user_id = :viewer_id)
+    )
+), page_rows AS (
+  SELECT * FROM eligible_entries WHERE sort_key < :before_key
+  ORDER BY sort_key DESC FETCH FIRST 51 ROWS ONLY
+)
+SELECT x.post_id, x.author_id, x.thread_id, x.thread_position,
+       NVL(t.content, n.content) AS content, x.visibility, x.created_at, x.post_source, x.sort_key
+FROM page_rows x
+LEFT JOIN n_post_threads t ON x.post_source = 'thread' AND t.post_id = x.post_id
+LEFT JOIN n_posts n ON x.post_source = 'post' AND n.post_id = x.post_id
+ORDER BY x.sort_key DESC`
+
+const b31VisibleThreadSQL = `SELECT p.post_id, p.author_id, p.thread_id, p.thread_position, p.content,
+       p.visibility, p.created_at
+FROM n_post_threads a
+JOIN n_post_threads p ON p.thread_id = a.thread_id AND p.author_id = a.author_id
+JOIN n_users u ON u.user_id = p.author_id
+WHERE a.post_id = :post_id AND a.is_deleted = 0 AND p.is_deleted = 0
+    AND u.is_active = 1 AND u.status = 'active'
+    AND NOT EXISTS (
+      SELECT 1 FROM n_user_blocks b
+      WHERE (b.user_id = :viewer_id AND b.target_user_id = u.user_id)
+         OR (b.user_id = u.user_id AND b.target_user_id = :viewer_id)
+    )
+    AND (p.visibility = 'public' OR p.author_id = :viewer_id OR
+        (p.visibility = 'followers' AND EXISTS (
+          SELECT 1 FROM n_user_follows f WHERE f.follower_id = :viewer_id
+            AND f.following_id = p.author_id AND f.status = 'active'
+        )))
+ORDER BY p.thread_position ASC`
+
+var b31TimelineKey = regexp.MustCompile(`^[0-9]{23}[01][0-9]{19}$`)
+
+func b31TimelineParams(raw string, listID int64) (string, int, bool) {
+	q, err := url.ParseQuery(raw)
+	if err != nil || len(q["pageMode"]) > 1 || len(q["cursor"]) > 1 {
+		return "", 0, false
+	}
+	paged := 0
+	if q.Has("pageMode") {
+		if q.Get("pageMode") != "cursor" {
+			return "", 0, false
+		}
+		paged = 1
+	}
+	if !q.Has("cursor") {
+		return strings.Repeat("9", 43), paged, true
+	}
+	key, ok := strings.CutPrefix(q.Get("cursor"), "v1."+strconv.FormatInt(listID, 10)+".")
+	return key, paged, ok && paged == 1 && b31TimelineKey.MatchString(key)
+}
+
+type b31TimelinePost struct {
+	b31ThreadPost
+	Source string `json:"source"`
+}
+
+type b31TimelinePage struct {
+	Items      []b31TimelinePost `json:"items"`
+	NextCursor *string           `json:"nextCursor"`
+}
+
+func b31TimelineResult(listID int64, posts []b31TimelinePost, lastKey string) b31TimelinePage {
+	if len(posts) <= 50 {
+		return b31TimelinePage{Items: posts}
+	}
+	next := "v1." + strconv.FormatInt(listID, 10) + "." + lastKey
+	return b31TimelinePage{Items: posts[:50], NextCursor: &next}
 }
 
 func b31OracleScanList(row interface{ Scan(...any) error }) (b31UserList, error) {
@@ -364,8 +462,9 @@ func b31OracleListItemRoute(w http.ResponseWriter, r *http.Request, codec *auth.
 			return true
 		}
 		defer tx.Rollback()
-		existing, err := b31OracleScanList(tx.QueryRowContext(r.Context(), b31OracleSelectListSQL+` WHERE l.list_id = :list_id`, sql.Named("list_id", listID)))
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && existing.OwnerID != user) {
+		var ownerID int64
+		err = tx.QueryRowContext(r.Context(), `SELECT owner_id FROM n_user_lists WHERE list_id = :list_id FOR UPDATE`, sql.Named("list_id", listID)).Scan(&ownerID)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && ownerID != user) {
 			respond(w, 404, 40401, "列表不存在", nil)
 			return true
 		}
@@ -374,12 +473,27 @@ func b31OracleListItemRoute(w http.ResponseWriter, r *http.Request, codec *auth.
 			return true
 		}
 		if r.Method == http.MethodPost {
-			if b31OracleBlocked(r.Context(), tx, user, targetID) {
-				respond(w, 422, 42201, "存在双向屏蔽关系，禁止加入列表", nil)
+			var allowed int64
+			err := tx.QueryRowContext(r.Context(), `SELECT user_id FROM n_users WHERE user_id = :member_user_id AND is_active = 1 AND status = 'active'
+				AND NOT EXISTS (SELECT 1 FROM n_user_blocks b
+					WHERE (b.user_id = :actor AND b.target_user_id = :member_user_id)
+					   OR (b.user_id = :member_user_id AND b.target_user_id = :actor))`,
+				sql.Named("member_user_id", targetID), sql.Named("actor", user)).Scan(&allowed)
+			if errors.Is(err, sql.ErrNoRows) {
+				respond(w, 422, 42201, "无法加入该成员", nil)
+				return true
+			}
+			if err != nil {
+				respond(w, 503, 50301, "持久化服务暂不可用", nil)
 				return true
 			}
 			var present int
-			if errors.Is(tx.QueryRowContext(r.Context(), `SELECT 1 FROM n_user_list_members WHERE list_id = :list_id AND member_user_id = :member_user_id`, sql.Named("list_id", listID), sql.Named("member_user_id", targetID)).Scan(&present), sql.ErrNoRows) {
+			err = tx.QueryRowContext(r.Context(), `SELECT 1 FROM n_user_list_members WHERE list_id = :list_id AND member_user_id = :member_user_id`, sql.Named("list_id", listID), sql.Named("member_user_id", targetID)).Scan(&present)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				respond(w, 503, 50301, "持久化服务暂不可用", nil)
+				return true
+			}
+			if errors.Is(err, sql.ErrNoRows) {
 				var cnt int
 				if err := tx.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM n_user_list_members WHERE list_id = :list_id`, sql.Named("list_id", listID)).Scan(&cnt); err != nil {
 					respond(w, 500, 50001, "服务器内部错误", nil)
@@ -420,47 +534,51 @@ func b31OracleListItemRoute(w http.ResponseWriter, r *http.Request, codec *auth.
 			respond(w, 500, 50001, "服务器内部错误", nil)
 			return true
 		}
-		rows, err := conn.QueryContext(r.Context(), `SELECT post_id, author_id, thread_id, thread_position, content, visibility, created_at
-			FROM (
-			  SELECT p.post_id, p.author_id, p.thread_id, p.thread_position, p.content, p.visibility, p.created_at
-			  FROM n_post_threads p
-			  JOIN n_user_list_members m ON m.member_user_id = p.author_id AND m.list_id = :list_id
-			  WHERE p.is_deleted = 0
-			    AND (p.visibility = 'public' OR p.author_id = :viewer_id)
-			  UNION ALL
-			  SELECT np.post_id, np.author_id, np.post_id AS thread_id, 1 AS thread_position,
-			         NVL(np.content, TO_CLOB('')) AS content, np.visibility, np.created_at
-			  FROM n_posts np
-			  JOIN n_user_list_members m ON m.member_user_id = np.author_id AND m.list_id = :list_id
-			  WHERE np.is_deleted = 0
-			    AND (np.visibility = 'public' OR np.author_id = :viewer_id)
-			) combined
-			WHERE NOT EXISTS (
-			  SELECT 1 FROM n_user_blocks b
-			  WHERE (b.user_id = :viewer_id AND b.target_user_id = combined.author_id)
-			     OR (b.user_id = combined.author_id AND b.target_user_id = :viewer_id)
-			)
-			ORDER BY combined.created_at DESC, combined.post_id DESC
-			FETCH FIRST 50 ROWS ONLY`, sql.Named("list_id", listID), sql.Named("viewer_id", user))
+		before, paged, valid := b31TimelineParams(r.URL.RawQuery, listID)
+		if !valid {
+			respond(w, 422, 42201, "无效的列表分页参数", nil)
+			return true
+		}
+		rows, err := conn.QueryContext(r.Context(), b31TimelineSQL,
+			sql.Named("list_id", listID), sql.Named("viewer_id", user),
+			sql.Named("paged", paged), sql.Named("before_key", before))
 		if err != nil {
-			respond(w, 500, 50001, "服务器内部错误", nil)
+			respond(w, 503, 50301, "持久化服务暂不可用", nil)
 			return true
 		}
 		defer rows.Close()
-		out := make([]b31ThreadPost, 0)
+		out := make([]b31TimelinePost, 0, 51)
+		var lastKey string
 		for rows.Next() {
-			var post b31ThreadPost
+			var post b31TimelinePost
 			var createdAt sql.NullTime
-			if err := rows.Scan(&post.ID, &post.AuthorID, &post.ThreadID, &post.ThreadPosition, &post.Content, &post.Visibility, &createdAt); err != nil {
-				respond(w, 500, 50001, "服务器内部错误", nil)
+			var key string
+			var content sql.NullString
+			if err := rows.Scan(&post.ID, &post.AuthorID, &post.ThreadID, &post.ThreadPosition, &content, &post.Visibility, &createdAt, &post.Source, &key); err != nil ||
+				!b31TimelineKey.MatchString(key) || (post.Source != "post" && post.Source != "thread") {
+				respond(w, 503, 50301, "持久化服务暂不可用", nil)
 				return true
 			}
+			post.Content = content.String
 			if ts := profileDate(createdAt); ts != nil {
 				post.CreatedAt = *ts
 			}
 			out = append(out, post)
+			if len(out) == 50 {
+				lastKey = key
+			}
 		}
-		respond(w, 200, 200, "success", out)
+		if rows.Err() != nil {
+			respond(w, 503, 50301, "持久化服务暂不可用", nil)
+			return true
+		}
+		page := b31TimelineResult(listID, out, lastKey)
+		w.Header().Set("Cache-Control", "private, no-store")
+		if paged == 1 {
+			respond(w, 200, 200, "success", page)
+		} else {
+			respond(w, 200, 200, "success", page.Items)
+		}
 		return true
 	}
 	return false
@@ -568,46 +686,13 @@ func b31OracleGetThread(w http.ResponseWriter, r *http.Request, codec *auth.Toke
 	if !ok {
 		return true
 	}
-	var anchor b31ThreadPost
-	var createdAt sql.NullTime
-	err := conn.QueryRowContext(r.Context(),
-		`SELECT post_id, author_id, thread_id, thread_position, content, visibility, created_at
-		 FROM n_post_threads WHERE post_id = :post_id AND is_deleted = 0`,
-		sql.Named("post_id", postID),
-	).Scan(&anchor.ID, &anchor.AuthorID, &anchor.ThreadID, &anchor.ThreadPosition, &anchor.Content, &anchor.Visibility, &createdAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		respond(w, 404, 40401, "帖子串联不存在", nil)
-		return true
-	}
+	rows, err := conn.QueryContext(r.Context(), b31VisibleThreadSQL,
+		sql.Named("post_id", postID), sql.Named("viewer_id", viewer))
 	if err != nil {
-		respond(w, 500, 50001, "服务器内部错误", nil)
+		respond(w, 503, 50301, "持久化服务暂不可用", nil)
 		return true
 	}
-	if anchor.AuthorID != viewer {
-		if b31OracleBlocked(r.Context(), conn, viewer, anchor.AuthorID) || anchor.Visibility == "private" {
-			respond(w, 404, 40401, "帖子串联不存在", nil)
-			return true
-		}
-		if anchor.Visibility == "followers" {
-			var following int
-			if conn.QueryRowContext(r.Context(),
-				`SELECT 1 FROM n_user_follows WHERE follower_id = :viewer_id AND following_id = :author_id AND status = 'active'`,
-				sql.Named("viewer_id", viewer), sql.Named("author_id", anchor.AuthorID),
-			).Scan(&following) != nil {
-				respond(w, 404, 40401, "帖子串联不存在", nil)
-				return true
-			}
-		}
-	}
-	rows, err := conn.QueryContext(r.Context(),
-		`SELECT post_id, author_id, thread_id, thread_position, content, visibility, created_at
-		 FROM n_post_threads WHERE thread_id = :thread_id AND is_deleted = 0 ORDER BY thread_position ASC`,
-		sql.Named("thread_id", anchor.ThreadID),
-	)
-	if err != nil {
-		respond(w, 500, 50001, "服务器内部错误", nil)
-		return true
-	}
+	var threadID int64
 	defer rows.Close()
 	out := make([]b31ThreadPost, 0)
 	for rows.Next() {
@@ -622,7 +707,22 @@ func b31OracleGetThread(w http.ResponseWriter, r *http.Request, codec *auth.Toke
 		}
 		out = append(out, post)
 	}
-	respond(w, 200, 200, "success", map[string]any{"threadId": anchor.ThreadID, "posts": out})
+	if rows.Err() != nil {
+		respond(w, 503, 50301, "持久化服务暂不可用", nil)
+		return true
+	}
+	for _, post := range out {
+		if post.ID == postID {
+			threadID = post.ThreadID
+			break
+		}
+	}
+	if threadID == 0 {
+		respond(w, 404, 40401, "帖子串联不存在", nil)
+		return true
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	respond(w, 200, 200, "success", map[string]any{"threadId": threadID, "posts": out})
 	return true
 }
 
@@ -810,6 +910,23 @@ func b31OracleListPushSubs(w http.ResponseWriter, r *http.Request, codec *auth.T
 	return true
 }
 
+// Lock the account before checking any device, even on first registration.
+func beginPushWrite(ctx context.Context, conn *sql.Conn, user int64) (*sql.Tx, error) {
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	var owner int64
+	err = tx.QueryRowContext(ctx, `SELECT user_id FROM n_users WHERE user_id = :user_id FOR UPDATE WAIT 5`,
+		sql.Named("user_id", user),
+	).Scan(&owner)
+	if err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+	return tx, nil
+}
+
 func b31OracleUpsertPushSub(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repository SessionRepository, conn *sql.Conn) bool {
 	user, ok := interactionActor(w, r, codec, repository)
 	if !ok {
@@ -840,9 +957,9 @@ func b31OracleUpsertPushSub(w http.ResponseWriter, r *http.Request, codec *auth.
 		ua = ua[:256]
 	}
 
-	tx, err := conn.BeginTx(r.Context(), nil)
+	tx, err := beginPushWrite(r.Context(), conn, user)
 	if err != nil {
-		respond(w, 500, 50001, "服务器内部错误", nil)
+		respond(w, 503, 50301, "推送订阅暂不可用", nil)
 		return true
 	}
 	defer tx.Rollback()
@@ -919,28 +1036,26 @@ func b31OracleDeletePushSub(w http.ResponseWriter, r *http.Request, codec *auth.
 	if !ok {
 		return true
 	}
-	tx, err := conn.BeginTx(r.Context(), nil)
+	tx, err := beginPushWrite(r.Context(), conn, user)
 	if err != nil {
-		respond(w, 500, 50001, "服务器内部错误", nil)
+		respond(w, 503, 50301, "推送订阅暂不可用", nil)
 		return true
 	}
 	defer tx.Rollback()
-	var existing string
-	err = tx.QueryRowContext(r.Context(), `SELECT subscription_id FROM n_push_subscriptions WHERE subscription_id = :id AND user_id = :user_id`,
+	result, err := tx.ExecContext(r.Context(), `DELETE FROM n_push_subscriptions WHERE subscription_id = :id AND user_id = :user_id`,
 		sql.Named("id", id), sql.Named("user_id", user),
-	).Scan(&existing)
-	if errors.Is(err, sql.ErrNoRows) {
-		respond(w, 404, 40401, "Push 订阅不存在", nil)
-		return true
-	}
+	)
 	if err != nil {
 		respond(w, 500, 50001, "服务器内部错误", nil)
 		return true
 	}
-	if _, err := tx.ExecContext(r.Context(), `DELETE FROM n_push_subscriptions WHERE subscription_id = :id AND user_id = :user_id`,
-		sql.Named("id", id), sql.Named("user_id", user),
-	); err != nil || tx.Commit() != nil {
-		respond(w, 500, 50001, "服务器内部错误", nil)
+	removed, err := result.RowsAffected()
+	if err == nil && removed == 0 {
+		respond(w, 404, 40401, "Push 订阅不存在", nil)
+		return true
+	}
+	if err != nil || removed != 1 || tx.Commit() != nil {
+		respond(w, 503, 50301, "推送订阅暂不可用", nil)
 		return true
 	}
 	respond(w, 200, 200, "success", map[string]any{"deleted": true, "id": id})
@@ -964,33 +1079,62 @@ func b31OracleCreateExport(w http.ResponseWriter, r *http.Request, codec *auth.T
 	}
 	tx, err := conn.BeginTx(r.Context(), nil)
 	if err != nil {
-		respond(w, 500, 50001, "服务器内部错误", nil)
+		respond(w, 503, 50301, "导出服务暂不可用", nil)
 		return true
 	}
 	defer tx.Rollback()
-	_, _ = tx.ExecContext(r.Context(),
+	var lockedUser int64
+	if err := tx.QueryRowContext(r.Context(), `SELECT user_id FROM n_users WHERE user_id = :user_id FOR UPDATE`, sql.Named("user_id", user)).Scan(&lockedUser); err != nil {
+		respond(w, 503, 50301, "导出服务暂不可用", nil)
+		return true
+	}
+	_, err = tx.ExecContext(r.Context(),
 		`UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL WHERE user_id = :user_id AND status != 'expired' AND expires_at <= CURRENT_TIMESTAMP`,
 		sql.Named("user_id", user),
 	)
+	if err != nil {
+		respond(w, 503, 50301, "导出服务暂不可用", nil)
+		return true
+	}
 	var activeID string
-	if tx.QueryRowContext(r.Context(), `SELECT job_id FROM n_account_export_jobs WHERE user_id = :user_id AND status IN ('pending','running') FETCH FIRST 1 ROWS ONLY`, sql.Named("user_id", user)).Scan(&activeID) == nil {
+	err = tx.QueryRowContext(r.Context(), `SELECT job_id FROM n_account_export_jobs WHERE user_id = :user_id AND status IN ('pending','running') FETCH FIRST 1 ROWS ONLY`, sql.Named("user_id", user)).Scan(&activeID)
+	if err == nil {
 		respond(w, 409, 40901, "已有进行中的导出任务", nil)
+		return true
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		respond(w, 503, 50301, "导出服务暂不可用", nil)
+		return true
+	}
+	snapshot, err := readAccountExport(r.Context(), tx, user)
+	if err != nil {
+		respond(w, 503, 50301, "导出服务暂不可用", nil)
 		return true
 	}
 	now := time.Now().UTC()
 	exp := now.Add(b31ExportTTL)
 	createdAt := now.Format(time.RFC3339Nano)
-	payload, ct := b31BuildExportPayload(user, format, createdAt)
+	payload, ct, err := b31BuildExportPayload(user, format, createdAt, snapshot)
+	if err != nil {
+		respond(w, 503, 50301, "导出服务暂不可用", nil)
+		return true
+	}
 	jobID := b31NewID()
 	n := len(payload)
-	if _, err := tx.ExecContext(r.Context(),
+	result, err := tx.ExecContext(r.Context(),
 		`INSERT INTO n_account_export_jobs (job_id, user_id, export_format, status, content_type, artifact_bytes, payload_base64, created_at, expires_at)
 		 VALUES (:job_id, :user_id, :export_format, 'ready', :content_type, :artifact_bytes, :payload_base64, :created_at, :expires_at)`,
 		sql.Named("job_id", jobID), sql.Named("user_id", user), sql.Named("export_format", format),
 		sql.Named("content_type", ct), sql.Named("artifact_bytes", n), sql.Named("payload_base64", base64.StdEncoding.EncodeToString(payload)),
 		sql.Named("created_at", now), sql.Named("expires_at", exp),
-	); err != nil || tx.Commit() != nil {
-		respond(w, 500, 50001, "服务器内部错误", nil)
+	)
+	if err != nil {
+		respond(w, 503, 50301, "导出服务暂不可用", nil)
+		return true
+	}
+	count, err := result.RowsAffected()
+	if err != nil || count != 1 || tx.Commit() != nil {
+		respond(w, 503, 50301, "导出服务暂不可用", nil)
 		return true
 	}
 	respond(w, 200, 200, "success", &b31ExportJob{
@@ -1020,7 +1164,7 @@ func b31OracleGetExport(w http.ResponseWriter, r *http.Request, codec *auth.Toke
 		return true
 	}
 	if err != nil {
-		respond(w, 500, 50001, "服务器内部错误", nil)
+		respond(w, 503, 50301, "导出服务暂不可用", nil)
 		return true
 	}
 	if ts := profileDate(createdAt); ts != nil {
@@ -1030,7 +1174,10 @@ func b31OracleGetExport(w http.ResponseWriter, r *http.Request, codec *auth.Toke
 		job.ExpiresAt = *ts
 	}
 	if expiresAt.Valid && !time.Now().UTC().Before(expiresAt.Time.UTC()) {
-		_, _ = conn.ExecContext(r.Context(), `UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL WHERE job_id = :job_id AND user_id = :user_id`, sql.Named("job_id", id), sql.Named("user_id", user))
+		if _, err := conn.ExecContext(r.Context(), `UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL WHERE job_id = :job_id AND user_id = :user_id`, sql.Named("job_id", id), sql.Named("user_id", user)); err != nil {
+			respond(w, 503, 50301, "导出服务暂不可用", nil)
+			return true
+		}
 		job.Status = "expired"
 		job.ArtifactBytes = nil
 	} else if artifactBytes.Valid {
@@ -1049,36 +1196,40 @@ func b31OracleDownloadExport(w http.ResponseWriter, r *http.Request, codec *auth
 	if !ok {
 		return true
 	}
-	var status, contentType string
-	var payloadB64 sql.NullString
+	var status string
+	var contentType, payloadB64 sql.NullString
+	var artifactBytes sql.NullInt64
 	var expiresAt sql.NullTime
 	err := conn.QueryRowContext(r.Context(),
-		`SELECT status, content_type, payload_base64, expires_at FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id`,
+		`SELECT status, content_type, payload_base64, artifact_bytes, expires_at FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id`,
 		sql.Named("job_id", id), sql.Named("user_id", user),
-	).Scan(&status, &contentType, &payloadB64, &expiresAt)
+	).Scan(&status, &contentType, &payloadB64, &artifactBytes, &expiresAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		respond(w, 404, 40401, "导出任务不存在", nil)
 		return true
 	}
 	if err != nil {
-		respond(w, 500, 50001, "服务器内部错误", nil)
+		respond(w, 503, 50301, "导出服务暂不可用", nil)
 		return true
 	}
 	if status == "expired" || (expiresAt.Valid && !time.Now().UTC().Before(expiresAt.Time.UTC())) {
-		_, _ = conn.ExecContext(r.Context(), `UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL WHERE job_id = :job_id AND user_id = :user_id`, sql.Named("job_id", id), sql.Named("user_id", user))
+		if _, err := conn.ExecContext(r.Context(), `UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL WHERE job_id = :job_id AND user_id = :user_id`, sql.Named("job_id", id), sql.Named("user_id", user)); err != nil {
+			respond(w, 503, 50301, "导出服务暂不可用", nil)
+			return true
+		}
 		respond(w, 410, 41001, "导出链接已过期并清理", nil)
 		return true
 	}
-	if status != "ready" || !payloadB64.Valid || payloadB64.String == "" {
+	if status != "ready" {
 		respond(w, 409, 40901, "导出任务尚未就绪", nil)
 		return true
 	}
 	raw, decErr := base64.StdEncoding.DecodeString(payloadB64.String)
-	if decErr != nil {
-		respond(w, 500, 50001, "服务器内部错误", nil)
+	if decErr != nil || !contentType.Valid || !payloadB64.Valid || !artifactBytes.Valid || len(raw) == 0 || int64(len(raw)) != artifactBytes.Int64 || base64.StdEncoding.EncodeToString(raw) != payloadB64.String {
+		respond(w, 503, 50301, "导出服务暂不可用", nil)
 		return true
 	}
-	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Type", contentType.String)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(raw)
 	return true

@@ -390,6 +390,7 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 		feature = "media-multipart"
 	}
 	valid := feature == "two-factor" && catalog.ID == "AUTH-2FA-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 9 || feature == "media" && catalog.ID == "MEDIA-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1 || feature == "user-settings" && catalog.ID == "USER-SETTINGS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 5 || feature == "ai-conversations" && catalog.ID == "AI-CONVERSATION-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 6 || feature == "ai-skills" && catalog.ID == "AI-SKILL-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1
+	valid = valid || feature == "b31-persistence" && validB31Catalog(catalog)
 	valid = valid || feature == "ai-user-provider" && catalog.ID == "AI-USER-PROVIDER-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1
 	valid = valid || feature == "direct-message-extras" && catalog.ID == "DIRECT-MESSAGE-EXTRAS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
 	valid = valid || feature == "post-polls" && catalog.ID == "POST-POLLS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 5
@@ -428,6 +429,13 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 	}
 	for _, step := range catalog.Feature.Steps {
 		if outboxOnly && step.Table != "N_MEDIA_DELETE_OUTBOX" && step.Table != "N_MEDIA_ASSETS" {
+			continue
+		}
+		if feature == "b31-persistence" && step.Kind == "index" {
+			index, err := b31DirectionalIndex(step)
+			if err != nil || checkB23KnowledgeIndex(ctx, q, index) != nil {
+				return errSessionStore
+			}
 			continue
 		}
 		if checkLegacySchemaStep(ctx, q, step) != nil {
