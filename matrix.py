@@ -137,7 +137,12 @@ def negative():
     pre = [trees / (s + '-dual') for s in peers]
     before = workspace('control-original', 'next', [trees / (s + '-old') for s in peers])
     run(before, 'reject', command(before), 'group-document-lexical-v1.json')
-    gate = workspace('control-guards', 'dual', pre)
+    # sync-shared forbids symlinked project directories. Use real scratch trees
+    # so the expected refusal comes from the transition guard itself.
+    gate = root / 'control-guards'
+    gate.mkdir()
+    for stack in ('nuxt', *peers):
+        shutil.copytree(trees / (stack + '-dual'), gate / stack, symlinks=True)
     run(gate, 'release', command(gate, action='release'), 'Cannot release a prestaged')
     # This path is already synchronized. A writable sync must still be rejected.
     run(gate, 'sync', command(gate, action='sync-shared') +
