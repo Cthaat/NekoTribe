@@ -1120,6 +1120,11 @@ mod b31_index_tests {
                 ]
             });
             assert!(validate_catalog_snapshot(&snapshot, &only).is_ok());
+            // Oracle can expose only one of the two DESC keys as SYS_OP_DESCEND.
+            snapshot["indexes"][index]["columns"][2]["COLUMN_EXPRESSION"] = json!(format!("\"{last}\""));
+            assert!(validate_catalog_snapshot(&snapshot, &only).is_ok());
+            snapshot["indexes"][index]["columns"][2]["COLUMN_EXPRESSION"] = json!("\"USER_ID\"");
+            assert!(validate_catalog_snapshot(&snapshot, &only).is_err());
             snapshot["indexes"][index]["columns"][2]["COLUMN_EXPRESSION"] = json!("USER_ID");
             assert!(validate_catalog_snapshot(&snapshot, &only).is_err());
         }
