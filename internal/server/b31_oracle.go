@@ -740,6 +740,9 @@ func b31OracleGetNotifPrefs(w http.ResponseWriter, r *http.Request, codec *auth.
 	return true
 }
 
+const b31ReadNotifPrefsSQL = `SELECT user_id, mentions, replies, likes, follows, direct_messages, group_events, push_enabled, quiet_hours_enabled, quiet_start, quiet_end, timezone, updated_at
+		 FROM n_user_notif_prefs WHERE user_id = :user_id`
+
 func b31OracleReadNotifPrefs(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, user int64) (b31NotificationPrefs, error) {
@@ -747,8 +750,7 @@ func b31OracleReadNotifPrefs(ctx context.Context, q interface {
 	var m, rep, lk, fl, dm, ge, pe, qh int
 	var updated sql.NullTime
 	err := q.QueryRowContext(ctx,
-		`SELECT user_id, mentions, replies, likes, follows, direct_messages, group_events, push_enabled, quiet_hours_enabled, quiet_start, quiet_end, timezone, updated_at
-		 FROM n_user_notif_prefs WHERE user_id = :user_id`,
+		b31ReadNotifPrefsSQL,
 		sql.Named("user_id", user),
 	).Scan(&prefs.UserID, &m, &rep, &lk, &fl, &dm, &ge, &pe, &qh, &prefs.QuietStart, &prefs.QuietEnd, &prefs.Timezone, &updated)
 	if errors.Is(err, sql.ErrNoRows) {

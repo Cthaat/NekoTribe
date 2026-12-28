@@ -190,7 +190,7 @@ func parseHhMmMinutesGo(raw string) (int, error) {
 }
 
 func isValidIANATZGo(tz string) bool {
-	if tz == "" || len(tz) > 64 {
+	if tz == "" || tz == "Local" || len(tz) > 64 {
 		return false
 	}
 	if _, err := time.LoadLocation(tz); err != nil {
@@ -224,6 +224,43 @@ func isInQuietHoursGo(instant time.Time, prefs b31NotificationPrefs) (bool, erro
 		return nowMin >= start && nowMin < end, nil
 	}
 	return nowMin >= start || nowMin < end, nil
+}
+
+func communityChannel(kind string, prefs b31NotificationPrefs) (enabled, community bool) {
+	switch kind {
+	case "mention":
+		return prefs.Mentions, true
+	case "comment", "reply":
+		return prefs.Replies, true
+	case "like":
+		return prefs.Likes, true
+	case "follow":
+		return prefs.Follows, true
+	case "direct_message":
+		return prefs.DirectMessages, true
+	case "group_invite", "group_post", "group_comment":
+		return prefs.GroupEvents, true
+	case "retweet":
+		return true, true
+	}
+	return true, false
+}
+
+func isCommunityAlert(kind string) bool {
+	_, community := communityChannel(kind, b31NotificationPrefs{})
+	return community
+}
+
+func allowsCommunityAlert(kind string, prefs b31NotificationPrefs, now time.Time) bool {
+	enabled, community := communityChannel(kind, prefs)
+	if !community {
+		return true
+	}
+	if !enabled || !prefs.PushEnabled || (prefs.QuietHoursEnabled && !isValidIANATZGo(prefs.Timezone)) {
+		return false
+	}
+	quiet, err := isInQuietHoursGo(now, prefs)
+	return err == nil && !quiet
 }
 
 func defaultNotificationPrefsGo(userID int64) b31NotificationPrefs {
