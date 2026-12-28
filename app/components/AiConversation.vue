@@ -18,7 +18,7 @@ import type { GroupQuestionDraft, KnowledgeCitation } from '@/services/ai-writin
 import { aiModelVersion, isAiReplyConfigRevision } from '@/utils/ai-model-version';
 import { supportsKnowledgeDocuments } from '@/utils/b23-ai-reading';
 import { authQueueFor } from '@/services/auth-request-queue';
-import { stageAiPostDraft } from '@/utils/ai-post-draft';
+import { aiPostLimit, canUseAiPost, stageAiPostDraft } from '@/utils/ai-post-draft';
 import { takeDiscussionDraft } from '@/utils/ai-discussion-draft';
 import AiSkillStatus from '@/components/AiSkillStatus.vue';
 import AppEmptyState from '@/components/app/AppEmptyState.vue';
@@ -65,12 +65,28 @@ const app = useNuxtApp();
 const auth = authQueueFor(app);
 const discussionPrefilled = ref(false);
 const openingComposer = ref(false);
+const editingPost = ref(false);
+const postText = ref('');
+
+function editLongReply(text: string) {
+  if (props.purpose !== 'writing' || closed.value || state.busy || auth.isIdentityChanging || openingComposer.value) return;
+  postText.value = text;
+  editingPost.value = true;
+}
+
+function closePostEditor() {
+  editingPost.value = false;
+  postText.value = '';
+}
+
+watch(() => state.id, closePostEditor);
 const messageList = ref<HTMLElement | null>(null);
 let unsubscribe: (() => void) | undefined;
 let pendingRestore = false;
 const lastUser = computed(() => state.messages.at(-1)?.role === 'user');
 const errorText = computed(() => state.error === 'quota'
   ? t(state.quotaRetry ? 'aiGroupDraft.quotaRetry' : 'aiGroupDraft.quota', {seconds: state.quotaRetry})
+  : state.error === 'discussion-changed' ? t('aiWriting.discussionChanged')
   : state.error === 'title-too-long' ? t('aiWriting.conversationTitleTooLong')
   : state.error ? label(`errors.${state.error}`) : '');
 function citationId(source: KnowledgeCitation): number {
@@ -104,6 +120,7 @@ function suspendGroup() {
 defineExpose({ suspendGroup });
 
 function closeSession() {
+  closePostEditor();
   controller.close();
   pendingRestore = false;
   historyOpen.value = false;
@@ -127,8 +144,9 @@ async function copyReply(text: string, messageId?: number | string): Promise<voi
 }
 
 async function useAsPost(text: string): Promise<void> {
-  if (closed.value || auth.isIdentityChanging || openingComposer.value || !text.trim() || text.length > 280) return;
+  if (props.purpose !== 'writing' || closed.value || auth.isIdentityChanging || openingComposer.value || !canUseAiPost(text)) return;
   if (embedded.value) {
+    closePostEditor();
     emit('applyDraft', text);
     return;
   }
@@ -178,6 +196,7 @@ function openHistory() {
 }
 async function startNew() {
   controller.reset();
+  if (!state.busy) discussionPrefilled.value = false;
   if (!state.id) await updateLocation(null);
 }
 onMounted(() => {
@@ -190,7 +209,7 @@ onMounted(() => {
     } else if (props.purpose === 'writing' && !routeConversation(route.query.conversation)) {
       const draft = takeDiscussionDraft(app, auth.revision);
       if (draft) {
-        state.draft = draft;
+        controller.prefillDiscussion(draft);
         writingMode.value = 'summary';
         discussionPrefilled.value = true;
       }
@@ -354,16 +373,21 @@ async function submit() {
                 </span>
               </Button>
               <Button
-                v-if="purpose === 'writing' && message.content.length <= 280"
+                v-if="purpose === 'writing' && message.content.length <= aiPostLimit"
                 variant="secondary"
                 size="sm"
                 class="h-7 rounded-md px-2.5 text-xs"
                 :disabled="openingComposer"
                 @click="useAsPost(message.content)"
               >{{ t(embedded ? 'aiWriting.applyToComposer' : 'aiWriting.useAsPost') }}</Button>
-              <span v-if="purpose === 'writing' && message.content.length > 280" class="self-center text-xs text-muted-foreground">
-                {{ t('aiWriting.postTooLong') }}
-              </span>
+              <Button
+                v-if="purpose === 'writing' && message.content.length > aiPostLimit"
+                variant="secondary"
+                size="sm"
+                class="h-7 rounded-md px-2.5 text-xs"
+                :disabled="openingComposer || state.busy"
+                @click="editLongReply(message.content)"
+              >{{ t('aiWriting.editPost') }}</Button>
             </div>
             <p v-if="aiModelVersion(message.role, message.model_version)" class="mt-2 break-all text-[11px] text-muted-foreground">
               {{ t('aiModelVersion') }} · {{ message.model_version }}
@@ -493,6 +517,36 @@ async function submit() {
         </div>
       </div>
     </section>
+
+    <Dialog :open="editingPost" @update:open="!$event && closePostEditor()">
+      <DialogContent class="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{{ t('aiWriting.editPost') }}</DialogTitle>
+          <DialogDescription>{{ t('aiWriting.postTooLong') }}</DialogDescription>
+        </DialogHeader>
+        <div class="space-y-2">
+          <Label :for="`${messageCounterId}-post`">{{ t('aiWriting.postDraft') }}</Label>
+          <Textarea
+            :id="`${messageCounterId}-post`"
+            v-model="postText"
+            class="min-h-36 max-h-[38dvh] overflow-y-auto"
+            :disabled="openingComposer"
+            :aria-invalid="postText.length > aiPostLimit"
+            :aria-describedby="`${messageCounterId}-post-limit`"
+          />
+          <p :id="`${messageCounterId}-post-limit`" role="status" class="text-right text-xs tabular-nums"
+             :class="postText.length > aiPostLimit ? 'text-destructive' : 'text-muted-foreground'">
+            {{ postText.length }} / {{ aiPostLimit }}
+          </p>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" @click="closePostEditor">{{ t('common.cancel') }}</Button>
+          <Button type="button" :disabled="openingComposer || !canUseAiPost(postText)" @click="useAsPost(postText)">
+            {{ t(embedded ? 'aiWriting.applyToComposer' : 'aiWriting.useAsPost') }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
 
     <Dialog v-model:open="historyOpen">
       <DialogContent class="max-w-md">

@@ -1,3 +1,4 @@
+import type { DiscussionReview } from '../utils/ai-discussion-draft';
 import { aiQuotaRetry } from './ai-quota-notice';
 import { validateAiConversationPage } from '../utils/ai-conversation-page';
 
@@ -76,7 +77,7 @@ export interface WritingApi {
   list(after: string | null, signal?: AbortSignal): Promise<WritingPage>;
   remove(id: string, signal?: AbortSignal): Promise<unknown>;
 }
-export type WritingError = 'generation' | 'generation-stopped' | 'reply-saved' | 'append-unknown' | 'history' | 'delete-unknown' | 'conversation-missing' | 'sequence-conflict' | 'title-too-long' | 'too-long' | 'search-invalid' | 'quota';
+export type WritingError = 'discussion-changed' | 'generation' | 'generation-stopped' | 'reply-saved' | 'append-unknown' | 'history' | 'delete-unknown' | 'conversation-missing' | 'sequence-conflict' | 'title-too-long' | 'too-long' | 'search-invalid' | 'quota';
 export interface WritingState {
   availability: AiAvailabilityState;
   skill?: AiSkillSummary;
@@ -101,6 +102,23 @@ export function createWritingController(
   api: WritingApi, state: WritingState, purpose: 'writing' | 'knowledge' = 'writing',
   onConversationMissing?: (id: string) => void
 ) {
+  let discussion: DiscussionReview | undefined;
+  function prefillDiscussion(review: DiscussionReview) {
+    if (signal.aborted || state.busy || state.id || state.draft || purpose !== 'writing') return;
+    discussion = review;
+    state.draft = review.text;
+  }
+  async function verifyDiscussion() {
+    const source = discussion;
+    if (!source || signal.aborted) return false;
+    try {
+      if (await source.verify(signal) && !signal.aborted && discussion === source) return true;
+    } catch {
+      // A failed read must never fall back to cached material.
+    }
+    if (!signal.aborted) state.error = 'discussion-changed';
+    return false;
+  }
   let availabilityRequest = 0;
   let historyRevision = 0;
   let forwardOnly = false;
@@ -114,6 +132,7 @@ export function createWritingController(
     return result;
   }
   function close() {
+    discussion = undefined;
     session.abort();
     generation?.abort();
     Object.assign(state, initialWritingState());
@@ -167,6 +186,7 @@ export function createWritingController(
     return phrase;
   }
   async function generateReply(id: string, expectedSequence: number, phrase?: string) {
+    if (discussion && !await verifyDiscussion()) return;
     const current = new AbortController();
     generation = current;
     state.generating = true;
@@ -312,13 +332,17 @@ export function createWritingController(
     const phrase=validatedPhrase();if (purpose==='knowledge' && phrase===undefined) return;
     state.busy=true;state.error=null;state.insufficientEvidence=false;
     try {
+      if (discussion && !await verifyDiscussion()) return;
       const existing = state.id;
       const id=existing ?? (await request(() => api.create(signal, title || undefined))).conversation_id;
       signal.throwIfAborted();
       if (!id) throw Error('invalid conversation');
       state.id=id;
       state.titleDraft='';
-      if (existing === null) onConversationCreated?.(id);
+      if (existing === null) {
+        onConversationCreated?.(id);
+        if (discussion && !await verifyDiscussion()) return;
+      }
       let sequence: number;
       try {
         sequence = await request(() => api.append(id,content,signal));
@@ -444,6 +468,7 @@ export function createWritingController(
       if (!current()) return;
       forwardOnly = recent.forwardOnly;
       if (!alreadyOpen) {
+        discussion = undefined;
         state.draft = '';
         state.titleDraft = '';
         state.searchPhrase = '';
@@ -462,7 +487,7 @@ export function createWritingController(
     if(signal.aborted || state.busy||!state.id)return;
     const id = state.id;
     state.busy=true;state.error=null;
-    try {await request(() => api.remove(id,signal));signal.throwIfAborted();state.id=null;displayMessages([]);state.draft='';state.searchPhrase='';state.refreshRequired=false;state.savedReplyPending=false;state.historyLoaded=false;state.insufficientEvidence=false}
+    try {await request(() => api.remove(id,signal));signal.throwIfAborted();discussion=undefined;state.id=null;displayMessages([]);state.draft='';state.searchPhrase='';state.refreshRequired=false;state.savedReplyPending=false;state.historyLoaded=false;state.insufficientEvidence=false}
     catch (error) {
       if (!forgetMissing(id, error) && !signal.aborted) {
         state.error = 'delete-unknown';
@@ -471,6 +496,6 @@ export function createWritingController(
     }
     finally {if (!signal.aborted) state.busy=false}
   }
-  function reset() {if(!state.busy){state.id=null;displayMessages([]);state.draft='';state.titleDraft='';state.searchPhrase='';state.error=null;state.refreshRequired=false;state.savedReplyPending=false;state.insufficientEvidence=false}}
-  return {send,retry,loadHistory,loadOlderMessages,loadAvailability,select,remove,reset,stopGeneration,close,suspendGroup,resumeGroup};
+  function reset() {if(!state.busy){discussion=undefined;state.id=null;displayMessages([]);state.draft='';state.titleDraft='';state.searchPhrase='';state.error=null;state.refreshRequired=false;state.savedReplyPending=false;state.insufficientEvidence=false}}
+  return {prefillDiscussion,send,retry,loadHistory,loadOlderMessages,loadAvailability,select,remove,reset,stopGeneration,close,suspendGroup,resumeGroup};
 }
