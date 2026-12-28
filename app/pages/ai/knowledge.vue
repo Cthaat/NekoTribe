@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { v2ListMyGroups } from '@/api/v2/groups';
+import { isB23SafeId } from '@/utils/b23-ai-reading';
 import type { KnowledgeScope } from '@/api/v2/ai-knowledge';
 import type { V2Group } from '@/types/v2';
 import { authQueueFor } from '@/services/auth-request-queue';
@@ -26,9 +27,10 @@ const scope = computed<KnowledgeScope>(() =>
     ? route.query.knowledge_scope : 'public'
 );
 const groupId = computed(() => {
+  if (scope.value !== 'group') return undefined;
   const raw = route.query.group_id;
   const id = typeof raw === 'string' && /^[1-9]\d*$/.test(raw) ? Number(raw) : 0;
-  return Number.isSafeInteger(id) && id > 0 ? id : undefined;
+  return isB23SafeId(id) ? id : undefined;
 });
 const groupReady = computed(() => scope.value !== 'group' || groups.value.some(group => group.group_id === groupId.value));
 

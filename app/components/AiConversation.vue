@@ -16,6 +16,7 @@ import { knowledgeApi, scopedKnowledgeApi, type KnowledgeScope } from '@/api/v2/
 import { aiMessageBytes, aiMessageContent, aiMessageMaxBytes, citationTarget, createWritingController, initialWritingState } from '@/services/ai-writing-controller';
 import type { KnowledgeCitation } from '@/services/ai-writing-controller';
 import { aiModelVersion, isAiReplyConfigRevision } from '@/utils/ai-model-version';
+import { supportsKnowledgeDocuments } from '@/utils/b23-ai-reading';
 import { authQueueFor } from '@/services/auth-request-queue';
 import { stageAiPostDraft } from '@/utils/ai-post-draft';
 import { takeDiscussionDraft } from '@/utils/ai-discussion-draft';
@@ -31,9 +32,11 @@ const route = useRoute();
 const router = useRouter();
 const label = (key: string) => t(`${props.purpose === 'knowledge' ? 'aiKnowledge' : 'aiWriting'}.${key}`);
 const state = reactive(initialWritingState());
+const documentSupport = props.knowledgeScope === 'group' &&
+  supportsKnowledgeDocuments(useRuntimeConfig().public, useRequestURL().origin);
 const controller = createWritingController(
   props.purpose === 'knowledge'
-    ? (props.knowledgeScope ? scopedKnowledgeApi(props.knowledgeScope, props.knowledgeGroupId) : knowledgeApi)
+    ? (props.knowledgeScope ? scopedKnowledgeApi(props.knowledgeScope, props.knowledgeGroupId, documentSupport) : knowledgeApi)
     : writingApi, state, props.purpose,
   id => {
     if (routeConversation(route.query.conversation) === id) void updateLocation(null).catch(() => {});
@@ -160,6 +163,10 @@ async function selectHistory(id: string) {
   await controller.select(id, () => path === route.fullPath);
   if (state.id === id && path === route.fullPath) await updateLocation(id);
 }
+function openHistory() {
+  if (props.knowledgeScope === 'group') void controller.loadHistory();
+  historyOpen.value = true;
+}
 async function startNew() {
   controller.reset();
   if (!state.id) await updateLocation(null);
@@ -179,7 +186,7 @@ onMounted(() => {
         discussionPrefilled.value = true;
       }
     }
-    void controller.loadHistory();
+    if (props.knowledgeScope !== 'group') void controller.loadHistory();
     void controller.loadAvailability();
     void restoreLocation();
   }
@@ -199,7 +206,7 @@ async function confirmDelete() {
   await controller.remove();
   if (!state.id && !state.error) {
     if (path === route.fullPath) await updateLocation(null);
-    await controller.loadHistory();
+    if (props.knowledgeScope !== 'group') await controller.loadHistory();
   }
 }
 async function submit() {
@@ -215,7 +222,7 @@ async function submit() {
       attemptedId && routeConversation(route.query.conversation) === attemptedId) {
     await updateLocation(null);
   }
-  if (!state.error) await controller.loadHistory();
+  if (!state.error && props.knowledgeScope !== 'group') await controller.loadHistory();
 }
 </script>
 
@@ -261,7 +268,7 @@ async function submit() {
         >
           <RefreshCw :class="['size-4', { 'animate-spin': state.availability === 'loading' }]" aria-hidden="true" />
         </Button>
-        <Button variant="outline" size="icon" class="size-8" :aria-label="label('history')" :title="label('history')" :disabled="state.busy" @click="historyOpen = true">
+        <Button variant="outline" size="icon" class="size-8" :aria-label="label('history')" :title="label('history')" :disabled="state.busy" @click="openHistory">
           <History class="size-4" aria-hidden="true" />
         </Button>
         <Button variant="outline" size="icon" class="size-8" :aria-label="label('new')" :title="label('new')" :disabled="state.busy" @click="startNew">
@@ -354,7 +361,10 @@ async function submit() {
               <p class="mb-1.5 font-medium text-muted-foreground">{{ label('sources') }}</p>
               <ul class="flex flex-wrap gap-1.5">
                 <li v-for="source in message.citations" :key="`${source.kind}-${citationId(source)}`">
-                  <NuxtLink v-if="citationHref(source)" class="inline-flex rounded-md border border-border/60 bg-card px-2 py-0.5 text-xs transition-colors hover:bg-accent" :to="citationHref(source) || ''">{{ label(source.kind) }} #{{ citationId(source) }}</NuxtLink>
+                  <span v-if="source.kind === 'group_knowledge_doc'" class="inline-flex rounded-md border border-border/60 bg-card px-2 py-0.5 text-xs text-muted-foreground">
+                    {{ t('aiKnowledge.documentRevision', { id: source.doc_id, revision: source.revision }) }}
+                  </span>
+                  <NuxtLink v-else-if="citationHref(source)" class="inline-flex rounded-md border border-border/60 bg-card px-2 py-0.5 text-xs transition-colors hover:bg-accent" :to="citationHref(source) || ''">{{ label(source.kind) }} #{{ citationId(source) }}</NuxtLink>
                   <span v-else class="inline-flex rounded-md border border-border/60 bg-card px-2 py-0.5 text-xs text-muted-foreground">{{ label(source.kind) }} #{{ citationId(source) }}</span>
                 </li>
               </ul>

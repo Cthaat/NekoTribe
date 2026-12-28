@@ -2418,11 +2418,11 @@
       },
       {
         "path": "server/utils/cors.test.ts",
-        "sha256": "955e9f18fc3033a291e0538c5307e7b9bc927291a776781a8ee044235072e467"
+        "sha256": "708772008ac497e8b2a3ffb7a4e10beef53b8ecb6337ad21cdd0b2ead2623086"
       },
       {
         "path": "server/utils/cors.ts",
-        "sha256": "e931254481cf8709269ff2d2324191b7c1b925492a5f037efab83102e8a7aec9"
+        "sha256": "8d89bd81b2c0fd0c60a7dae6ae11209b6606426532c4fad0de9e4d34655113bd"
       },
       {
         "path": "server/utils/global-search-context.ts",

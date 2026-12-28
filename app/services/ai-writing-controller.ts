@@ -66,6 +66,7 @@ export interface AiSkillSummary { id: string; purpose: AiSkillPurpose; version: 
 export interface AiAvailability extends AiRoleFlags { inference?: AiRoleFlags; skills?: AiSkillSummary[]; modelConfigRevision?: number }
 export type AiAvailabilityState = 'loading' | 'enabled' | 'disabled' | 'unconfigured' | 'unknown';
 export interface WritingApi {
+  knowledgeGroupId?: number;
   availability(signal?: AbortSignal): Promise<AiAvailability>;
   create(signal?: AbortSignal, title?: string): Promise<{ conversation_id: string }>;
   read(id: string, signal?: AbortSignal): Promise<WritingConversation>;
@@ -252,7 +253,18 @@ export function createWritingController(
   }
   function forgetMissing(id: string | null, error: unknown, submitted?: string): boolean {
     const failure = error as {statusCode?: number; status?: number} | null;
-    if (signal.aborted || !id || (failure?.statusCode ?? failure?.status) !== 404) return false;
+    const status = failure?.statusCode ?? failure?.status;
+    if (signal.aborted || !id || (status !== 404 && !(api.knowledgeGroupId && status === 403))) return false;
+    if (api.knowledgeGroupId && status === 403) {
+      state.history = [];
+      state.historyCursor = null;
+      state.historyLoaded = false;
+      if (state.id && state.id !== id) forgetConversation(state.id);
+    }
+    forgetConversation(id, submitted);
+    return true;
+  }
+  function forgetConversation(id: string, submitted?: string) {
     historyRevision++;
     state.history = state.history.filter(item => item.conversation_id !== id);
     if (state.id === id) {
@@ -265,7 +277,6 @@ export function createWritingController(
     }
     state.error = 'conversation-missing';
     onConversationMissing?.(id);
-    return true;
   }
   async function send(instruction?: string, onConversationCreated?: (id: string) => void) {
     const draft=state.draft.trim();
@@ -341,10 +352,24 @@ export function createWritingController(
     finally {if (!signal.aborted) state.busy=false}
   }
   async function loadHistory(reset=true) {
-    if (signal.aborted || state.historyBusy) return;
+    if (signal.aborted || state.historyBusy || (api.knowledgeGroupId && state.busy)) return;
     state.historyBusy=true;state.error=null;
     const revision = historyRevision;
+    const scoped = api.knowledgeGroupId !== undefined;
+    if (scoped) state.busy = true;
     try {
+      if (scoped && reset) {
+        state.history = [];
+        state.historyCursor = null;
+        state.historyLoaded = false;
+        // A membership-filtered list may be empty with HTTP 200 after leaving.
+        // Re-read the visible answer, including its current source revisions.
+        if (state.id) {
+          state.refreshRequired = true;
+          displayMessages([]);
+          await refresh();
+        }
+      }
       const cursor=reset?null:state.historyCursor;
       const page=await request(() => api.list(cursor,signal));
       signal.throwIfAborted();
@@ -352,15 +377,37 @@ export function createWritingController(
       if (!Array.isArray(page.items) || page.items.length > 50) throw Error('invalid history page');
       const next = validateAiConversationPage(page.items.map(item => item?.conversation_id), cursor, page.next_cursor);
       const items=page.items.filter(item=>item.purpose===purpose);
+      if (scoped && reset && state.id && items.length === 0 && next === null) {
+        forgetConversation(state.id);
+        return;
+      }
       state.history=reset?items:[...state.history,...items];state.historyCursor=next;state.historyLoaded=true;
-    } catch {if (!signal.aborted && revision === historyRevision) state.error='history'}
-    finally {if (!signal.aborted) state.historyBusy=false}
+    } catch (error) {
+      if (signal.aborted || revision !== historyRevision) return;
+      const failure = error as {statusCode?: number; status?: number} | null;
+      if (api.knowledgeGroupId && [403, 404].includes(failure?.statusCode ?? failure?.status ?? 0)) {
+        state.history = [];
+        state.historyCursor = null;
+        state.historyLoaded = false;
+        if (forgetMissing(state.id, error)) return;
+      }
+      state.error = 'history';
+    }
+    finally {
+      if (!signal.aborted) {
+        state.historyBusy = false;
+        if (scoped) state.busy = false;
+      }
+    }
   }
   async function select(id:string, current: () => boolean = () => true) {
     if(signal.aborted || state.busy)return;
     const alreadyOpen = state.id === id;
     state.busy=true;state.error=null;
-    if (alreadyOpen && purpose === 'knowledge') displayMessages([]);
+    if ((alreadyOpen && purpose === 'knowledge') || api.knowledgeGroupId) {
+      if (state.id) state.refreshRequired = true;
+      displayMessages([]);
+    }
     try {
       const record = await request(() => api.read(id, signal));
       if (!current()) return;
