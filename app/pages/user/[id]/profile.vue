@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, computed, watch } from 'vue';
 import { useNuxtApp } from '#app';
+import { isB31ClientEnabled } from '@/utils/b31-client';
+import B31UserListsPanel from '@/components/b31/B31UserListsPanel.vue';
 import { usePreferenceStore } from '@/stores/user';
 import { authQueueFor } from '@/services/auth-request-queue';
 import { setUserVisibility } from '@/api/v2/user-visibility';
@@ -41,6 +43,8 @@ const route = useRoute();
 const router = useRouter();
 const { t } = useAppLocale();
 const localePath = useLocalePath();
+const listsEnabled = isB31ClientEnabled(useRuntimeConfig().public);
+const listsOpen = ref(false);
 const app = useNuxtApp();
 const queue = authQueueFor(app);
 const preferenceStore = usePreferenceStore();
@@ -187,6 +191,7 @@ watch(blockDialogOpen, (open) => {
   if (!open) blockIntent = null;
 }, { flush: 'sync' });
 watch(userId, () => {
+  listsOpen.value = false;
   resetRelationship();
   void refreshProfilePage();
 }, { flush: 'sync' });
@@ -601,6 +606,15 @@ async function applyVisibility(target: { id: number; revision: number }, action:
           @visibility="startVisibility"
           @refresh="refreshProfilePage"
         />
+        <div v-if="listsEnabled && visibilityEnabled && !blockedByViewer && !blockedByTarget" class="mt-2 space-y-2">
+          <Button size="sm" variant="outline" :aria-expanded="listsOpen" @click="listsOpen = !listsOpen">
+            {{ t('b31.lists.title') }}
+          </Button>
+          <B31UserListsPanel
+            v-if="listsOpen" :key="user.id"
+            :candidate="{ id: user.id, name: user.name, username: user.title }"
+          />
+        </div>
         <div
           v-if="mutualFollowing.length > 0"
           class="mt-2.5 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3.5 py-2 text-xs text-muted-foreground"

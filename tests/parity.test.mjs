@@ -116,6 +116,21 @@ test('registered 2FA catalog accepts its current fixed sources, including CRLF c
   assert.equal(checkParity({ projectRoot: context.root, workspaceRoot: context.workspace }).sharedFiles, 1);
 }));
 
+test('an alternate R10+ file cannot mask a damaged runtime copy outside a pinned checkout', () => fixture(context => {
+  registerTwoFactorCatalog(context);
+  const contracts = join(context.workspace, 'go/contracts');
+  const name = 'two-factor-schema-catalog.json';
+  const active = join(contracts, 'requirements', name);
+  mkdirSync(join(contracts, 'r10plus'));
+  writeFileSync(join(contracts, 'r10plus', name), readFileSync(active));
+  const check = () => checkParity({ projectRoot:context.root, workspaceRoot:context.workspace });
+  assert.equal(check().prestaged, undefined);
+  writeFileSync(active, '{}');
+  assert.throws(check, /Shared copy mismatch: go/);
+  unlinkSync(active);
+  assert.throws(check, /ENOENT/);
+}));
+
 test('registered 2FA catalog rejects schema source drift even when baseline is re-pinned', () => fixture(context => {
   const { sourcePaths } = registerTwoFactorCatalog(context);
   context.write(sourcePaths[0], '// modified schema source\n');

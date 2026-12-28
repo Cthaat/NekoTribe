@@ -172,7 +172,7 @@ test('direct history shares the conversation lock and never rewinds the cursor',
 });
 
 test('direct send rolls back all writes and only delivers after commit', async () => {
-  for (const failure of ['muted', 'MERGE INTO n_direct_conversation_reads', 'INSERT INTO n_notifications', 'commit', 'push-disabled', null]) {
+  for (const failure of ['muted', 'MERGE INTO n_direct_conversation_reads', 'INSERT INTO n_notifications', 'commit', 'push-disabled', 'channel-off', 'quiet', 'unavailable', null]) {
     globalThis.__localNotification = [];
     const writes = [];
     const req = Readable.from([Buffer.from('{"content":" hello "}')]);
@@ -199,6 +199,12 @@ test('direct send rolls back all writes and only delivers after commit', async (
         if (text.includes('seq_direct_message_id')) return {rows:[{ID:12}]};
         if (text.includes('FROM n_direct_messages dm')) return {rows:[{MESSAGE_ID:12,CONVERSATION_ID:7,USER_ID:42,CONTENT:'hello'}]};
         if (text.includes(' AS name')) return {rows:[{NAME:'fixture'}]};
+        if (text.includes('FROM n_user_notif_prefs')) {
+          if (failure === 'unavailable') throw Error('preference read failed');
+          if (!failure) return {rows:[]};
+          return {rows:[{USER_ID:9, PUSH_ENABLED:1, DIRECT_MESSAGES:failure === 'channel-off' ? 0 : 1,
+            QUIET_HOURS_ENABLED:failure === 'quiet' ? 1 : 0, QUIET_START:'00:00', QUIET_END:'00:00', TIMEZONE:'UTC'}]};
+        }
         if (text.includes('notification_preferences')) return {rows:[{TYPE_ENABLED:1,PUSH_NOTIFICATION_ENABLED:failure === 'push-disabled' ? 0 : 1}]};
         if (text.includes('seq_notification_id')) return {rows:[{ID:13}]};
         if (text.includes('FROM n_notifications')) return {rows:[{NOTIFICATION_ID:13}]};
@@ -224,7 +230,7 @@ test('direct send rolls back all writes and only delivers after commit', async (
         assert.equal(committed, false);
         assert.equal(rolledBack, false);
         assert.deepEqual(globalThis.__localNotification, []);
-      } else if (failure && failure !== 'push-disabled') {
+      } else if (failure && !['push-disabled', 'channel-off', 'quiet', 'unavailable'].includes(failure)) {
         await assert.rejects(subject.v2CreateDirectMessage(event, connection, 7), /fixture .* failed/);
         assert.equal(rolledBack, true);
         assert.deepEqual(globalThis.__localNotification, []);
@@ -235,7 +241,7 @@ test('direct send rolls back all writes and only delivers after commit', async (
         const direct = globalThis.__localNotification.filter(item=>item.message.type==='direct_message');
         assert.deepEqual(direct.map(item=>item.channel).sort(), ['ws:user:42','ws:user:9']);
         const notices = globalThis.__localNotification.filter(item=>item.message.type==='notification_created');
-        assert.deepEqual(notices.map(item=>item.channel), failure === 'push-disabled' ? [] : ['ws:user:9']);
+        assert.deepEqual(notices.map(item=>item.channel), failure ? [] : ['ws:user:9']);
       }
     } finally { delete globalThis.__localNotification; }
   }

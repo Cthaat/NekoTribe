@@ -62,7 +62,9 @@ export function validatePushEndpoint(raw: unknown): string {
   if (isIP(host) !== 0 || !isPublicFqdn(host)) {
     v2Unprocessable('Push endpoint 主机受 SSRF 策略禁止');
   }
+  url.hostname = host.replace(/\.$/, '');
   url.hash = '';
+  if (Buffer.byteLength(url.href) > MAX_PUSH_ENDPOINT_BYTES) v2Unprocessable('Push endpoint 过长');
   return url.href;
 }
 
@@ -122,10 +124,9 @@ export function createPushSubscriptionStore() {
     const userAgent = normalizeUserAgent(input.userAgent);
     const stamp = now.toISOString();
 
-    const existing = Array.from(byId.values()).find(
-      row => row.userId === userId && row.endpoint === endpoint
-    );
+    const existing = Array.from(byId.values()).find(row => row.endpoint === endpoint);
     if (existing) {
+      if (existing.userId !== userId) v2Unprocessable('请先解除原订阅，再重新登记');
       existing.p256dh = keys.p256dh;
       existing.auth = keys.auth;
       if (userAgent) existing.userAgent = userAgent;
