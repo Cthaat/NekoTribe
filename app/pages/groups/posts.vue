@@ -560,7 +560,7 @@ const canSummarizeDiscussion = computed(() =>
   preferenceStore.isLoggedIn && citedComment.value === undefined &&
   commentPost.value?.group?.privacy === 'public' &&
   commentPost.value.group.isActive === true &&
-  commentPost.value.group.isMember && commentPost.value.group.membershipStatus === 'active' &&
+  commentPost.value.group.isMember && commentPost.value.group.canComment === true &&
   Boolean(commentPost.value.content.trim())
 );
 
@@ -589,7 +589,7 @@ async function summarizeGroupDiscussion(): Promise<void> {
         return {
           id: updated.id, content: updated.content,
           visibility: updated.group?.id === groupId && updated.group.isActive === true &&
-            updated.group.isMember && updated.group.membershipStatus === 'active'
+            updated.group.isMember && updated.group.canComment === true
             ? updated.group.privacy : 'private'
         };
       }, valid, groupId);

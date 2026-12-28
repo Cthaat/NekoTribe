@@ -38,7 +38,7 @@ test('group discussion rechecks visibility before preparing a writing draft', as
       const currentCommentScope = () => () => true;
       const preferenceStore = {isLoggedIn:true};
       const summaryPending = {value:false};
-      const commentPost = {value:{id:42,content:'old post',group:{id:7,privacy:'public',isActive:true,isMember:true,membershipStatus:'active'}}};
+      const commentPost = {value:{id:42,content:'old post',group:{id:7,privacy:'public',isActive:true,isMember:true,canComment:true}}};
       const comments = {value:[
         {id:1,postId:42,content:'old comment'},
         {id:2,postId:42,content:'deleted comment'},
@@ -53,10 +53,10 @@ test('group discussion rechecks visibility before preparing a writing draft', as
     }
   `, {loader:'ts',format:'esm'});
   const { fixture } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
-  let privacy = 'private', isMember = true;
+  let privacy = 'private', isMember = true, canComment = true;
   const view = fixture(async (groupId, postId) => {
     assert.deepEqual([groupId,postId],[7,42]);
-    return {id:42,content:'current post',group:{id:7,privacy,isActive:true,isMember,membershipStatus:isMember?'active':'left'}};
+    return {id:42,content:'current post',group:{id:7,privacy,isActive:true,isMember,canComment}};
   },async (...params) => {
     assert.deepEqual(params,[7,42,1,20,undefined,'newest']);
     return {comments:[
@@ -83,6 +83,9 @@ test('group discussion rechecks visibility before preparing a writing draft', as
   isMember = false;
   assert.equal(await review.verify(new AbortController().signal),false);
   isMember = true;
+  canComment = false;
+  assert.equal(await review.verify(new AbortController().signal),false);
+  canComment = true;
   privacy = 'private';
   assert.equal(await review.verify(new AbortController().signal),false);
 });
