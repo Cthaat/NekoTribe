@@ -12,6 +12,7 @@ mod knowledge_index;
 pub mod knowledge_search_body;
 pub mod knowledge_source;
 mod knowledge_document;
+mod document_lexical;
 pub mod knowledge_service;
 pub mod knowledge_turn;
 pub(crate) mod media_description;
