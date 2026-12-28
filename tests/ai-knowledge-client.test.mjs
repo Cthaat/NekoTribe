@@ -89,6 +89,107 @@ test('knowledge client uses the shared contract and safely encodes conversation 
   ]);
   delete globalThis.__knowledgeCalls;
 });
+test('group documents require the selected group, compatible client and exact public fields', async t => {
+  const built = await build({
+    entryPoints: [root + 'app/api/v2/ai-knowledge.ts'],
+    bundle: true, write: false, platform: 'node', format: 'esm',
+    plugins: [{ name: 'knowledge-wire', setup(builder) {
+      builder.onResolve({filter: /^\.\/client$/}, () => ({path:'client',namespace:'wire'}));
+      builder.onLoad({filter: /.*/, namespace:'wire'}, () => ({
+        contents: 'export const v2RequestData = (path, options) => globalThis.__groupWire(path, options)'
+      }));
+    } }]
+  });
+  const { scopedKnowledgeApi } = await import('data:text/javascript;base64,' + Buffer.from(built.outputFiles[0].text).toString('base64'));
+  const group = scopedKnowledgeApi('group', 7);
+  const legacy = scopedKnowledgeApi('group', 7, false);
+  const doc = {kind:'group_knowledge_doc', group_id:7, doc_id:33, revision:2, version:'b'.repeat(64)};
+  const message = {conversation_id:'conv', message_id:'m', sequence_no:2, role:'assistant', content:'19:00', citations:[doc]};
+  const requests = [];
+  let response = message;
+  t.after(() => { delete globalThis.__groupWire; });
+  globalThis.__groupWire = (path, options) => {
+    requests.push(options);
+    return path.endsWith('/messages') ? [response] : {status:'generated', message:response};
+  };
+  assert.deepEqual(await group.messages('conv', 0), [message]);
+  assert.equal((await group.generate('conv')).message.citations[0].revision, 2);
+  await assert.rejects(legacy.messages('conv', 0), /invalid group document/);
+  assert.equal(requests.at(-1).headers, undefined);
+  await assert.rejects(scopedKnowledgeApi('public').messages('conv', 0), /outside current scope/);
+  for (const change of [{id:33}, {post_id:33}, {revision:0}, {doc_id:1e15}, {version:'A'.repeat(64)}, {group_id:8}]) {
+    response = {...message, citations:[{...doc, ...change}]};
+    await assert.rejects(group.messages('conv', 0), /citation/);
+    await assert.rejects(group.generate('conv'), /citation/);
+  }
+  response = {...message, role:'user'};
+  await assert.rejects(group.messages('conv', 0), /citation/);
+  response = {...message, content:'资料已变更，历史回答不可用。', citations:undefined};
+  assert.deepEqual(await group.messages('conv', 0), [response]);
+  response = {...message, citations:[{kind:'group_post', id:10, post_id:10, group_id:8, version:doc.version}]};
+  assert.deepEqual(await scopedKnowledgeApi('public').messages('conv', 0), [response]);
+  await assert.rejects(group.messages('conv', 0), /outside current scope/);
+  await assert.rejects(scopedKnowledgeApi('personal').messages('conv', 0), /outside current scope/);
+  globalThis.__groupWire = () => ({
+    items:[{conversation_id:'other', purpose:'knowledge', knowledge_scope:'group', group_id:8}], next_cursor:null
+  });
+  await assert.rejects(group.list(null), /outside current scope/);
+});
+
+test('revoked group history clears visible answers on refresh, older page and list denial', async () => {
+  for (const action of ['refresh','older','list','empty','switch']) {
+    const state = Object.assign(initialWritingState(), {
+      id:'conv', history:[{conversation_id:'conv'}], hasOlderMessages:true,
+      messages:[{sequence_no:2, role:'assistant', content:'previous answer'}]
+    });
+    const denied = async () => { throw Object.assign(Error('denied'), {statusCode:403}); };
+    const stateMessages = state.messages;
+    const controller = createWritingController({
+      knowledgeGroupId:7, read:denied,
+      messages: ['list','empty'].includes(action) ? async () => stateMessages : denied,
+      list: action === 'empty' ? async () => ({items:[],next_cursor:null}) : denied
+    }, state, 'knowledge');
+    if (action === 'list' || action === 'empty') await controller.loadHistory();
+    else if (action === 'switch') await controller.select('other');
+    else if (action === 'older') await controller.loadOlderMessages();
+    else await controller.retry(false);
+    assert.equal(state.id, null);
+    assert.deepEqual(state.messages, []);
+    assert.deepEqual(state.history, []);
+    assert.equal(state.error, 'conversation-missing');
+  }
+});
+test('failed group revalidation blocks sending to an invisible old conversation until it is rechecked', async () => {
+  for (const action of ['switch','offline']) {
+    const state = Object.assign(initialWritingState(), {
+      id:'a', draft:'unsent', searchPhrase:'question', availability:'enabled',
+      messages:[{sequence_no:2, role:'assistant', content:'old answer'}]
+    });
+    let offline = true, sends = 0;
+    const api = {
+      knowledgeGroupId:7,
+      async read() { throw Object.assign(Error('missing'), {statusCode:404}); },
+      async messages() {
+        if (offline) throw Error('offline');
+        return [{sequence_no:2, role:'assistant', content:'资料已变更，历史回答不可用。'}];
+      },
+      async append() { sends++; }
+    };
+    const controller = createWritingController(api, state, 'knowledge');
+    if (action === 'switch') await controller.select('b');
+    else await controller.loadHistory();
+    assert.equal(state.id, 'a');
+    assert.equal(state.refreshRequired, true);
+    assert.deepEqual(state.messages, []);
+    await controller.send();
+    assert.equal(sends, 0);
+    assert.equal(state.draft, 'unsent');
+    offline = false;
+    await controller.retry(false);
+    assert.equal(state.refreshRequired, false);
+    assert.equal(state.messages[0].content, '资料已变更，历史回答不可用。');
+  }
+});
 test('sends the question once and retries with the updated search phrase',async()=>{
   const state=Object.assign(initialWritingState(), {availability:'enabled'}), messages=[], phrases=[];let appends=0;
   const api={async create(){return {conversation_id:'id'}},async append(id,content){appends++;messages.push({message_id:'u',sequence_no:1,role:'user',content});return 1;},async generate(id,phrase){phrases.push(phrase);return {status:'insufficient_evidence',message:null}},async messages(id,after){return messages.filter(m=>m.sequence_no>after)},async list(){return {items:[],next_cursor:null}},async remove(){}};
