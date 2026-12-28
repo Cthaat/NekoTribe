@@ -1163,6 +1163,15 @@ func b31OracleCreateExport(w http.ResponseWriter, r *http.Request, codec *auth.T
 		respond(w, 503, 50301, "导出服务暂不可用", nil)
 		return true
 	}
+	if exportQueueEnabled() {
+		job, err := enqueueAccountExport(r.Context(), tx, user, format)
+		if err != nil || tx.Commit() != nil {
+			respond(w, 503, 50301, "导出服务暂不可用", nil)
+			return true
+		}
+		respond(w, 200, 200, "success", job)
+		return true
+	}
 	snapshot, err := readAccountExport(r.Context(), tx, user)
 	if err != nil {
 		respond(w, 503, 50301, "导出服务暂不可用", nil)
@@ -1211,6 +1220,17 @@ func b31OracleGetExport(w http.ResponseWriter, r *http.Request, codec *auth.Toke
 	user, ok := interactionActor(w, r, codec, repository)
 	if !ok {
 		return true
+	}
+	if id == "latest" {
+		err := conn.QueryRowContext(r.Context(), latestAccountExportSQL, sql.Named("user_id", user)).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			respond(w, 404, 40401, "导出任务不存在", nil)
+			return true
+		}
+		if err != nil {
+			respond(w, 503, 50301, "导出服务暂不可用", nil)
+			return true
+		}
 	}
 	var job b31ExportJob
 	var artifactBytes sql.NullInt64

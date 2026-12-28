@@ -33,6 +33,21 @@ func main() {
 		fmt.Println("go backend configuration valid (offline)")
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "export-worker" {
+		once := len(os.Args) == 3 && os.Args[2] == "--once"
+		if len(os.Args) != 2 && !once {
+			fmt.Fprintln(os.Stderr, "usage: nekotribe-go export-worker [--once]")
+			os.Exit(2)
+		}
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		err := server.RunExportWorker(ctx, once, os.Stdout)
+		cancel()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "export worker failed")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "skills" {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		result, err := server.RunSkillMaintenance(ctx, os.Args[2:], os.LookupEnv)
