@@ -492,7 +492,12 @@ void main() {
       'b31.lists.private',
       'b31.lists.public',
       'b31.lists.create',
-      'b31.lists.member_id',
+      'b31.lists.search_hint',
+      'b31.lists.no_results',
+      'b31.lists.search_failed',
+      'b31.lists.remove_member',
+      'b31.lists.empty_timeline',
+      'b31.lists.open_post',
       'b31.lists.add_member',
       'b31.thread.compose_action',
       'b31.thread.compose_title',
@@ -589,10 +594,21 @@ void main() {
     expect(find.text('List timeline post #71'), findsOneWidget);
     expect(find.byKey(const ValueKey('b31-thread-71')), findsOneWidget);
     final more = find.byKey(const Key('b31-list-more'));
-    await tester.ensureVisible(more);
+    final list = find.descendant(
+      of: find.byType(B31ListsSheet), matching: find.byType(ListView),
+    );
+    final scrollable = find.descendant(
+      of: list, matching: find.byType(Scrollable),
+    ).first;
+    await tester.scrollUntilVisible(more, 120, scrollable: scrollable);
+    await tester.pumpAndSettle();
     await tester.tap(more);
     await tester.pumpAndSettle();
     expect(fakeApi.listCursor, 'next-page');
+    await tester.scrollUntilVisible(
+      find.text('Regular post #71'), 100, scrollable: scrollable,
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Regular post #71'), findsOneWidget);
     expect(find.text('List timeline post #71'), findsOneWidget);
     expect(more, findsNothing);
