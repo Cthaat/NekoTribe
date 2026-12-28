@@ -88,27 +88,48 @@ pub(crate) async fn usage(
 }
 
 #[derive(Serialize)]
-struct Bookmark {
+pub(crate) struct Bookmark {
     post_id: i64,
     created_at: String,
 }
 
 #[derive(Serialize)]
-struct Post {
+pub(crate) struct Post {
     #[serde(flatten)]
     bookmark: Bookmark,
     content: Option<String>,
 }
 
 #[derive(Serialize)]
-struct AccountExport {
-    posts: Vec<Post>,
-    bookmarks: Vec<Bookmark>,
+pub(crate) struct AccountExport {
+    pub(crate) posts: Vec<Post>,
+    pub(crate) bookmarks: Vec<Bookmark>,
 }
 
 impl AccountExport {
+    pub(crate) fn from_rows(posts: &[crate::db::row::DbRow], bookmarks: &[crate::db::row::DbRow]) -> Self {
+        let bookmark = |row: &crate::db::row::DbRow| Bookmark {
+            post_id: row_number(row, "POST_ID"),
+            created_at: row_text(row, "CREATED_AT"),
+        };
+        Self {
+            posts: posts
+                .iter()
+                .map(|row| Post {
+                    bookmark: bookmark(row),
+                    content: nullable_text(row, "CONTENT"),
+                })
+                .collect(),
+            bookmarks: bookmarks.iter().map(bookmark).collect(),
+        }
+    }
+
     fn markdown(&self) -> String {
-        let mut out = "# NekoTribe account export\n\n## Posts\n\n".to_owned();
+        format!("# NekoTribe account export\n\n{}", self.markdown_body())
+    }
+
+    pub(crate) fn markdown_body(&self) -> String {
+        let mut out = "## Posts\n\n".to_owned();
         for post in &self.posts {
             let _ = write!(
                 out,
@@ -166,20 +187,7 @@ pub(crate) async fn export(
         .account_resources(actor, ResourceQuery::Bookmarks)
         .await
         .map_err(|_| ApiError::server_error("服务器内部错误"))?;
-    let bookmark = |row: &crate::db::row::DbRow| Bookmark {
-        post_id: row_number(row, "POST_ID"),
-        created_at: row_text(row, "CREATED_AT"),
-    };
-    let data = AccountExport {
-        posts: posts
-            .iter()
-            .map(|row| Post {
-                bookmark: bookmark(row),
-                content: nullable_text(row, "CONTENT"),
-            })
-            .collect(),
-        bookmarks: bookmarks.iter().map(bookmark).collect(),
-    };
+    let data = AccountExport::from_rows(&posts, &bookmarks);
     let (response, filename) = if format == "markdown" {
         let response = (
             [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
