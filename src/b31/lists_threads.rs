@@ -398,7 +398,7 @@ async fn get_thread_ep(
     let user = interaction_actor(&state, &headers).await?;
     execute_json(&state, B31OracleOp::GetThread {
         viewer: user,
-        post_id,
+        post_id: id,
     }).await
 }
 
@@ -432,7 +432,7 @@ async fn get_list_ep(
     let user = interaction_actor(&state, &headers).await?;
     execute_json(&state, B31OracleOp::GetList {
         viewer: user,
-        list_id,
+        list_id: id,
     }).await
 }
 
@@ -445,7 +445,7 @@ async fn patch_list_ep(
     let user = interaction_actor(&state, &headers).await?;
     execute_json(&state, B31OracleOp::PatchList {
         user,
-        list_id,
+        list_id: id,
         name: input.name,
         description: input.description,
         visibility: input.visibility,
@@ -469,7 +469,7 @@ async fn add_member_ep(
     let user = interaction_actor(&state, &headers).await?;
     execute_json(&state, B31OracleOp::AddListMember {
         user,
-        list_id,
+        list_id: id,
         target_id: user_id,
     }).await
 }
@@ -482,7 +482,7 @@ async fn remove_member_ep(
     let user = interaction_actor(&state, &headers).await?;
     execute_json(&state, B31OracleOp::RemoveListMember {
         user,
-        list_id,
+        list_id: id,
         target_id: user_id,
     }).await
 }
@@ -495,7 +495,7 @@ async fn timeline_ep(
     let user = interaction_actor(&state, &headers).await?;
     execute_json(&state, B31OracleOp::ListTimeline {
         viewer: user,
-        list_id,
+        list_id: id,
     }).await
 }
 
