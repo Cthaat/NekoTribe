@@ -912,12 +912,27 @@ fn exec_json(connection: &oracle::Connection, op: B31OracleOp) -> Result<Value, 
             timeline_page(list_id, paged, &rows)
         }
         B31OracleOp::CreateExport { user, format } => {
-            create_export(&OracleTx::new(connection), user, &format)
+            let queued = std::env::var("NEKO_B31_EXPORT_QUEUE").as_deref() == Ok("1");
+            create_export(&OracleTx::new(connection), user, &format, queued)
         }
         B31OracleOp::GetExport { user, job_id } => {
             let mut b = BindMap::new();
-            b.insert("job_id".into(), DbValue::String(job_id.clone()));
             b.insert("user_id".into(), DbValue::I64(user as i64));
+            let id = if job_id == "latest" {
+                let latest = query_one(
+                    connection,
+                    "SELECT job_id FROM n_account_export_jobs
+                     WHERE user_id = :user_id AND status IN ('pending','running','ready')
+                       AND expires_at > SYS_EXTRACT_UTC(SYSTIMESTAMP)
+                     ORDER BY CASE WHEN status IN ('pending','running') THEN 0 ELSE 1 END, created_at DESC, job_id DESC
+                     FETCH FIRST 1 ROW ONLY",
+                    &b,
+                )?.ok_or_else(|| ApiError::not_found("导出任务不存在"))?;
+                row_text(&latest, "JOB_ID")
+            } else {
+                job_id
+            };
+            b.insert("job_id".into(), DbValue::String(id));
             let row = query_one(
                 connection,
                 r#"SELECT job_id, user_id, export_format, status, artifact_bytes,
@@ -969,7 +984,7 @@ fn export_times(tx: &dyn Transaction) -> Result<(String, String), ApiError> {
     Ok((sample, expiry.to_rfc3339_opts(SecondsFormat::Millis, true)))
 }
 
-fn create_export(tx: &dyn Transaction, user: u64, format: &str) -> Result<Value, ApiError> {
+fn create_export(tx: &dyn Transaction, user: u64, format: &str, queued: bool) -> Result<Value, ApiError> {
     if !matches!(format, "json" | "markdown" | "zip") {
         return Err(ApiError::unprocessable("导出格式仅支持 json、markdown 或 zip"));
     }
@@ -994,6 +1009,29 @@ fn create_export(tx: &dyn Transaction, user: u64, format: &str) -> Result<Value,
         ).map_err(|_| export_unavailable())?;
         if !active.is_empty() {
             return Err(ApiError::conflict("已有进行中的导出任务"));
+        }
+        if queued {
+            let (created_at, expires_at) = export_times(tx)?;
+            let job_id = format!("q1-{}", Uuid::new_v4().simple());
+            ub.insert("job_id".into(), DbValue::String(job_id.clone()));
+            ub.insert("export_format".into(), DbValue::String(format.to_owned()));
+            ub.insert("created_at".into(), DbValue::String(created_at.clone()));
+            ub.insert("expires_at".into(), DbValue::String(expires_at.clone()));
+            let count = tx.execute(
+                r#"INSERT INTO n_account_export_jobs (job_id, user_id, export_format, status, created_at, expires_at)
+                   VALUES (:job_id, :user_id, :export_format, 'pending',
+                           TO_TIMESTAMP(:created_at, 'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"'),
+                           TO_TIMESTAMP(:expires_at, 'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"'))"#,
+                ub,
+            ).map_err(|_| export_unavailable())?;
+            if count != 1 {
+                return Err(export_unavailable());
+            }
+            tx.commit().map_err(|_| export_unavailable())?;
+            return Ok(json!({
+                "id": job_id, "userId": user, "format": format, "status": "pending",
+                "createdAt": created_at, "expiresAt": expires_at, "artifactBytes": null
+            }));
         }
         let posts = tx.query(ResourceQuery::Posts.sql(), ub.clone()).map_err(|_| export_unavailable())?;
         let bookmarks = tx.query(ResourceQuery::Bookmarks.sql(), ub).map_err(|_| export_unavailable())?;
@@ -1161,6 +1199,11 @@ mod export_tests {
             assert_eq!(binds["created_at"].as_str(), Some("2024-02-29T23:59:59.123Z"));
             assert_eq!(binds["expires_at"].as_str(), Some("2024-03-01T23:59:59.123Z"));
             assert_eq!(binds["user_id"].as_i64(), Some(42));
+            if sql.contains("'pending'") {
+                assert!(binds["job_id"].as_str().unwrap().starts_with("q1-"));
+                assert!(!binds.contains_key("payload_base64"));
+                return Ok(if self.failure == "insert" { 0 } else { 1 });
+            }
             let data = STANDARD.decode(binds["payload_base64"].as_str().unwrap()).unwrap();
             assert_eq!(binds["artifact_bytes"].as_i64(), Some(data.len() as i64));
             self.bytes.replace(data);
@@ -1178,6 +1221,23 @@ mod export_tests {
         fn rollback(&self) -> Result<(), DbError> {
             self.rolled_back.set(true);
             Ok(())
+        }
+    }
+
+    #[test]
+    fn export_queue_persists_metadata_without_reading_resources() {
+        let tx = ExportTx { failure: "bookmarks", ..Default::default() };
+        let job = create_export(&tx, 42, "zip", true).unwrap();
+        assert!(job["id"].as_str().unwrap().starts_with("q1-"));
+        assert_eq!(job["status"], "pending");
+        assert_eq!(job["format"], "zip");
+        assert!(job["artifactBytes"].is_null());
+        assert!(tx.committed.get() && tx.bytes.borrow().is_empty());
+        for failure in ["insert", "commit", "busy", "clock"] {
+            let tx = ExportTx { failure, ..Default::default() };
+            let err = create_export(&tx, 42, "json", true).unwrap_err();
+            assert_eq!(err.status().as_u16(), if failure == "busy" { 409 } else { 503 });
+            assert!(tx.rolled_back.get() && !tx.committed.get());
         }
     }
 
@@ -1215,13 +1275,13 @@ mod export_tests {
     fn export_requires_both_queries_one_insert_and_commit() {
         for failure in ["bookmarks", "busy", "insert", "commit", "clock"] {
             let tx = ExportTx { failure, ..Default::default() };
-            let error = create_export(&tx, 42, "json").unwrap_err();
+            let error = create_export(&tx, 42, "json", false).unwrap_err();
             assert_eq!(error.status().as_u16(), if failure == "busy" { 409 } else { 503 });
             assert!(tx.rolled_back.get());
             assert!(!tx.committed.get());
         }
         let tx = ExportTx { failure: "empty", ..Default::default() };
-        create_export(&tx, 42, "json").unwrap();
+        create_export(&tx, 42, "json", false).unwrap();
         let parsed: Value = serde_json::from_slice(&tx.bytes.borrow()).unwrap();
         assert_eq!(parsed["posts"], json!([]));
         assert_eq!(parsed["bookmarks"], json!([]));
@@ -1231,7 +1291,7 @@ mod export_tests {
     fn export_reopens_the_authenticated_snapshot_in_all_formats() {
         for format in ["json", "markdown", "zip"] {
             let tx = ExportTx::default();
-            let result = create_export(&tx, 42, format).unwrap();
+            let result = create_export(&tx, 42, format, false).unwrap();
             assert!(tx.committed.get());
             assert!(!tx.rolled_back.get());
             assert_eq!(result["status"], "ready");
