@@ -4,6 +4,7 @@ on:
     branches:
       - master
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches:
       - master
   schedule:
@@ -56,8 +57,14 @@ jobs:
           cache-dependency-path: nuxt/yarn.lock
       - run: corepack enable
       - run: yarn install --frozen-lockfile
+      - name: Check public preview visibility and cache semantics
+        run: node --test tests/b32-og-etag.test.mjs
+      - name: Check anonymous share paths, payloads and login return targets
+        run: node --experimental-transform-types --test tests/public-share.test.mjs
       - name: Check ESLint and Nitro archive glob resolution
         run: node --test tests/minimatch-runtime.test.mjs
+      - name: Verify knowledge evaluation labels and scoring with synthetic observations
+        run: node --test tests/knowledge-evaluation.test.mjs tests/knowledge-observation.test.mjs tests/ai-knowledge-service.test.mjs tests/ai-knowledge-conversation-service.test.mjs
       - name: Check bundling options, session recovery and AI policy imports
         run: >-
           node --experimental-transform-types --test
@@ -67,10 +74,20 @@ jobs:
           tests/ai-inference-transport.test.mjs tests/ai-vision.test.mjs tests/ai-user-provider.test.mjs
       - name: Check Nitro native binding packaging and extraction
         run: node --test tests/node-pre-gyp-tar.test.mjs
+      - name: Check scoped AI citations, recovery and capability preflight
+        run: >-
+          node --experimental-transform-types --test
+          server/utils/cors.test.ts tests/b23-client.test.mjs tests/ai-knowledge-client.test.mjs
+          tests/ai-knowledge-citations.test.mjs tests/ai-knowledge-history.test.mjs
+          tests/ai-conversation-access.test.mjs tests/ai-writing-client.test.mjs
       - name: Check Sharp resolution, native loading and image codecs
         run: node --test tests/sharp-runtime.test.mjs
       - name: Run media and storage regressions
         run: node --experimental-transform-types --test tests/media-*.test.mjs tests/storage*.test.mjs
+      - name: Check push endpoint ownership and Oracle schema upgrades
+        run: node --test tests/schema-migrations.test.mjs tests/wave4-feedback-and-b31-oracle.test.mjs
+      - name: Check account export persistence and download failures
+        run: node --test tests/b31-lists-threads-exports.test.mjs tests/b31-export-persistence.test.mjs
       - name: Check Zod forms, account policy and API validation
         run: >-
           node --experimental-transform-types --test
@@ -79,6 +96,7 @@ jobs:
           tests/public-account-flows.test.mjs tests/security-otp.test.mjs
           tests/auth-compatibility.test.mjs tests/post-drafts.test.mjs
           tests/global-search-client.test.mjs tests/unread-summary-client.test.mjs
+          tests/b31-client.test.mjs
       - name: Check account form methods, SSR metadata and UI interactions
         run: >-
           node --experimental-transform-types --test
@@ -97,9 +115,18 @@ jobs:
           yarn schema-catalog:check
           yarn ai-terms:check
           yarn typecheck --dotenv .env.example
+      - name: Check browser subscription ownership and notification navigation
+        run: node --experimental-transform-types --test tests/browser-push.test.mjs tests/b31-push-prefs.test.mjs tests/notification-local-delivery.test.mjs
       - name: Run core Node tests
         run: |
           node --experimental-strip-types --test tests/ai-moderation-advice.test.mjs tests/moderation-reports-sql.test.mjs tests/moderation-appeals-sql.test.mjs tests/posts-compatibility.test.mjs tests/posts-creation-transaction.test.mjs
+      - name: Verify anonymous share HTML against a loopback metadata service
+        if: github.event_name == 'pull_request'
+        env:
+          NUXT_DISABLE_SOURCEMAP: "1"
+        run: |
+          yarn build
+          node --test tests/acceptance/public-share-ssr.mjs
     if: github.event_name != 'schedule'
   contracts:
     runs-on: ubuntu-latest
@@ -110,6 +137,14 @@ jobs:
       rust: ${{ steps.heads.outputs.rust }}
       flutter: ${{ steps.heads.outputs.flutter }}
     steps:
+      - name: Select peers for same-repository joint drafts
+        id: peers
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        run: |
+          if [[ "$GITHUB_HEAD_REF" =~ ^codex/joint/nuxt/([a-z0-9][a-z0-9-]{0,63})$ ]]; then
+            echo "group=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
@@ -117,17 +152,17 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          ref: refs/heads/codex/go
+          ref: ${{ steps.peers.outputs.group && format('refs/heads/codex/joint/go/{0}', steps.peers.outputs.group) || 'refs/heads/codex/go' }}
           path: go
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          ref: refs/heads/Rust
+          ref: ${{ steps.peers.outputs.group && format('refs/heads/codex/joint/rust/{0}', steps.peers.outputs.group) || 'refs/heads/Rust' }}
           path: rust
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          ref: refs/heads/Flutter
+          ref: ${{ steps.peers.outputs.group && format('refs/heads/codex/joint/flutter/{0}', steps.peers.outputs.group) || 'refs/heads/Flutter' }}
           path: flutter
           persist-credentials: false
       - uses: actions/setup-node@v7
@@ -143,6 +178,7 @@ jobs:
         run: |
           for target in nuxt go rust flutter; do
             sha=$(git -C "$target" rev-parse HEAD)
+            echo "$target=$sha"
             echo "$target=$sha" >> "$GITHUB_OUTPUT"
           done
     if: github.event_name != 'schedule'

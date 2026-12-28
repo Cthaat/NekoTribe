@@ -138,3 +138,39 @@ export function createNotificationPreferencesStore() {
 }
 
 export const defaultNotificationPreferencesStore = createNotificationPreferencesStore();
+
+const alertColumns = new Map<string, string>([
+  ['mention', 'MENTIONS'],
+  ['like', 'LIKES'],
+  ['reply', 'REPLIES'],
+  ['comment', 'REPLIES'],
+  ['follow', 'FOLLOWS'],
+  ['direct_message', 'DIRECT_MESSAGES'],
+  ['group_invite', 'GROUP_EVENTS'],
+  ['group_post', 'GROUP_EVENTS'],
+  ['group_comment', 'GROUP_EVENTS'],
+  ['retweet', 'PUSH_ENABLED']
+]);
+
+export function isCommunityAlert(type: string): boolean {
+  return alertColumns.has(type);
+}
+
+// Applied after the legacy account/type gates, only to notification_created.
+export function allowsCommunityAlert(
+  type: string,
+  row: Record<string, unknown>,
+  instant = new Date()
+): boolean {
+  const column = alertColumns.get(type);
+  if (!column) return true;
+  if (Number(row.PUSH_ENABLED) !== 1 || Number(row[column]) !== 1) return false;
+  if (row.QUIET_HOURS_ENABLED === 0 || row.QUIET_HOURS_ENABLED === '0') return true;
+  if (Number(row.QUIET_HOURS_ENABLED) !== 1) return false;
+  return !isInQuietHours(instant, {
+    quietHoursEnabled: true,
+    quietStart: String(row.QUIET_START),
+    quietEnd: String(row.QUIET_END),
+    timezone: String(row.TIMEZONE)
+  });
+}

@@ -13,28 +13,24 @@ import {
   v2String,
   v2WithConnection
 } from '~/server/utils/v2';
-import { b31Conflict, b31Gone, b31NotFound, b31Unprocessable } from './errors';
+import { b31Conflict, b31Gone, b31NotFound, b31Throw, b31Unprocessable } from './errors';
 import {
-  defaultUserListStore,
   MAX_LISTS_PER_USER,
   MAX_MEMBERS_PER_LIST,
   type UserListRecord
 } from './user-lists';
 import {
-  defaultPostThreadStore,
   MAX_POST_CONTENT_CHARS,
   MAX_THREAD_POSTS,
   type ThreadPostRecord
 } from './post-threads';
 import {
   defaultNotificationPreferences,
-  defaultNotificationPreferencesStore,
   isValidIanaTimeZone,
   parseHhMmMinutes,
   type NotificationPreferences
 } from './notification-preferences';
 import {
-  defaultPushSubscriptionStore,
   MAX_PUSH_SUBSCRIPTIONS_PER_USER,
   validatePushEndpoint,
   validatePushKeys,
@@ -43,7 +39,6 @@ import {
 } from './push-subscriptions';
 import {
   buildAccountExportPayload,
-  defaultAccountExportStore,
   EXPORT_TTL_SECONDS,
   type AccountExportDataInput,
   type ExportFormat,
@@ -68,30 +63,65 @@ export const B31_ORACLE_SQL = {
     WHERE l.list_id = :list_id`,
   isBlockedPair: `SELECT 1 AS blocked FROM n_user_blocks
     WHERE (user_id = :a AND target_user_id = :b) OR (user_id = :b AND target_user_id = :a)`,
-  isFollowing: `SELECT 1 AS following FROM n_user_follows
-    WHERE follower_id = :viewer_id AND following_id = :author_id AND status = 'active'`,
-  listTimeline: `SELECT post_id, author_id, thread_id, thread_position, content, visibility, is_deleted, created_at
-    FROM (
-      SELECT p.post_id, p.author_id, p.thread_id, p.thread_position, p.content, p.visibility, p.is_deleted, p.created_at
-      FROM n_post_threads p
-      JOIN n_user_list_members m ON m.member_user_id = p.author_id AND m.list_id = :list_id
-      WHERE p.is_deleted = 0
-        AND (p.visibility = 'public' OR p.author_id = :viewer_id)
-      UNION ALL
-      SELECT np.post_id, np.author_id, np.post_id AS thread_id, 1 AS thread_position,
-             NVL(np.content, TO_CLOB('')) AS content, np.visibility, np.is_deleted, np.created_at
-      FROM n_posts np
-      JOIN n_user_list_members m ON m.member_user_id = np.author_id AND m.list_id = :list_id
-      WHERE np.is_deleted = 0
-        AND (np.visibility = 'public' OR np.author_id = :viewer_id)
-    ) combined
-    WHERE NOT EXISTS (
+  visibleThread: `SELECT p.post_id, p.author_id, p.thread_id, p.thread_position, p.content,
+       p.visibility, p.created_at
+FROM n_post_threads a
+JOIN n_post_threads p ON p.thread_id = a.thread_id AND p.author_id = a.author_id
+JOIN n_users u ON u.user_id = p.author_id
+WHERE a.post_id = :post_id AND a.is_deleted = 0 AND p.is_deleted = 0
+    AND u.is_active = 1 AND u.status = 'active'
+    AND NOT EXISTS (
       SELECT 1 FROM n_user_blocks b
-      WHERE (b.user_id = :viewer_id AND b.target_user_id = combined.author_id)
-         OR (b.user_id = combined.author_id AND b.target_user_id = :viewer_id)
+      WHERE (b.user_id = :viewer_id AND b.target_user_id = u.user_id)
+         OR (b.user_id = u.user_id AND b.target_user_id = :viewer_id)
     )
-    ORDER BY combined.created_at DESC, combined.post_id DESC
-    FETCH FIRST 50 ROWS ONLY`,
+    AND (p.visibility = 'public' OR p.author_id = :viewer_id OR
+        (p.visibility = 'followers' AND EXISTS (
+          SELECT 1 FROM n_user_follows f WHERE f.follower_id = :viewer_id
+            AND f.following_id = p.author_id AND f.status = 'active'
+        )))
+ORDER BY p.thread_position ASC`,
+  listTimeline: `WITH candidates AS (
+  SELECT p.post_id, p.author_id, p.thread_id, p.thread_position, p.visibility,
+         p.created_at, 'thread' AS post_source, '1' AS source_rank
+  FROM n_post_threads p
+  JOIN n_user_list_members m ON m.member_user_id = p.author_id AND m.list_id = :list_id
+  WHERE p.is_deleted = 0 AND (p.visibility = 'public' OR p.author_id = :viewer_id OR
+        (p.visibility = 'followers' AND EXISTS (
+          SELECT 1 FROM n_user_follows f WHERE f.follower_id = :viewer_id
+            AND f.following_id = p.author_id AND f.status = 'active'
+        )))
+  UNION ALL
+  SELECT np.post_id, np.author_id, np.post_id, 1, np.visibility,
+         np.created_at, 'post', '0'
+  FROM n_posts np
+  JOIN n_user_list_members m ON m.member_user_id = np.author_id AND m.list_id = :list_id
+  WHERE np.is_deleted = 0 AND fn_can_view_post(:viewer_id, np.post_id) = 1
+    AND (np.visibility IN ('public','private','followers')
+         OR (:paged = 1 AND np.visibility = 'mentioned'))
+), eligible_entries AS (
+  SELECT c.*, TO_CHAR(CAST(c.created_at AS TIMESTAMP(9)), 'YYYYMMDDHH24MISSFF9')
+         || c.source_rank || TO_CHAR(c.post_id, 'FM0000000000000000000') AS sort_key
+  FROM candidates c
+  JOIN n_users u ON u.user_id = c.author_id
+  JOIN n_user_lists l ON l.list_id = :list_id
+  WHERE (l.visibility = 'public' OR l.owner_id = :viewer_id)
+    AND u.is_active = 1 AND u.status = 'active'
+    AND NOT EXISTS (
+      SELECT 1 FROM n_user_blocks b
+      WHERE (b.user_id = :viewer_id AND b.target_user_id = u.user_id)
+         OR (b.user_id = u.user_id AND b.target_user_id = :viewer_id)
+    )
+), page_rows AS (
+  SELECT * FROM eligible_entries WHERE sort_key < :before_key
+  ORDER BY sort_key DESC FETCH FIRST 51 ROWS ONLY
+)
+SELECT x.post_id, x.author_id, x.thread_id, x.thread_position,
+       NVL(t.content, n.content) AS content, x.visibility, x.created_at, x.post_source, x.sort_key
+FROM page_rows x
+LEFT JOIN n_post_threads t ON x.post_source = 'thread' AND t.post_id = x.post_id
+LEFT JOIN n_posts n ON x.post_source = 'post' AND n.post_id = x.post_id
+ORDER BY x.sort_key DESC`,
   getThreadByAnchor: `SELECT post_id, author_id, thread_id, thread_position, content, visibility, is_deleted, created_at
     FROM n_post_threads
     WHERE thread_id = :thread_id AND is_deleted = 0
@@ -115,8 +145,7 @@ function isBusinessHttpError(error: unknown): boolean {
 
 async function withB31Oracle<T>(
   event: H3Event,
-  oracleFn: (connection: oracledb.Connection) => Promise<T>,
-  fallback: () => T
+  oracleFn: (connection: oracledb.Connection) => Promise<T>
 ): Promise<T> {
   try {
     const response = await v2WithConnection(event, async connection => {
@@ -126,7 +155,7 @@ async function withB31Oracle<T>(
     return response.data as T;
   } catch (error) {
     if (isBusinessHttpError(error)) throw error;
-    return fallback();
+    return b31Throw(503, '持久化服务暂不可用，请稍后重试');
   }
 }
 
@@ -236,8 +265,7 @@ export async function b31ListOwnedLists(event: H3Event, ownerId: number): Promis
     async connection => {
       const rows = await v2Rows(connection, B31_ORACLE_SQL.ownedLists, { owner_id: ownerId });
       return rows.map(mapUserListRow);
-    },
-    () => defaultUserListStore.ownedLists(ownerId)
+    }
   );
 }
 
@@ -280,8 +308,7 @@ export async function b31CreateList(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultUserListStore.create(ownerId, input)
+    }
   );
 }
 
@@ -296,8 +323,7 @@ export async function b31GetList(event: H3Event, listId: number, viewerId: numbe
         b31NotFound('列表不存在');
       }
       return mapped;
-    },
-    () => defaultUserListStore.get(listId, viewerId)
+    }
   );
 }
 
@@ -347,8 +373,7 @@ export async function b31PatchList(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultUserListStore.patch(listId, actorId, input)
+    }
   );
 }
 
@@ -375,8 +400,7 @@ export async function b31DeleteList(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultUserListStore.remove(listId, actorId)
+    }
   );
 }
 
@@ -392,11 +416,13 @@ export async function b31AddListMember(
     event,
     async connection => {
       try {
-        const existing = await v2One(connection, B31_ORACLE_SQL.getList, { list_id: listId });
+        const existing = await v2One(connection, 'SELECT owner_id FROM n_user_lists WHERE list_id = :list_id FOR UPDATE', { list_id: listId });
         if (!existing || v2Number(existing.OWNER_ID) !== actorId) b31NotFound('列表不存在');
 
+        const member = await v2One(connection, 'SELECT user_id FROM n_users WHERE user_id = :member_user_id AND is_active = 1 AND status = \'active\'', { member_user_id: targetUserId });
+        if (!member) b31Unprocessable('无法加入该成员');
         const blocked = await v2One(connection, B31_ORACLE_SQL.isBlockedPair, { a: actorId, b: targetUserId });
-        if (blocked) b31Unprocessable('存在双向屏蔽关系，禁止加入列表');
+        if (blocked) b31Unprocessable('无法加入该成员');
 
         const present = await v2One(
           connection,
@@ -429,8 +455,7 @@ export async function b31AddListMember(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultUserListStore.addMember(listId, actorId, targetUserId)
+    }
   );
 }
 
@@ -444,7 +469,7 @@ export async function b31RemoveListMember(
     event,
     async connection => {
       try {
-        const existing = await v2One(connection, B31_ORACLE_SQL.getList, { list_id: listId });
+        const existing = await v2One(connection, 'SELECT owner_id FROM n_user_lists WHERE list_id = :list_id FOR UPDATE', { list_id: listId });
         if (!existing || v2Number(existing.OWNER_ID) !== actorId) b31NotFound('列表不存在');
         await v2Execute(
           connection,
@@ -461,16 +486,32 @@ export async function b31RemoveListMember(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultUserListStore.removeMember(listId, actorId, targetUserId)
+    }
   );
+}
+
+const timelineKey = /^[0-9]{23}[01][0-9]{19}$/;
+
+export function parseTimelineQuery(listId: number, query: Record<string, unknown>) {
+  const paged = query.pageMode === 'cursor';
+  if (query.pageMode !== undefined && !paged) b31Unprocessable('无效的列表分页参数');
+  if (query.cursor === undefined) return { paged, before: '9'.repeat(43) };
+  const prefix = `v1.${listId}.`;
+  if (!paged || typeof query.cursor !== 'string' || !query.cursor.startsWith(prefix)) {
+    b31Unprocessable('无效的列表分页参数');
+  }
+  const before = query.cursor.slice(prefix.length);
+  if (!timelineKey.test(before)) b31Unprocessable('无效的列表分页参数');
+  return { paged, before };
 }
 
 export async function b31ListTimeline(
   event: H3Event,
   listId: number,
-  viewerId: number
-): Promise<ThreadPostRecord[]> {
+  viewerId: number,
+  query: Record<string, unknown> = {}
+) {
+  const { paged, before } = parseTimelineQuery(listId, query);
   return withB31Oracle(
     event,
     async connection => {
@@ -478,14 +519,24 @@ export async function b31ListTimeline(
       if (!existing) b31NotFound('列表不存在');
       const list = mapUserListRow(existing);
       if (list.visibility === 'private' && list.ownerId !== viewerId) b31NotFound('列表不存在');
-      const { rows } = await connection.execute<Record<string, unknown>>(
+      const { rows = [] } = await connection.execute<Record<string, unknown>>(
         B31_ORACLE_SQL.listTimeline,
-        { list_id: listId, viewer_id: viewerId },
+        { list_id: listId, viewer_id: viewerId, paged: paged ? 1 : 0, before_key: before },
         CLOB_STRING_FETCH
       );
-      return (rows ?? []).map(mapThreadPostRow);
-    },
-    () => defaultUserListStore.timeline(listId, viewerId, defaultPostThreadStore.getAllByAuthor(viewerId))
+      const items = rows.slice(0, 50).map(row => {
+        const source = row.POST_SOURCE;
+        if ((source !== 'post' && source !== 'thread') || !timelineKey.test(v2String(row.SORT_KEY))) {
+          b31Throw(503, '无效的列表记录');
+        }
+        const post = mapThreadPostRow(row);
+        const visibility = row.VISIBILITY === 'mentioned' ? 'mentioned' : post.visibility;
+        return { ...post, source, visibility };
+      });
+      if (!paged) return items;
+      const nextCursor = rows.length > 50 ? `v1.${listId}.${v2String(rows[49]?.SORT_KEY)}` : null;
+      return { items, nextCursor };
+    }
   );
 }
 
@@ -547,8 +598,7 @@ export async function b31CreatePostThread(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultPostThreadStore.createThread(authorId, items, visibility)
+    }
   );
 }
 
@@ -560,40 +610,16 @@ export async function b31GetPostThread(
   return withB31Oracle(
     event,
     async connection => {
-      const { rows: anchorRows } = await connection.execute<Record<string, unknown>>(
-        `SELECT post_id, author_id, thread_id, thread_position, content, visibility, is_deleted, created_at
-         FROM n_post_threads WHERE post_id = :post_id AND is_deleted = 0`,
-        { post_id: postId },
-        CLOB_STRING_FETCH
-      );
-      const anchorRaw = anchorRows?.[0];
-      if (!anchorRaw) b31NotFound('帖子串联不存在或不可见');
-      const anchor = mapThreadPostRow(anchorRaw);
-
-      if (anchor.authorId !== viewerId) {
-        const blocked = await v2One(connection, B31_ORACLE_SQL.isBlockedPair, { a: viewerId, b: anchor.authorId });
-        if (blocked) b31NotFound('帖子串联不存在或不可见');
-        if (anchor.visibility === 'private') b31NotFound('帖子串联不存在或不可见');
-        if (anchor.visibility === 'followers') {
-          const following = await v2One(connection, B31_ORACLE_SQL.isFollowing, {
-            viewer_id: viewerId,
-            author_id: anchor.authorId
-          });
-          if (!following) b31NotFound('帖子串联不存在或不可见');
-        }
-      }
-
       const { rows } = await connection.execute<Record<string, unknown>>(
-        B31_ORACLE_SQL.getThreadByAnchor,
-        { thread_id: anchor.threadId },
+        B31_ORACLE_SQL.visibleThread,
+        { post_id: postId, viewer_id: viewerId },
         CLOB_STRING_FETCH
       );
-      return {
-        threadId: anchor.threadId,
-        posts: (rows ?? []).map(mapThreadPostRow)
-      };
-    },
-    () => defaultPostThreadStore.getThread(postId, { viewerId })
+      const posts = (rows ?? []).map(mapThreadPostRow);
+      const anchor = posts.find(post => post.id === postId);
+      if (!anchor) b31NotFound('帖子串联不存在或不可见');
+      return { threadId: anchor.threadId, posts };
+    }
   );
 }
 
@@ -607,8 +633,7 @@ export async function b31GetNotificationPreferences(
       const row = await v2One(connection, B31_ORACLE_SQL.getNotifPrefs, { user_id: userId });
       if (!row) return defaultNotificationPreferences(userId, new Date(0));
       return mapNotificationPrefsRow(row);
-    },
-    () => defaultNotificationPreferencesStore.get(userId)
+    }
   );
 }
 
@@ -683,8 +708,7 @@ export async function b31PatchNotificationPreferences(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultNotificationPreferencesStore.patch(userId, input)
+    }
   );
 }
 
@@ -697,9 +721,18 @@ export async function b31ListPushSubscriptions(
     async connection => {
       const rows = await v2Rows(connection, B31_ORACLE_SQL.listPushSubs, { user_id: userId });
       return rows.map(mapPushSubscriptionRow);
-    },
-    () => defaultPushSubscriptionStore.list(userId)
+    }
   );
+}
+
+// Serialize even the first registration, when no subscription row exists yet.
+// All writers take the account lock before touching any of its devices.
+async function lockPushOwner(connection: oracledb.Connection, userId: number): Promise<void> {
+  const row = await v2One(connection,
+    'SELECT user_id FROM n_users WHERE user_id = :user_id FOR UPDATE WAIT 5',
+    { user_id: userId }
+  );
+  if (!row) b31Throw(503, '推送订阅暂不可用');
 }
 
 export async function b31UpsertPushSubscription(
@@ -716,6 +749,7 @@ export async function b31UpsertPushSubscription(
     event,
     async connection => {
       try {
+        await lockPushOwner(connection, userId);
         const existing = await v2One(
           connection,
           `SELECT subscription_id, user_id, endpoint, user_agent, created_at, updated_at
@@ -725,14 +759,15 @@ export async function b31UpsertPushSubscription(
         let subId: string;
         if (existing) {
           subId = v2String(existing.SUBSCRIPTION_ID);
-          await v2Execute(
+          const changed = await v2Execute(
             connection,
             `UPDATE n_push_subscriptions
              SET p256dh = :p256dh, auth_secret = :auth_secret,
                  user_agent = CASE WHEN :user_agent IS NOT NULL THEN :user_agent ELSE user_agent END,
                  updated_at = CURRENT_TIMESTAMP
-             WHERE subscription_id = :subscription_id`,
+             WHERE subscription_id = :subscription_id AND user_id = :user_id`,
             {
+              user_id: userId,
               p256dh: keys.p256dh,
               auth_secret: keys.auth,
               user_agent: userAgent || null,
@@ -740,6 +775,7 @@ export async function b31UpsertPushSubscription(
             },
             false
           );
+          if (changed !== 1) b31Throw(503, '推送订阅暂不可用');
         } else {
           const countRow = await v2One(
             connection,
@@ -750,9 +786,9 @@ export async function b31UpsertPushSubscription(
             b31Unprocessable(`单个用户最多绑定 ${MAX_PUSH_SUBSCRIPTIONS_PER_USER} 个 Push 订阅`);
           }
           subId = randomUUID().replaceAll('-', '');
-          await v2Execute(
+          const inserted = await v2Execute(
             connection,
-            `INSERT INTO n_push_subscriptions (subscription_id, user_id, endpoint, p256dh, auth_secret, user_agent)
+            `INSERT /*+ IGNORE_ROW_ON_DUPKEY_INDEX(n_push_subscriptions, uq_push_endpoint) */ INTO n_push_subscriptions (subscription_id, user_id, endpoint, p256dh, auth_secret, user_agent)
              VALUES (:subscription_id, :user_id, :endpoint, :p256dh, :auth_secret, :user_agent)`,
             {
               subscription_id: subId,
@@ -764,12 +800,14 @@ export async function b31UpsertPushSubscription(
             },
             false
           );
+          if (inserted === 0) b31Unprocessable('请先解除原订阅，再重新登记');
+          if (inserted !== 1) b31Throw(503, '推送订阅暂不可用');
         }
         const saved = await v2One(
           connection,
           `SELECT subscription_id, user_id, endpoint, user_agent, created_at, updated_at
-           FROM n_push_subscriptions WHERE subscription_id = :subscription_id`,
-          { subscription_id: subId }
+           FROM n_push_subscriptions WHERE subscription_id = :subscription_id AND user_id = :user_id`,
+          { subscription_id: subId, user_id: userId }
         );
         if (!saved) b31NotFound('Push 订阅不存在');
         const mapped = mapPushSubscriptionRow(saved);
@@ -779,8 +817,7 @@ export async function b31UpsertPushSubscription(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultPushSubscriptionStore.upsert(userId, input)
+    }
   );
 }
 
@@ -793,44 +830,46 @@ export async function b31DeletePushSubscription(
     event,
     async connection => {
       try {
-        const existing = await v2One(
-          connection,
-          'SELECT subscription_id FROM n_push_subscriptions WHERE subscription_id = :id AND user_id = :user_id',
-          { id, user_id: userId }
-        );
-        if (!existing) b31NotFound('Push 订阅不存在');
-        await v2Execute(
+        await lockPushOwner(connection, userId);
+        const removed = await v2Execute(
           connection,
           'DELETE FROM n_push_subscriptions WHERE subscription_id = :id AND user_id = :user_id',
           { id, user_id: userId },
           false
         );
+        if (removed === 0) b31NotFound('Push 订阅不存在');
+        if (removed !== 1) b31Throw(503, '推送订阅暂不可用');
         await connection.commit();
         return { deleted: true as const, id };
       } catch (error) {
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultPushSubscriptionStore.remove(userId, id)
+    }
   );
+}
+
+// Export jobs must stay available to the owner across restarts and instances.
+function exportUnavailable(): never {
+  return b31Throw(503, '导出服务暂不可用，请稍后重试');
 }
 
 export async function b31CreateAccountExportJob(
   event: H3Event,
   userId: number,
-  rawFormat: unknown,
-  data?: AccountExportDataInput
+  format: ExportFormat,
+  data: Required<AccountExportDataInput>
 ): Promise<ExportJobRecord> {
-  if (rawFormat !== 'json' && rawFormat !== 'markdown' && rawFormat !== 'zip') {
-    b31Unprocessable('导出格式仅支持 json、markdown 或 zip');
-  }
-  const format: ExportFormat = rawFormat;
+  if (!Array.isArray(data?.posts) || !Array.isArray(data.bookmarks)) exportUnavailable();
 
   return withB31Oracle(
     event,
     async connection => {
       try {
+        const owner = await v2One(connection, 'SELECT user_id FROM n_users WHERE user_id = :user_id FOR UPDATE', {
+          user_id: userId
+        });
+        if (!owner) exportUnavailable();
         await v2Execute(
           connection,
           `UPDATE n_account_export_jobs
@@ -853,7 +892,7 @@ export async function b31CreateAccountExportJob(
         const built = buildAccountExportPayload(userId, format, createdAt, data);
         const jobId = randomUUID().replaceAll('-', '');
 
-        await v2Execute(
+        const inserted = await v2Execute(
           connection,
           `INSERT INTO n_account_export_jobs (
             job_id, user_id, export_format, status, content_type, artifact_bytes, payload_base64, created_at, expires_at
@@ -872,31 +911,26 @@ export async function b31CreateAccountExportJob(
           },
           false
         );
+        if (inserted !== 1) exportUnavailable();
         const saved = await v2One(
           connection,
           `SELECT job_id, user_id, export_format, status, content_type, artifact_bytes, created_at, expires_at
            FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id`,
           { job_id: jobId, user_id: userId }
         );
-        const mapped: ExportJobRecord = saved
-          ? mapExportJobRow(saved)
-          : {
-              id: jobId,
-              userId,
-              format,
-              status: 'ready',
-              createdAt,
-              expiresAt: expiresAt.toISOString(),
-              artifactBytes: built.payload.length
-            };
+        if (!saved) exportUnavailable();
+        const mapped = mapExportJobRow(saved);
+        if (mapped.id !== jobId || mapped.userId !== userId || mapped.status !== 'ready' ||
+            saved.EXPORT_FORMAT !== format || mapped.artifactBytes !== built.payload.length) {
+          exportUnavailable();
+        }
         await connection.commit();
         return mapped;
       } catch (error) {
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultAccountExportStore.createJob(userId, rawFormat, { data })
+    }
   );
 }
 
@@ -934,8 +968,7 @@ export async function b31GetAccountExportStatus(
         try { await connection.rollback(); } catch {}
         throw error;
       }
-    },
-    () => defaultAccountExportStore.getStatus(userId, jobId)
+    }
   );
 }
 
@@ -965,16 +998,21 @@ export async function b31DownloadAccountExport(
             { job_id: jobId, user_id: userId },
             true
           );
-        } catch {}
+        } catch {
+          exportUnavailable();
+        }
         b31Gone('导出链接已过期并清理');
       }
       const b64 = row.PAYLOAD_BASE64 === null || row.PAYLOAD_BASE64 === undefined ? '' : v2String(row.PAYLOAD_BASE64);
-      if (mapped.status !== 'ready' || !b64) b31Conflict('导出任务尚未就绪');
+      if (mapped.status !== 'ready') b31Conflict('导出任务尚未就绪');
+      const payload = Buffer.from(b64, 'base64');
+      if (!payload.length || payload.length !== mapped.artifactBytes || payload.toString('base64') !== b64) {
+        exportUnavailable();
+      }
       return {
         contentType: v2String(row.CONTENT_TYPE) || 'application/octet-stream',
-        payload: Buffer.from(b64, 'base64')
+        payload
       };
-    },
-    () => defaultAccountExportStore.download(userId, jobId)
+    }
   );
 }

@@ -13,7 +13,7 @@ test('default plan does not read dotenv, load a driver or connect', async () => 
   let loaded = false; const output = [];
   const plan = await migrateDatabase({ root: '\0invalid-directory', env: { ORACLE_PASSWORD: 'do-not-print' }, loadDriver: () => { loaded = true; throw Error('connected'); }, output: s => output.push(s) });
   assert.equal(loaded, false); assert.equal(plan.length, 30); assert(!output.join('').includes('do-not-print'));
-  assert.equal(plan.flatMap(f => f.steps).length, 112);
+  assert.equal(plan.flatMap(f => f.steps).length, 113);
 });
 test('the baseline prepares feedback and media access scope through explicit idempotent migrations', async () => {
   const db = schemaFixture({ baseline: true });
@@ -343,6 +343,29 @@ test('dotenv argument parsing rejects unknown, missing and duplicate options bef
   await migrateDatabase({ args: ['--dotenv', 'missing-file', '--plan'], root: '\0invalid', env: unreadable, loadDriver, output: () => {} });
   assert.equal(loaded, false);
   await assert.rejects(migrateDatabase({ args: ['--check', '--dotenv', 'missing-file'], root: '\0invalid', env: unreadable, loadDriver, output: () => {} }), /does not exist/);
+});
+
+test('push endpoint ownership requires a unique single-column index and a clean upgrade', async () => {
+  const db = schemaFixture();
+  const index = db.state.indexes.get('UQ_PUSH_ENDPOINT');
+  const status = async () => (await checkSchema(db, 'b31-persistence')).find(s => s.id === 'a08-push-endpoint-unique-v1').status;
+  assert.equal(await status(), 'ready');
+  index.UNIQUENESS = 'NONUNIQUE';
+  assert.equal(await status(), 'incompatible');
+  index.UNIQUENESS = 'UNIQUE';
+  index.columns[0].COLUMN_NAME = 'USER_ID';
+  assert.equal(await status(), 'incompatible');
+  db.state.indexes.delete('UQ_PUSH_ENDPOINT');
+  assert.equal(await status(), 'missing');
+  db.state.pushConflict = true;
+  await assert.rejects(applySchema(db), /push endpoint ownership/);
+  assert.equal(db.state.records.has('a08-push-endpoint-unique-v1'), false);
+  assert.equal(db.state.indexes.has('UQ_PUSH_ENDPOINT'), false);
+  db.state.pushConflict = false;
+  await applySchema(db);
+  await applySchema(db);
+  assert.equal(await status(), 'ready');
+  assert.equal(ddl(db.state.calls).filter(call => call.sql.includes('uq_push_endpoint')).length, 1);
 });
 
 test('history indexes preserve owner uniqueness and the descending timestamp identity', async () => {
