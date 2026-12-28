@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -108,15 +111,104 @@ func b31OracleRoute(w http.ResponseWriter, r *http.Request, codec *auth.TokenMan
 	return false
 }
 
-func b31OracleBlocked(ctx context.Context, q interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, a, b int64) bool {
-	var hit int
-	err := q.QueryRowContext(ctx,
-		`SELECT 1 FROM n_user_blocks WHERE (user_id = :a AND target_user_id = :b) OR (user_id = :b AND target_user_id = :a)`,
-		sql.Named("a", a), sql.Named("b", b),
-	).Scan(&hit)
-	return err == nil
+const b31TimelineSQL = `WITH candidates AS (
+  SELECT p.post_id, p.author_id, p.thread_id, p.thread_position, p.visibility,
+         p.created_at, 'thread' AS post_source, '1' AS source_rank
+  FROM n_post_threads p
+  JOIN n_user_list_members m ON m.member_user_id = p.author_id AND m.list_id = :list_id
+  WHERE p.is_deleted = 0 AND (p.visibility = 'public' OR p.author_id = :viewer_id OR
+        (p.visibility = 'followers' AND EXISTS (
+          SELECT 1 FROM n_user_follows f WHERE f.follower_id = :viewer_id
+            AND f.following_id = p.author_id AND f.status = 'active'
+        )))
+  UNION ALL
+  SELECT np.post_id, np.author_id, np.post_id, 1, np.visibility,
+         np.created_at, 'post', '0'
+  FROM n_posts np
+  JOIN n_user_list_members m ON m.member_user_id = np.author_id AND m.list_id = :list_id
+  WHERE np.is_deleted = 0 AND fn_can_view_post(:viewer_id, np.post_id) = 1
+    AND (np.visibility IN ('public','private','followers')
+         OR (:paged = 1 AND np.visibility = 'mentioned'))
+), eligible_entries AS (
+  SELECT c.*, TO_CHAR(CAST(c.created_at AS TIMESTAMP(9)), 'YYYYMMDDHH24MISSFF9')
+         || c.source_rank || TO_CHAR(c.post_id, 'FM0000000000000000000') AS sort_key
+  FROM candidates c
+  JOIN n_users u ON u.user_id = c.author_id
+  JOIN n_user_lists l ON l.list_id = :list_id
+  WHERE (l.visibility = 'public' OR l.owner_id = :viewer_id)
+    AND u.is_active = 1 AND u.status = 'active'
+    AND NOT EXISTS (
+      SELECT 1 FROM n_user_blocks b
+      WHERE (b.user_id = :viewer_id AND b.target_user_id = u.user_id)
+         OR (b.user_id = u.user_id AND b.target_user_id = :viewer_id)
+    )
+), page_rows AS (
+  SELECT * FROM eligible_entries WHERE sort_key < :before_key
+  ORDER BY sort_key DESC FETCH FIRST 51 ROWS ONLY
+)
+SELECT x.post_id, x.author_id, x.thread_id, x.thread_position,
+       NVL(t.content, n.content) AS content, x.visibility, x.created_at, x.post_source, x.sort_key
+FROM page_rows x
+LEFT JOIN n_post_threads t ON x.post_source = 'thread' AND t.post_id = x.post_id
+LEFT JOIN n_posts n ON x.post_source = 'post' AND n.post_id = x.post_id
+ORDER BY x.sort_key DESC`
+
+const b31VisibleThreadSQL = `SELECT p.post_id, p.author_id, p.thread_id, p.thread_position, p.content,
+       p.visibility, p.created_at
+FROM n_post_threads a
+JOIN n_post_threads p ON p.thread_id = a.thread_id AND p.author_id = a.author_id
+JOIN n_users u ON u.user_id = p.author_id
+WHERE a.post_id = :post_id AND a.is_deleted = 0 AND p.is_deleted = 0
+    AND u.is_active = 1 AND u.status = 'active'
+    AND NOT EXISTS (
+      SELECT 1 FROM n_user_blocks b
+      WHERE (b.user_id = :viewer_id AND b.target_user_id = u.user_id)
+         OR (b.user_id = u.user_id AND b.target_user_id = :viewer_id)
+    )
+    AND (p.visibility = 'public' OR p.author_id = :viewer_id OR
+        (p.visibility = 'followers' AND EXISTS (
+          SELECT 1 FROM n_user_follows f WHERE f.follower_id = :viewer_id
+            AND f.following_id = p.author_id AND f.status = 'active'
+        )))
+ORDER BY p.thread_position ASC`
+
+var b31TimelineKey = regexp.MustCompile(`^[0-9]{23}[01][0-9]{19}$`)
+
+func b31TimelineParams(raw string, listID int64) (string, int, bool) {
+	q, err := url.ParseQuery(raw)
+	if err != nil || len(q["pageMode"]) > 1 || len(q["cursor"]) > 1 {
+		return "", 0, false
+	}
+	paged := 0
+	if q.Has("pageMode") {
+		if q.Get("pageMode") != "cursor" {
+			return "", 0, false
+		}
+		paged = 1
+	}
+	if !q.Has("cursor") {
+		return strings.Repeat("9", 43), paged, true
+	}
+	key, ok := strings.CutPrefix(q.Get("cursor"), "v1."+strconv.FormatInt(listID, 10)+".")
+	return key, paged, ok && paged == 1 && b31TimelineKey.MatchString(key)
+}
+
+type b31TimelinePost struct {
+	b31ThreadPost
+	Source string `json:"source"`
+}
+
+type b31TimelinePage struct {
+	Items      []b31TimelinePost `json:"items"`
+	NextCursor *string           `json:"nextCursor"`
+}
+
+func b31TimelineResult(listID int64, posts []b31TimelinePost, lastKey string) b31TimelinePage {
+	if len(posts) <= 50 {
+		return b31TimelinePage{Items: posts}
+	}
+	next := "v1." + strconv.FormatInt(listID, 10) + "." + lastKey
+	return b31TimelinePage{Items: posts[:50], NextCursor: &next}
 }
 
 func b31OracleScanList(row interface{ Scan(...any) error }) (b31UserList, error) {
@@ -370,8 +462,9 @@ func b31OracleListItemRoute(w http.ResponseWriter, r *http.Request, codec *auth.
 			return true
 		}
 		defer tx.Rollback()
-		existing, err := b31OracleScanList(tx.QueryRowContext(r.Context(), b31OracleSelectListSQL+` WHERE l.list_id = :list_id`, sql.Named("list_id", listID)))
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && existing.OwnerID != user) {
+		var ownerID int64
+		err = tx.QueryRowContext(r.Context(), `SELECT owner_id FROM n_user_lists WHERE list_id = :list_id FOR UPDATE`, sql.Named("list_id", listID)).Scan(&ownerID)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && ownerID != user) {
 			respond(w, 404, 40401, "列表不存在", nil)
 			return true
 		}
@@ -380,12 +473,27 @@ func b31OracleListItemRoute(w http.ResponseWriter, r *http.Request, codec *auth.
 			return true
 		}
 		if r.Method == http.MethodPost {
-			if b31OracleBlocked(r.Context(), tx, user, targetID) {
-				respond(w, 422, 42201, "存在双向屏蔽关系，禁止加入列表", nil)
+			var allowed int64
+			err := tx.QueryRowContext(r.Context(), `SELECT user_id FROM n_users WHERE user_id = :member_user_id AND is_active = 1 AND status = 'active'
+				AND NOT EXISTS (SELECT 1 FROM n_user_blocks b
+					WHERE (b.user_id = :actor AND b.target_user_id = :member_user_id)
+					   OR (b.user_id = :member_user_id AND b.target_user_id = :actor))`,
+				sql.Named("member_user_id", targetID), sql.Named("actor", user)).Scan(&allowed)
+			if errors.Is(err, sql.ErrNoRows) {
+				respond(w, 422, 42201, "无法加入该成员", nil)
+				return true
+			}
+			if err != nil {
+				respond(w, 503, 50301, "持久化服务暂不可用", nil)
 				return true
 			}
 			var present int
-			if errors.Is(tx.QueryRowContext(r.Context(), `SELECT 1 FROM n_user_list_members WHERE list_id = :list_id AND member_user_id = :member_user_id`, sql.Named("list_id", listID), sql.Named("member_user_id", targetID)).Scan(&present), sql.ErrNoRows) {
+			err = tx.QueryRowContext(r.Context(), `SELECT 1 FROM n_user_list_members WHERE list_id = :list_id AND member_user_id = :member_user_id`, sql.Named("list_id", listID), sql.Named("member_user_id", targetID)).Scan(&present)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				respond(w, 503, 50301, "持久化服务暂不可用", nil)
+				return true
+			}
+			if errors.Is(err, sql.ErrNoRows) {
 				var cnt int
 				if err := tx.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM n_user_list_members WHERE list_id = :list_id`, sql.Named("list_id", listID)).Scan(&cnt); err != nil {
 					respond(w, 500, 50001, "服务器内部错误", nil)
@@ -426,47 +534,51 @@ func b31OracleListItemRoute(w http.ResponseWriter, r *http.Request, codec *auth.
 			respond(w, 500, 50001, "服务器内部错误", nil)
 			return true
 		}
-		rows, err := conn.QueryContext(r.Context(), `SELECT post_id, author_id, thread_id, thread_position, content, visibility, created_at
-			FROM (
-			  SELECT p.post_id, p.author_id, p.thread_id, p.thread_position, p.content, p.visibility, p.created_at
-			  FROM n_post_threads p
-			  JOIN n_user_list_members m ON m.member_user_id = p.author_id AND m.list_id = :list_id
-			  WHERE p.is_deleted = 0
-			    AND (p.visibility = 'public' OR p.author_id = :viewer_id)
-			  UNION ALL
-			  SELECT np.post_id, np.author_id, np.post_id AS thread_id, 1 AS thread_position,
-			         NVL(np.content, TO_CLOB('')) AS content, np.visibility, np.created_at
-			  FROM n_posts np
-			  JOIN n_user_list_members m ON m.member_user_id = np.author_id AND m.list_id = :list_id
-			  WHERE np.is_deleted = 0
-			    AND (np.visibility = 'public' OR np.author_id = :viewer_id)
-			) combined
-			WHERE NOT EXISTS (
-			  SELECT 1 FROM n_user_blocks b
-			  WHERE (b.user_id = :viewer_id AND b.target_user_id = combined.author_id)
-			     OR (b.user_id = combined.author_id AND b.target_user_id = :viewer_id)
-			)
-			ORDER BY combined.created_at DESC, combined.post_id DESC
-			FETCH FIRST 50 ROWS ONLY`, sql.Named("list_id", listID), sql.Named("viewer_id", user))
+		before, paged, valid := b31TimelineParams(r.URL.RawQuery, listID)
+		if !valid {
+			respond(w, 422, 42201, "无效的列表分页参数", nil)
+			return true
+		}
+		rows, err := conn.QueryContext(r.Context(), b31TimelineSQL,
+			sql.Named("list_id", listID), sql.Named("viewer_id", user),
+			sql.Named("paged", paged), sql.Named("before_key", before))
 		if err != nil {
-			respond(w, 500, 50001, "服务器内部错误", nil)
+			respond(w, 503, 50301, "持久化服务暂不可用", nil)
 			return true
 		}
 		defer rows.Close()
-		out := make([]b31ThreadPost, 0)
+		out := make([]b31TimelinePost, 0, 51)
+		var lastKey string
 		for rows.Next() {
-			var post b31ThreadPost
+			var post b31TimelinePost
 			var createdAt sql.NullTime
-			if err := rows.Scan(&post.ID, &post.AuthorID, &post.ThreadID, &post.ThreadPosition, &post.Content, &post.Visibility, &createdAt); err != nil {
-				respond(w, 500, 50001, "服务器内部错误", nil)
+			var key string
+			var content sql.NullString
+			if err := rows.Scan(&post.ID, &post.AuthorID, &post.ThreadID, &post.ThreadPosition, &content, &post.Visibility, &createdAt, &post.Source, &key); err != nil ||
+				!b31TimelineKey.MatchString(key) || (post.Source != "post" && post.Source != "thread") {
+				respond(w, 503, 50301, "持久化服务暂不可用", nil)
 				return true
 			}
+			post.Content = content.String
 			if ts := profileDate(createdAt); ts != nil {
 				post.CreatedAt = *ts
 			}
 			out = append(out, post)
+			if len(out) == 50 {
+				lastKey = key
+			}
 		}
-		respond(w, 200, 200, "success", out)
+		if rows.Err() != nil {
+			respond(w, 503, 50301, "持久化服务暂不可用", nil)
+			return true
+		}
+		page := b31TimelineResult(listID, out, lastKey)
+		w.Header().Set("Cache-Control", "private, no-store")
+		if paged == 1 {
+			respond(w, 200, 200, "success", page)
+		} else {
+			respond(w, 200, 200, "success", page.Items)
+		}
 		return true
 	}
 	return false
@@ -574,46 +686,13 @@ func b31OracleGetThread(w http.ResponseWriter, r *http.Request, codec *auth.Toke
 	if !ok {
 		return true
 	}
-	var anchor b31ThreadPost
-	var createdAt sql.NullTime
-	err := conn.QueryRowContext(r.Context(),
-		`SELECT post_id, author_id, thread_id, thread_position, content, visibility, created_at
-		 FROM n_post_threads WHERE post_id = :post_id AND is_deleted = 0`,
-		sql.Named("post_id", postID),
-	).Scan(&anchor.ID, &anchor.AuthorID, &anchor.ThreadID, &anchor.ThreadPosition, &anchor.Content, &anchor.Visibility, &createdAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		respond(w, 404, 40401, "帖子串联不存在", nil)
-		return true
-	}
+	rows, err := conn.QueryContext(r.Context(), b31VisibleThreadSQL,
+		sql.Named("post_id", postID), sql.Named("viewer_id", viewer))
 	if err != nil {
-		respond(w, 500, 50001, "服务器内部错误", nil)
+		respond(w, 503, 50301, "持久化服务暂不可用", nil)
 		return true
 	}
-	if anchor.AuthorID != viewer {
-		if b31OracleBlocked(r.Context(), conn, viewer, anchor.AuthorID) || anchor.Visibility == "private" {
-			respond(w, 404, 40401, "帖子串联不存在", nil)
-			return true
-		}
-		if anchor.Visibility == "followers" {
-			var following int
-			if conn.QueryRowContext(r.Context(),
-				`SELECT 1 FROM n_user_follows WHERE follower_id = :viewer_id AND following_id = :author_id AND status = 'active'`,
-				sql.Named("viewer_id", viewer), sql.Named("author_id", anchor.AuthorID),
-			).Scan(&following) != nil {
-				respond(w, 404, 40401, "帖子串联不存在", nil)
-				return true
-			}
-		}
-	}
-	rows, err := conn.QueryContext(r.Context(),
-		`SELECT post_id, author_id, thread_id, thread_position, content, visibility, created_at
-		 FROM n_post_threads WHERE thread_id = :thread_id AND is_deleted = 0 ORDER BY thread_position ASC`,
-		sql.Named("thread_id", anchor.ThreadID),
-	)
-	if err != nil {
-		respond(w, 500, 50001, "服务器内部错误", nil)
-		return true
-	}
+	var threadID int64
 	defer rows.Close()
 	out := make([]b31ThreadPost, 0)
 	for rows.Next() {
@@ -628,7 +707,22 @@ func b31OracleGetThread(w http.ResponseWriter, r *http.Request, codec *auth.Toke
 		}
 		out = append(out, post)
 	}
-	respond(w, 200, 200, "success", map[string]any{"threadId": anchor.ThreadID, "posts": out})
+	if rows.Err() != nil {
+		respond(w, 503, 50301, "持久化服务暂不可用", nil)
+		return true
+	}
+	for _, post := range out {
+		if post.ID == postID {
+			threadID = post.ThreadID
+			break
+		}
+	}
+	if threadID == 0 {
+		respond(w, 404, 40401, "帖子串联不存在", nil)
+		return true
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	respond(w, 200, 200, "success", map[string]any{"threadId": threadID, "posts": out})
 	return true
 }
 

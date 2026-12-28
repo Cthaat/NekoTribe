@@ -186,3 +186,44 @@ func TestB31ExportEncodesOnlyCompleteSnapshots(t *testing.T) {
 		t.Fatal("markdown lost account data")
 	}
 }
+
+func TestB31ListTimelineCursor(t *testing.T) {
+	key := "20261228010203123456789" + "1" + "0000000000000000042"
+	if before, paged, ok := b31TimelineParams("", 7); !ok || paged != 0 || before <= key {
+		t.Fatal("legacy first page")
+	}
+	if before, paged, ok := b31TimelineParams("pageMode=cursor", 7); !ok || paged != 1 || before <= key {
+		t.Fatal("first cursor page")
+	}
+	posts := make([]b31TimelinePost, 51)
+	posts[49] = b31TimelinePost{b31ThreadPost: b31ThreadPost{ID: 42}, Source: "thread"}
+	posts[50] = b31TimelinePost{b31ThreadPost: b31ThreadPost{ID: 42}, Source: "post"}
+	for _, count := range []int{0, 49, 50} {
+		page := b31TimelineResult(7, posts[:count], key)
+		if len(page.Items) != count || page.NextCursor != nil {
+			t.Fatalf("unexpected cursor for %d rows", count)
+		}
+	}
+	page := b31TimelineResult(7, posts, key)
+	if len(page.Items) != 50 || page.NextCursor == nil || page.Items[49].Source != "thread" {
+		t.Fatal("lost boundary member")
+	}
+	data, err := json.Marshal(page)
+	if err != nil || !strings.Contains(string(data), `"id":42`) || strings.Contains(string(data), `"source":"post"`) {
+		t.Fatal("unexpected timeline shape")
+	}
+	query := "pageMode=cursor&cursor=" + *page.NextCursor
+	if before, paged, ok := b31TimelineParams(query, 7); !ok || paged != 1 || before != key {
+		t.Fatal("cursor must resume after the 50th row")
+	}
+	for _, raw := range []string{
+		"pageMode=offset", "cursor=" + *page.NextCursor, "pageMode=cursor&cursor=",
+		query + "&cursor=bad", query + "&pageMode=cursor", query + "0",
+		strings.Replace(query, "v1.7.", "v1.6.", 1),
+		strings.Replace(query, key, key[:23]+"2"+key[24:], 1),
+	} {
+		if _, _, ok := b31TimelineParams(raw, 7); ok {
+			t.Fatalf("accepted %q", raw)
+		}
+	}
+}
