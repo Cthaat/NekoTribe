@@ -34,15 +34,27 @@ import {
   B31_MAX_LIST_NAME_CHARS,
   classifyB31Error,
   type B31ListVisibility,
-  type B31ThreadPostRecord,
+  appendB31Timeline,
+  type B31TimelineItem,
+  type B31ThreadAnchor,
   type B31UserListRecord
 } from '@/utils/b31-client';
 
+import { v2SearchUsers } from '@/services/users';
+import B31PostThreadDialog from './B31PostThreadDialog.vue';
+
+type Member = { id: number; name: string; username: string };
+const props = defineProps<{ candidate?: Member }>();
 const { t } = useAppLocale();
+const localePath = useLocalePath();
 
 const lists = ref<B31UserListRecord[]>([]);
 const selectedList = ref<B31UserListRecord | null>(null);
-const timeline = ref<B31ThreadPostRecord[]>([]);
+const timeline = ref<B31TimelineItem[]>([]);
+const nextCursor = ref<string | null>(null);
+const timelineFailed = ref(false);
+const viewer = ref<B31ThreadAnchor | null>(null);
+let timelineRequest: AbortController | null = null;
 const loading = ref(false);
 const loadingTimeline = ref(false);
 const creating = ref(false);
@@ -53,7 +65,11 @@ const errorMessage = ref<string | null>(null);
 const nameInput = ref('');
 const descInput = ref('');
 const visInput = ref<B31ListVisibility>('private');
-const memberUserIdInput = ref('');
+const memberQuery = ref('');
+const searching = ref(false);
+const memberResults = ref<Member[]>([]);
+const searchNotice = ref('');
+let searchRequest: AbortController | null = null;
 const editingListId = ref<number | null>(null);
 const editNameInput = ref('');
 
@@ -64,7 +80,30 @@ function cancelActive(): void {
   controller = null;
 }
 
-onBeforeUnmount(cancelActive);
+function clearSearch(): void {
+  searchRequest?.abort();
+  searchRequest = null;
+  searching.value = false;
+  memberResults.value = [];
+  searchNotice.value = '';
+}
+
+function resetTimeline(): void {
+  timelineRequest?.abort();
+  timelineRequest = null;
+  loadingTimeline.value = false;
+  timelineFailed.value = false;
+  viewer.value = null;
+  nextCursor.value = null;
+  timeline.value = [];
+  clearSearch();
+  memberQuery.value = '';
+}
+
+onBeforeUnmount(() => {
+  cancelActive();
+  resetTimeline();
+});
 
 const canCreate = computed(
   () =>
@@ -77,6 +116,8 @@ const canCreate = computed(
 
 async function loadLists(): Promise<void> {
   cancelActive();
+  resetTimeline();
+  selectedList.value = null;
   const next = new AbortController();
   controller = next;
   loading.value = true;
@@ -104,16 +145,51 @@ onMounted(() => {
   void loadLists();
 });
 
-async function selectList(list: B31UserListRecord): Promise<void> {
-  selectedList.value = list;
+async function loadTimeline(listId: number, cursor?: string): Promise<void> {
+  timelineRequest?.abort();
+  const request = new AbortController();
+  timelineRequest = request;
   loadingTimeline.value = true;
+  timelineFailed.value = false;
   try {
-    timeline.value = await v2B31GetUserListTimeline(list.id);
+    const page = await v2B31GetUserListTimeline(listId, { cursor, signal: request.signal });
+    if (request.signal.aborted || selectedList.value?.id !== listId) return;
+    timeline.value = cursor ? appendB31Timeline(timeline.value, page.items) : page.items;
+    nextCursor.value = page.nextCursor;
   } catch {
-    timeline.value = [];
-    toast.error(t('b31.lists.timelineFailed'));
+    if (request.signal.aborted) return;
+    resetTimeline();
+    timelineFailed.value = true;
   } finally {
-    loadingTimeline.value = false;
+    if (timelineRequest === request) {
+      timelineRequest = null;
+      loadingTimeline.value = false;
+    }
+  }
+}
+
+function selectList(list: B31UserListRecord): void {
+  resetTimeline();
+  selectedList.value = list;
+  void loadTimeline(list.id);
+}
+
+async function searchMembers(): Promise<void> {
+  const q = memberQuery.value.trim();
+  if (!q || searching.value || mutating.value) return;
+  clearSearch();
+  const request = new AbortController();
+  searchRequest = request;
+  searching.value = true;
+  try {
+    const page = await v2SearchUsers({ q, page: 1, pageSize: 12 }, request.signal);
+    if (request.signal.aborted) return;
+    memberResults.value = page.items.filter(user => Number.isSafeInteger(user.id) && user.id > 0);
+    if (!memberResults.value.length) searchNotice.value = t('b31.lists.noResults');
+  } catch {
+    if (!request.signal.aborted) searchNotice.value = t('b31.lists.searchFailed');
+  } finally {
+    if (searchRequest === request) searching.value = false;
   }
 }
 
@@ -150,7 +226,7 @@ async function handleDeleteList(listId: number): Promise<void> {
     lists.value = lists.value.filter(item => item.id !== listId);
     if (selectedList.value?.id === listId) {
       selectedList.value = null;
-      timeline.value = [];
+      resetTimeline();
     }
     toast.success(t('b31.lists.deleted'));
   } catch {
@@ -187,9 +263,9 @@ async function handleRenameList(item: B31UserListRecord): Promise<void> {
   }
 }
 
-async function handleMemberAction(add: boolean): Promise<void> {
+async function handleMemberAction(add: boolean, uid: number): Promise<void> {
   if (!selectedList.value || mutating.value) return;
-  const uid = Number(memberUserIdInput.value.trim());
+  const listId = selectedList.value.id;
   if (!Number.isInteger(uid) || uid <= 0) {
     toast.error(t('b31.lists.invalidUserId'));
     return;
@@ -197,14 +273,13 @@ async function handleMemberAction(add: boolean): Promise<void> {
   mutating.value = true;
   try {
     const updated = add
-      ? await v2B31AddUserListMember(selectedList.value.id, uid)
-      : await v2B31RemoveUserListMember(selectedList.value.id, uid);
-    selectedList.value = updated;
+      ? await v2B31AddUserListMember(listId, uid)
+      : await v2B31RemoveUserListMember(listId, uid);
+    if (selectedList.value?.id !== listId || updated.id !== listId) return;
     lists.value = lists.value.map(item =>
       item.id === updated.id ? updated : item
     );
-    memberUserIdInput.value = '';
-    timeline.value = await v2B31GetUserListTimeline(updated.id);
+    selectList(updated);
     toast.success(add ? t('b31.lists.memberAdded') : t('b31.lists.memberRemoved'));
   } catch (err) {
     const kind = classifyB31Error(err);
@@ -228,7 +303,7 @@ async function handleMemberAction(add: boolean): Promise<void> {
           {{ t('b31.lists.title') }} ({{ lists.length }}/{{ B31_MAX_LISTS_PER_USER }})
         </h3>
       </div>
-      <Button size="sm" variant="outline" :disabled="loading" @click="loadLists">
+      <Button size="sm" variant="outline" :disabled="loading || mutating || creating" @click="loadLists">
         <RefreshCw class="mr-1.5 h-3.5 w-3.5" />
         {{ t('b31.common.refresh') }}
       </Button>
@@ -318,6 +393,7 @@ async function handleMemberAction(add: boolean): Promise<void> {
             v-else
             type="button"
             class="min-w-0 flex-1 text-left"
+            :disabled="mutating || loading"
             @click="selectList(item)"
           >
             <div class="truncate text-sm font-medium">
@@ -364,48 +440,67 @@ async function handleMemberAction(add: boolean): Promise<void> {
           <span class="text-xs font-semibold tabular-nums">
             {{ selectedList.name }} — {{ t('b31.lists.membersLabel', { count: selectedList.memberCount }) }}
           </span>
-          <div class="flex items-center gap-1.5">
-            <Input
-              v-model="memberUserIdInput"
-              inputmode="numeric"
-              class="h-8 w-32 text-xs"
-              :placeholder="t('b31.lists.userIdPlaceholder')"
-            />
-            <Button size="sm" variant="outline" :disabled="mutating" @click="handleMemberAction(true)">
-              <UserPlus class="mr-1 h-3.5 w-3.5" />
-              {{ t('b31.lists.addMember') }}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              :disabled="mutating"
-              :aria-label="t('common.remove')"
-              :title="t('common.remove')"
-              @click="handleMemberAction(false)"
-            >
-              <UserMinus class="h-3.5 w-3.5" aria-hidden="true" />
-            </Button>
-          </div>
+        </div>
+        <form v-if="!props.candidate" class="flex gap-2" @submit.prevent="searchMembers">
+          <Input
+            v-model="memberQuery"
+            type="search"
+            maxlength="80"
+            :aria-label="t('b31.lists.searchHint')"
+            :placeholder="t('b31.lists.searchHint')"
+            @update:model-value="clearSearch"
+          />
+          <Button type="submit" variant="outline" :disabled="searching || mutating || !memberQuery.trim()">
+            {{ t(searching ? 'common.loading' : 'common.search') }}
+          </Button>
+        </form>
+        <p v-if="searchNotice" role="status" class="text-xs text-muted-foreground">{{ searchNotice }}</p>
+        <div
+          v-for="person in props.candidate ? [props.candidate] : memberResults"
+          :key="person.id"
+          class="flex flex-wrap items-center gap-2 border-b border-border/50 pb-2"
+        >
+          <NuxtLink :to="localePath(`/user/${person.id}/profile`)" class="min-w-0 flex-1 truncate text-sm">
+            {{ person.name }} @{{ person.username }}
+          </NuxtLink>
+          <Button size="sm" variant="outline" :disabled="mutating" @click="handleMemberAction(true, person.id)">
+            <UserPlus class="mr-1 size-4" />{{ t('b31.lists.addMember') }}
+          </Button>
+          <Button size="sm" variant="ghost" :disabled="mutating" @click="handleMemberAction(false, person.id)">
+            <UserMinus class="mr-1 size-4" />{{ t('common.remove') }}
+          </Button>
         </div>
 
-        <div v-if="loadingTimeline" class="flex justify-center py-4">
-          <Loader2 class="h-4 w-4 animate-spin text-muted-foreground" />
+        <div v-if="timelineFailed" role="alert" class="text-sm">
+          {{ t('b31.lists.timelineFailed') }}
+          <Button size="sm" variant="ghost" @click="selectList(selectedList)">{{ t('common.retry') }}</Button>
         </div>
-        <div v-else-if="timeline.length === 0" class="text-xs text-muted-foreground">
+        <div v-else-if="!loadingTimeline && !timeline.length" class="text-xs text-muted-foreground">
           {{ t('b31.lists.emptyTimeline') }}
         </div>
-        <div v-else class="space-y-2">
-          <div
-            v-for="post in timeline"
-            :key="post.id"
-            class="rounded-xl border border-border/50 bg-card/60 p-2.5 text-xs"
-          >
-            <div class="mb-1 text-[11px] text-muted-foreground">
-              #{{ post.id }} · @{{ post.authorId }}
-            </div>
-            <p class="whitespace-pre-wrap">{{ post.content }}</p>
-          </div>
+        <div
+          v-for="(post, index) in timeline"
+          :key="post.source === 'unknown' ? 'legacy-' + index : post.source + ':' + post.id"
+          class="space-y-2 rounded-xl border border-border/50 bg-card/60 p-3 text-sm"
+        >
+          <NuxtLink class="text-xs text-muted-foreground" :to="localePath(`/user/${post.authorId}/profile`)">
+            #{{ post.id }} · @{{ post.authorId }}
+          </NuxtLink>
+          <p class="whitespace-pre-wrap break-words">{{ post.content }}</p>
+          <Button
+            v-if="post.source === 'thread'"
+            size="sm" variant="outline"
+            @click="viewer = { id: post.id, authorId: post.authorId, threadId: post.threadId }"
+          >{{ t('b31.thread.viewAction') }}</Button>
+          <NuxtLink v-else-if="post.source === 'post'" class="text-xs text-primary" :to="localePath(`/tweet/${post.id}`)">
+            {{ t('b31.lists.openPost') }}
+          </NuxtLink>
         </div>
+        <Loader2 v-if="loadingTimeline" class="mx-auto size-4 animate-spin" />
+        <Button v-else-if="nextCursor" variant="outline" :disabled="mutating" @click="loadTimeline(selectedList.id, nextCursor)">
+          {{ t('common.loadMore') }}
+        </Button>
+        <B31PostThreadDialog v-if="viewer" :open="true" :anchor="viewer" @update:open="viewer = null" />
       </div>
     </template>
   </LiquidGlassSurface>
