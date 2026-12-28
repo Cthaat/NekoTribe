@@ -5,11 +5,11 @@
   "sources": [
     {
       "path": "server/database/schema-definition.mjs",
-      "sha256": "2d57c232df1d80f8bfe74ed646477af2d78ba6d2e3e308ce618fc44cbcc6d7ac"
+      "sha256": "81b5d6c73c783bb75396d0db8b923a5d66c721b8aaab111d21ff5782aebba917"
     },
     {
       "path": "server/database/schema.mjs",
-      "sha256": "5d5339e77aabf1f90de8b7e7a11c5752496665ba38ba0a6bf9ff121faf119161"
+      "sha256": "1a144124275974f6edc248aa1d3d05b1ef2d27223207eb2ff612a0d8ad609c4a"
     }
   ],
   "ledger": {
@@ -160,7 +160,8 @@
     "w4-b31-push-subscriptions-table-v1": "b5f224207f5c48d03edee7ee3fcc4ce6db94411968c74cd17778919f0ad6477c",
     "w4-b31-push-subscriptions-user-idx-v1": "236ba8a5c977b1113d9de1fde97bf3cdd5707744c207b9c9be3c9517465898b0",
     "w4-b31-account-export-jobs-table-v1": "905992b6790fd82412fef347890ce90574df6f86443cedd364c93c4ba07b24b4",
-    "w4-b31-account-export-jobs-user-idx-v1": "22b7ee8ea2d6b1f32f26abd5968dc47ccdbc2a706d176b94f094e26cb8b41d17"
+    "w4-b31-account-export-jobs-user-idx-v1": "22b7ee8ea2d6b1f32f26abd5968dc47ccdbc2a706d176b94f094e26cb8b41d17",
+    "a08-push-endpoint-unique-v1": "940f7bef1c88fcfd5d9f58b782744f4df5e4bb860b778f83fa23ad36e818e36c"
   },
   "feature": {
     "id": "user-feedback",

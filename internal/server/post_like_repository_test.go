@@ -78,6 +78,8 @@ func (c *likeEndToEndConn) QueryContext(_ context.Context, q string, _ []driver.
 		return &alertRows{values: []driver.Value{"小猫"}}, nil
 	case strings.Contains(q, "SELECT DBMS_LOB.SUBSTR(content"):
 		return &alertRows{values: []driver.Value{" hello  world "}}, nil
+	case q == b31ReadNotifPrefsSQL:
+		return &alertRows{done: true, values: make([]driver.Value, 13)}, nil
 	case strings.Contains(q, "NVL(us.push_notification_enabled"):
 		return &alertRows{values: []driver.Value{int64(1), int64(1)}}, nil
 	case strings.Contains(q, "seq_notification_id.NEXTVAL"):
