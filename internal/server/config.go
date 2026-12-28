@@ -92,7 +92,9 @@ func LoadConfig(lookup func(string) (string, bool)) (Config, error) {
 	c.Refresh.bookmarkCollections = get("NEKOTRIBE_BOOKMARK_COLLECTIONS") != "0"
 	c.Refresh.postRevisions = loadPostRevisions(lookup)
 	c.Refresh.LocalStorage = localStorageConfig(lookup)
-	c.Refresh.callHistory = loadCallHistory(lookup)
+	if c.Refresh.callHistory, err = loadCallHistory(lookup); err != nil {
+		return Config{}, err
+	}
 	c.Refresh.chatGlobalSearch = loadChatGlobalSearchConfig(lookup)
 	c.Refresh.channelDigestEnabled = get("NEKO_B23_CHANNEL_DIGEST") != "0"
 	c.Refresh.channelDigestApprovalFile = get("NEKO_B23_CHANNEL_DIGEST_APPROVAL_FILE")
