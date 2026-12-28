@@ -506,6 +506,44 @@ export function parseB31PostThreadEnvelope(
   };
 }
 
+export type B31ThreadAnchor = Pick<B31ThreadPostRecord, 'id' | 'threadId' | 'authorId'>;
+
+// GET /posts/{id}/thread expects a member post ID, not the group ID.
+export function matchesB31Thread(
+  result: B31PostThreadResult,
+  anchor: B31ThreadAnchor
+): boolean {
+  const validId = (id: number) => Number.isSafeInteger(id) && id > 0;
+  if (
+    !validId(anchor.id) || !validId(anchor.authorId) ||
+    !validId(anchor.threadId) || result.threadId !== anchor.threadId ||
+    result.posts.length > B31_MAX_THREAD_POSTS
+  ) return false;
+
+  const ids = new Set<number>();
+  let previous = 0;
+  for (const post of result.posts) {
+    if (
+      !validId(post.id) || ids.has(post.id) ||
+      post.threadId !== anchor.threadId || post.authorId !== anchor.authorId ||
+      !validId(post.threadPosition) || post.threadPosition <= previous ||
+      post.threadPosition > B31_MAX_THREAD_POSTS
+    ) return false;
+    ids.add(post.id);
+    previous = post.threadPosition;
+  }
+  return ids.has(anchor.id);
+}
+
+export function createdB31ThreadAnchor(result: B31PostThreadResult): B31ThreadAnchor {
+  const first = result.posts[0];
+  if (!first || !matchesB31Thread(result, first) ||
+    result.posts.some((post, index) => post.threadPosition !== index + 1)) {
+    throw new Error('B31_INVALID_CREATED_THREAD');
+  }
+  return { id: first.id, threadId: first.threadId, authorId: first.authorId };
+}
+
 function parseUserList(raw: unknown): B31UserListRecord {
   const obj = asObj(raw);
   if (

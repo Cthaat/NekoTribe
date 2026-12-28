@@ -5,6 +5,8 @@ import path from 'node:path';
 import {
   B31_MAX_THREAD_POSTS,
   classifyB31Error,
+  createdB31ThreadAnchor,
+  matchesB31Thread,
   isB31ClientEnabled,
   isInB31QuietHours,
   isValidB31IanaTimeZone,
@@ -216,6 +218,30 @@ test('Thread, custom list, export validators and parsers match contract limits',
     }
   });
   assert.equal(jobRes.status, 'ready');
+});
+
+test('Thread reads use a created member, reject collisions and allow gaps after deletion', () => {
+  const first = { id: 101, threadId: 7, authorId: 8, threadPosition: 1 };
+  const next = { ...first, id: 105, threadPosition: 2 };
+  const created = { threadId: 7, posts: [first, next] };
+  const anchor = createdB31ThreadAnchor(created);
+  assert.deepEqual(anchor, { id: 101, threadId: 7, authorId: 8 });
+  assert.ok(matchesB31Thread(created, anchor));
+  assert.ok(matchesB31Thread({ threadId: 7, posts: [next] }, next));
+  for (const posts of [
+    [], [next], [first, first], [next, first], [{ ...first, id: 0 }],
+    [{ ...first, authorId: 2 }], [first, { ...next, threadId: 6 }]
+  ]) {
+    assert.equal(matchesB31Thread({ threadId: 7, posts }, anchor), false);
+  }
+  assert.equal(matchesB31Thread({ ...created, threadId: 8 }, anchor), false);
+  assert.throws(() => createdB31ThreadAnchor({ threadId: 7, posts: [next] }));
+  assert.throws(() => createdB31ThreadAnchor({ threadId: 7, posts: [] }));
+});
+
+test('Ordinary post detail never looks up same-numbered independent threads', () => {
+  const page = fs.readFileSync(path.join(ROOT, 'app/pages/tweet/[id].vue'), 'utf8');
+  assert.doesNotMatch(page, /B31PostThreadDialog|v2B31GetPostThread/);
 });
 
 test('classifyB31Error distinguishes 404/503 unavailable, 409 conflict, and 410 expired', () => {
