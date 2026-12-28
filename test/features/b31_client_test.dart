@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -14,6 +15,7 @@ import 'package:nekotribe/features/b31/presentation/b31_account_exports_sheet.da
 import 'package:nekotribe/features/b31/presentation/b31_lists_sheet.dart';
 import 'package:nekotribe/features/b31/presentation/b31_post_thread_sheet.dart';
 import 'package:nekotribe/features/b31/presentation/b31_push_prefs_sheet.dart';
+import 'package:nekotribe/features/media/presentation/attachment_save.dart';
 import 'package:nekotribe/shared/i18n/app_localizations.dart';
 import 'package:nekotribe/shared/providers/providers.dart';
 import 'package:nekotribe/shared/theme/app_theme.dart';
@@ -73,6 +75,10 @@ class _FakeB31Api extends B31ClientApi {
   List<String>? lastCreatedThreadItems;
   Object? nextExportError;
   Object? nextDownloadError;
+  B31ExportDownload? artifact;
+  int downloads = 0;
+  CancelToken? downloadToken;
+  Completer<void>? delayDownload;
   B31ExportJob? currentExport;
 
   @override
@@ -248,7 +254,7 @@ class _FakeB31Api extends B31ClientApi {
       status: 'ready',
       createdAt: '2026-02-01T00:00:00Z',
       expiresAt: '2026-02-02T00:00:00Z',
-      artifactBytes: 256,
+      artifactBytes: artifact?.bytes.length ?? 11,
     );
     return currentExport!;
   }
@@ -258,11 +264,38 @@ class _FakeB31Api extends B31ClientApi {
     String id, {
     CancelToken? cancelToken,
   }) async {
+    downloads++;
+    downloadToken = cancelToken;
+    if (delayDownload != null) await delayDownload!.future;
     if (nextDownloadError != null) throw nextDownloadError!;
+    if (artifact != null) return artifact!;
     return B31ExportDownload(
       contentType: 'application/json; charset=utf-8',
       bytes: Uint8List.fromList(utf8.encode('{"ok":true}')),
     );
+  }
+}
+
+class _SaveTarget {
+  AttachmentSaveResult result = AttachmentSaveResult.saved;
+  bool failWrite = false;
+  bool useParts = false;
+  String? file;
+  Uint8List? written;
+
+  Future<AttachmentSaveResult> save(
+    String fileName, {
+    required Future<Uint8List> Function() readBytes,
+    required Stream<Uint8List> Function() readParts,
+    required bool Function() isCurrent,
+  }) async {
+    if (result == AttachmentSaveResult.cancelled) return result;
+    final bytes = useParts ? await readParts().single : await readBytes();
+    if (!isCurrent()) return AttachmentSaveResult.cancelled;
+    if (failWrite) throw StateError('Disk full');
+    file = fileName;
+    written = bytes;
+    return result;
   }
 }
 
@@ -403,6 +436,11 @@ void main() {
       'b31.exports.download',
       'b31.exports.conflict',
       'b31.exports.expired',
+      'b31.exports.refresh_failed',
+      'b31.exports.save_failed',
+      'b31.exports.saved',
+      'b31.exports.requested',
+      'b31.exports.cancelled',
     ];
     for (final key in keys) {
       expect(zh.t(key), isNot(key));
@@ -512,6 +550,104 @@ void main() {
     expect(find.text('Ordered thread entry 1'), findsOneWidget);
   });
 
+  Future<void> tapExport(WidgetTester tester, String action) async {
+    await tester.tap(find.byKey(Key('b31-export-$action')));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openExport(
+    WidgetTester tester,
+    _FakeB31Api api,
+    _SaveTarget target, {
+    TokenStore? store,
+  }) async {
+    await tester.pumpWidget(
+      _wrapWithLocale(B31AccountExportsSheet(save: target.save), [
+        b31ClientApiProvider.overrideWithValue(api),
+        if (store != null) tokenStoreProvider.overrideWithValue(store),
+      ]),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  for (final (label, suffix, mime) in [
+    ('JSON', 'json', 'application/json; charset=utf-8'),
+    ('Markdown', 'md', 'text/markdown; charset=utf-8'),
+    ('ZIP', 'zip', 'application/zip'),
+  ]) {
+    testWidgets('B31 delivers the ready $label artifact once', (tester) async {
+      final bytes = Uint8List.fromList([1, 2, 3, 4]);
+      final api = _FakeB31Api()
+        ..artifact = B31ExportDownload(contentType: mime, bytes: bytes);
+      final target = _SaveTarget()..useParts = suffix != 'json';
+      await openExport(tester, api, target);
+      await tester.tap(find.text(label).first);
+      await tester.pumpAndSettle();
+      await tapExport(tester, 'start');
+      await tapExport(tester, 'download');
+      expect(target.file, 'nekotribe-export.$suffix');
+      expect(target.written, orderedEquals(bytes));
+      expect(api.downloads, 1);
+      expect(find.text('Export file saved.'), findsOneWidget);
+    });
+  }
+
+  testWidgets('B31 separates cancel, failed write and browser handoff', (tester) async {
+    final api = _FakeB31Api();
+    final target = _SaveTarget()..result = AttachmentSaveResult.cancelled;
+    await openExport(tester, api, target);
+    await tapExport(tester, 'start');
+    await tapExport(tester, 'download');
+    expect(api.downloads, 0);
+    expect(find.text('Save cancelled.'), findsOneWidget);
+    target
+      ..result = AttachmentSaveResult.saved
+      ..failWrite = true;
+    await tapExport(tester, 'download');
+    expect(find.textContaining('Could not save'), findsOneWidget);
+    expect(find.text('Save cancelled.'), findsNothing);
+    target
+      ..result = AttachmentSaveResult.requested
+      ..failWrite = false;
+    await tapExport(tester, 'download');
+    expect(find.textContaining('Download requested'), findsOneWidget);
+    expect(find.text('Export file saved.'), findsNothing);
+  });
+
+  testWidgets('B31 rejects empty, truncated and mismatched artifacts', (tester) async {
+    final api = _FakeB31Api();
+    final target = _SaveTarget();
+    await openExport(tester, api, target);
+    await tapExport(tester, 'start');
+    for (final (type, count) in [
+      ('application/json', 0),
+      ('application/json', 3),
+      ('text/html', 11),
+    ]) {
+      api.artifact = B31ExportDownload(contentType: type, bytes: Uint8List(count));
+      await tapExport(tester, 'download');
+      expect(target.written, isNull);
+      expect(find.text('Failed to download export archive.'), findsOneWidget);
+    }
+  });
+
+  testWidgets('B31 invalidates a late response when switching accounts', (tester) async {
+    final store = _StubTokenStore();
+    final api = _FakeB31Api()..delayDownload = Completer<void>();
+    final target = _SaveTarget();
+    await openExport(tester, api, target, store: store);
+    await tapExport(tester, 'start');
+    await tapExport(tester, 'download');
+    store.beginSessionChange();
+    expect(api.downloadToken!.isCancelled, isTrue);
+    api.delayDownload!.complete();
+    await tester.pumpAndSettle();
+    expect(target.written, isNull);
+    expect(find.text('Export file saved.'), findsNothing);
+    expect(find.byKey(const Key('b31-export-download')), findsNothing);
+    expect(find.byKey(const Key('b31-export-banner')), findsNothing);
+  });
+
   testWidgets('B31AccountExportsSheet handles create, download, 409 conflict, and 410 expired', (
     tester,
   ) async {
@@ -524,7 +660,7 @@ void main() {
 
     await tester.pumpWidget(
       _wrapWithLocale(
-        const B31AccountExportsSheet(),
+        B31AccountExportsSheet(save: _SaveTarget().save),
         [b31ClientApiProvider.overrideWithValue(fakeApi)],
       ),
     );
@@ -545,6 +681,7 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('b31-export-download')));
     await tester.pumpAndSettle();
+    expect(find.textContaining('expired after 24h'), findsOneWidget);
     expect(find.byKey(const Key('b31-export-banner')), findsOneWidget);
   });
 }

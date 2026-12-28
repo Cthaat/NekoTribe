@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nekotribe/features/media/presentation/attachment_save.dart';
 import 'package:nekotribe/features/media/presentation/save_attachment_native.dart';
 
 void main() {
@@ -33,11 +34,14 @@ void main() {
       yield Uint8List.fromList([3]);
     }
 
-    await saveAttachmentParts(destination, expired(), isCurrent: () => current);
+    expect(
+      await saveAttachmentParts(destination, expired(), isCurrent: () => current),
+      AttachmentSaveResult.cancelled,
+    );
     expect(await destination.readAsBytes(), [9]);
     expect(await directory.list().length, 1);
 
-    await saveAttachmentParts(
+    final result = await saveAttachmentParts(
       destination,
       Stream.fromIterable([
         Uint8List.fromList([1, 2]),
@@ -45,6 +49,7 @@ void main() {
       ]),
       isCurrent: () => true,
     );
+    expect(result, AttachmentSaveResult.saved);
     expect(await destination.readAsBytes(), [1, 2, 3]);
     expect(await directory.list().length, 1);
   });
