@@ -71,6 +71,7 @@ class _FakeB31Api extends B31ClientApi {
   final List<B31PushSubscription> subs = [];
   final List<B31UserList> lists = [];
   List<String>? lastCreatedThreadItems;
+  int? lastReadMember;
   Object? nextExportError;
   Object? nextDownloadError;
   B31ExportJob? currentExport;
@@ -220,20 +221,23 @@ class _FakeB31Api extends B31ClientApi {
   Future<B31PostThread> getPostThread(
     int postId, {
     CancelToken? cancelToken,
-  }) async => B31PostThread(
-    threadId: 9,
-    posts: [
-      B31ThreadPost(
-        id: postId,
-        authorId: 1,
-        threadId: 9,
-        threadPosition: 1,
-        content: 'Ordered thread entry 1',
-        visibility: 'public',
-        createdAt: '2026-02-01T00:00:00Z',
-      ),
-    ],
-  );
+  }) async {
+    lastReadMember = postId;
+    return B31PostThread(
+      threadId: 9,
+      posts: [
+        B31ThreadPost(
+          id: postId,
+          authorId: 1,
+          threadId: 9,
+          threadPosition: 1,
+          content: 'Ordered thread entry 1',
+          visibility: 'public',
+          createdAt: '2026-02-01T00:00:00Z',
+        ),
+      ],
+    );
+  }
 
   @override
   Future<B31ExportJob> createAccountExport({
@@ -280,6 +284,33 @@ Widget _wrapWithLocale(Widget child, List<Override> overrides) {
 }
 
 void main() {
+  test('Thread identity rejects missing members, mixed authors and reordered posts', () {
+    B31ThreadPost member(int id, int position, {int author = 1}) => B31ThreadPost(
+      id: id,
+      threadId: 9,
+      authorId: author,
+      threadPosition: position,
+      content: 'Item',
+      visibility: 'public',
+      createdAt: '2026-02-01T00:00:00Z',
+    );
+    final first = member(100, 1);
+    final second = member(101, 2);
+    final created = B31PostThread(threadId: 9, posts: [first, second]);
+    final anchor = created.createdAnchor;
+    expect(anchor, (id: 100, threadId: 9, authorId: 1));
+    expect(created.matchesAnchor(anchor), isTrue);
+    expect(created.matchesAnchor((id: 100, threadId: 8, authorId: 1)), isFalse);
+    for (final posts in <List<B31ThreadPost>>[
+      [], [first, first], [second], [second, first], [member(100, 1, author: 2)],
+    ]) {
+      expect(B31PostThread(threadId: 9, posts: posts).matchesAnchor(anchor), isFalse);
+    }
+    final filtered = B31PostThread(threadId: 9, posts: [second]);
+    expect(filtered.matchesAnchor((id: 101, threadId: 9, authorId: 1)), isTrue);
+    expect(() => filtered.createdAnchor, throwsFormatException);
+  });
+
   test('B3.1 flag defaults to true and validators enforce SSRF, keys, quiet hours, limits', () {
     expect(kB31ClientEnabledDefault, isTrue);
     final container = ProviderContainer();
@@ -502,14 +533,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(fakeApi.lastCreatedThreadItems, ['First', 'Second']);
 
-    await tester.pumpWidget(
-      _wrapWithLocale(
-        const B31PostThreadViewerSheet(postId: 100),
-        [b31ClientApiProvider.overrideWithValue(fakeApi)],
-      ),
-    );
-    await tester.pumpAndSettle();
+    expect(fakeApi.lastReadMember, 100);
     expect(find.text('Ordered thread entry 1'), findsOneWidget);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(B31PostThreadComposerSheet)),
+      listen: false,
+    );
+    container.read(tokenStoreProvider).beginSessionChange();
+    await tester.pumpAndSettle();
+    expect(find.text('Ordered thread entry 1'), findsNothing);
   });
 
   testWidgets('B31AccountExportsSheet handles create, download, 409 conflict, and 410 expired', (

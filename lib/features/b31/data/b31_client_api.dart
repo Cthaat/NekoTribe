@@ -184,11 +184,48 @@ class B31ThreadPost {
   }
 }
 
+typedef B31ThreadAnchor = ({int id, int threadId, int authorId});
+
 class B31PostThread {
   const B31PostThread({required this.threadId, required this.posts});
 
   final int threadId;
   final List<B31ThreadPost> posts;
+
+  // The read endpoint takes a member ID, not a thread ID or a regular post ID.
+  B31ThreadAnchor get createdAnchor {
+    if (posts.isEmpty) throw const FormatException('Missing thread member');
+    final first = posts.first;
+    final anchor = (id: first.id, threadId: threadId, authorId: first.authorId);
+    if (!matchesAnchor(anchor) || posts.last.threadPosition != posts.length) {
+      throw const FormatException('Invalid created thread');
+    }
+    return anchor;
+  }
+
+  bool matchesAnchor(B31ThreadAnchor anchor) {
+    if (anchor.id <= 0 ||
+        anchor.authorId <= 0 ||
+        threadId <= 0 ||
+        threadId != anchor.threadId ||
+        posts.length > b31MaxThreadPosts) {
+      return false;
+    }
+    final ids = <int>{};
+    var previous = 0;
+    for (final post in posts) {
+      if (post.id <= 0 ||
+          !ids.add(post.id) ||
+          post.threadId != threadId ||
+          post.authorId != anchor.authorId ||
+          post.threadPosition <= previous ||
+          post.threadPosition > b31MaxThreadPosts) {
+        return false;
+      }
+      previous = post.threadPosition;
+    }
+    return ids.contains(anchor.id);
+  }
 
   factory B31PostThread.fromJson(Map<String, dynamic> json) {
     return B31PostThread(
