@@ -301,6 +301,18 @@ export async function applySchema(adapter) {
     if (!await exists(adapter, 'table', ledger.table)) await adapter.execute(ledger.sql);
     if (await inspect(adapter, ledger) !== 'ready') throw new Error('Migration ledger verification failed.');
     for (const step of steps) {
+      // Older clients could persist a mixed-case host, explicit port or raw
+      // dot segments. Never silently choose an owner or rewrite a push token.
+      if (step.id === 'a08-push-endpoint-unique-v1' && !records.has(step.id)) {
+        const conflicts = await rows(adapter, `SELECT 1 AS review_required FROM n_push_subscriptions
+          GROUP BY endpoint
+          HAVING COUNT(*) > 1
+            OR NOT REGEXP_LIKE(endpoint, '^https://[a-z0-9.-]+[a-z0-9]/', 'c')
+            OR INSTR(endpoint, '#') > 0
+            OR REGEXP_LIKE(endpoint, '/([.]|%2[eE]){1,2}(/|[?]|$)')
+          FETCH FIRST 1 ROW ONLY`);
+        if (conflicts.length) throw new Error('Review push endpoint ownership before migration.');
+      }
       await applyStep(adapter, step, await inspect(adapter, step));
       if (await inspect(adapter, step) !== 'ready') throw new Error(`Migration verification failed: ${step.id}`);
       if (!records.has(step.id)) {
