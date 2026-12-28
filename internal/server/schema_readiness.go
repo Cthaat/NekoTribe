@@ -41,6 +41,7 @@ type schemaStep struct {
 	RequiresRecorded bool               `json:"requiresRecorded"`
 	MaxValue         int64              `json:"maxValue"`
 	Directions       []string           `json:"directions"`
+	Unique           bool               `json:"-"`
 }
 type schemaCatalog struct {
 	ID                 string            `json:"id"`
@@ -405,7 +406,7 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 	valid = valid || feature == "chat-threads" && catalog.ID == "CHAT-THREADS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 2
 	valid = valid || feature == "call-history" && catalog.ID == "CALL-HISTORY-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 6
 	revision := 1
-	if feature == "media-multipart" {
+	if feature == "media-multipart" || feature == "b31-persistence" {
 		revision = 2
 	}
 	if feature == "ai-conversations" {

@@ -19,6 +19,16 @@ func TestB31CatalogDirectionalIndexes(t *testing.T) {
 		}
 		indexes++
 		index, err := b31DirectionalIndex(step)
+		if step.Name == "UQ_PUSH_ENDPOINT" {
+			if err != nil || !index.Unique || string(index.Columns) != `["ENDPOINT"]` || index.Directions[0] != "ASC" {
+				t.Fatal("push endpoint must be globally unique")
+			}
+			step.Columns = json.RawMessage(`["USER_ID ASC","ENDPOINT ASC"]`)
+			if _, err := b31DirectionalIndex(step); err == nil {
+				t.Fatal("per-owner uniqueness must not pass")
+			}
+			continue
+		}
 		var names []string
 		if err != nil || json.Unmarshal(index.Columns, &names) != nil || len(names) != 2 || len(index.Directions) != 2 || index.Directions[0] != "ASC" {
 			t.Fatalf("bad index shape %s", step.Name)
@@ -33,7 +43,7 @@ func TestB31CatalogDirectionalIndexes(t *testing.T) {
 			}
 		}
 	}
-	if indexes != 4 || descending != 2 {
+	if indexes != 5 || descending != 2 {
 		t.Fatalf("got %d indexes and %d descending keys", indexes, descending)
 	}
 	catalog.Revision++

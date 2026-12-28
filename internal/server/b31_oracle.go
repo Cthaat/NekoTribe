@@ -983,21 +983,36 @@ func b31OracleUpsertPushSub(w http.ResponseWriter, r *http.Request, codec *auth.
 			return true
 		}
 		subID = b31NewID()
-		if _, err := tx.ExecContext(r.Context(),
-			`INSERT INTO n_push_subscriptions (subscription_id, user_id, endpoint, p256dh, auth_secret, user_agent)
+		result, err := tx.ExecContext(r.Context(),
+			`INSERT /*+ IGNORE_ROW_ON_DUPKEY_INDEX(n_push_subscriptions, uq_push_endpoint) */ INTO n_push_subscriptions (subscription_id, user_id, endpoint, p256dh, auth_secret, user_agent)
 			 VALUES (:subscription_id, :user_id, :endpoint, :p256dh, :auth_secret, :user_agent)`,
 			sql.Named("subscription_id", subID), sql.Named("user_id", user), sql.Named("endpoint", endpoint),
 			sql.Named("p256dh", p256dh), sql.Named("auth_secret", authKey), sql.Named("user_agent", uaParam),
-		); err != nil {
+		)
+		if err != nil {
 			respond(w, 500, 50001, "服务器内部错误", nil)
 			return true
 		}
+		rows, err := result.RowsAffected()
+		if err != nil || rows < 0 || rows > 1 {
+			respond(w, 503, 50301, "推送订阅暂不可用", nil)
+			return true
+		}
+		if rows == 0 {
+			respond(w, 422, 42201, "请先解除原订阅，再重新登记", nil)
+			return true
+		}
 	} else if err == nil {
-		if _, err := tx.ExecContext(r.Context(),
-			`UPDATE n_push_subscriptions SET p256dh = :p256dh, auth_secret = :auth_secret, user_agent = COALESCE(:user_agent, user_agent), updated_at = CURRENT_TIMESTAMP WHERE subscription_id = :subscription_id`,
-			sql.Named("p256dh", p256dh), sql.Named("auth_secret", authKey), sql.Named("user_agent", uaParam), sql.Named("subscription_id", subID),
-		); err != nil {
+		result, err := tx.ExecContext(r.Context(),
+			`UPDATE n_push_subscriptions SET p256dh = :p256dh, auth_secret = :auth_secret, user_agent = COALESCE(:user_agent, user_agent), updated_at = CURRENT_TIMESTAMP WHERE subscription_id = :subscription_id AND user_id = :user_id`,
+			sql.Named("p256dh", p256dh), sql.Named("auth_secret", authKey), sql.Named("user_agent", uaParam), sql.Named("subscription_id", subID), sql.Named("user_id", user),
+		)
+		if err != nil {
 			respond(w, 500, 50001, "服务器内部错误", nil)
+			return true
+		}
+		if rows, err := result.RowsAffected(); err != nil || rows != 1 {
+			respond(w, 503, 50301, "推送订阅暂不可用", nil)
 			return true
 		}
 	} else {
@@ -1009,8 +1024,8 @@ func b31OracleUpsertPushSub(w http.ResponseWriter, r *http.Request, codec *auth.
 	var rawUA sql.NullString
 	var createdAt, updatedAt sql.NullTime
 	if err := tx.QueryRowContext(r.Context(),
-		`SELECT subscription_id, user_id, endpoint, user_agent, created_at, updated_at FROM n_push_subscriptions WHERE subscription_id = :subscription_id`,
-		sql.Named("subscription_id", subID),
+		`SELECT subscription_id, user_id, endpoint, user_agent, created_at, updated_at FROM n_push_subscriptions WHERE subscription_id = :subscription_id AND user_id = :user_id`,
+		sql.Named("subscription_id", subID), sql.Named("user_id", user),
 	).Scan(&saved.ID, &saved.UserID, &saved.Endpoint, &rawUA, &createdAt, &updatedAt); err != nil || tx.Commit() != nil {
 		respond(w, 500, 50001, "服务器内部错误", nil)
 		return true
