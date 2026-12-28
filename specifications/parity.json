@@ -25501,6 +25501,17 @@
   "sharedFiles": [
     {
       "source": {
+        "path": "specifications/requirements/group-document-lexical-v1.json",
+        "sha256": "bd2e5726ec0b4e90ec97edcad769a0957407a70c0aa6165d5c4638e881cee611"
+      },
+      "copies": {
+        "go": "contracts/requirements/group-document-lexical-v1.json",
+        "rust": "contracts/requirements/group-document-lexical-v1.json",
+        "flutter": "contracts/requirements/group-document-lexical-v1.json"
+      }
+    },
+    {
+      "source": {
         "path": "specifications/scenarios/media-container-samples.json",
         "sha256": "e1dd2b2e7f141a74bcca3002d7c442c6589460f856a3be44e5043e3175536852"
       },

@@ -8,7 +8,7 @@ import { check, hash, phases, recheckHistory, retiredAt, referenceMapper, roles,
 const json = async path => JSON.parse(await readFile(path,'utf8'));
 const save = (file,value) => writeFile(file,JSON.stringify(value,null,2)+'\n',{flag:'wx',mode:0o600});
 
-export function localClient(port,tokens) {
+export function localClient(port,tokens,onStatus) {
   check(Number.isInteger(port) && port > 0 && port <= 65535,'loopback port');
   check(roles.every(role => typeof tokens[role] === 'string' && /^[!-~]+$/.test(tokens[role])),'missing credentials');
   return async (role,path,body) => {
@@ -20,6 +20,7 @@ export function localClient(port,tokens) {
       method:body ? 'POST' : 'GET', headers, body:body ? JSON.stringify(body) : undefined,
       redirect:'error', signal:AbortSignal.timeout(120000)
     });
+    onStatus?.(response.status);
     const result = await response.json();
     if (response.status === 403 && path === '/ai/conversations' && body) {
       const error = result?.code === 40301 ? result : result?.data;
