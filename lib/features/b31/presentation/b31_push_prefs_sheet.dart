@@ -118,6 +118,9 @@ class _B31PushAndPrefsSheetState extends ConsumerState<B31PushAndPrefsSheet> {
           .read(b31ClientApiProvider)
           .updateNotificationPreferences(patch, cancelToken: _session);
       if (!_active) return;
+      if (updated.userId != _prefs?.userId) {
+        throw StateError('Unexpected preferences owner');
+      }
       setState(() => _prefs = updated);
     } catch (_) {
       if (!_active) return;

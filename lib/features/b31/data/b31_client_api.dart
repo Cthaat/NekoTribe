@@ -482,17 +482,26 @@ class B31ClientApi {
     );
   }
 
+  static bool confirmsPushDeletion(Object? data, String id) {
+    return id.isNotEmpty &&
+        data is Map<String, dynamic> &&
+        data['deleted'] == true &&
+        data['id'] == id;
+  }
+
   Future<void> deletePushSubscription(
     String id, {
     CancelToken? cancelToken,
   }) async {
     final trimmed = id.trim();
     if (trimmed.isEmpty) throw ArgumentError.value(id, 'id', 'Missing id');
-    await _client.request<dynamic>(
+    final confirmed = await _client.requestData<bool>(
       '/api/v2/push/subscriptions/${Uri.encodeComponent(trimmed)}',
       method: 'DELETE',
       cancelToken: cancelToken,
+      decode: (data) => confirmsPushDeletion(data, trimmed),
     );
+    if (!confirmed) throw const FormatException('Invalid deletion receipt');
   }
 
   Future<B31NotificationPreferences> getNotificationPreferences({

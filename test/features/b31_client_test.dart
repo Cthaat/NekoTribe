@@ -412,6 +412,24 @@ void main() {
     }
   });
 
+  test('only an explicit receipt for the requested registration confirms deletion', () {
+    const id = 'sub-2';
+    expect(
+      B31ClientApi.confirmsPushDeletion({'deleted': true, 'id': id}, id),
+      isTrue,
+    );
+    for (final value in <Object?>[
+      null,
+      'ok',
+      {'id': id},
+      {'deleted': 'true', 'id': id},
+      {'deleted': false, 'id': id},
+      {'deleted': true, 'id': 'sub-1'},
+    ]) {
+      expect(B31ClientApi.confirmsPushDeletion(value, id), isFalse);
+    }
+  });
+
   testWidgets('browser registrations hide secrets and clear on account change', (
     tester,
   ) async {
