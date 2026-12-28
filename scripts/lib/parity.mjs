@@ -2,6 +2,7 @@ import { closeSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import {buildPublicTermsCatalog,checkPublicTermsPage} from './ai-public-terms-catalog.mjs';
+import { r10Transitions } from './r10-transition.mjs';
 
 const backends = ['nuxt', 'rust', 'go'];
 const clients = ['nuxtWeb', 'flutter'];
@@ -62,7 +63,7 @@ function checkSharedSource(root, path) {
   }
 }
 
-function sharedCopies(root, workspaceRoot, entries) {
+function sharedCopies(root, workspaceRoot, entries, transitions) {
   ensure(Array.isArray(entries), 'Shared file registry must be an array');
   unique(entries.map(entry => entry?.source?.path), 'Shared sources');
   for (const entry of entries) {
@@ -80,8 +81,15 @@ function sharedCopies(root, workspaceRoot, entries) {
     for (const [backend, path] of Object.entries(copies)) {
       relativePath(path);
       ensure(path.startsWith('contracts/'), 'Invalid shared copy path');
-      if (workspaceRoot) checksum(publicDirectory(resolve(workspaceRoot, backend), 'contracts'),
-        { path: path.slice('contracts/'.length), sha256: source.sha256 }, `Shared copy mismatch: ${backend}`, true);
+      if (workspaceRoot) {
+        const directory = publicDirectory(resolve(workspaceRoot, backend), 'contracts');
+        const canonical = path.slice('contracts/'.length);
+        const staged = transitions.get(backend)?.get(path);
+        if (staged) checksum(directory, { path:canonical, sha256:staged.previous },
+          `R10 runtime catalog changed: ${backend}`, true);
+        checksum(directory, { path:staged?.path ?? canonical, sha256:source.sha256 },
+          `Shared copy mismatch: ${backend}`, true);
+      }
     }
   }
   return entries.length;
@@ -116,6 +124,7 @@ export function syncSharedFiles({ projectRoot, workspaceRoot, paths }) {
   ensure(ledger.schemaVersion === 1 && Array.isArray(ledger.sharedFiles), 'Invalid shared file registry');
   unique(ledger.sharedFiles.map(entry => entry?.source?.path), 'Shared sources');
 
+  ensure(!r10Transitions(workspace, ledger.sharedFiles, false).size, 'Cannot sync a prestaged R10+ workspace');
   const writes = [];
   const inputs = [];
   let changedHashes = 0;
@@ -397,7 +406,8 @@ export function checkParity({ projectRoot, workspaceRoot, release = false }) {
   const ledger = json(publicDirectory(root, 'specifications'), 'parity.json');
   ensure(ledger.schemaVersion === 1, 'Unsupported parity schema version');
   ensure(ledger.clientTrackingVersion === 1, 'Client tracking version 1 required; review and migrate client scopes');
-  const sharedFileCount = sharedCopies(root, workspaceRoot, ledger.sharedFiles ?? []);
+  const transitions = r10Transitions(workspaceRoot, ledger.sharedFiles ?? [], release);
+  const sharedFileCount = sharedCopies(root, workspaceRoot, ledger.sharedFiles ?? [], transitions);
   const sharedSources = new Set((ledger.sharedFiles ?? []).map(entry => entry.source.path));
   checksum(root, ledger.baseline?.openapi, 'Baseline changed; review and update requirements before re-pinning', true);
   ensure(Array.isArray(ledger.baseline.sources) && ledger.baseline.sources.length > 0, 'Source baseline required');
@@ -453,10 +463,11 @@ export function checkParity({ projectRoot, workspaceRoot, release = false }) {
   return { features: ledger.features.length, operations: operations.size, scenarios: scenarioIds.size,
     accepted: ledger.features.filter(feature => !pending.includes(feature.id)).length,
     sourceAudits: audits.length, sharedFiles: sharedFileCount, sharedScope: workspaceRoot ? 'workspace' : 'Nuxt-only',
+    ...(transitions.size ? { prestaged: [...transitions.keys()] } : {}),
     clientTracking: {
       required: ledger.features.filter(feature => feature.clientScope.state === 'required').length,
       notRequired: ledger.features.filter(feature => feature.clientScope.state === 'not-required').length,
       unreviewed: ledger.features.filter(feature => feature.clientScope.state === 'unreviewed').length,
       sourceScope: workspaceRoot ? 'workspace' : 'Nuxt-only'
-    }, clientPending, ready: pending.length === 0, pending };
+    }, clientPending, ready: pending.length === 0 && transitions.size === 0, pending };
 }
