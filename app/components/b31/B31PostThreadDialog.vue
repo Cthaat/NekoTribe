@@ -29,19 +29,20 @@ import {
   B31_MAX_THREAD_POSTS,
   B31_POST_VISIBILITIES,
   classifyB31Error,
+  createdB31ThreadAnchor,
+  matchesB31Thread,
+  type B31ThreadAnchor,
   type B31PostThreadResult,
   type B31PostVisibility
 } from '@/utils/b31-client';
 
 const props = defineProps<{
   open: boolean;
-  mode: 'create' | 'view';
-  postId?: number | null;
+  anchor?: B31ThreadAnchor;
 }>();
 
 const emit = defineEmits<{
   (e: 'update:open', open: boolean): void;
-  (e: 'created', result: B31PostThreadResult): void;
 }>();
 
 const { t } = useAppLocale();
@@ -50,6 +51,8 @@ const draftItems = ref<string[]>(['']);
 const visibility = ref<B31PostVisibility>('public');
 const submitting = ref(false);
 
+const createdAnchor = ref<B31ThreadAnchor | null>(null);
+const composing = computed(() => !props.anchor && !createdAnchor.value);
 const loadingView = ref(false);
 const unavailable = ref(false);
 const errorMessage = ref<string | null>(null);
@@ -77,20 +80,21 @@ const canSubmitCreate = computed(
 );
 
 watch(
-  () => [props.open, props.mode, props.postId] as const,
-  ([isOpen, mode, postId]) => {
+  () => [props.open, props.anchor] as const,
+  ([isOpen, anchor]) => {
     cancelActive();
+    viewedThread.value = null;
+    createdAnchor.value = null;
     errorMessage.value = null;
+    loadingView.value = false;
+    submitting.value = false;
     unavailable.value = false;
-    if (!isOpen) return;
-    if (mode === 'view' && postId) {
-      void loadThread(postId);
-    }
+    if (isOpen && anchor) void loadThread(anchor);
   },
   { immediate: true }
 );
 
-async function loadThread(postId: number): Promise<void> {
+async function loadThread(anchor: B31ThreadAnchor): Promise<void> {
   cancelActive();
   const next = new AbortController();
   controller = next;
@@ -100,9 +104,10 @@ async function loadThread(postId: number): Promise<void> {
   unavailable.value = false;
 
   try {
-    viewedThread.value = await v2B31GetPostThread(postId, {
-      signal: next.signal
-    });
+    const result = await v2B31GetPostThread(anchor.id, { signal: next.signal });
+    if (controller !== next) return;
+    if (!matchesB31Thread(result, anchor)) throw new Error('B31_THREAD_MISMATCH');
+    viewedThread.value = result;
   } catch (err) {
     if (next.signal.aborted) return;
     const kind = classifyB31Error(err);
@@ -113,8 +118,10 @@ async function loadThread(postId: number): Promise<void> {
       errorMessage.value = t('b31.thread.loadFailed');
     }
   } finally {
-    if (controller === next) controller = null;
-    loadingView.value = false;
+    if (controller === next) {
+      controller = null;
+      loadingView.value = false;
+    }
   }
 }
 
@@ -129,18 +136,24 @@ function removeSlot(index: number): void {
 }
 
 async function submitCreate(): Promise<void> {
-  if (!canSubmitCreate.value) return;
+  if (!composing.value || !canSubmitCreate.value) return;
+  const next = new AbortController();
+  controller = next;
   submitting.value = true;
   try {
-    const created = await v2B31CreatePostThread({
-      items: draftItems.value,
-      visibility: visibility.value
-    });
+    const created = await v2B31CreatePostThread(
+      { items: [...draftItems.value], visibility: visibility.value },
+      { signal: next.signal }
+    );
+    if (controller !== next) return;
+    const anchor = createdB31ThreadAnchor(created);
     draftItems.value = [''];
-    emit('created', created);
-    emit('update:open', false);
+    createdAnchor.value = anchor;
+    submitting.value = false;
     toast.success(t('b31.thread.created'));
+    void loadThread(anchor);
   } catch (err) {
+    if (controller !== next) return;
     const kind = classifyB31Error(err);
     toast.error(
       kind === 'validation'
@@ -148,7 +161,10 @@ async function submitCreate(): Promise<void> {
         : t('b31.thread.createFailed')
     );
   } finally {
-    submitting.value = false;
+    if (controller === next) {
+      controller = null;
+      submitting.value = false;
+    }
   }
 }
 </script>
@@ -160,14 +176,14 @@ async function submitCreate(): Promise<void> {
         <DialogTitle class="flex items-center gap-2">
           <Sparkles class="h-4 w-4 text-primary" />
           {{
-            mode === 'create'
+            composing
               ? t('b31.thread.composeTitle')
               : t('b31.thread.viewTitle')
           }}
         </DialogTitle>
         <DialogDescription>
           {{
-            mode === 'create'
+            composing
               ? t('b31.thread.composeDescription', { max: B31_MAX_THREAD_POSTS })
               : t('b31.thread.viewDescription')
           }}
@@ -175,11 +191,12 @@ async function submitCreate(): Promise<void> {
       </DialogHeader>
 
       <ScrollArea class="min-h-0 flex-1 px-5 py-4">
-        <template v-if="mode === 'create'">
+        <template v-if="composing">
           <div class="space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="inline-flex rounded-full bg-secondary/70 p-0.5">
                 <button
+                  :disabled="submitting"
                   v-for="vis in B31_POST_VISIBILITIES"
                   :key="vis"
                   type="button"
@@ -193,7 +210,7 @@ async function submitCreate(): Promise<void> {
               <Button
                 size="sm"
                 variant="outline"
-                :disabled="draftItems.length >= B31_MAX_THREAD_POSTS"
+                :disabled="submitting || draftItems.length >= B31_MAX_THREAD_POSTS"
                 @click="addSlot"
               >
                 <Plus class="mr-1 h-3.5 w-3.5" />
@@ -215,6 +232,7 @@ async function submitCreate(): Promise<void> {
                   </span>
                   <Button
                     v-if="draftItems.length > 1"
+                    :disabled="submitting"
                     size="icon"
                     variant="ghost"
                     class="h-6 w-6"
@@ -227,6 +245,7 @@ async function submitCreate(): Promise<void> {
               </div>
               <Textarea
                 v-model="draftItems[index]"
+                :disabled="submitting"
                 rows="3"
                 :placeholder="t('b31.thread.itemPlaceholder', { index: index + 1 })"
               />
@@ -265,7 +284,7 @@ async function submitCreate(): Promise<void> {
       </ScrollArea>
 
       <div
-        v-if="mode === 'create'"
+        v-if="composing"
         class="flex justify-end border-t border-border/60 px-5 py-3"
       >
         <Button :disabled="!canSubmitCreate" @click="submitCreate">

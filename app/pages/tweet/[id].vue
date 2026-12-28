@@ -67,8 +67,6 @@ import { authQueueFor } from '@/services/auth-request-queue';
 import { discussionDraft, stageDiscussionDraft } from '@/utils/ai-discussion-draft';
 import AiPostReadingTools from '@/components/b23/AiPostReadingTools.vue';
 import { isB23AiReadingEnabled } from '@/utils/b23-ai-reading';
-import B31PostThreadDialog from '@/components/b31/B31PostThreadDialog.vue';
-import { isB31ClientEnabled } from '@/utils/b31-client';
 
 const route = useRoute();
 const localePath = useLocalePath();
@@ -80,10 +78,6 @@ const router = useRouter();
 const b23AiReadingEnabled = computed(() =>
   isB23AiReadingEnabled(useRuntimeConfig().public)
 );
-const b31ClientEnabled = computed(() =>
-  isB31ClientEnabled(useRuntimeConfig().public)
-);
-const b31ThreadViewOpen = ref(false);
 const editDialogOpen = ref(false);
 const editContent = ref('');
 const editVisibility = ref<V2PostVisibility>('public');
@@ -930,25 +924,7 @@ async function handleSubmitPostReply(
           <Pencil class="size-3.5" />
           <span>{{ t('post.actions.edit') }}</span>
         </Button>
-        <Button
-          v-if="b31ClientEnabled"
-          type="button"
-          variant="outline"
-          size="sm"
-          class="h-8 gap-1 px-2 text-xs"
-          @click="b31ThreadViewOpen = true"
-        >
-          <MessageSquare class="size-3.5 text-primary" />
-          <span>{{ t('b31.thread.viewAction') }}</span>
-        </Button>
       </div>
-
-      <B31PostThreadDialog
-        v-if="b31ClientEnabled"
-        v-model:open="b31ThreadViewOpen"
-        mode="view"
-        :post-id="tweet.id"
-      />
 
       <RetweetModal
         v-if="selectedTweetForRetweet"

@@ -91,6 +91,7 @@ jobs:
           tests/public-account-flows.test.mjs tests/security-otp.test.mjs
           tests/auth-compatibility.test.mjs tests/post-drafts.test.mjs
           tests/global-search-client.test.mjs tests/unread-summary-client.test.mjs
+          tests/b31-client.test.mjs
       - name: Check account form methods, SSR metadata and UI interactions
         run: >-
           node --experimental-transform-types --test
