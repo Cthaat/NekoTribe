@@ -16,6 +16,7 @@ import 'package:nekotribe/features/b31/presentation/b31_lists_sheet.dart';
 import 'package:nekotribe/features/b31/presentation/b31_post_thread_sheet.dart';
 import 'package:nekotribe/features/b31/presentation/b31_push_prefs_sheet.dart';
 import 'package:nekotribe/features/media/presentation/attachment_save.dart';
+import 'package:nekotribe/features/users/domain/user_models.dart';
 import 'package:nekotribe/shared/i18n/app_localizations.dart';
 import 'package:nekotribe/shared/providers/providers.dart';
 import 'package:nekotribe/shared/theme/app_theme.dart';
@@ -74,6 +75,8 @@ class _FakeB31Api extends B31ClientApi {
   final List<B31UserList> lists = [];
   List<String>? lastCreatedThreadItems;
   int? lastReadMember;
+  int? addedMember;
+  String? listCursor;
   Object? nextExportError;
   Object? nextDownloadError;
   B31ExportDownload? artifact;
@@ -167,6 +170,7 @@ class _FakeB31Api extends B31ClientApi {
     required int userId,
     CancelToken? cancelToken,
   }) async {
+    addedMember = userId;
     final idx = lists.indexWhere((l) => l.id == listId);
     final old = lists[idx];
     final updated = B31UserList(
@@ -184,20 +188,28 @@ class _FakeB31Api extends B31ClientApi {
   }
 
   @override
-  Future<List<B31ThreadPost>> getUserListTimeline(
+  Future<B31TimelinePage> getUserListTimeline(
     int listId, {
+    String? cursor,
     CancelToken? cancelToken,
-  }) async => const [
-    B31ThreadPost(
-      id: 71,
-      authorId: 9,
-      threadId: 5,
-      threadPosition: 1,
-      content: 'List timeline post #71',
-      visibility: 'public',
-      createdAt: '2026-02-01T00:02:00Z',
-    ),
-  ];
+  }) async {
+    listCursor = cursor;
+    return B31TimelinePage(
+      nextCursor: cursor == null ? 'next-page' : null,
+      items: [
+        B31ThreadPost(
+          id: 71,
+          authorId: 1,
+          source: cursor == null ? B31PostSource.thread : B31PostSource.post,
+          threadId: 9,
+          threadPosition: 1,
+          content: cursor == null ? 'List timeline post #71' : 'Regular post #71',
+          visibility: 'public',
+          createdAt: '2026-02-01T00:02:00Z',
+        ),
+      ],
+    );
+  }
 
   @override
   Future<B31PostThread> createPostThread({
@@ -317,6 +329,32 @@ Widget _wrapWithLocale(Widget child, List<Override> overrides) {
 }
 
 void main() {
+  test('timeline identifies mixed sources and validates the next boundary', () {
+    final post = <String, Object>{
+      'id': 42, 'source': 'post', 'authorId': 8, 'threadId': 42, 'threadPosition': 1,
+      'content': 'text', 'visibility': 'public', 'createdAt': '2026-02-01T00:00:00Z',
+    };
+    final thread = {...post, 'source': 'thread', 'threadId': 9};
+    B31TimelinePage parse(List<Object> items, [String? next, String? cursor]) =>
+        B31TimelinePage.decode({'items': items, 'nextCursor': next}, 7, cursor);
+    final page = parse([thread, post]);
+    expect(page.items.first.source, B31PostSource.thread);
+    expect(page.items.last.source, B31PostSource.post);
+    expect(page.appendTo([page.items.first]), hasLength(2));
+    final legacy = B31TimelinePage.decode([thread], 7, null);
+    expect(legacy.items.single.source, B31PostSource.unknown);
+    expect(() => parse([post, post]), throwsFormatException);
+    expect(() => parse([{...post, 'source': 'bad'}]), throwsFormatException);
+    expect(() => parse([{...thread, 'id': 0}]), throwsFormatException);
+    const key = 'v1.7.2026122801020312345678910000000000000000042';
+    final full = List.generate(50, (i) => {...post, 'id': 91 - i});
+    expect(parse(full, key).nextCursor, key);
+    expect(() => parse(full, key, key), throwsFormatException);
+    expect(() => parse([post], key), throwsFormatException);
+    expect(() => parse(full, key.replaceFirst('v1.7.', 'v1.8.')), throwsFormatException);
+    expect(() => B31TimelinePage.decode([thread], 7, key), throwsFormatException);
+  });
+
   test('Thread identity rejects missing members, mixed authors and reordered posts', () {
     B31ThreadPost member(int id, int position, {int author = 1}) => B31ThreadPost(
       id: id,
@@ -549,6 +587,46 @@ void main() {
     await tester.tap(find.text('Core Devs'));
     await tester.pumpAndSettle();
     expect(find.text('List timeline post #71'), findsOneWidget);
+    expect(find.byKey(const ValueKey('b31-thread-71')), findsOneWidget);
+    final more = find.byKey(const Key('b31-list-more'));
+    await tester.ensureVisible(more);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(fakeApi.listCursor, 'next-page');
+    expect(find.text('Regular post #71'), findsOneWidget);
+    expect(find.text('List timeline post #71'), findsOneWidget);
+    expect(more, findsNothing);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(B31ListsSheet)), listen: false,
+    );
+    container.read(tokenStoreProvider).beginSessionChange();
+    await tester.pumpAndSettle();
+    expect(find.text('List timeline post #71'), findsNothing);
+    expect(find.text('Regular post #71'), findsNothing);
+    expect(find.text('Core Devs'), findsNothing);
+  });
+
+  testWidgets('profile candidate adds the selected account without a numeric input', (tester) async {
+    final api = _FakeB31Api();
+    await api.createUserList(name: 'Team');
+    final person = V2PublicUser.fromJson({
+      'user_id': 13, 'username': 'alice', 'display_name': 'Alice',
+    });
+    await tester.pumpWidget(_wrapWithLocale(
+      B31ListsSheet(candidate: person),
+      [b31ClientApiProvider.overrideWithValue(api)],
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Team'));
+    await tester.pumpAndSettle();
+    expect(find.text('@alice'), findsOneWidget);
+    expect(find.byKey(const Key('b31-list-member-input')), findsNothing);
+    final add = find.byKey(const ValueKey('b31-list-add-13'));
+    await tester.ensureVisible(add);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(api.addedMember, 13);
+    expect(api.lists.single.memberCount, 1);
   });
 
   testWidgets('B31PostThreadComposerSheet and ViewerSheet publish and display ordered posts', (

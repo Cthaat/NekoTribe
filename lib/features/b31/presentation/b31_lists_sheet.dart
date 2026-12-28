@@ -3,23 +3,28 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../shared/i18n/app_localizations.dart';
 import '../../../shared/providers/providers.dart';
 import '../../../shared/theme/tokens.dart';
 import '../../../shared/widgets/glass/liquid_glass_bars.dart';
 import '../../../shared/widgets/glass/liquid_glass_overlays.dart';
+import '../../users/domain/user_models.dart';
 import '../data/b31_client_api.dart';
+import 'b31_post_thread_sheet.dart';
 
-Future<void> showB31ListsSheet({required BuildContext context}) {
+Future<void> showB31ListsSheet({required BuildContext context, V2PublicUser? candidate}) {
   return showLiquidGlassBottomSheet<void>(
     context: context,
-    builder: (_) => const B31ListsSheet(),
+    builder: (_) => B31ListsSheet(candidate: candidate),
   );
 }
 
 class B31ListsSheet extends ConsumerStatefulWidget {
-  const B31ListsSheet({super.key});
+  const B31ListsSheet({super.key, this.candidate});
+
+  final V2PublicUser? candidate;
 
   @override
   ConsumerState<B31ListsSheet> createState() => _B31ListsSheetState();
@@ -28,7 +33,15 @@ class B31ListsSheet extends ConsumerStatefulWidget {
 class _B31ListsSheetState extends ConsumerState<B31ListsSheet> {
   final _nameController = TextEditingController();
   final _descController = TextEditingController();
-  final _memberIdController = TextEditingController();
+  final _query = TextEditingController();
+  List<V2PublicUser> _results = const [];
+  bool _searching = false;
+  int _searchRevision = 0;
+  String? _searchNotice;
+  String? _cursor;
+  bool _timelineFailed = false;
+  bool _expired = false;
+  late final VoidCallback _stopListening;
 
   List<B31UserList> _lists = const [];
   B31UserList? _selected;
@@ -43,14 +56,18 @@ class _B31ListsSheetState extends ConsumerState<B31ListsSheet> {
   @override
   void initState() {
     super.initState();
-    unawaited(_load());
+    final store = ref.read(tokenStoreProvider);
+    _expired = store.isSessionChanging;
+    _stopListening = store.listenSessionChanges(_expire);
+    if (!_expired) unawaited(_load());
   }
 
   @override
   void dispose() {
     _nameController.dispose();
     _descController.dispose();
-    _memberIdController.dispose();
+    _stopListening();
+    _query.dispose();
     super.dispose();
   }
 
@@ -82,7 +99,7 @@ class _B31ListsSheetState extends ConsumerState<B31ListsSheet> {
   }
 
   Future<void> _createList() async {
-    if (_busy) return;
+    if (_expired || _busy) return;
     final l10n = AppLocalizations.of(context);
     setState(() => _busy = true);
     try {
@@ -93,12 +110,12 @@ class _B31ListsSheetState extends ConsumerState<B31ListsSheet> {
             description: _descController.text,
             visibility: _visibility,
           );
-      if (!mounted) return;
+      if (!mounted || _expired) return;
       _nameController.clear();
       _descController.clear();
       setState(() => _lists = [..._lists, created]);
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || _expired) return;
       ScaffoldMessenger.of(context).showSnackBar(
         liquidGlassSnackBar(context, l10n.t('b31.lists.save_failed')),
       );
@@ -107,66 +124,127 @@ class _B31ListsSheetState extends ConsumerState<B31ListsSheet> {
     }
   }
 
-  Future<void> _openList(B31UserList list) async {
+  void _clearSearch() {
+    _searchRevision++;
+    _searching = false;
+    _results = const [];
+    _searchNotice = null;
+  }
+
+  void _expire() {
+    if (!mounted || _expired) return;
+    _query.clear();
+    _nameController.clear();
+    _descController.clear();
     setState(() {
-      _selected = list;
-      _busy = true;
+      _expired = true;
+      _reqId++;
+      _clearSearch();
+      _lists = const [];
+      _selected = null;
+      _timeline = const [];
+      _cursor = null;
     });
+  }
+
+  Future<void> _search() async {
+    final query = _query.text.trim();
+    if (_expired || _searching || _busy || query.isEmpty) return;
+    setState(() {
+      _clearSearch();
+      _searching = true;
+    });
+    final revision = _searchRevision;
     try {
-      final posts = await ref
-          .read(b31ClientApiProvider)
-          .getUserListTimeline(list.id);
-      if (!mounted) return;
-      setState(() => _timeline = posts);
+      final page = await ref.read(usersApiProvider).searchUsers(query, size: 12);
+      if (!mounted || revision != _searchRevision) return;
+      final users = {
+        for (final user in page.items)
+          if (user.userId > 0 && user.username.isNotEmpty) user.userId: user,
+      };
+      setState(() {
+        _results = users.values.toList();
+        if (_results.isEmpty) _searchNotice = 'b31.lists.no_results';
+      });
     } catch (_) {
-      if (!mounted) return;
-      setState(() => _timeline = const []);
+      if (mounted && revision == _searchRevision) {
+        setState(() => _searchNotice = 'b31.lists.search_failed');
+      }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && revision == _searchRevision) setState(() => _searching = false);
     }
   }
 
-  Future<void> _addMember() async {
-    await _mutateMember(add: true);
+  Future<void> _openList(B31UserList list, {String? cursor}) async {
+    if (_expired || (cursor != null && _selected?.id != list.id)) return;
+    final req = ++_reqId;
+    setState(() {
+      _selected = list;
+      _busy = true;
+      _timelineFailed = false;
+      if (cursor == null) {
+        _timeline = const [];
+        _cursor = null;
+        _query.clear();
+        _clearSearch();
+      }
+    });
+    try {
+      final page = await ref.read(b31ClientApiProvider)
+          .getUserListTimeline(list.id, cursor: cursor);
+      if (!mounted || req != _reqId) return;
+      setState(() {
+        _timeline = cursor == null ? page.items : page.appendTo(_timeline);
+        _cursor = page.nextCursor;
+      });
+    } catch (_) {
+      if (!mounted || req != _reqId) return;
+      setState(() {
+        _timeline = const [];
+        _cursor = null;
+        _timelineFailed = true;
+      });
+    } finally {
+      if (mounted && req == _reqId) setState(() => _busy = false);
+    }
   }
 
-  Future<void> _removeMember() async {
-    await _mutateMember(add: false);
-  }
-
-  Future<void> _mutateMember({required bool add}) async {
+  Future<void> _mutateMember(int userId, {required bool add}) async {
     final target = _selected;
-    final userId = int.tryParse(_memberIdController.text.trim());
-    if (target == null || userId == null || userId <= 0 || _busy) return;
+    if (target == null || userId <= 0 || _busy || _expired) return;
     setState(() => _busy = true);
     try {
       final api = ref.read(b31ClientApiProvider);
       final updated = add
           ? await api.addUserListMember(listId: target.id, userId: userId)
           : await api.removeUserListMember(listId: target.id, userId: userId);
-      final posts = await api.getUserListTimeline(updated.id);
-      if (!mounted) return;
-      _memberIdController.clear();
+      if (!mounted || _expired || _selected?.id != target.id) return;
+      if (updated.id != target.id) throw const FormatException('Wrong list');
       setState(() {
-        _selected = updated;
         _lists = _lists.map((l) => l.id == updated.id ? updated : l).toList();
-        _timeline = posts;
       });
+      await _openList(updated);
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || _expired) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        liquidGlassSnackBar(
-          context,
-          AppLocalizations.of(context).t('b31.lists.save_failed'),
-        ),
+        liquidGlassSnackBar(context, AppLocalizations.of(context).t('b31.lists.save_failed')),
       );
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && !_expired) setState(() => _busy = false);
     }
   }
 
+  Future<void> _openThread(B31ThreadPost post) async {
+    if (_expired || post.source != B31PostSource.thread) return;
+    final anchor = (id: post.id, threadId: post.threadId, authorId: post.authorId);
+    await showLiquidGlassBottomSheet<void>(
+      context: context,
+      builder: (_) => B31PostThreadViewerSheet(anchor: anchor),
+    );
+  }
+
   Future<void> _renameList(B31UserList item) async {
-    if (_busy) return;
+    if (_expired || _busy) return;
     final l10n = AppLocalizations.of(context);
     final controller = TextEditingController(text: item.name);
     final nextName = await showLiquidGlassDialog<String>(
@@ -194,19 +272,19 @@ class _B31ListsSheetState extends ConsumerState<B31ListsSheet> {
       ),
     );
     controller.dispose();
-    if (nextName == null || nextName.isEmpty || nextName == item.name) return;
+    if (!mounted || _expired || nextName == null || nextName.isEmpty || nextName == item.name) return;
     setState(() => _busy = true);
     try {
       final updated = await ref
           .read(b31ClientApiProvider)
           .updateUserList(listId: item.id, name: nextName);
-      if (!mounted) return;
+      if (!mounted || _expired) return;
       setState(() {
         _lists = _lists.map((l) => l.id == updated.id ? updated : l).toList();
         if (_selected?.id == updated.id) _selected = updated;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || _expired) return;
       ScaffoldMessenger.of(context).showSnackBar(
         liquidGlassSnackBar(context, l10n.t('b31.lists.save_failed')),
       );
@@ -216,11 +294,11 @@ class _B31ListsSheetState extends ConsumerState<B31ListsSheet> {
   }
 
   Future<void> _deleteList(int id) async {
-    if (_busy) return;
+    if (_expired || _busy) return;
     setState(() => _busy = true);
     try {
       await ref.read(b31ClientApiProvider).deleteUserList(id);
-      if (!mounted) return;
+      if (!mounted || _expired) return;
       setState(() {
         _lists = _lists.where((l) => l.id != id).toList();
         if (_selected?.id == id) {
@@ -236,6 +314,8 @@ class _B31ListsSheetState extends ConsumerState<B31ListsSheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    if (_expired) return Center(child: Text(l10n.t('b31.common.unavailable')));
+    final candidates = widget.candidate == null ? _results : [widget.candidate!];
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final height = math.min(600.0, MediaQuery.sizeOf(context).height * 0.8);
@@ -364,59 +444,99 @@ class _B31ListsSheetState extends ConsumerState<B31ListsSheet> {
                                     ),
                                   ],
                                 ),
-                                onTap: () => unawaited(_openList(item)),
+                                onTap: _busy ? null : () => unawaited(_openList(item)),
                               ),
                             ),
                           ),
                         if (_selected != null) ...[
                           const Divider(height: 24),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  key: const Key('b31-list-member-input'),
-                                  controller: _memberIdController,
-                                  keyboardType: TextInputType.number,
-                                  decoration: InputDecoration(
-                                    labelText: l10n.t('b31.lists.member_id'),
-                                    isDense: true,
-                                    border: const OutlineInputBorder(),
-                                  ),
+                          if (widget.candidate == null)
+                            TextField(
+                              key: const Key('b31-list-member-input'),
+                              controller: _query,
+                              enabled: !_busy,
+                              maxLength: 80,
+                              textInputAction: TextInputAction.search,
+                              onChanged: (_) => setState(_clearSearch),
+                              onSubmitted: (_) => _search(),
+                              decoration: InputDecoration(
+                                labelText: l10n.t('b31.lists.search_hint'),
+                                border: const OutlineInputBorder(),
+                                suffixIcon: IconButton(
+                                  tooltip: l10n.t('common.search'),
+                                  onPressed: _busy || _searching ? null : _search,
+                                  icon: const Icon(Icons.search),
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              FilledButton(
-                                key: const Key('b31-list-member-add'),
-                                onPressed: _busy ? null : _addMember,
-                                child: Text(l10n.t('b31.lists.add_member')),
+                            ),
+                          if (_searching || _busy) const LinearProgressIndicator(),
+                          if (_searchNotice != null) Text(l10n.t(_searchNotice!)),
+                          for (final person in candidates)
+                            ListTile(
+                              title: Text('@${person.username}', overflow: TextOverflow.ellipsis),
+                              subtitle: Text(person.displayName, overflow: TextOverflow.ellipsis),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    key: ValueKey('b31-list-add-${person.userId}'),
+                                    tooltip: l10n.t('b31.lists.add_member'),
+                                    onPressed: _busy ? null : () => _mutateMember(person.userId, add: true),
+                                    icon: const Icon(Icons.person_add_alt_outlined),
+                                  ),
+                                  IconButton(
+                                    key: ValueKey('b31-list-remove-${person.userId}'),
+                                    tooltip: l10n.t('b31.lists.remove_member'),
+                                    onPressed: _busy ? null : () => _mutateMember(person.userId, add: false),
+                                    icon: const Icon(Icons.person_remove_outlined),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(width: 4),
-                              IconButton(
-                                key: const Key('b31-list-member-remove'),
-                                tooltip: l10n.t('common.delete'),
-                                onPressed: _busy ? null : _removeMember,
-                                icon: const Icon(Icons.person_remove_outlined),
-                              ),
-                            ],
-                          ),
+                            ),
                           const SizedBox(height: 10),
+                          if (_timelineFailed)
+                            TextButton(
+                              onPressed: _busy ? null : () => _openList(_selected!),
+                              child: Text('${l10n.t('b31.lists.load_failed')} ${l10n.t('common.retry')}'),
+                            )
+                          else if (!_busy && _timeline.isEmpty)
+                            Text(l10n.t('b31.lists.empty_timeline')),
                           for (final post in _timeline)
                             Padding(
                               padding: const EdgeInsets.only(bottom: 8),
                               child: Container(
                                 padding: const EdgeInsets.all(12),
                                 decoration: BoxDecoration(
-                                  color: Theme.of(context).colorScheme.surfaceContainerLow,
+                                  color: scheme.surfaceContainerLow,
                                   borderRadius: BorderRadius.circular(AppRadius.inner),
-                                  border: Border.all(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .outlineVariant
-                                        .withValues(alpha: 0.7),
-                                  ),
+                                  border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.7)),
                                 ),
-                                child: Text(post.content),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('#${post.id} · @${post.authorId}', style: theme.textTheme.labelSmall),
+                                    Text(post.content),
+                                    if (post.source == B31PostSource.thread)
+                                      TextButton(
+                                        key: ValueKey('b31-thread-${post.id}'),
+                                        onPressed: _busy ? null : () => _openThread(post),
+                                        child: Text(l10n.t('b31.thread.view_action')),
+                                      ),
+                                    if (post.source == B31PostSource.post)
+                                      TextButton(
+                                        key: ValueKey('b31-post-${post.id}'),
+                                        onPressed: _busy ? null : () => context.push('/posts/${post.id}'),
+                                        child: Text(l10n.t('b31.lists.open_post')),
+                                      ),
+                                  ],
+                                ),
                               ),
+                            ),
+                          if (_cursor != null)
+                            OutlinedButton(
+                              key: const Key('b31-list-more'),
+                              onPressed: _busy ? null : () => _openList(_selected!, cursor: _cursor),
+                              child: Text(l10n.t('feed.load_more')),
                             ),
                         ],
                       ],

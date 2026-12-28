@@ -209,17 +209,35 @@ class _B31PostThreadViewerSheetState
   bool _unavailable = false;
   String? _errorText;
   int _reqId = 0;
+  bool _expired = false;
+  late final VoidCallback _stopListening;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_load());
+    final store = ref.read(tokenStoreProvider);
+    _expired = store.isSessionChanging;
+    _stopListening = store.listenSessionChanges(() {
+      if (!mounted || _expired) return;
+      setState(() {
+        _expired = true;
+        _reqId++;
+        _thread = null;
+      });
+    });
+    if (!_expired) unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _stopListening();
+    super.dispose();
   }
 
   @override
   void didUpdateWidget(covariant B31PostThreadViewerSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.anchor != widget.anchor) unawaited(_load());
+    if (!_expired && oldWidget.anchor != widget.anchor) unawaited(_load());
   }
 
   Future<void> _load() async {
@@ -260,6 +278,7 @@ class _B31PostThreadViewerSheetState
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    if (_expired) return Center(child: Text(l10n.t('b31.common.unavailable')));
     final height = math.min(540.0, MediaQuery.sizeOf(context).height * 0.74);
 
     return SizedBox(
