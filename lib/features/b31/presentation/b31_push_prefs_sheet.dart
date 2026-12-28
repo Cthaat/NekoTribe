@@ -301,6 +301,33 @@ class _B31PushAndPrefsSheetState extends ConsumerState<B31PushAndPrefsSheet> {
                               ),
                             ],
                           ),
+                          ExpansionTile(
+                            key: const Key('b31-alert-categories'),
+                            title: Text(l10n.t('b31.push.categories')),
+                            children: [
+                              for (final entry in <String, bool>{
+                                'mentions': _prefs!.mentions,
+                                'replies': _prefs!.replies,
+                                'likes': _prefs!.likes,
+                                'follows': _prefs!.follows,
+                                'directMessages': _prefs!.directMessages,
+                                'groupEvents': _prefs!.groupEvents,
+                              }.entries)
+                                SwitchListTile(
+                                  key: Key('b31-pref-${entry.key}'),
+                                  dense: true,
+                                  title: Text(l10n.t('b31.push.${entry.key}')),
+                                  value: entry.value,
+                                  onChanged: _saving
+                                      ? null
+                                      : (v) => _patch({entry.key: v}),
+                                ),
+                            ],
+                          ),
+                          Text(
+                            l10n.t('b31.push.scope'),
+                            style: theme.textTheme.bodySmall,
+                          ),
                         ],
                         const Divider(height: 24),
                         Text(

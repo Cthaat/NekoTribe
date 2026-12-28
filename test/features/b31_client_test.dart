@@ -56,6 +56,8 @@ class _FakeB31Api extends B31ClientApi {
   _FakeB31Api()
     : super(ApiClient(config: _testConfig, tokenStore: _StubTokenStore()));
 
+  Map<String, dynamic> lastPreferencePatch = {};
+
   B31NotificationPreferences prefs = const B31NotificationPreferences(
     userId: 1,
     mentions: true,
@@ -100,7 +102,14 @@ class _FakeB31Api extends B31ClientApi {
     Map<String, dynamic> patch, {
     CancelToken? cancelToken,
   }) async {
+    lastPreferencePatch = Map.of(patch);
     prefs = prefs.copyWith(
+      mentions: patch['mentions'] as bool?,
+      replies: patch['replies'] as bool?,
+      likes: patch['likes'] as bool?,
+      follows: patch['follows'] as bool?,
+      directMessages: patch['directMessages'] as bool?,
+      groupEvents: patch['groupEvents'] as bool?,
       pushEnabled: patch['pushEnabled'] as bool? ?? prefs.pushEnabled,
       quietHoursEnabled:
           patch['quietHoursEnabled'] as bool? ?? prefs.quietHoursEnabled,
@@ -480,6 +489,14 @@ void main() {
       'b31.section.title',
       'b31.push.title',
       'b31.push.channel_push',
+      'b31.push.categories',
+      'b31.push.scope',
+      'b31.push.mentions',
+      'b31.push.replies',
+      'b31.push.likes',
+      'b31.push.follows',
+      'b31.push.directMessages',
+      'b31.push.groupEvents',
       'b31.push.quiet_hours',
       'b31.push.quiet_start',
       'b31.push.quiet_end',
@@ -540,6 +557,48 @@ void main() {
     ]) {
       expect(B31ClientApi.confirmsPushDeletion(value, id), isFalse);
     }
+  });
+
+  testWidgets('category switches patch one field and keep quiet edits', (
+    tester,
+  ) async {
+    final api = _FakeB31Api();
+    await tester.pumpWidget(
+      _wrapWithLocale(const B31PushAndPrefsSheet(), [
+        b31ClientApiProvider.overrideWithValue(api),
+        tokenStoreProvider.overrideWithValue(_StubTokenStore()),
+      ]),
+    );
+    await tester.pumpAndSettle();
+    final start = find.byKey(const Key('b31-quiet-start'));
+    await tester.enterText(start, '21:15');
+    tester.testTextInput.hide();
+    final categories = find.byKey(const Key('b31-alert-categories'));
+    await tester.ensureVisible(categories);
+    await tester.pumpAndSettle();
+    await tester.tap(categories);
+    await tester.pumpAndSettle();
+    for (final field in const [
+      'mentions',
+      'replies',
+      'likes',
+      'follows',
+      'directMessages',
+      'groupEvents',
+    ]) {
+      final tile = find.byKey(Key('b31-pref-$field'));
+      await tester.ensureVisible(tile);
+      await tester.pumpAndSettle();
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(api.lastPreferencePatch, {field: false});
+      expect(tester.widget<SwitchListTile>(tile).value, isFalse);
+    }
+    expect(api.prefs.pushEnabled, isTrue);
+    expect(api.prefs.quietStart, '22:00');
+    await tester.drag(find.byType(ListView), const Offset(0, 800));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(start).controller!.text, '21:15');
   });
 
   testWidgets('browser registrations hide secrets and clear on account change', (
