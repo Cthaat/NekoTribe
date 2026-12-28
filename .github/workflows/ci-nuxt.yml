@@ -97,6 +97,8 @@ jobs:
           yarn schema-catalog:check
           yarn ai-terms:check
           yarn typecheck --dotenv .env.example
+      - name: Check browser subscription ownership and notification navigation
+        run: node --experimental-transform-types --test tests/browser-push.test.mjs tests/b31-push-prefs.test.mjs
       - name: Run core Node tests
         run: |
           node --experimental-strip-types --test tests/ai-moderation-advice.test.mjs tests/moderation-reports-sql.test.mjs tests/moderation-appeals-sql.test.mjs tests/posts-compatibility.test.mjs tests/posts-creation-transaction.test.mjs

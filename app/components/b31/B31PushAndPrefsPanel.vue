@@ -5,7 +5,6 @@ import {
   Bell,
   Loader2,
   Moon,
-  Plus,
   RefreshCw,
   Trash2
 } from 'lucide-vue-next';
@@ -26,27 +25,44 @@ import {
   B31_MAX_PUSH_SUBSCRIPTIONS,
   classifyB31Error,
   isInB31QuietHours,
-  validateB31PushEndpoint,
-  validateB31PushKeys,
   type B31NotificationPreferences,
   type B31PushSubscriptionRecord
 } from '@/utils/b31-client';
 
+import { authQueueFor } from '@/services/auth-request-queue';
+import {
+  confirmsPushDeletion,
+  detachBrowserSubscription,
+  pushHost,
+  readBrowserSubscription,
+  saveBrowserSubscription,
+  watchPushSession
+} from '@/services/b31-browser-push';
+
 const { t } = useAppLocale();
+const queue = authQueueFor(useNuxtApp());
+const ownerRevision = queue.revision;
+const scope = new AbortController();
+const { signal } = scope;
+let stopWatching: (() => void) | undefined;
+const expired = ref(false);
 
 const prefs = ref<B31NotificationPreferences | null>(null);
 const subscriptions = ref<B31PushSubscriptionRecord[]>([]);
 const loading = ref(false);
 const saving = ref(false);
-const registering = ref(false);
 const deletingId = ref<string | null>(null);
 const unavailable = ref(false);
 const errorMessage = ref<string | null>(null);
 
-const endpointInput = ref('');
-const p256dhInput = ref('');
-const authInput = ref('');
+const localEndpoint = ref('');
+const inspectionFailed = ref(false);
+const removingLocal = ref(false);
+const unlinked = computed(() => !!localEndpoint.value &&
+  !subscriptions.value.some(item => item.endpoint === localEndpoint.value));
 const browserSubscribing = ref(false);
+const busy = computed(() => loading.value || saving.value || browserSubscribing.value ||
+  removingLocal.value || deletingId.value !== null);
 const runtimeConfig = useRuntimeConfig();
 
 const browserPushSupported = computed(
@@ -74,48 +90,52 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return output;
 }
 
+async function inspectDevice(): Promise<void> {
+  if (signal.aborted || !browserPushSupported.value) return;
+  try {
+    const current = await readBrowserSubscription();
+    if (signal.aborted) return;
+    localEndpoint.value = current?.endpoint ?? '';
+    inspectionFailed.value = false;
+  } catch {
+    inspectionFailed.value = true;
+  }
+}
+
 async function handleBrowserSubscribe(): Promise<void> {
-  if (!browserPushSupported.value || browserSubscribing.value) return;
+  if (!browserPushSupported.value || busy.value || signal.aborted || !prefs.value || unlinked.value) return;
   if (!vapidPublicKey.value) {
     toast.error(t('b31.pushPrefs.vapidMissing'));
     return;
   }
+  const owner = prefs.value.userId;
   browserSubscribing.value = true;
   try {
     const permission = await Notification.requestPermission();
+    signal.throwIfAborted();
     if (permission !== 'granted') {
       toast.error(t('b31.pushPrefs.permissionDenied'));
       return;
     }
     const registration = await navigator.serviceWorker.register('/sw-push.js');
+    signal.throwIfAborted();
     await navigator.serviceWorker.ready;
-    const existing = await registration.pushManager.getSubscription();
-    const sub =
-      existing ??
-      (await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(vapidPublicKey.value)
-      }));
-    const json = sub.toJSON();
-    const endpoint = json.endpoint ?? sub.endpoint;
-    const p256dh = json.keys?.p256dh ?? '';
-    const auth = json.keys?.auth ?? '';
-    if (!endpoint || !p256dh || !auth) {
-      toast.error(t('b31.pushPrefs.invalidSubscription'));
-      return;
+    signal.throwIfAborted();
+    if (!registration.active || new URL(registration.active.scriptURL).pathname !== '/sw-push.js') {
+      throw new Error('B31_WORKER_UNAVAILABLE');
     }
-    const saved = await v2B31UpsertPushSubscription({
-      endpoint,
-      keys: { p256dh, auth },
-      userAgent: navigator.userAgent
-    });
-    const idx = subscriptions.value.findIndex(item => item.id === saved.id);
-    if (idx >= 0) subscriptions.value[idx] = saved;
-    else subscriptions.value = [...subscriptions.value, saved];
+    const saved = await saveBrowserSubscription(
+      registration.pushManager, urlBase64ToUint8Array(vapidPublicKey.value),
+      owner, subscriptions.value, signal,
+      input => v2B31UpsertPushSubscription({ ...input, userAgent: navigator.userAgent }, { signal })
+    );
+    if (signal.aborted) return;
+    subscriptions.value = [saved, ...subscriptions.value.filter(item => item.id !== saved.id)];
     toast.success(t('b31.pushPrefs.registered'));
   } catch {
-    toast.error(t('b31.pushPrefs.saveFailed'));
+    if (!signal.aborted) toast.error(t('b31.pushPrefs.saveFailed'));
   } finally {
+    await inspectDevice();
     browserSubscribing.value = false;
   }
 }
@@ -127,12 +147,19 @@ function cancelActive(): void {
   controller = null;
 }
 
-onBeforeUnmount(cancelActive);
+const now = ref(new Date());
+let clock: ReturnType<typeof setInterval> | undefined;
+onBeforeUnmount(() => {
+  stopWatching?.();
+  scope.abort();
+  cancelActive();
+  clearInterval(clock);
+});
 
 const isQuietNow = computed(() => {
   if (!prefs.value) return false;
   try {
-    return isInB31QuietHours(new Date(), prefs.value);
+    return isInB31QuietHours(now.value, prefs.value);
   } catch {
     return false;
   }
@@ -149,6 +176,7 @@ const BOOL_CHANNEL_KEYS = [
 ] as const;
 
 async function loadAll(): Promise<void> {
+  if (busy.value || signal.aborted) return;
   cancelActive();
   const nextController = new AbortController();
   controller = nextController;
@@ -161,9 +189,11 @@ async function loadAll(): Promise<void> {
       v2B31GetNotificationPreferences({ signal: nextController.signal }),
       v2B31ListPushSubscriptions({ signal: nextController.signal })
     ]);
-    if (nextController.signal.aborted) return;
+    if (signal.aborted || nextController.signal.aborted) return;
+    if (loadedPrefs.userId <= 0 || loadedSubs.some(item => item.userId !== loadedPrefs.userId)) throw new Error('B31_SUBSCRIPTION_MISMATCH');
     prefs.value = loadedPrefs;
     subscriptions.value = loadedSubs;
+    await inspectDevice();
   } catch (err) {
     if (nextController.signal.aborted) return;
     const kind = classifyB31Error(err);
@@ -180,18 +210,33 @@ async function loadAll(): Promise<void> {
 }
 
 onMounted(() => {
+  stopWatching = watchPushSession(queue, ownerRevision, () => {
+    expired.value = true;
+    scope.abort();
+    cancelActive();
+    clearInterval(clock);
+    prefs.value = null;
+    subscriptions.value = [];
+    localEndpoint.value = '';
+  });
+  if (signal.aborted) return;
+  clock = setInterval(() => { now.value = new Date(); }, 30000);
   void loadAll();
 });
 
 async function patchPrefs(
   patch: Partial<Omit<B31NotificationPreferences, 'userId' | 'updatedAt'>>
 ): Promise<void> {
-  if (!prefs.value || saving.value) return;
+  if (!prefs.value || busy.value || signal.aborted) return;
   saving.value = true;
   try {
-    prefs.value = await v2B31UpdateNotificationPreferences(patch);
+    const saved = await v2B31UpdateNotificationPreferences(patch, { signal });
+    if (signal.aborted) return;
+    if (saved.userId !== prefs.value.userId) throw new Error('B31_PREFERENCE_MISMATCH');
+    prefs.value = saved;
     toast.success(t('b31.pushPrefs.saved'));
   } catch (err) {
+    if (signal.aborted) return;
     const kind = classifyB31Error(err);
     toast.error(
       kind === 'validation'
@@ -213,57 +258,31 @@ async function saveQuietWindow(): Promise<void> {
   });
 }
 
-async function handleRegister(): Promise<void> {
-  if (registering.value) return;
+async function disconnectLocal(endpoint: string): Promise<void> {
+  if (!endpoint || signal.aborted || !browserPushSupported.value) return;
+  removingLocal.value = true;
   try {
-    validateB31PushEndpoint(endpointInput.value.trim());
-    validateB31PushKeys({
-      p256dh: p256dhInput.value.trim(),
-      auth: authInput.value.trim()
-    });
+    if (!await detachBrowserSubscription(endpoint)) throw new Error('B31_LOCAL_STILL_ACTIVE');
   } catch {
-    toast.error(t('b31.pushPrefs.invalidSubscription'));
-    return;
-  }
-
-  registering.value = true;
-  try {
-    const created = await v2B31UpsertPushSubscription({
-      endpoint: endpointInput.value.trim(),
-      keys: {
-        p256dh: p256dhInput.value.trim(),
-        auth: authInput.value.trim()
-      }
-    });
-    subscriptions.value = [
-      created,
-      ...subscriptions.value.filter(item => item.id !== created.id)
-    ];
-    endpointInput.value = '';
-    p256dhInput.value = '';
-    authInput.value = '';
-    toast.success(t('b31.pushPrefs.registered'));
-  } catch (err) {
-    const kind = classifyB31Error(err);
-    toast.error(
-      kind === 'validation'
-        ? t('b31.pushPrefs.invalidSubscription')
-        : t('b31.pushPrefs.saveFailed')
-    );
+    if (!signal.aborted) toast.error(t('b31.pushPrefs.localFailed'));
   } finally {
-    registering.value = false;
+    await inspectDevice();
+    removingLocal.value = false;
   }
 }
 
-async function handleDeleteSubscription(id: string): Promise<void> {
-  if (deletingId.value) return;
-  deletingId.value = id;
+async function handleDeleteSubscription(item: B31PushSubscriptionRecord): Promise<void> {
+  if (busy.value || signal.aborted || item.userId !== prefs.value?.userId) return;
+  deletingId.value = item.id;
   try {
-    await v2B31DeletePushSubscription(id);
-    subscriptions.value = subscriptions.value.filter(item => item.id !== id);
+    const receipt = await v2B31DeletePushSubscription(item.id, { signal });
+    if (signal.aborted) return;
+    if (!confirmsPushDeletion(receipt, item.id)) throw new Error('B31_DELETE_MISMATCH');
+    subscriptions.value = subscriptions.value.filter(row => row.id !== item.id);
     toast.success(t('b31.pushPrefs.deleted'));
+    await disconnectLocal(item.endpoint);
   } catch {
-    toast.error(t('b31.pushPrefs.deleteFailed'));
+    if (!signal.aborted) toast.error(t('b31.pushPrefs.deleteFailed'));
   } finally {
     deletingId.value = null;
   }
@@ -277,14 +296,15 @@ async function handleDeleteSubscription(id: string): Promise<void> {
         <Bell class="h-4 w-4 text-primary" />
         <h3 class="text-sm font-semibold">{{ t('b31.pushPrefs.title') }}</h3>
       </div>
-      <Button size="sm" variant="outline" :disabled="loading" @click="loadAll">
+      <Button v-if="!expired" size="sm" variant="outline" :disabled="busy" @click="loadAll">
         <RefreshCw class="mr-1.5 h-3.5 w-3.5" />
         {{ t('b31.common.refresh') }}
       </Button>
     </div>
 
+    <p v-if="expired" role="status" class="text-sm">{{ t('account.settings.sessionChanged') }}</p>
     <div
-      v-if="errorMessage"
+      v-else-if="errorMessage"
       class="flex items-start gap-2 rounded-xl border border-border/60 bg-muted/40 p-3.5 text-sm"
       :class="unavailable ? 'text-muted-foreground' : 'text-destructive'"
       role="alert"
@@ -310,7 +330,7 @@ async function handleDeleteSubscription(id: string): Promise<void> {
           <Switch
             :id="`b31-pref-${channelKey}`"
             :model-value="prefs[channelKey]"
-            :disabled="saving"
+            :disabled="busy"
             @update:model-value="(val: boolean) => patchPrefs({ [channelKey]: val })"
           />
         </div>
@@ -333,7 +353,7 @@ async function handleDeleteSubscription(id: string): Promise<void> {
           <Switch
             id="b31-quiet-enabled"
             v-model="prefs.quietHoursEnabled"
-            :disabled="saving"
+            :disabled="busy"
           />
         </div>
 
@@ -342,24 +362,24 @@ async function handleDeleteSubscription(id: string): Promise<void> {
             <Label for="b31-quiet-start" class="text-[11px] text-muted-foreground">
               {{ t('b31.pushPrefs.quietStart') }}
             </Label>
-            <Input id="b31-quiet-start" v-model="prefs.quietStart" placeholder="22:00" class="h-8 text-xs" />
+            <Input id="b31-quiet-start" :disabled="busy" v-model="prefs.quietStart" placeholder="22:00" class="h-8 text-xs" />
           </div>
           <div class="grid gap-1">
             <Label for="b31-quiet-end" class="text-[11px] text-muted-foreground">
               {{ t('b31.pushPrefs.quietEnd') }}
             </Label>
-            <Input id="b31-quiet-end" v-model="prefs.quietEnd" placeholder="07:00" class="h-8 text-xs" />
+            <Input id="b31-quiet-end" :disabled="busy" v-model="prefs.quietEnd" placeholder="07:00" class="h-8 text-xs" />
           </div>
           <div class="grid gap-1">
             <Label for="b31-quiet-tz" class="text-[11px] text-muted-foreground">
               {{ t('b31.pushPrefs.timezone') }}
             </Label>
-            <Input id="b31-quiet-tz" v-model="prefs.timezone" placeholder="Asia/Shanghai" class="h-8 text-xs" />
+            <Input id="b31-quiet-tz" v-model="prefs.timezone" :disabled="busy" placeholder="Asia/Shanghai" class="h-8 text-xs" />
           </div>
         </div>
 
         <div class="flex justify-end">
-          <Button size="sm" :disabled="saving" @click="saveQuietWindow">
+          <Button size="sm" :disabled="busy" @click="saveQuietWindow">
             <Loader2 v-if="saving" class="mr-1.5 h-3.5 w-3.5 animate-spin" />
             {{ t('common.save') }}
           </Button>
@@ -377,7 +397,7 @@ async function handleDeleteSubscription(id: string): Promise<void> {
             size="sm"
             variant="outline"
             class="h-7 gap-1.5 text-xs shadow-none"
-            :disabled="browserSubscribing"
+            :disabled="busy || unlinked || inspectionFailed || !vapidPublicKey"
             @click="handleBrowserSubscribe"
           >
             <Loader2 v-if="browserSubscribing" class="size-3 animate-spin" aria-hidden="true" />
@@ -386,6 +406,16 @@ async function handleDeleteSubscription(id: string): Promise<void> {
           </Button>
         </div>
 
+        <p class="text-xs text-muted-foreground">{{ t('b31.pushPrefs.scopeNotice') }}</p>
+        <p v-if="!browserPushSupported" role="status" class="text-xs">{{ t('b31.pushPrefs.unsupported') }}</p>
+        <p v-else-if="inspectionFailed" role="alert" class="text-xs">{{ t('b31.pushPrefs.inspectFailed') }}</p>
+        <p v-else-if="!vapidPublicKey" role="status" class="text-xs">{{ t('b31.pushPrefs.vapidMissing') }}</p>
+        <div v-if="unlinked" class="space-y-2 rounded-lg border p-3 text-xs">
+          <p>{{ t('b31.pushPrefs.unlinked') }}</p>
+          <Button size="sm" variant="outline" :disabled="busy" @click="disconnectLocal(localEndpoint)">
+            {{ t('b31.pushPrefs.disconnectLocal') }}
+          </Button>
+        </div>
         <div v-if="subscriptions.length === 0" class="text-xs text-muted-foreground">
           {{ t('b31.pushPrefs.emptySubscriptions') }}
         </div>
@@ -397,51 +427,22 @@ async function handleDeleteSubscription(id: string): Promise<void> {
             class="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-card/70 px-3 py-2 text-xs"
           >
             <div class="min-w-0">
-              <div class="truncate font-medium">{{ sub.endpoint }}</div>
-              <div class="truncate text-[11px] text-muted-foreground">{{ sub.userAgent || sub.id }}</div>
+              <div class="truncate font-medium">{{ pushHost(sub.endpoint) }}
+                <span v-if="localEndpoint === sub.endpoint"> · {{ t('b31.pushPrefs.thisBrowser') }}</span></div>
+              <div class="truncate text-[11px] text-muted-foreground">{{ sub.userAgent || sub.createdAt }}</div>
             </div>
             <Button
               size="icon"
               variant="ghost"
-              :disabled="deletingId === sub.id"
+              :disabled="busy"
               :aria-label="t('common.delete')"
-              @click="handleDeleteSubscription(sub.id)"
+              @click="handleDeleteSubscription(sub)"
             >
               <Trash2 class="h-3.5 w-3.5 text-destructive" />
             </Button>
           </div>
         </div>
 
-        <form class="grid gap-2 pt-1" @submit.prevent="handleRegister">
-          <Input
-            v-model="endpointInput"
-            class="h-8 text-xs"
-            :placeholder="t('b31.pushPrefs.endpointPlaceholder')"
-          />
-          <div class="grid gap-2 sm:grid-cols-2">
-            <Input
-              v-model="p256dhInput"
-              class="h-8 text-xs"
-              :placeholder="t('b31.pushPrefs.p256dhPlaceholder')"
-            />
-            <Input
-              v-model="authInput"
-              class="h-8 text-xs"
-              :placeholder="t('b31.pushPrefs.authPlaceholder')"
-            />
-          </div>
-          <div class="flex justify-end">
-            <Button
-              type="submit"
-              size="sm"
-              variant="outline"
-              :disabled="registering || !endpointInput.trim() || !p256dhInput.trim() || !authInput.trim()"
-            >
-              <Plus class="mr-1.5 h-3.5 w-3.5" />
-              {{ t('b31.pushPrefs.registerButton') }}
-            </Button>
-          </div>
-        </form>
       </div>
     </template>
   </LiquidGlassSurface>
