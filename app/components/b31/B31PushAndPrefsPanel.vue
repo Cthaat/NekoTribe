@@ -34,7 +34,8 @@ import {
   detachBrowserSubscription,
   pushHost,
   readBrowserSubscription,
-  saveBrowserSubscription
+  saveBrowserSubscription,
+  watchPushSession
 } from '@/services/b31-browser-push';
 
 const { t } = useAppLocale();
@@ -42,9 +43,8 @@ const queue = authQueueFor(useNuxtApp());
 const ownerRevision = queue.revision;
 const scope = new AbortController();
 const { signal } = scope;
-const stopWatching = queue.subscribe(() => {
-  if (queue.isIdentityChanging || queue.revision !== ownerRevision) scope.abort();
-});
+let stopWatching: (() => void) | undefined;
+const expired = ref(false);
 
 const prefs = ref<B31NotificationPreferences | null>(null);
 const subscriptions = ref<B31PushSubscriptionRecord[]>([]);
@@ -149,7 +149,7 @@ function cancelActive(): void {
 const now = ref(new Date());
 let clock: ReturnType<typeof setInterval> | undefined;
 onBeforeUnmount(() => {
-  stopWatching();
+  stopWatching?.();
   scope.abort();
   cancelActive();
   clearInterval(clock);
@@ -189,7 +189,7 @@ async function loadAll(): Promise<void> {
       v2B31ListPushSubscriptions({ signal: nextController.signal })
     ]);
     if (signal.aborted || nextController.signal.aborted) return;
-    if (loadedSubs.some(item => item.userId !== loadedPrefs.userId)) throw new Error('B31_SUBSCRIPTION_MISMATCH');
+    if (loadedPrefs.userId <= 0 || loadedSubs.some(item => item.userId !== loadedPrefs.userId)) throw new Error('B31_SUBSCRIPTION_MISMATCH');
     prefs.value = loadedPrefs;
     subscriptions.value = loadedSubs;
     await inspectDevice();
@@ -209,6 +209,16 @@ async function loadAll(): Promise<void> {
 }
 
 onMounted(() => {
+  stopWatching = watchPushSession(queue, ownerRevision, () => {
+    expired.value = true;
+    scope.abort();
+    cancelActive();
+    clearInterval(clock);
+    prefs.value = null;
+    subscriptions.value = [];
+    localEndpoint.value = '';
+  });
+  if (signal.aborted) return;
   clock = setInterval(() => { now.value = new Date(); }, 30000);
   void loadAll();
 });
@@ -285,14 +295,15 @@ async function handleDeleteSubscription(item: B31PushSubscriptionRecord): Promis
         <Bell class="h-4 w-4 text-primary" />
         <h3 class="text-sm font-semibold">{{ t('b31.pushPrefs.title') }}</h3>
       </div>
-      <Button size="sm" variant="outline" :disabled="busy" @click="loadAll">
+      <Button v-if="!expired" size="sm" variant="outline" :disabled="busy" @click="loadAll">
         <RefreshCw class="mr-1.5 h-3.5 w-3.5" />
         {{ t('b31.common.refresh') }}
       </Button>
     </div>
 
+    <p v-if="expired" role="status" class="text-sm">{{ t('account.settings.sessionChanged') }}</p>
     <div
-      v-if="errorMessage"
+      v-else-if="errorMessage"
       class="flex items-start gap-2 rounded-xl border border-border/60 bg-muted/40 p-3.5 text-sm"
       :class="unavailable ? 'text-muted-foreground' : 'text-destructive'"
       role="alert"

@@ -2,12 +2,31 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { detachBrowserSubscription, pushHost, saveBrowserSubscription } from '../app/services/b31-browser-push.ts';
+import { detachBrowserSubscription, pushHost, saveBrowserSubscription, watchPushSession } from '../app/services/b31-browser-push.ts';
 
 const endpoint = 'https://push.example.org/device/opaque?secret=hidden';
 const sub = { endpoint, toJSON: () => ({ keys: { p256dh: 'public', auth: 'private' } }) };
 const record = { id: 'device', userId: 7, endpoint };
 const key = new Uint8Array(65);
+
+test('expire a visible panel once even if identity changes before mount', () => {
+  for (const mode of ['pending', 'before', 'after']) {
+    const listeners = new Set();
+    const queue = {
+      revision: mode === 'before' ? 2 : 1,
+      isIdentityChanging: mode === 'pending',
+      subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+    };
+    let expired = 0;
+    const stop = watchPushSession(queue, 1, () => { expired++; });
+    assert.equal(expired, mode === 'after' ? 0 : 1);
+    queue.revision++;
+    for (const listener of listeners) { listener(); listener(); }
+    assert.equal(expired, 1);
+    stop();
+    assert.equal(listeners.size, 0);
+  }
+});
 
 test('only a matching owner may renew a browser subscription', async () => {
   const scope = new AbortController();

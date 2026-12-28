@@ -1,5 +1,26 @@
 import type { B31PushSubscriptionRecord } from '@/utils/b31-client';
 
+export function watchPushSession(
+  queue: {
+    readonly revision: number;
+    readonly isIdentityChanging: boolean;
+    subscribe(listener: () => void): () => void;
+  },
+  ownerRevision: number,
+  expire: () => void
+): () => void {
+  let expired = false;
+  const check = () => {
+    if (!expired && (queue.isIdentityChanging || queue.revision !== ownerRevision)) {
+      expired = true;
+      expire();
+    }
+  };
+  const stop = queue.subscribe(check);
+  check();
+  return stop;
+}
+
 export function pushHost(endpoint: string): string {
   try {
     const parsed = new URL(endpoint);
