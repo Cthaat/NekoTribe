@@ -110,7 +110,7 @@ export async function parity(config,phase,root,env) {
         if (result.outcome === 'answer') {
           check(!answers.some(x => x.conversation === result.conversation),'conversation reused');
           const { id,conversation,receiptDigest,answerDigest,history } = result;
-          answers.push({id,conversation,receiptDigest,answerDigest,history});
+          answers.push({id,outcome:result.outcome,conversation,receiptDigest,answerDigest,history});
         }
         record(step,{outcome:result.outcome,refs:result.history,retired:[]});
       }
