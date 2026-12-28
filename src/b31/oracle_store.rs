@@ -73,7 +73,7 @@ pub enum B31OracleOp {
         list_id: u64,
         target_id: u64,
     },
-    ListTimeline { viewer: u64, list_id: u64 },
+    ListTimeline { viewer: u64, list_id: u64, paged: bool, before: String },
     CreateExport { user: u64, format: String },
     GetExport { user: u64, job_id: String },
     DownloadExport { user: u64, job_id: String },
@@ -105,6 +105,91 @@ fn map_list(row: &DbRow) -> Value {
         "createdAt": ts_str(row, "CREATED_AT"),
         "updatedAt": ts_str(row, "UPDATED_AT"),
     })
+}
+
+const LIST_TIMELINE_SQL: &str = "WITH candidates AS (
+  SELECT p.post_id, p.author_id, p.thread_id, p.thread_position, p.visibility,
+         p.created_at, 'thread' AS post_source, '1' AS source_rank
+  FROM n_post_threads p
+  JOIN n_user_list_members m ON m.member_user_id = p.author_id AND m.list_id = :list_id
+  WHERE p.is_deleted = 0 AND (p.visibility = 'public' OR p.author_id = :viewer_id OR
+        (p.visibility = 'followers' AND EXISTS (
+          SELECT 1 FROM n_user_follows f WHERE f.follower_id = :viewer_id
+            AND f.following_id = p.author_id AND f.status = 'active'
+        )))
+  UNION ALL
+  SELECT np.post_id, np.author_id, np.post_id, 1, np.visibility,
+         np.created_at, 'post', '0'
+  FROM n_posts np
+  JOIN n_user_list_members m ON m.member_user_id = np.author_id AND m.list_id = :list_id
+  WHERE np.is_deleted = 0 AND fn_can_view_post(:viewer_id, np.post_id) = 1
+    AND (np.visibility IN ('public','private','followers')
+         OR (:paged = 1 AND np.visibility = 'mentioned'))
+), eligible_entries AS (
+  SELECT c.*, TO_CHAR(CAST(c.created_at AS TIMESTAMP(9)), 'YYYYMMDDHH24MISSFF9')
+         || c.source_rank || TO_CHAR(c.post_id, 'FM0000000000000000000') AS sort_key
+  FROM candidates c
+  JOIN n_users u ON u.user_id = c.author_id
+  JOIN n_user_lists l ON l.list_id = :list_id
+  WHERE (l.visibility = 'public' OR l.owner_id = :viewer_id)
+    AND u.is_active = 1 AND u.status = 'active'
+    AND NOT EXISTS (
+      SELECT 1 FROM n_user_blocks b
+      WHERE (b.user_id = :viewer_id AND b.target_user_id = u.user_id)
+         OR (b.user_id = u.user_id AND b.target_user_id = :viewer_id)
+    )
+), page_rows AS (
+  SELECT * FROM eligible_entries WHERE sort_key < :before_key
+  ORDER BY sort_key DESC FETCH FIRST 51 ROWS ONLY
+)
+SELECT x.post_id, x.author_id, x.thread_id, x.thread_position,
+       NVL(t.content, n.content) AS content, x.visibility, x.created_at, x.post_source, x.sort_key
+FROM page_rows x
+LEFT JOIN n_post_threads t ON x.post_source = 'thread' AND t.post_id = x.post_id
+LEFT JOIN n_posts n ON x.post_source = 'post' AND n.post_id = x.post_id
+ORDER BY x.sort_key DESC";
+const VISIBLE_THREAD_SQL: &str = "SELECT p.post_id, p.author_id, p.thread_id, p.thread_position, p.content,
+       p.visibility, p.created_at
+FROM n_post_threads a
+JOIN n_post_threads p ON p.thread_id = a.thread_id AND p.author_id = a.author_id
+JOIN n_users u ON u.user_id = p.author_id
+WHERE a.post_id = :post_id AND a.is_deleted = 0 AND p.is_deleted = 0
+    AND u.is_active = 1 AND u.status = 'active'
+    AND NOT EXISTS (
+      SELECT 1 FROM n_user_blocks b
+      WHERE (b.user_id = :viewer_id AND b.target_user_id = u.user_id)
+         OR (b.user_id = u.user_id AND b.target_user_id = :viewer_id)
+    )
+    AND (p.visibility = 'public' OR p.author_id = :viewer_id OR
+        (p.visibility = 'followers' AND EXISTS (
+          SELECT 1 FROM n_user_follows f WHERE f.follower_id = :viewer_id
+            AND f.following_id = p.author_id AND f.status = 'active'
+        )))
+ORDER BY p.thread_position ASC";
+
+fn timeline_page(list_id: u64, paged: bool, rows: &[DbRow]) -> Result<Value, ApiError> {
+    let mut items = Vec::new();
+    let mut next = None;
+    for row in rows.iter().take(50) {
+        let key = row_text(row, "SORT_KEY");
+        let source = row_text(row, "POST_SOURCE");
+        if !super::lists_threads::valid_timeline_key(&key)
+            || !matches!(source.as_str(), "post" | "thread")
+        {
+            return Err(super::unavailable());
+        }
+        let mut post = map_thread_post(row);
+        post["source"] = Value::String(source);
+        items.push(post);
+        if items.len() == 50 && rows.len() > 50 {
+            next = Some(format!("v1.{list_id}.{key}"));
+        }
+    }
+    if paged {
+        Ok(json!({ "items": items, "nextCursor": next }))
+    } else {
+        Ok(Value::Array(items))
+    }
 }
 
 fn map_thread_post(row: &DbRow) -> Value {
@@ -510,45 +595,14 @@ fn exec_json(connection: &oracle::Connection, op: B31OracleOp) -> Result<Value, 
             }))
         }
         B31OracleOp::GetThread { viewer, post_id } => {
-            let mut ab = BindMap::new();
-            ab.insert("post_id".into(), DbValue::I64(post_id as i64));
-            let anchor = query_one(
-                connection,
-                "SELECT post_id, author_id, thread_id, thread_position, content, visibility, created_at FROM n_post_threads WHERE post_id = :post_id AND is_deleted = 0",
-                &ab,
-            )?
-            .ok_or_else(|| ApiError::not_found("帖子串联不存在"))?;
-            let author_id = row_number(&anchor, "AUTHOR_ID");
-            let vis = row_text(&anchor, "VISIBILITY");
-            if author_id != viewer as i64 {
-                if is_blocked_pair(connection, viewer as i64, author_id as i64)? || vis == "private" {
-                    return Err(ApiError::not_found("帖子串联不存在"));
-                }
-                if vis == "followers" {
-                    let mut fb = BindMap::new();
-                    fb.insert("viewer_id".into(), DbValue::I64(viewer as i64));
-                    fb.insert("author_id".into(), DbValue::I64(author_id as i64));
-                    if query_one(
-                        connection,
-                        "SELECT 1 AS hit FROM n_user_follows WHERE follower_id = :viewer_id AND following_id = :author_id AND status = 'active'",
-                        &fb,
-                    )?
-                    .is_none()
-                    {
-                        return Err(ApiError::not_found("帖子串联不存在"));
-                    }
-                }
-            }
-            let thread_id = row_number(&anchor, "THREAD_ID");
-            let mut tb = BindMap::new();
-            tb.insert("thread_id".into(), DbValue::I64(thread_id as i64));
-            let rows = query_all(
-                connection,
-                "SELECT post_id, author_id, thread_id, thread_position, content, visibility, created_at FROM n_post_threads WHERE thread_id = :thread_id AND is_deleted = 0 ORDER BY thread_position ASC",
-                &tb,
-            )?;
+            let mut binds = BindMap::new();
+            binds.insert("post_id".into(), DbValue::I64(post_id as i64));
+            binds.insert("viewer_id".into(), DbValue::I64(viewer as i64));
+            let rows = query_all(connection, VISIBLE_THREAD_SQL, &binds)?;
+            let anchor = rows.iter().find(|row| row_number(row, "POST_ID") == post_id as i64)
+                .ok_or_else(|| ApiError::not_found("帖子串联不存在"))?;
             Ok(json!({
-                "threadId": thread_id,
+                "threadId": row_number(anchor, "THREAD_ID"),
                 "posts": rows.iter().map(map_thread_post).collect::<Vec<_>>(),
             }))
         }
@@ -723,15 +777,19 @@ fn exec_json(connection: &oracle::Connection, op: B31OracleOp) -> Result<Value, 
             let mut sb = BindMap::new();
             sb.insert("list_id".into(), DbValue::I64(list_id as i64));
             let sql = format!("{SELECT_LIST_SQL} WHERE l.list_id = :list_id");
-            let existing = query_one(connection, &sql, &sb)?
+            let existing = query_one(connection, "SELECT owner_id FROM n_user_lists WHERE list_id = :list_id FOR UPDATE", &sb)?
                 .ok_or_else(|| ApiError::not_found("列表不存在"))?;
             if row_number(&existing, "OWNER_ID") != user as i64 {
                 let _ = tx.rollback();
                 return Err(ApiError::not_found("列表不存在"));
             }
-            if is_blocked_pair(connection, user as i64, target_id as i64)? {
+            let mut target = BindMap::new();
+            target.insert("member_user_id".into(), DbValue::I64(target_id as i64));
+            if query_one(connection, "SELECT user_id FROM n_users WHERE user_id = :member_user_id AND is_active = 1 AND status = 'active'", &target)?.is_none()
+                || is_blocked_pair(connection, user as i64, target_id as i64)?
+            {
                 let _ = tx.rollback();
-                return Err(ApiError::unprocessable("存在双向屏蔽关系，禁止加入列表"));
+                return Err(ApiError::unprocessable("无法加入该成员"));
             }
             let mut mb = BindMap::new();
             mb.insert("list_id".into(), DbValue::I64(list_id as i64));
@@ -774,7 +832,7 @@ fn exec_json(connection: &oracle::Connection, op: B31OracleOp) -> Result<Value, 
             let mut sb = BindMap::new();
             sb.insert("list_id".into(), DbValue::I64(list_id as i64));
             let sql = format!("{SELECT_LIST_SQL} WHERE l.list_id = :list_id");
-            let existing = query_one(connection, &sql, &sb)?
+            let existing = query_one(connection, "SELECT owner_id FROM n_user_lists WHERE list_id = :list_id FOR UPDATE", &sb)?
                 .ok_or_else(|| ApiError::not_found("列表不存在"))?;
             if row_number(&existing, "OWNER_ID") != user as i64 {
                 let _ = tx.rollback();
@@ -793,7 +851,7 @@ fn exec_json(connection: &oracle::Connection, op: B31OracleOp) -> Result<Value, 
             tx.commit().map_err(|_| ApiError::server_error("commit"))?;
             Ok(map_list(&updated))
         }
-        B31OracleOp::ListTimeline { viewer, list_id } => {
+        B31OracleOp::ListTimeline { viewer, list_id, paged, before } => {
             let mut sb = BindMap::new();
             sb.insert("list_id".into(), DbValue::I64(list_id as i64));
             let sql = format!("{SELECT_LIST_SQL} WHERE l.list_id = :list_id");
@@ -805,12 +863,10 @@ fn exec_json(connection: &oracle::Connection, op: B31OracleOp) -> Result<Value, 
             let mut tb = BindMap::new();
             tb.insert("list_id".into(), DbValue::I64(list_id as i64));
             tb.insert("viewer_id".into(), DbValue::I64(viewer as i64));
-            let rows = query_all(
-                connection,
-                "SELECT post_id, author_id, thread_id, thread_position, content, visibility, created_at FROM (SELECT p.post_id, p.author_id, p.thread_id, p.thread_position, p.content, p.visibility, p.created_at FROM n_post_threads p JOIN n_user_list_members m ON m.member_user_id = p.author_id AND m.list_id = :list_id WHERE p.is_deleted = 0 AND (p.visibility = 'public' OR p.author_id = :viewer_id) UNION ALL SELECT np.post_id, np.author_id, np.post_id AS thread_id, 1 AS thread_position, NVL(np.content, TO_CLOB('')) AS content, np.visibility, np.created_at FROM n_posts np JOIN n_user_list_members m ON m.member_user_id = np.author_id AND m.list_id = :list_id WHERE np.is_deleted = 0 AND (np.visibility = 'public' OR np.author_id = :viewer_id)) combined WHERE NOT EXISTS (SELECT 1 FROM n_user_blocks b WHERE (b.user_id = :viewer_id AND b.target_user_id = combined.author_id) OR (b.user_id = combined.author_id AND b.target_user_id = :viewer_id)) ORDER BY combined.created_at DESC, combined.post_id DESC FETCH FIRST 50 ROWS ONLY",
-                &tb,
-            )?;
-            Ok(Value::Array(rows.iter().map(map_thread_post).collect()))
+            tb.insert("paged".into(), DbValue::I64(if paged { 1 } else { 0 }));
+            tb.insert("before_key".into(), DbValue::String(before));
+            let rows = query_all(connection, LIST_TIMELINE_SQL, &tb)?;
+            timeline_page(list_id, paged, &rows)
         }
         B31OracleOp::CreateExport { user, format } => {
             create_export(&OracleTx::new(connection), user, &format)
@@ -1067,5 +1123,33 @@ mod export_tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod timeline_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_extra_row_enables_next_page() {
+        let rows: Vec<_> = (1..=51).rev().map(|id| {
+            let mut row = DbRow::new();
+            row.insert("POST_ID".into(), DbValue::I64(id));
+            row.insert("POST_SOURCE".into(), DbValue::String("thread".into()));
+            row.insert("SORT_KEY".into(), DbValue::String(format!("202612280102031234567891{id:019}")));
+            row
+        }).collect();
+        let legacy = timeline_page(7, false, &rows).unwrap();
+        assert_eq!(legacy.as_array().unwrap().len(), 50);
+        assert_eq!(legacy[0]["source"], "thread");
+        let page = timeline_page(7, true, &rows).unwrap();
+        assert_eq!(page["items"][49]["id"], 2);
+        assert_eq!(page["nextCursor"], "v1.7.2026122801020312345678910000000000000000002");
+        for len in [0, 49, 50] {
+            let last = timeline_page(7, true, &rows[..len]).unwrap();
+            assert_eq!(last["items"].as_array().unwrap().len(), len);
+            assert!(last["nextCursor"].is_null());
+        }
+        assert!(timeline_page(7, true, &[DbRow::new()]).is_err());
     }
 }

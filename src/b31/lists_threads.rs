@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::{execute_json, B31OracleOp};
 use axum::{
-    extract::{Path, State},
+    extract::{Path, RawQuery, State},
     http::HeaderMap,
     routing::{get, post},
     Json, Router,
@@ -487,15 +487,44 @@ async fn remove_member_ep(
     }).await
 }
 
+pub(super) fn valid_timeline_key(key: &str) -> bool {
+    key.len() == 43 && key.bytes().all(|b| b.is_ascii_digit())
+        && matches!(key.as_bytes()[23], b'0' | b'1')
+}
+
+fn timeline_params(id: u64, raw: &str) -> Result<(bool, String), ApiError> {
+    let bad = || ApiError::unprocessable("无效的列表分页参数");
+    let mut paged = false;
+    let mut cursor = None;
+    for (name, value) in url::form_urlencoded::parse(raw.as_bytes()) {
+        match name.as_ref() {
+            "pageMode" if !paged && value == "cursor" => paged = true,
+            "cursor" if cursor.is_none() => cursor = Some(value),
+            "cursor" | "pageMode" => return Err(bad()),
+            _ => {}
+        }
+    }
+    let Some(cursor) = cursor else { return Ok((paged, "9".repeat(43))) };
+    let key = cursor.strip_prefix(&format!("v1.{id}.")).ok_or_else(bad)?;
+    if !paged || !valid_timeline_key(key) {
+        return Err(bad());
+    }
+    Ok((true, key.to_owned()))
+}
+
 async fn timeline_ep(
     State(state): State<NativeState>,
     headers: HeaderMap,
     Path(id): Path<u64>,
+    RawQuery(raw): RawQuery,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
+    let (paged, before) = timeline_params(id, raw.as_deref().unwrap_or(""))?;
     execute_json(&state, B31OracleOp::ListTimeline {
         viewer: user,
         list_id: id,
+        paged,
+        before,
     }).await
 }
 
@@ -503,6 +532,20 @@ async fn timeline_ep(
 mod tests {
     use super::*;
     use axum::http::StatusCode;
+
+    #[test]
+    fn cursor_scopes_and_duplicates() {
+        let key = "2026122801020312345678910000000000000000042";
+        let raw = format!("pageMode=cursor&cursor=v1.7.{key}");
+        assert_eq!(timeline_params(7, "").unwrap(), (false, "9".repeat(43)));
+        assert_eq!(timeline_params(7, "pageMode=cursor").unwrap(), (true, "9".repeat(43)));
+        assert_eq!(timeline_params(7, &raw).unwrap(), (true, key.to_owned()));
+        assert!(timeline_params(6, &raw).is_err());
+        for invalid in ["pageMode=offset", "cursor=", "pageMode=cursor&cursor=v1.7.x",
+                        &format!("{raw}&cursor="), &format!("{raw}&pageMode=cursor")] {
+            assert!(timeline_params(7, invalid).is_err());
+        }
+    }
 
     #[test]
     fn threads_and_lists_enforce_limits_privacy_and_blocks() {
