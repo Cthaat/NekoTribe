@@ -176,12 +176,12 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
         "b31-persistence" => (
             include_str!("../../contracts/requirements/b31-persistence-schema-catalog.json"),
             "B31-PERSISTENCE-SCHEMA-CATALOG",
-            13,
+            14,
         ),
         _ => return Err(SessionStoreError),
     };
     let mut value: Value = serde_json::from_str(content).map_err(|_| SessionStoreError)?;
-    let revision = match feature { "ai-conversations" => 4, "media-multipart" => 2, _ => 1 };
+    let revision = match feature { "ai-conversations" => 4, "media-multipart" | "b31-persistence" => 2, _ => 1 };
     if value["id"] != expected_id
         || value["revision"] != revision
         || value["feature"]["id"] != feature
@@ -221,6 +221,12 @@ fn normalize_b31_index(step: &mut Value) -> Result<(), SessionStoreError> {
         }
         columns.push(Value::String(column.to_owned()));
         directions.push(Value::String(direction.to_owned()));
+    }
+    if step["name"] == "UQ_PUSH_ENDPOINT"
+        && (step["table"] != "N_PUSH_SUBSCRIPTIONS"
+            || columns != [json!("ENDPOINT")] || directions != [json!("ASC")])
+    {
+        return Err(SessionStoreError);
     }
     step["columns"] = Value::Array(columns);
     step["directions"] = Value::Array(directions);
@@ -585,12 +591,13 @@ fn validate_catalog_snapshot(
                 let wanted = array(step, "columns").ok_or(SessionStoreError)?;
                 let cols = array(actual, "columns").ok_or(SessionStoreError)?;
                 let directions = array(step, "directions");
+                let uniqueness = if name == "UQ_PUSH_ENDPOINT" { "UNIQUE" } else { "NONUNIQUE" };
                 if (recorded && (text(actual, "TABLE_OWNER") != Some(user)
                     || text(actual, "VISIBILITY") != Some("VISIBLE")
                     || !matches!(text(actual, "INDEX_TYPE"), Some("NORMAL" | "FUNCTION-BASED NORMAL"))
                     || text(actual, "FUNCIDX_STATUS") == Some("DISABLED")))
                     || text(actual, "TABLE_NAME") != text(step, "table")
-                    || text(actual, "UNIQUENESS") != Some("NONUNIQUE")
+                    || text(actual, "UNIQUENESS") != Some(uniqueness)
                     || text(actual, "STATUS") != Some("VALID")
                     || cols.len() != wanted.len()
                     || directions.is_some_and(|items| items.len() != wanted.len())
@@ -1039,7 +1046,7 @@ mod b31_index_tests {
         let spec = catalog("b31-persistence").unwrap();
         let indexes: Vec<_> = spec["feature"]["steps"].as_array().unwrap().iter()
             .filter(|step| step["kind"] == "index").collect();
-        assert_eq!(indexes.len(), 4);
+        assert_eq!(indexes.len(), 5);
         assert_eq!(indexes.iter().filter(|step| step["directions"][1] == "DESC").count(), 2);
         let index = indexes.iter().find(|step| step["name"] == "IDX_ACCOUNT_EXPORT_JOBS_USER").unwrap();
         assert_eq!(index["columns"], json!(["USER_ID", "CREATED_AT"]));
@@ -1061,6 +1068,27 @@ mod b31_index_tests {
         assert!(validate_catalog_snapshot(&snapshot, &only_index).is_err());
         snapshot["indexes"]["IDX_ACCOUNT_EXPORT_JOBS_USER"]["columns"][1] = json!({"COLUMN_NAME":"CREATED_AT","DESCEND":"ASC"});
         assert!(validate_catalog_snapshot(&snapshot, &only_index).is_err());
+    }
+
+    #[test]
+    fn push_index_rejects_nonunique_or_per_account_keys() {
+        let spec = catalog("b31-persistence").unwrap();
+        let step = spec["feature"]["steps"].as_array().unwrap().iter()
+            .find(|item| item["name"] == "UQ_PUSH_ENDPOINT").unwrap();
+        let only = json!({"feature":{"id":"b31-persistence","steps":[step]}});
+        let mut snapshot = json!({
+            "owner":{"user":"NEKO","schema":"NEKO"}, "ledgerPresent":false, "tables":{},
+            "indexes":{"UQ_PUSH_ENDPOINT":{
+                "TABLE_NAME":"N_PUSH_SUBSCRIPTIONS", "UNIQUENESS":"UNIQUE", "STATUS":"VALID",
+                "columns":[{"COLUMN_NAME":"ENDPOINT", "DESCEND":"ASC"}]
+            }}
+        });
+        assert!(validate_catalog_snapshot(&snapshot, &only).is_ok());
+        snapshot["indexes"]["UQ_PUSH_ENDPOINT"]["UNIQUENESS"] = json!("NONUNIQUE");
+        assert!(validate_catalog_snapshot(&snapshot, &only).is_err());
+        snapshot["indexes"]["UQ_PUSH_ENDPOINT"]["UNIQUENESS"] = json!("UNIQUE");
+        snapshot["indexes"]["UQ_PUSH_ENDPOINT"]["columns"][0]["COLUMN_NAME"] = json!("USER_ID");
+        assert!(validate_catalog_snapshot(&snapshot, &only).is_err());
     }
 
     #[test]

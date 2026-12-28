@@ -344,6 +344,18 @@ fn with_push_owner(
     result
 }
 
+fn insert_push_endpoint(tx: &dyn Transaction, binds: BindMap) -> Result<(), ApiError> {
+    let inserted = tx.execute(
+        "INSERT /*+ IGNORE_ROW_ON_DUPKEY_INDEX(n_push_subscriptions, uq_push_endpoint) */ INTO n_push_subscriptions (subscription_id, user_id, endpoint, p256dh, auth_secret, user_agent) VALUES (:subscription_id, :user_id, :endpoint, :p256dh, :auth_secret, :user_agent)",
+        binds,
+    ).map_err(|_| super::unavailable())?;
+    match inserted {
+        1 => Ok(()),
+        0 => Err(ApiError::unprocessable("请先解除原订阅，再重新登记")),
+        _ => Err(super::unavailable()),
+    }
+}
+
 fn delete_push_subscription(
     tx: &dyn Transaction,
     user: u64,
@@ -411,11 +423,15 @@ fn exec_json(connection: &oracle::Connection, op: B31OracleOp) -> Result<Value, 
                         if ua.is_empty() { DbValue::Null } else { DbValue::String(ua) },
                     );
                     ub.insert("subscription_id".into(), DbValue::String(id.clone()));
-                    tx.execute(
-                        "UPDATE n_push_subscriptions SET p256dh = :p256dh, auth_secret = :auth_secret, user_agent = COALESCE(:user_agent, user_agent), updated_at = CURRENT_TIMESTAMP WHERE subscription_id = :subscription_id",
+                    ub.insert("user_id".into(), DbValue::I64(user as i64));
+                    let changed = tx.execute(
+                        "UPDATE n_push_subscriptions SET p256dh = :p256dh, auth_secret = :auth_secret, user_agent = COALESCE(:user_agent, user_agent), updated_at = CURRENT_TIMESTAMP WHERE subscription_id = :subscription_id AND user_id = :user_id",
                         ub,
                     )
-                    .map_err(|_| ApiError::server_error("db write"))?;
+                    .map_err(|_| super::unavailable())?;
+                    if changed != 1 {
+                        return Err(super::unavailable());
+                    }
                     id
                 } else {
                     let mut cb = BindMap::new();
@@ -441,18 +457,15 @@ fn exec_json(connection: &oracle::Connection, op: B31OracleOp) -> Result<Value, 
                         "user_agent".into(),
                         if ua.is_empty() { DbValue::Null } else { DbValue::String(ua) },
                     );
-                    tx.execute(
-                        "INSERT INTO n_push_subscriptions (subscription_id, user_id, endpoint, p256dh, auth_secret, user_agent) VALUES (:subscription_id, :user_id, :endpoint, :p256dh, :auth_secret, :user_agent)",
-                        ib,
-                    )
-                    .map_err(|_| ApiError::server_error("db insert"))?;
+                    insert_push_endpoint(&tx, ib)?;
                     id
                 };
                 let mut sb = BindMap::new();
                 sb.insert("subscription_id".into(), DbValue::String(sub_id));
+                sb.insert("user_id".into(), DbValue::I64(user as i64));
                 let saved = query_one(
                     connection,
-                    "SELECT subscription_id, user_id, endpoint, user_agent, created_at, updated_at FROM n_push_subscriptions WHERE subscription_id = :subscription_id",
+                    "SELECT subscription_id, user_id, endpoint, user_agent, created_at, updated_at FROM n_push_subscriptions WHERE subscription_id = :subscription_id AND user_id = :user_id",
                     &sb,
                 )?
                 .ok_or_else(|| ApiError::server_error("missing saved sub"))?;
@@ -1208,6 +1221,10 @@ mod push_write_tests {
         }
 
         fn execute(&self, sql: &str, binds: BindMap) -> Result<u64, DbError> {
+            if sql.contains("/*+ IGNORE_ROW_ON_DUPKEY_INDEX(n_push_subscriptions, uq_push_endpoint) */") {
+                self.events.borrow_mut().push("insert");
+                return Ok(self.removed);
+            }
             self.events.borrow_mut().push("delete");
             assert!(sql.contains("WHERE subscription_id = :id AND user_id = :user_id"));
             assert_eq!(binds["user_id"].as_i64(), Some(42));
@@ -1226,6 +1243,27 @@ mod push_write_tests {
         fn rollback(&self) -> Result<(), DbError> {
             self.events.borrow_mut().push("rollback");
             Ok(())
+        }
+    }
+
+    #[test]
+    fn insert_losing_endpoint_race_rolls_back_without_a_receipt() {
+        for rows in [0, 1, 2] {
+            let tx = PushTx { removed: rows, ..Default::default() };
+            let result = with_push_owner(&tx, 42, || {
+                insert_push_endpoint(&tx, BindMap::new())?;
+                Ok(json!(true))
+            });
+            if rows == 1 {
+                assert_eq!(result.unwrap(), json!(true));
+                assert_eq!(*tx.events.borrow(), ["lock", "insert", "commit"]);
+            } else {
+                let err = result.unwrap_err();
+                if rows == 0 {
+                    assert_eq!(err.status(), axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+                }
+                assert_eq!(*tx.events.borrow(), ["lock", "insert", "rollback"]);
+            }
         }
     }
 

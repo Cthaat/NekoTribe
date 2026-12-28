@@ -173,7 +173,11 @@ pub fn validate_push_endpoint(raw: &str) -> Result<String, ApiError> {
     if !host.split('.').all(is_valid_dns_label) {
         return Err(err("Push endpoint 主机名格式错误"));
     }
+    parsed.set_host(Some(&host)).map_err(|_| err("Push endpoint 主机名格式错误"))?;
     parsed.set_fragment(None);
+    if parsed.as_str().len() > MAX_PUSH_ENDPOINT_BYTES {
+        return Err(err("Push endpoint 过长"));
+    }
     Ok(parsed.into())
 }
 
@@ -294,8 +298,11 @@ impl PushPrefsStore {
         if let Some(existing) = self
             .subs
             .values_mut()
-            .find(|s| s.user_id == user_id && s.endpoint == endpoint)
+            .find(|s| s.endpoint == endpoint)
         {
+            if existing.user_id != user_id {
+                return Err(ApiError::unprocessable("请先解除原订阅，再重新登记"));
+            }
             existing.p256dh = input.keys.p256dh;
             existing.auth = input.keys.auth;
             if !ua.is_empty() {
@@ -505,6 +512,25 @@ mod tests {
             }).unwrap_err().status(),
             axum::http::StatusCode::UNPROCESSABLE_ENTITY
         );
+    }
+
+    #[test]
+    fn endpoint_ownership_survives_aliases_and_changes_only_after_removal() {
+        let mut store = PushPrefsStore::default();
+        let input = |endpoint: &str| PushSubscriptionInput {
+            endpoint: endpoint.into(),
+            keys: valid_keys(),
+            user_agent: None,
+        };
+        let first = store.upsert_sub(7, input("https://PUSH.example.org.:443/tmp/%2e%2e/Device?a=B#ignore"), "original").unwrap();
+        assert_eq!(first.endpoint, "https://push.example.org/Device?a=B");
+        assert_eq!(store.upsert_sub(8, input(&first.endpoint), "other").unwrap_err().status(),
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(store.subs.len(), 1);
+        assert_eq!(store.subs[&first.id].user_agent, "original");
+        assert_eq!(store.upsert_sub(7, input(&first.endpoint), "owner").unwrap().id, first.id);
+        store.remove_sub(7, &first.id).unwrap();
+        assert_ne!(store.upsert_sub(8, input(&first.endpoint), "new").unwrap().id, first.id);
     }
 
     #[test]
