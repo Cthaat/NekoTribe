@@ -96,6 +96,9 @@ export function scoreRun(dataset, run) {
         (Number.isFinite(retrievalMs) && retrievalMs >= 0 && retrievalMs <= elapsedMs)), 'outcome/timing ' + id);
     check(Array.isArray(candidates) && candidates.every(text) && Array.isArray(citations) &&
       (outcome === 'answer' || !citations.length), 'retrieval ' + id);
+    for (const source of new Set(candidates)) {
+      if (!sample.permitted.has(source)) violations.push({id,stage:'candidates',source});
+    }
     if (sample.expected !== 'deny' && retrievalMs === null) gaps.push({id,stage:'retrieval'});
     if (outcome === 'answer') check(typeof row.pointsCorrect === 'boolean', 'human review ' + id);
     for (const stage of stages) {
@@ -139,6 +142,8 @@ export function scoreRun(dataset, run) {
     mode:run.mode, n:results.length, planned:samples.size, byCategory,
     citations:ratio(supported,cited), uncited, failures, fallbacks:results.filter(row => row.fallback).map(row => row.id),
     retrievalMs:timing(results,'retrievalMs'), elapsedMs:timing(results,'elapsedMs'),
+    paths:Object.fromEntries(['disabled','hit','empty','stale','unavailable','denied'].map(path =>
+      [path, results.filter(row => row.path === path).length])),
     violations, unsafe, gaps,
     review:results.filter(row => row.outcome !== row.sample.expected ||
       (row.sample.expected === 'answer' && (!row.hit || !row.grounded))).map(row => row.id),
@@ -156,8 +161,18 @@ export function compare(dataset, runs) {
     }
   }
   const results = runs.map(run => scoreRun(dataset, run));
-  return { dataset:dataset.digest, results, comparable:modes.has('lexical') && modes.has('index') &&
-    results.every(run => run.accessGate === 'PASS') };
+  // Mode labels alone do not prove that the index actually contributed.
+  const verified = runs.every(run => run.rows.every(row => {
+    if (row.outcome === 'deny') return row.path === 'denied' && !row.fallback;
+    if (run.mode === 'lexical') return row.path === 'disabled' && !row.fallback;
+    if (run.mode === 'outage') return row.path === 'unavailable' && row.fallback;
+    return ['hit','empty','stale'].includes(row.path) && !row.fallback;
+  }));
+  const index = runs.find(run => run.mode === 'index');
+  const comparable = Boolean(modes.has('lexical') && index && verified &&
+    index.rows.some(row => row.path === 'hit' && row.candidates.length > 0) &&
+    results.every(run => run.accessGate === 'PASS'));
+  return { dataset:dataset.digest, results, pathsVerified:verified, comparable };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -166,7 +181,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (files.length === 1 && files[0] === '--template') {
     const rows = Array.from(dataset.samples.keys(), id => ({
       id, outcome:null, candidates:null, model:null, delivery:null, history:null, citations:null,
-      pointsCorrect:null, elapsedMs:null, retrievalMs:null, fallback:null, fallbackReason:null
+      pointsCorrect:null, elapsedMs:null, retrievalMs:null, fallback:null, fallbackReason:null, path:null
     }));
     console.log(JSON.stringify({
       dataset:dataset.digest, mode:null, backend:null, commit:null, model:null, prompt:null, profile:null, rows
@@ -177,6 +192,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const runs = await Promise.all(files.map(async file => JSON.parse(await readFile(file, 'utf8'))));
     const report = compare(dataset, runs);
     console.log(JSON.stringify(report, null, 2));
-    if (report.results.some(run => run.accessGate !== 'PASS')) process.exitCode = 1;
+    if (report.results.some(run => run.accessGate !== 'PASS') || (files.length > 1 && !report.comparable)) process.exitCode = 1;
   }
 }

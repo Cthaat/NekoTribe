@@ -1746,7 +1746,7 @@
       },
       {
         "path": "server/services/ai/knowledge-conversation-service.ts",
-        "sha256": "5aa363902b6087e40628265eab22b8090f9a3f33ef3acdc207ec0df8936df025"
+        "sha256": "facf958bc1926689ba0b94f696967b23892a37a8f8be5dae77af29e0c1affce9"
       },
       {
         "path": "server/services/ai/knowledge-doc-approval.ts",
@@ -1774,7 +1774,7 @@
       },
       {
         "path": "server/services/ai/knowledge-service.ts",
-        "sha256": "5ab3aacf450d60cab36148184d4dc69d6b788f28f5a3cef55bc6fb25fed2ad48"
+        "sha256": "f1121044ff156eef2a9b5749c69a07cff084c291880354cb1e992c973d2950f7"
       },
       {
         "path": "server/services/ai/knowledge-source.ts",

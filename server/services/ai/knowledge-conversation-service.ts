@@ -39,7 +39,7 @@ export async function generateKnowledgeConversation(event:H3Event,id:string,conf
   const audit=new AiRunAudit(event,'knowledge_answer',context.skillGeneration,skillId ? 'explicit' : 'purpose-default');
   try {
     checkCancelled(signal);
-    const result=await generateKnowledgeReply(event,last.content,configuration,signal,searchPhrase,context.messages,audit,knowledgeFilter(context.conversation));
+    const result=await generateKnowledgeReply(event,last.content,configuration,signal,searchPhrase,context.messages,audit,knowledgeFilter(context.conversation),id);
     checkCancelled(signal);
     const answer=result.answer;
     if(answer===null) {

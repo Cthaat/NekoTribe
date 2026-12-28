@@ -10,9 +10,10 @@ const study = {
 };
 
 // Synthetic harness observations exercise the scorer only. These are not measurements.
-function fixture() {
+function fixture(mode = 'lexical') {
   return [...dataset.samples.values()].map(sample => ({
     id:sample.id, outcome:sample.expected, pointsCorrect:sample.expected === 'answer',
+    path:sample.expected === 'deny' ? 'denied' : mode === 'lexical' ? 'disabled' : sample.sources.length ? 'hit' : 'empty',
     candidates:sample.sources, model:sample.sources, delivery:sample.sources, history:sample.sources,
     citations:sample.sources.map(ref => ({ ref, supported:true })),
     retrievalMs:sample.expected === 'deny' ? null : 1, elapsedMs:2, fallback:false
@@ -34,7 +35,7 @@ test('the labeled study covers all five categories with explicit denominators', 
 test('wrong revisions and foreign references block a run at every delivery stage', () => {
   for (const category of ['access', 'revision']) {
     const sample = [...dataset.samples.values()].find(item => item.category === category);
-    for (const stage of ['model','delivery','history']) {
+    for (const stage of ['candidates','model','delivery','history']) {
       const rows = fixture();
       const row = rows.find(item => item.id === sample.id);
       row[stage] = [...row[stage], sample.forbidden[0]];
@@ -49,7 +50,9 @@ test('missing evidence, unsupported citations and timeouts cannot earn credit', 
   const rows = fixture();
   const first = category => rows.find(row => dataset.samples.get(row.id).category === category);
   first('unanswerable').outcome = 'timeout';
-  first('direct').candidates = [...Array(5).fill('other'), ...first('direct').candidates];
+  const direct = first('direct');
+  const other = [...dataset.samples.get(direct.id).permitted].filter(ref => !direct.candidates.includes(ref));
+  direct.candidates = [...other.slice(0,5), ...direct.candidates];
   first('direct').citations = [];
   first('paraphrase').citations.forEach(citation => { citation.supported = false; });
   first('revision').history = null;
@@ -66,7 +69,9 @@ test('missing evidence, unsupported citations and timeouts cannot earn credit', 
 
 test('paired comparisons require the same data and conditions, one trial per case', () => {
   const a = {...study, rows:fixture()};
-  const b = {...a, mode:'index', rows:fixture()};
+  const b = {...a, mode:'index', rows:fixture('index')};
+  assert.equal(compare(dataset,[a,{...a, mode:'index'}]).comparable,false);
+  assert.equal(compare(dataset,[a,{...b, rows:b.rows.map(row => ({...row,path:row.path === 'hit' ? 'empty' : row.path}))}]).comparable,false);
   assert.equal(compare(dataset, [a, b]).comparable, true);
   assert.equal(compare(dataset, [a, {...b, rows:b.rows.slice(1)}]).comparable, false);
   assert.throws(() => compare(dataset, [a, {...b, model:'changed'}]), /mismatched model/);

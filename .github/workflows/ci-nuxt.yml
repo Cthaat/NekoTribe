@@ -64,7 +64,7 @@ jobs:
       - name: Check ESLint and Nitro archive glob resolution
         run: node --test tests/minimatch-runtime.test.mjs
       - name: Verify knowledge evaluation labels and scoring with synthetic observations
-        run: node --test tests/knowledge-evaluation.test.mjs
+        run: node --test tests/knowledge-evaluation.test.mjs tests/knowledge-observation.test.mjs tests/ai-knowledge-service.test.mjs tests/ai-knowledge-conversation-service.test.mjs
       - name: Check bundling options, session recovery and AI policy imports
         run: >-
           node --experimental-transform-types --test
