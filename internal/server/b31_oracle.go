@@ -910,6 +910,23 @@ func b31OracleListPushSubs(w http.ResponseWriter, r *http.Request, codec *auth.T
 	return true
 }
 
+// Lock the account before checking any device, even on first registration.
+func beginPushWrite(ctx context.Context, conn *sql.Conn, user int64) (*sql.Tx, error) {
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	var owner int64
+	err = tx.QueryRowContext(ctx, `SELECT user_id FROM n_users WHERE user_id = :user_id FOR UPDATE WAIT 5`,
+		sql.Named("user_id", user),
+	).Scan(&owner)
+	if err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+	return tx, nil
+}
+
 func b31OracleUpsertPushSub(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repository SessionRepository, conn *sql.Conn) bool {
 	user, ok := interactionActor(w, r, codec, repository)
 	if !ok {
@@ -940,9 +957,9 @@ func b31OracleUpsertPushSub(w http.ResponseWriter, r *http.Request, codec *auth.
 		ua = ua[:256]
 	}
 
-	tx, err := conn.BeginTx(r.Context(), nil)
+	tx, err := beginPushWrite(r.Context(), conn, user)
 	if err != nil {
-		respond(w, 500, 50001, "服务器内部错误", nil)
+		respond(w, 503, 50301, "推送订阅暂不可用", nil)
 		return true
 	}
 	defer tx.Rollback()
@@ -1019,28 +1036,26 @@ func b31OracleDeletePushSub(w http.ResponseWriter, r *http.Request, codec *auth.
 	if !ok {
 		return true
 	}
-	tx, err := conn.BeginTx(r.Context(), nil)
+	tx, err := beginPushWrite(r.Context(), conn, user)
 	if err != nil {
-		respond(w, 500, 50001, "服务器内部错误", nil)
+		respond(w, 503, 50301, "推送订阅暂不可用", nil)
 		return true
 	}
 	defer tx.Rollback()
-	var existing string
-	err = tx.QueryRowContext(r.Context(), `SELECT subscription_id FROM n_push_subscriptions WHERE subscription_id = :id AND user_id = :user_id`,
+	result, err := tx.ExecContext(r.Context(), `DELETE FROM n_push_subscriptions WHERE subscription_id = :id AND user_id = :user_id`,
 		sql.Named("id", id), sql.Named("user_id", user),
-	).Scan(&existing)
-	if errors.Is(err, sql.ErrNoRows) {
-		respond(w, 404, 40401, "Push 订阅不存在", nil)
-		return true
-	}
+	)
 	if err != nil {
 		respond(w, 500, 50001, "服务器内部错误", nil)
 		return true
 	}
-	if _, err := tx.ExecContext(r.Context(), `DELETE FROM n_push_subscriptions WHERE subscription_id = :id AND user_id = :user_id`,
-		sql.Named("id", id), sql.Named("user_id", user),
-	); err != nil || tx.Commit() != nil {
-		respond(w, 500, 50001, "服务器内部错误", nil)
+	removed, err := result.RowsAffected()
+	if err == nil && removed == 0 {
+		respond(w, 404, 40401, "Push 订阅不存在", nil)
+		return true
+	}
+	if err != nil || removed != 1 || tx.Commit() != nil {
+		respond(w, 503, 50301, "推送订阅暂不可用", nil)
 		return true
 	}
 	respond(w, 200, 200, "success", map[string]any{"deleted": true, "id": id})
