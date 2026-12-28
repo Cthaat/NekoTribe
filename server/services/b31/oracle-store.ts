@@ -725,6 +725,16 @@ export async function b31ListPushSubscriptions(
   );
 }
 
+// Serialize even the first registration, when no subscription row exists yet.
+// All writers take the account lock before touching any of its devices.
+async function lockPushOwner(connection: oracledb.Connection, userId: number): Promise<void> {
+  const row = await v2One(connection,
+    'SELECT user_id FROM n_users WHERE user_id = :user_id FOR UPDATE WAIT 5',
+    { user_id: userId }
+  );
+  if (!row) b31Throw(503, '推送订阅暂不可用');
+}
+
 export async function b31UpsertPushSubscription(
   event: H3Event,
   userId: number,
@@ -739,6 +749,7 @@ export async function b31UpsertPushSubscription(
     event,
     async connection => {
       try {
+        await lockPushOwner(connection, userId);
         const existing = await v2One(
           connection,
           `SELECT subscription_id, user_id, endpoint, user_agent, created_at, updated_at
@@ -815,18 +826,15 @@ export async function b31DeletePushSubscription(
     event,
     async connection => {
       try {
-        const existing = await v2One(
-          connection,
-          'SELECT subscription_id FROM n_push_subscriptions WHERE subscription_id = :id AND user_id = :user_id',
-          { id, user_id: userId }
-        );
-        if (!existing) b31NotFound('Push 订阅不存在');
-        await v2Execute(
+        await lockPushOwner(connection, userId);
+        const removed = await v2Execute(
           connection,
           'DELETE FROM n_push_subscriptions WHERE subscription_id = :id AND user_id = :user_id',
           { id, user_id: userId },
           false
         );
+        if (removed === 0) b31NotFound('Push 订阅不存在');
+        if (removed !== 1) b31Throw(503, '推送订阅暂不可用');
         await connection.commit();
         return { deleted: true as const, id };
       } catch (error) {

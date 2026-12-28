@@ -33,7 +33,7 @@ const built = await build({
       export {
         b31GetAccountExportStatus as status, b31DownloadAccountExport as download,
         b31ListTimeline, parseTimelineQuery, b31ListOwnedLists, b31CreateList, b31CreatePostThread, b31GetPostThread,
-        b31GetNotificationPreferences, b31ListPushSubscriptions
+        b31GetNotificationPreferences, b31ListPushSubscriptions, b31UpsertPushSubscription, b31DeletePushSubscription
       } from './server/services/b31/oracle-store.ts';
     `,
     resolveDir: fileURLToPath(new URL('../', import.meta.url)),
@@ -237,4 +237,84 @@ test('a filtered anchor never exposes the remaining thread', async () => {
     return { rows: [{ POST_ID: 2, AUTHOR_ID: 17, THREAD_ID: 3, CREATED_AT: new Date(0) }] };
   };
   await assert.rejects(api.b31GetPostThread(event, 1, 9), code(40401));
+});
+
+const registration = {
+  endpoint: 'https://push.example.org/device/registration',
+  keys: {
+    p256dh: Buffer.concat([Buffer.of(4), Buffer.alloc(64, 17)]).toString('base64url'),
+    auth: Buffer.alloc(16, 34).toString('base64url')
+  }
+};
+
+test('push registration locks before lookup and quota but still permits renewal at capacity', async () => {
+  for (const renew of [false, true]) {
+    const event = fixture();
+    const { db } = event;
+    const steps = [];
+    db.one = (sql, binds) => {
+      if (sql.includes('FROM n_users')) {
+        assert.match(sql, /FOR UPDATE WAIT 5/);
+        assert.equal(binds.user_id, 7);
+        steps.push('lock');
+        return { USER_ID: 7 };
+      }
+      if (sql.includes('endpoint = :endpoint')) {
+        assert.equal(binds.user_id, 7);
+        steps.push('lookup');
+        return renew ? { SUBSCRIPTION_ID: 'sub' } : null;
+      }
+      if (sql.includes('COUNT(*)')) {
+        steps.push('count');
+        return { CNT: 10 };
+      }
+      assert.equal(binds.subscription_id, 'sub');
+      steps.push('saved');
+      return { SUBSCRIPTION_ID: 'sub', USER_ID: 7, ENDPOINT: registration.endpoint,
+        CREATED_AT: new Date(0), UPDATED_AT: new Date(0) };
+    };
+    db.write = (sql, binds, autoCommit) => {
+      assert.match(sql, /UPDATE n_push_subscriptions/);
+      assert.equal(autoCommit, false);
+      assert.equal(binds.subscription_id, 'sub');
+      steps.push('renew');
+      return 1;
+    };
+    const pending = api.b31UpsertPushSubscription(event, 7, registration);
+    if (renew) {
+      assert.equal((await pending).id, 'sub');
+      assert.deepEqual(steps, ['lock', 'lookup', 'renew', 'saved']);
+      assert.equal(db.commits, 1);
+    } else {
+      await assert.rejects(pending, code(42201));
+      assert.deepEqual(steps, ['lock', 'lookup', 'count']);
+      assert.equal(db.rollbacks, 1);
+    }
+  }
+});
+
+test('push deletion requires one owner-scoped write and rolls back missing or locked subscriptions', async () => {
+  for (const rows of [1, 0, 2, null]) {
+    const event = fixture();
+    let locked = false;
+    event.db.one = (sql, binds) => {
+      assert.match(sql, /FROM n_users .*FOR UPDATE WAIT 5/);
+      assert.equal(binds.user_id, 7);
+      if (rows === null) throw new Error('busy');
+      locked = true;
+      return { USER_ID: 7 };
+    };
+    event.db.write = (sql, binds, autoCommit) => {
+      assert.ok(locked);
+      assert.match(sql, /DELETE FROM n_push_subscriptions WHERE subscription_id = :id AND user_id = :user_id/);
+      assert.deepEqual(binds, { id: 'sub', user_id: 7 });
+      assert.equal(autoCommit, false);
+      return rows;
+    };
+    const request = api.b31DeletePushSubscription(event, 7, 'sub');
+    if (rows === 1) assert.deepEqual(await request, { deleted: true, id: 'sub' });
+    else await assert.rejects(request, code(rows === 0 ? 40401 : 50301));
+    assert.equal(event.db.commits, rows === 1 ? 1 : 0);
+    assert.equal(event.db.rollbacks, rows === 1 ? 0 : 1);
+  }
 });
