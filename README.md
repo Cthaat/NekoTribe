@@ -1,8 +1,8 @@
-# NekoTribe R10+ 双版本契约联测
+# NekoTribe R10+ 双版本契约补验
 
-[服务器执行单](SERVER-PROMPT.md) · [固定版本](pins.json) · [矩阵与反例](matrix.py) · [GitHub 运行记录](https://github.com/Cthaat/NekoTribe/actions/runs/52260386187/job/161612530892)
+[Wave 4b 小盘与全依赖补测](SERVER-PROMPT.md) · [业务候选 A–D 联测](PHASE1-SERVER.md) · [原 17 格与 13 个反例](https://github.com/Cthaat/NekoTribe/blob/69d480a2819af86711200ee24d925b4fdc14d110/SERVER-PROMPT.md) · [固定版本](pins.json)
 
-本分支仅供核验，禁止合入产品分支。前三段仅需 Git、Node 和 Python，第四段 Wave 4b 需要安装 Nuxt 依赖。通过静态文件组合不能推断旧服务可用新数据库，也不授权部署。
+本分支仅用于测试交接，禁止合入产品分支。定向依赖结果、预置版完整安装和业务候选 A–D 必须分开记账。
 
 | 快照 | 提交 | Git tree |
 | --- | --- | --- |

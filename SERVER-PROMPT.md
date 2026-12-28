@@ -1,78 +1,72 @@
-# NekoTribe R10+ 双版本契约专项复测
+# NekoTribe R10+ · 独立服务器 Wave 4b 补验
 
-请在独立 Debian 12 x86_64、Bash、Git 2.39+、Python 3.11+、Node 22 环境执行。只做契约过渡验证，不启动 Docker、数据库或任何业务服务，不调用模型、推送或支付。不得变更仓库源文件、提交、推送、合并、切换已有工作树或清理旧 LAB。所有修改反例都由脚本在新 LAB 的一次性副本中完成。不要打印凭据、环境变量全集或敏感内容。
+原[契约专项](https://github.com/Cthaat/NekoTribe/blob/69d480a2819af86711200ee24d925b4fdc14d110/SERVER-PROMPT.md)已回传 Stage 1–3、4a。本轮只补两份测试和安装证据，无须重跑 17 格、13 个守卫或 parity 单测。保留所有旧 LAB 和缓存。使用获准的独立 Debian 12 x86_64，Bash、Python 3.11、Git 2.39+、Node 22、Corepack、Yarn 1.22.22。不开 Docker、数据库、模型、业务服务或外发。禁止提交、推送、合并、改源码或锁文件、使用生产配置和输出凭据。仅访问公共源码及受信任的依赖源。
 
-## 1. 准备
+[GitHub 定向环境](https://github.com/Cthaat/NekoTribe/actions/runs/52265492410/job/161629377515)结束时 LAB 为 547M，[全依赖环境](https://github.com/Cthaat/NekoTribe/actions/runs/52265492410/job/161629377078)为 5.3G。均为 Ubuntu 单次 `du -sh` 终值，不能据此推算 Debian 峰值或免除磁盘检查。
 
-四个阶段分别执行，完成后先持久化并回报。使用新持久化目录，明确导出 `PERSIST`。记录 df -h、df -i、free -h、配额、挂载权限、时钟和工具版本。上轮极小磁盘容易耗尽，12 个浅检出和反例副本也占空间。先评估容量，建议为专项预留 3 GiB 以上，按实测监控。余量不足报 BLOCKED，不删旧目录。前三段不安装依赖。网络只需拉取公开仓库。所有步骤都要保留原始退出码，失败时停止依赖项，不覆盖日志。
+## 选择本轮范围
+
+- `focused` 适合仍只有数 GiB 余量的机器。建议准备 2 GiB 余量，安装前脚本检查至少 1 GiB。仅在独立父目录使用固定 Nuxt 的 h3 和 esbuild 声明及原 yarn.lock 副本，禁止依赖安装脚本。两套检出均运行原始测试文件，不改断言。结果单列为“小盘定向”，完整 Nuxt 安装仍为 BLOCKED。若当前持久化盘仅剩 829 MiB，勿用它做工作目录。可用获准的临时独立目录，把脱敏日志和进度另行持久化，注明工作区的实际存储性质。
+- `full` 才补原 Stage 4b。在新持久化大盘上用全量 Nuxt package.json 与原锁文件冷装，再测试三个预置端。建议开跑前至少 12 GiB，安装前需保有 10 GiB 余量，另核对配额、可执行挂载和 inode。空间允许时优先此模式。**每轮只选一种模式**。不得在 4 GiB overlay 强跑完整安装。
+- 两种模式都测 [#387](https://github.com/Cthaat/NekoTribe/pull/387) + #386、#385、#384。小盘定向另测 #387 + #375、#374、#378。全量业务验收按[独立 A–D 任务书](PHASE1-SERVER.md)另设 LAB，不能将预置端当业务候选。
+
+## 分步执行
+
+仅在下列固定执行器检出中运行。在不含凭据的干净会话中分别设置 `export PERSIST=获准的绝对目录` 和 `export MODE=focused` 或 `export MODE=full`，不要照抄占位符。先回报资源与模式，逐步执行，代码块不要拼接。从外层记录每段耗时、原始退出码和日志（Bash 的 time 写 stderr，不在 tee 文件内），失败即停该路径。检查点输出须先落盘。重试新建 LAB。禁止在旧目录覆盖。
 
 ```bash
 set -euo pipefail
-unset BASH_ENV ENV
+unset BASH_ENV ENV NODE_PATH NODE_OPTIONS
 umask 077
-: "${PERSIST:?请先显式 export PERSIST 为获准的大盘绝对目录}"
-[[ "$PERSIST" = /* && -d "$PERSIST" && -w "$PERSIST" ]]
+[[ "${PERSIST:?}" = /* && -w "$PERSIST" && -d "$PERSIST" ]]
+[[ "${MODE:?}" = focused || "$MODE" = full ]]
 df -h "$PERSIST" /tmp
 df -i "$PERSIST"
 free -h
 git --version
 python3 --version
 node --version
-LAB="$(mktemp -d "$PERSIST/neko-r10-dual-XXXXXXXX")"
+corepack --version
+LAB="$(mktemp -d "$PERSIST/neko-wave4-XXXXXXXX")"
 export LAB GIT_TERMINAL_PROMPT=0
-printf 'LAB=%s\n' "$LAB"
+echo "$LAB"
 git init -q "$LAB/runner"
 cd "$LAB/runner"
-git fetch --no-tags --depth=1 https://github.com/Cthaat/NekoTribe.git dc7473da11108c2e80b2f21a4fd2abf4c875161e
+git fetch --no-tags --depth=1 https://github.com/Cthaat/NekoTribe.git fbab7e1f5b95b584b3758fa40ab7e36840534223
 git switch --detach FETCH_HEAD
-test "$(git rev-parse HEAD)" = "dc7473da11108c2e80b2f21a4fd2abf4c875161e"
-test "$(git rev-parse 'HEAD^{tree}')" = "e72fe69e07702f39982e4cc40f6f93ba8c3a41c3"
-python3 matrix.py prep 2>&1 | tee "$LAB/prep.log"
+test "$(git rev-parse HEAD)" = fbab7e1f5b95b584b3758fa40ab7e36840534223
+test "$(git rev-parse 'HEAD^{tree}')" = 5b95a5f22968a5fabe0d77560bfd6e3347508f18
 ```
 
-核对 12 条 PIN 的 commit 和 tree 与 `pins.json` 完全一致。复用 shell 时保持 LAB 指向新目录，重连时重新导出 LAB 并开启 pipefail。不得改用最新分支头。测试分支 `test-handoff/r10-dual` 后续会追加说明，以上固定提交包含执行脚本及锁定清单。
-
-## 2. 逐组合正向检查
+### 1. 核对源码
 
 ```bash
-cd "$LAB/runner"
-python3 matrix.py matrix 2>&1 | tee "$LAB/matrix.log"
-```
-
-要求 MATRIX 17/17，contracts 与 parity 各 17 个原始退出 0。位序为 Go、Rust、Flutter。before 系列 8 格是旧 Nuxt 与原端或预置端，425 项。switch 系列 8 格是过渡 Nuxt 与预置端或切换后文件副本，426 项。切换后副本以新候选文件加上预置增量生成，只接受无覆盖冲突的路径。final-canonical 在纯新候选上确认不依赖备用目录。逐格确认 prestaged 名单，含过渡端时 ready 必须为 false。文件组合通过不能当作已实际合并或发布。
-
-## 3. 反例
-
-```bash
-cd "$LAB/runner"
-python3 matrix.py negative 2>&1 | tee "$LAB/negative.log"
-```
-
-要求 NEGATIVE 13 expected rejections，13 项子进程各退出 1 并且 matched=true，外层脚本退出 0。检查旧 #377 与旧三端的原始冲突、过渡时拒绝 release 和 sync-shared、逐端缺预置、旧运行时内容变更、预置内容变更或缺失、多余文件、词法损坏、非授权树和新版运行时损坏。脚本报错、缺文件或其他无关错误不能算预期拒绝。检查 `progress.jsonl` 中 47 条命令以及 `logs/` 明细。每阶段保留 12 份源检出干净证据。失败后只读保留现场，另起新 LAB。
-
-## 4. Nuxt 定向回归
-
-第 3 阶段成功后使用其独立副本。先执行无依赖回归，再检查容量。Yarn 冷装建议额外预留 10 GiB 以上，并检查内存和 inode。缺条件时只将依赖安装和相关测试记为 BLOCKED。
-
-```bash
-cd "$LAB/control-guards/nuxt"
-node --test tests/parity.test.mjs 2>&1 | tee "$LAB/parity-unit.log"
+time python3 -B wave4.py "$MODE" prep 2>&1 | tee "$LAB/prep.log"
 df -h "$LAB"
 df -i "$LAB"
 free -h
 ```
 
-确认资源足够后逐条执行。使用 Yarn 1.22.22，禁止使用生产环境配置或修改锁文件。
+核对 [pins.json](pins.json) 的完整 commit/tree。预置为 nuxt-dual + go-dual、rust-dual、flutter-dual。定向第二组为 nuxt-dual + go-next、rust-next、flutter-next。不得使用 nuxt-next 替换 #387。
+
+### 2. 依赖
 
 ```bash
-mkdir "$LAB/yarn-cache" "$LAB/tmp"
-export YARN_CACHE_FOLDER="$LAB/yarn-cache" TMPDIR="$LAB/tmp"
-corepack yarn --version
-corepack yarn install --frozen-lockfile 2>&1 | tee "$LAB/install.log"
-node --test tests/schema-migrations.test.mjs tests/wave4-feedback-and-b31-oracle.test.mjs 2>&1 | tee "$LAB/wave4.log"
+time python3 -B wave4.py "$MODE" install 2>&1 | tee "$LAB/install-step.log"
+du -sh "$LAB"
+df -h "$LAB"
+```
+
+### 3. 回归
+
+```bash
+time python3 -B wave4.py "$MODE" check 2>&1 | tee "$LAB/check.log"
+cat "$LAB/$MODE/logs/progress.jsonl"
+du -sh "$LAB"
+df -h "$LAB"
 git status --short
 ```
 
-## 回传
+每组先核对 parity 426、预置名单，再执行 `node --test tests/schema-migrations.test.mjs tests/wave4-feedback-and-b31-oracle.test.mjs`。核对两份文件共 31 项，0 失败、0 跳过，包含 Wave 4b 的四端目录校验。预置状态必须 ready=false。两组不可累加为新增测试。按步骤保留 `$LAB/$MODE/logs/` 下的进度与日志。脚本失败先看子进程原始退出码，不能以外层退出码替代子进程结论。若卡在准备或安装，报告首条有效错误及剩余资源，禁止通过换包、改断言或修改脚本绕过。若仅定向模式依赖解析失败，标依赖环境待核，待全依赖对照。
 
-用中文返回实际 LAB、主机工具版本、磁盘变化、四段耗时与退出码、12 份固定 SHA/tree、每格名单、47 条进度摘要、回归通过/失败/跳过、首条有效错误和脱敏日志路径。区分环境故障、原有冲突、过渡回归、脚本问题或未归因。不得用本专项替代独立 Nuxt 全量构建、隔离 Oracle 迁移、真实业务联调、双人评审或真机验收。
+用中文回传模式、LAB 与持久化证据目录、实际 SHA/tree、版本、资源变化、原始退出码、耗时、每组 通过 / 失败 / 跳过、首错、脱敏日志路径及最终四端工作树状态。不得用定向结果签收完整冷装、Nuxt 构建、真实 Oracle、三端黑盒、模型或真机。到此停止。
