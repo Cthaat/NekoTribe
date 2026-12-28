@@ -1,0 +1,50 @@
+{
+  "nuxt-old": [
+    "afea519f96899326b2b921d11980a8da61127ab1",
+    "7c3ec3e9508c98a821d9c433b40383daded2d059"
+  ],
+  "nuxt-next": [
+    "5b04b1688f5058d13660a8e397da6f143995299f",
+    "af3278ac2c9647f3cd561c76e54371ced27755c9"
+  ],
+  "nuxt-dual": [
+    "0d4eb86b81b5a9227d0bb4210c9f0f18af1c1193",
+    "2b01c38ed3710ae9b884a969bdbeb32f35902fe4"
+  ],
+  "go-old": [
+    "ec6fb1defcfb9216b80d5c79fe93ddc74b153187",
+    "8720299f2399160319f506a7f99156b95902ea55"
+  ],
+  "go-next": [
+    "38099f622d04f37171dffe443cfc7aa7d930f03c",
+    "1b73789fedd7eb64279bf155731fd29454def0a2"
+  ],
+  "go-dual": [
+    "33551d8454cff8bc7c1004bb7a3382d320609dfc",
+    "1b37a5cd5d32119ead85ac8d844d6d7560189e41"
+  ],
+  "rust-old": [
+    "dedd0dd409e271c0af20b2a6194be145d68ba6bf",
+    "44a534afe351f9a764c8f3a851622edb9304c72f"
+  ],
+  "rust-next": [
+    "15a84a5018f0da72923e8a092f9944643e9af9f1",
+    "a398a1d64c94c64b0dc6228432ccf28fc0da2ac7"
+  ],
+  "rust-dual": [
+    "36d130db77b282e6812f635e78f4f7af97d4cf0a",
+    "8c70b321fd01fca306c3025f570dcef050b220a6"
+  ],
+  "flutter-old": [
+    "b1f509c1e91bec95a0eea3d7f48ffa6fa5530611",
+    "cbaca045aecb373e043c09d0c97de689ac3bcdde"
+  ],
+  "flutter-next": [
+    "47b935e70bed4929fceac5092ea5e6486248ddab",
+    "f8cd2ce1908c6053c858cfe457afee50ff25c81e"
+  ],
+  "flutter-dual": [
+    "1987bf9d950a3a504769a4a09ef7110f17115908",
+    "ddda68f25dc5f163a10c912222872df8f0f76005"
+  ]
+}

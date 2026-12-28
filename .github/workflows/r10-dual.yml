@@ -1,0 +1,30 @@
+name: R10 dual contract matrix
+on:
+  push:
+    branches: [test-handoff/r10-dual]
+permissions:
+  contents: read
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Allocate isolated lab
+        run: |
+          echo "LAB=$(mktemp -d "$RUNNER_TEMP/dual-XXXXXXXX")" >> "$GITHUB_ENV"
+          df -h "$RUNNER_TEMP"
+          git --version
+          python3 --version
+          node --version
+      - name: Verify 12 GitHub snapshots by commit and tree
+        run: python3 matrix.py prep
+      - name: Verify 17 workspace combinations
+        run: python3 matrix.py matrix
+      - name: Require exact failures for negative controls
+        run: python3 matrix.py negative
