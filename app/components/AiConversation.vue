@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { writingApi } from '@/api/v2/ai-writing';
 import { knowledgeApi, scopedKnowledgeApi, type KnowledgeScope } from '@/api/v2/ai-knowledge';
 import { aiMessageBytes, aiMessageContent, aiMessageMaxBytes, citationTarget, createWritingController, initialWritingState } from '@/services/ai-writing-controller';
-import type { KnowledgeCitation } from '@/services/ai-writing-controller';
+import type { GroupQuestionDraft, KnowledgeCitation } from '@/services/ai-writing-controller';
 import { aiModelVersion, isAiReplyConfigRevision } from '@/utils/ai-model-version';
 import { supportsKnowledgeDocuments } from '@/utils/b23-ai-reading';
 import { authQueueFor } from '@/services/auth-request-queue';
@@ -23,8 +23,8 @@ import { takeDiscussionDraft } from '@/utils/ai-discussion-draft';
 import AiSkillStatus from '@/components/AiSkillStatus.vue';
 import AppEmptyState from '@/components/app/AppEmptyState.vue';
 
-const props = defineProps<{ purpose: 'writing' | 'knowledge'; composerDraft?: string; knowledgeScope?: KnowledgeScope; knowledgeGroupId?: number }>();
-const emit = defineEmits<{ applyDraft: [text: string] }>();
+const props = defineProps<{ purpose: 'writing' | 'knowledge'; composerDraft?: string; knowledgeScope?: KnowledgeScope; knowledgeGroupId?: number; groupDraft?: GroupQuestionDraft }>();
+const emit = defineEmits<{ applyDraft: [text: string]; draftTaken: [] }>();
 const embedded = computed(() => props.composerDraft !== undefined);
 const { t } = useAppLocale();
 const localePath = useLocalePath();
@@ -96,8 +96,17 @@ function citationHref(source: KnowledgeCitation): string | null {
     ...(source.kind === 'comment' ? {query:{comment:source.id}} : {}),
   });
 }
+function suspendGroup() {
+  const saved = controller.suspendGroup();
+  if (saved) closeSession();
+  return saved;
+}
+defineExpose({ suspendGroup });
+
 function closeSession() {
   controller.close();
+  pendingRestore = false;
+  historyOpen.value = false;
   deleteOpen.value = false;
   closed.value = true;
   resetCopyFeedback();
@@ -161,7 +170,7 @@ async function restoreLocation() {
 async function selectHistory(id: string) {
   const path = route.fullPath;
   await controller.select(id, () => path === route.fullPath);
-  if (state.id === id && path === route.fullPath) await updateLocation(id);
+  if (!closed.value && state.id === id && path === route.fullPath) await updateLocation(id);
 }
 function openHistory() {
   if (props.knowledgeScope === 'group') void controller.loadHistory();
@@ -188,7 +197,12 @@ onMounted(() => {
     }
     if (props.knowledgeScope !== 'group') void controller.loadHistory();
     void controller.loadAvailability();
-    void restoreLocation();
+    const raw = route.query.conversation;
+    const restored = props.groupDraft && controller.resumeGroup(
+      props.groupDraft, routeConversation(raw), () => !closed.value && route.query.conversation === raw
+    );
+    if (props.groupDraft) emit('draftTaken');
+    if (!restored) void restoreLocation();
   }
 });
 watch(() => route.query.conversation, () => { void restoreLocation(); });
@@ -198,7 +212,7 @@ watch([() => state.id, () => state.messages.at(-1)?.message_id], () => {
 }, { flush: 'post' });
 onBeforeUnmount(() => {
   unsubscribe?.();
-  controller.close();
+  closeSession();
 });
 async function confirmDelete() {
   deleteOpen.value = false;

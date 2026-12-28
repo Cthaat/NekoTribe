@@ -93,6 +93,10 @@ export interface WritingState {
 export function initialWritingState(): WritingState {
   return {availability:'loading',skill:undefined,modelConfigRevision:undefined,explicitSkill:false,id:null,draft:'',titleDraft:'',searchPhrase:'',messages:[],hasOlderMessages:false,history:[],historyCursor:null,historyLoaded:false,historyBusy:false,busy:false,generating:false,preview:'',refreshRequired:false,savedReplyPending:false,error:null,insufficientEvidence:false,quotaRetry:0};
 }
+export type GroupQuestionDraft = Pick<WritingState, 'id' | 'draft' | 'titleDraft' | 'searchPhrase'> & {
+  groupId: number;
+};
+
 export function createWritingController(
   api: WritingApi, state: WritingState, purpose: 'writing' | 'knowledge' = 'writing',
   onConversationMissing?: (id: string) => void
@@ -113,6 +117,26 @@ export function createWritingController(
     session.abort();
     generation?.abort();
     Object.assign(state, initialWritingState());
+  }
+  function suspendGroup(): GroupQuestionDraft | undefined {
+    if (signal.aborted || purpose !== 'knowledge' || !api.knowledgeGroupId) return;
+    const { id, draft, titleDraft, searchPhrase } = state;
+    close();
+    return { groupId: api.knowledgeGroupId, id, draft, titleDraft, searchPhrase };
+  }
+  // Only restore editor fields. A saved conversation must pass the current scope
+  // and history checks before the editor can submit another message.
+  function resumeGroup(saved: GroupQuestionDraft, id: string | null, current: () => boolean) {
+    if (signal.aborted || purpose !== 'knowledge' || !api.knowledgeGroupId ||
+        saved.groupId !== api.knowledgeGroupId || saved.id !== id || !current()) return false;
+    state.draft = saved.draft;
+    state.titleDraft = saved.titleDraft;
+    state.searchPhrase = saved.searchPhrase;
+    if (id) {
+      state.id = id;
+      void select(id, current);
+    }
+    return true;
   }
   function stopGeneration() {
     generation?.abort();
@@ -448,5 +472,5 @@ export function createWritingController(
     finally {if (!signal.aborted) state.busy=false}
   }
   function reset() {if(!state.busy){state.id=null;displayMessages([]);state.draft='';state.titleDraft='';state.searchPhrase='';state.error=null;state.refreshRequired=false;state.savedReplyPending=false;state.insufficientEvidence=false}}
-  return {send,retry,loadHistory,loadOlderMessages,loadAvailability,select,remove,reset,stopGeneration,close};
+  return {send,retry,loadHistory,loadOlderMessages,loadAvailability,select,remove,reset,stopGeneration,close,suspendGroup,resumeGroup};
 }

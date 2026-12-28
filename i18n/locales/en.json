@@ -3252,6 +3252,8 @@
       "personal": "My bookmarks and posts",
       "group": "My groups",
       "chooseGroup": "Select a group",
+      "checking": "Checking group membership…",
+      "checkFailed": "Could not verify membership. Group answers are hidden.",
       "groupRequired": "Select a group you currently belong to."
     },
     "allComments": "View all comments",

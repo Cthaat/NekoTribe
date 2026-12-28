@@ -3252,6 +3252,8 @@
       "personal": "我的收藏与帖子",
       "group": "已加入的群",
       "chooseGroup": "选择群组",
+      "checking": "正在核对群成员资格…",
+      "checkFailed": "暂时无法确认群成员资格，已隐藏群内问答。",
       "groupRequired": "请选择当前加入的群。"
     },
     "allComments": "查看全部评论",

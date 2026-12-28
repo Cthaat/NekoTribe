@@ -5,6 +5,8 @@ import { v2ListMyGroups } from '@/api/v2/groups';
 import { isB23SafeId } from '@/utils/b23-ai-reading';
 import type { KnowledgeScope } from '@/api/v2/ai-knowledge';
 import type { V2Group } from '@/types/v2';
+import { watchKnowledgeVisibility } from '@/services/knowledge-visibility';
+import type { GroupQuestionDraft } from '@/services/ai-writing-controller';
 import { authQueueFor } from '@/services/auth-request-queue';
 import {
   Select,
@@ -20,6 +22,12 @@ const route = useRoute();
 const app = useNuxtApp();
 const auth = authQueueFor(app);
 const groups = ref<V2Group[]>([]);
+const conversation = ref<{ suspendGroup(): GroupQuestionDraft | undefined } | null>(null);
+const groupDraft = ref<GroupQuestionDraft>();
+const checking = ref(false);
+const groupError = ref(false);
+const hidden = ref(false);
+let stopVisibility: (() => void) | undefined;
 let unsubscribe: (() => void) | undefined;
 let groupRequest: AbortController | undefined;
 const scope = computed<KnowledgeScope>(() =>
@@ -37,7 +45,10 @@ const groupReady = computed(() => scope.value !== 'group' || groups.value.some(g
 async function loadGroups() {
   groupRequest?.abort();
   groups.value = [];
-  if (scope.value !== 'group' || auth.isIdentityChanging) return;
+  checking.value = false;
+  groupError.value = false;
+  if (scope.value !== 'group' || hidden.value || auth.isIdentityChanging) return;
+  checking.value = true;
   const current = new AbortController();
   groupRequest = current;
   try {
@@ -48,8 +59,15 @@ async function loadGroups() {
       result.push(...groupPage.items.filter(group => group.is_active === 1 && group.membership?.status === 'active'));
       if (!groupPage.meta?.has_next || !groupPage.items.length) break;
     }
+    if (groupDraft.value && !result.some(group => group.group_id === groupId.value)) {
+      groupDraft.value = undefined;
+    }
     groups.value = result;
-  } catch { /* Empty selection is retained when membership is unavailable. */ }
+  } catch {
+    if (!current.signal.aborted) groupError.value = true;
+  } finally {
+    if (!current.signal.aborted) checking.value = false;
+  }
 }
 
 const scopeOrder: readonly KnowledgeScope[] = ['public', 'group', 'personal'];
@@ -71,11 +89,26 @@ function changeScope(next: KnowledgeScope, group?: number) {
 }
 
 onMounted(() => {
-  unsubscribe = auth.subscribe(() => void loadGroups());
-  void loadGroups();
+  unsubscribe = auth.subscribe(() => {
+    groupDraft.value = undefined;
+    void loadGroups();
+  });
+  stopVisibility = watchKnowledgeVisibility(document, window, next => {
+    hidden.value = next;
+    if (scope.value !== 'group') return;
+    if (next) {
+      const saved = conversation.value?.suspendGroup();
+      if (saved && saved.groupId === groupId.value && !auth.isIdentityChanging) groupDraft.value = saved;
+    }
+    void loadGroups();
+  });
 });
 watch(scope, () => void loadGroups());
+watch([scope, groupId, () => route.query.conversation], () => {
+  groupDraft.value = undefined;
+}, { flush: 'sync' });
 onBeforeUnmount(() => {
+  stopVisibility?.();
   unsubscribe?.();
   groupRequest?.abort();
 });
@@ -121,8 +154,16 @@ onBeforeUnmount(() => {
     </div>
     <Transition :name="scopeTransition" mode="out-in">
       <div :key="`${scope}:${groupId ?? ''}`">
-        <AiConversation v-if="groupReady" purpose="knowledge"
+        <AiConversation v-if="groupReady" ref="conversation" purpose="knowledge"
+          :group-draft="scope === 'group' ? groupDraft : undefined" @draft-taken="groupDraft = undefined"
           :knowledge-scope="scope" :knowledge-group-id="groupId" />
+        <p v-else-if="hidden || checking" role="status" class="mx-auto max-w-4xl px-4 py-4 text-sm text-muted-foreground">
+          {{ t('aiKnowledge.scope.checking') }}
+        </p>
+        <p v-else-if="groupError" role="alert" class="mx-auto max-w-4xl px-4 py-4 text-sm">
+          {{ t('aiKnowledge.scope.checkFailed') }}
+          <button type="button" class="ml-2 font-medium text-primary underline" @click="loadGroups">{{ t('common.retry') }}</button>
+        </p>
         <p v-else class="mx-auto max-w-4xl px-4 text-sm text-muted-foreground sm:px-6">{{ t('aiKnowledge.scope.groupRequired') }}</p>
       </div>
     </Transition>

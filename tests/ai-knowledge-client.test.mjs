@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
-const compiled=await build({stdin:{contents:`export * from './app/services/ai-writing-controller.ts'`,resolveDir:root,loader:'ts'},bundle:true,write:false,platform:'node',format:'esm'});
-const {createWritingController,initialWritingState,citationTarget}=await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`);
+const compiled=await build({stdin:{contents:`export * from './app/services/ai-writing-controller.ts'; export * from './app/services/knowledge-visibility.ts'`,resolveDir:root,loader:'ts'},bundle:true,write:false,platform:'node',format:'esm'});
+const {createWritingController,initialWritingState,citationTarget,watchKnowledgeVisibility}=await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`);
 test('terms citations resolve only known local section paths and never as posts',()=>{
  assert.deepEqual(citationTarget({kind:'terms',id:3,version:'a'.repeat(64)}),{kind:'terms',href:`/zh/auth/terms?citation=3.${'a'.repeat(64)}#conduct`});
  assert.deepEqual(citationTarget({kind:'terms',id:8,version:'a'.repeat(64)}),{kind:'terms',href:`/en/auth/terms?citation=8.${'a'.repeat(64)}#termination`});
@@ -202,4 +202,101 @@ test('invalid search phrase never appends the question',async()=>{
   const controller=createWritingController(api,state,'knowledge');state.draft='问题';
   for(const term of ['', '猫\n咪', '猫'.repeat(86), '\ud800']){state.searchPhrase=term;await controller.send();assert.equal(state.error,'search-invalid');}
   assert.equal(calls,0);assert.equal(state.draft,'问题');
+});
+
+test('visibility and bfcache events suspend once and wait for a visible page', () => {
+  for (const hidden of [false, true]) {
+    const page = Object.assign(new EventTarget(), { hidden });
+    const host = new EventTarget();
+    const events = [];
+    const stop = watchKnowledgeVisibility(page, host, value => events.push(value));
+    page.hidden = true;
+    page.dispatchEvent(new Event('visibilitychange'));
+    host.dispatchEvent(new Event('pagehide'));
+    page.hidden = false;
+    page.dispatchEvent(new Event('visibilitychange'));
+    assert.deepEqual(events, hidden ? [true] : [false, true]);
+    host.dispatchEvent(new Event('pageshow'));
+    host.dispatchEvent(new Event('pageshow'));
+    host.dispatchEvent(new Event('pagehide'));
+    page.hidden = true;
+    host.dispatchEvent(new Event('pageshow'));
+    page.hidden = false;
+    page.dispatchEvent(new Event('visibilitychange'));
+    stop();
+    host.dispatchEvent(new Event('pagehide'));
+    page.hidden = true;
+    page.dispatchEvent(new Event('visibilitychange'));
+    assert.deepEqual(events, [...(hidden ? [] : [false]), true, false, true, false]);
+  }
+});
+
+test('suspension aborts in-flight group history and retains only editor fields and scope', async () => {
+  const state = Object.assign(initialWritingState(), {
+    id: 'a', draft: 'question', searchPhrase: 'term', titleDraft: 'title',
+    history: [{conversation_id: 'a'}], preview: 'private',
+    messages: [{role: 'assistant', content: 'private'}]
+  });
+  let release, pendingSignal;
+  const api = {
+    knowledgeGroupId: 7,
+    async read(id) { return {conversation_id: id, purpose: 'knowledge'}; },
+    messages(id, after, signal) {
+      pendingSignal = signal;
+      return new Promise(resolve => { release = resolve; });
+    }
+  };
+  const controller = createWritingController(api, state, 'knowledge');
+  const old = controller.select('a');
+  await new Promise(resolve => setImmediate(resolve));
+  const saved = controller.suspendGroup();
+  assert.deepEqual(saved, {groupId: 7, id: 'a', draft: 'question', searchPhrase: 'term', titleDraft: 'title'});
+  assert.equal(pendingSignal.aborted, true);
+  release([{sequence_no: 1, role: 'assistant', content: 'late'}]);
+  await old;
+  assert.deepEqual(state, initialWritingState());
+  assert.equal(controller.resumeGroup(saved, 'a', () => true), false);
+});
+
+test('group resume needs a matching route and session, reads fresh history and never sends', async () => {
+  const saved = {groupId: 7, id: 'a', draft: 'question', searchPhrase: 'term', titleDraft: 'title'};
+  for (const result of ['ok', 'offline', 403, 404]) {
+    const state = Object.assign(initialWritingState(), {availability: 'enabled'});
+    const calls = [];
+    const api = {
+      knowledgeGroupId: 7,
+      async read(id) {
+        calls.push(['read', id]);
+        if (typeof result === 'number') throw Object.assign(Error('gone'), {statusCode: result});
+        return {conversation_id: id, purpose: 'knowledge'};
+      },
+      async messages(id) {
+        calls.push(['messages', id]);
+        if (result === 'offline') throw Error('offline');
+        return [{sequence_no: 2, role: 'assistant', content: 'redacted'}];
+      },
+      async append() { calls.push('append'); },
+      async generate() { calls.push('generate'); }
+    };
+    const controller = createWritingController(api, state, 'knowledge');
+    assert.equal(controller.resumeGroup(saved, 'b', () => true), false);
+    assert.equal(controller.resumeGroup(saved, 'a', () => false), false);
+    assert.equal(controller.resumeGroup({...saved, groupId: 8}, 'a', () => true), false);
+    assert.equal(state.draft, '');
+    assert.equal(controller.resumeGroup(saved, 'a', () => true), true);
+    assert.equal(state.refreshRequired, true);
+    assert.deepEqual(state.messages, []);
+    await new Promise(resolve => setImmediate(resolve));
+    if (result === 'offline') await controller.send();
+    assert.equal(state.draft, 'question');
+    assert.equal(state.id, typeof result === 'number' ? null : 'a');
+    assert.equal(state.refreshRequired, result === 'offline');
+    assert.deepEqual(state.messages.map(item => item.content), result === 'ok' ? ['redacted'] : []);
+    assert.deepEqual(calls, typeof result === 'number' ? [['read', 'a']] : [['read', 'a'], ['messages', 'a']]);
+  }
+  const state = Object.assign(initialWritingState(), {draft: 'public'});
+  const controller = createWritingController({}, state, 'knowledge');
+  assert.equal(controller.suspendGroup(), undefined);
+  assert.equal(controller.resumeGroup(saved, 'a', () => true), false);
+  assert.equal(state.draft, 'public');
 });
