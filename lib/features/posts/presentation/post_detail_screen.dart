@@ -23,7 +23,6 @@ import '../../../shared/widgets/safe_back_button.dart';
 import '../../../shared/widgets/status_views.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../../ai/presentation/ai_writing_screen.dart';
-import '../../b31/presentation/b31_post_thread_sheet.dart';
 import '../../ai/presentation/b23_ai_reading_sheets.dart';
 import '../data/b21_bookmarks_revisions_api.dart';
 import '../domain/post_draft_metadata.dart';
@@ -174,28 +173,34 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
         .toSet();
     setState(() => _summaryPending = true);
     try {
-      final confirmed = seen.isEmpty
-          ? const <V2Comment>[]
-          : (await api.getComments(post.postId, page: 1, size: 20)).items
-                .where(
-                  (comment) =>
-                      comment.postId == post.postId &&
-                      seen.remove(comment.commentId),
-                )
-                .toList();
-      if (!current()) return;
-      final updated = await api.getPost(post.postId);
-      if (!current()) return;
-      final draft = updated.postId == post.postId
-          ? discussionSummaryDraft(updated, confirmed)
-          : '';
-      if (draft.isEmpty) {
-        throw const FormatException('Post discussion is unavailable');
-      }
+      final review = await prepareDiscussion(
+        postId: post.postId,
+        seen: seen,
+        current: current,
+        sameSource: sameSource,
+        readComments: () async {
+          final page = await api.getComments(post.postId, page: 1, size: 20);
+          return page.items
+              .map((comment) => (
+                    id: comment.commentId,
+                    postId: comment.postId,
+                    content: comment.content,
+                  ))
+              .toList();
+        },
+        readPost: () async {
+          final updated = await api.getPost(post.postId);
+          return (
+            id: updated.postId,
+            visibility: updated.visibility,
+            content: updated.content,
+          );
+        },
+      );
+      if (!current() || review == null) return;
       Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
-          builder: (_) =>
-              AiWritingScreen(initialDiscussion: sameSource() ? draft : null),
+          builder: (_) => AiWritingScreen(discussion: sameSource() ? review : null),
         ),
       );
     } catch (_) {
@@ -766,45 +771,6 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                                                     onPressed: _summaryPending
                                                         ? null
                                                         : _openDiscussionSummary,
-                                                  ),
-                                                if (ref.watch(
-                                                  b31ClientEnabledProvider,
-                                                ))
-                                                  ActionChip(
-                                                    key: const Key(
-                                                      'b31-post-thread',
-                                                    ),
-                                                    backgroundColor:
-                                                        scheme.surfaceContainer,
-                                                    side: BorderSide.none,
-                                                    shape: RoundedRectangleBorder(
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            AppRadius.inner,
-                                                          ),
-                                                    ),
-                                                    avatar: Icon(
-                                                      Icons.view_agenda_outlined,
-                                                      size: 16,
-                                                      color: scheme.primary,
-                                                    ),
-                                                    label: Text(
-                                                      l10n.t(
-                                                        'b31.thread.view_action',
-                                                      ),
-                                                      style: theme
-                                                          .textTheme
-                                                          .labelMedium
-                                                          ?.copyWith(
-                                                            fontWeight:
-                                                                FontWeight.w600,
-                                                          ),
-                                                    ),
-                                                    onPressed: () =>
-                                                        showB31PostThreadViewerSheet(
-                                                          context: context,
-                                                          postId: _post!.postId,
-                                                        ),
                                                   ),
                                                 if (ref.watch(
                                                       b23AiReadingEnabledProvider,

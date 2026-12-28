@@ -17,6 +17,7 @@ import 'package:nekotribe/features/ai/data/ai_writing_api.dart';
 import 'package:nekotribe/features/ai/presentation/ai_writing_screen.dart';
 import 'package:nekotribe/features/groups/data/groups_api.dart';
 import 'package:nekotribe/features/groups/domain/group_models.dart';
+import 'package:nekotribe/features/posts/domain/post_draft_metadata.dart';
 import 'package:nekotribe/features/posts/presentation/compose_post_screen.dart';
 import 'package:nekotribe/shared/i18n/app_localizations.dart';
 import 'package:nekotribe/shared/providers/providers.dart';
@@ -81,6 +82,13 @@ class FakeWritingApi extends AiWritingApi {
   int deletions = 0;
   int historyReads = 0;
   final historyCursors = <int?>[];
+  final historyGroups = <int?>[];
+  final historyIds = <String>[];
+  final historyFailures = <String, Object>{};
+  Completer<void>? pendingHistory;
+  final generationGroups = <int?>[];
+  int? historyGroupId;
+  ApiException? appendFailure;
   bool legacyHistory = false;
   bool blockSavedHistory = false;
   bool failFirst = false;
@@ -125,6 +133,7 @@ class FakeWritingApi extends AiWritingApi {
   @override
   Future<bool> generateKnowledge(
     String id, {
+    int? knowledgeGroupId,
     String? searchPhrase,
     CancelToken? cancelToken,
     bool selectSkill = false,
@@ -132,6 +141,7 @@ class FakeWritingApi extends AiWritingApi {
     void Function(String)? onDelta,
   }) async {
     knowledgeGenerations++;
+    generationGroups.add(knowledgeGroupId);
     selectedKnowledgeSkills.add(selectSkill);
     phrases.add(searchPhrase);
     return !noEvidence;
@@ -147,6 +157,10 @@ class FakeWritingApi extends AiWritingApi {
   Future<AiConversation> readConversation(String id) async => AiConversation(
     id: id,
     purpose: historyPurpose,
+    knowledgeScope: historyGroupId == null
+        ? AiKnowledgeScope.public
+        : AiKnowledgeScope.group,
+    groupId: historyGroupId,
     title: 'previous draft',
     updatedAt: '2026-01-01',
   );
@@ -182,6 +196,7 @@ class FakeWritingApi extends AiWritingApi {
   @override
   Future<int> appendMessage(String id, String content) async {
     appends++;
+    if (appendFailure case final failure?) throw failure;
     final sequence = messages.length + 1;
     messages.add(
       AiWritingMessage(
@@ -239,10 +254,15 @@ class FakeWritingApi extends AiWritingApi {
   @override
   Future<List<AiWritingMessage>> listMessages(
     String id, {
+    int? knowledgeGroupId,
     int afterSequence = 0,
     int? beforeSequence,
   }) async {
     historyReads++;
+    historyGroups.add(knowledgeGroupId);
+    historyIds.add(id);
+    await pendingHistory?.future;
+    if (historyFailures[id] case final failure?) throw failure;
     historyCursors.add(beforeSequence);
     if (legacyHistory) beforeSequence = null;
     if (blockSavedHistory && generations > 0) throw StateError('offline');
@@ -265,15 +285,18 @@ Future<void> pumpScreen(
   WidgetTester tester,
   FakeWritingApi api, {
   bool knowledge = false,
+  DiscussionReview? discussion,
   String? initialConversationId,
   Locale locale = const Locale('zh'),
   TokenStore? store,
+  GroupsApi? groups,
   AssetBundle? bundle,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         aiWritingApiProvider.overrideWithValue(api),
+        if (groups != null) groupsApiProvider.overrideWithValue(groups),
         appConfigBundleProvider.overrideWithValue(
           const AppConfigBundle(defaults: _composerConfig, presets: []),
         ),
@@ -293,6 +316,7 @@ Future<void> pumpScreen(
           bundle: bundle ?? rootBundle,
           child: AiWritingScreen(
             knowledge: knowledge,
+            discussion: discussion,
             initialConversationId: initialConversationId,
           ),
         ),
@@ -350,6 +374,138 @@ void main() {
       expect(find.textContaining('另一台设备的消息'), findsOneWidget);
     },
   );
+
+  testWidgets('checks the public source before writing and on retry', (
+    tester,
+  ) async {
+    final api = FakeWritingApi();
+    var allowed = false;
+    var reads = 0;
+    await pumpScreen(
+      tester,
+      api,
+      discussion: DiscussionReview(
+        text: '已查看的公开讨论',
+        verify: () async {
+          reads++;
+          return allowed && api.appends == 0;
+        },
+      ),
+    );
+    final send = find.byKey(const Key('ai-writing-send'));
+    final input = find.byKey(const Key('ai-writing-input'));
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(find.text('公开讨论已变化或无法核实，请返回原帖重新选择。'), findsOneWidget);
+    expect(api.createdTitles, isEmpty);
+    expect(tester.widget<TextField>(input).controller!.text, '已查看的公开讨论');
+    allowed = true;
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(reads, 4);
+    expect(api.appends, 1);
+    expect(api.generatedSequences, isEmpty);
+    final retry = find.byKey(const Key('ai-writing-retry'));
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(reads, 5);
+    expect(api.appends, 1);
+    expect(api.generatedSequences, isEmpty);
+  });
+
+  testWidgets('source lookup failure after creation leaves the draft editable', (
+    tester,
+  ) async {
+    final api = FakeWritingApi();
+    await pumpScreen(
+      tester,
+      api,
+      discussion: DiscussionReview(
+        text: '公开讨论',
+        verify: () async {
+          if (api.createdTitles.isNotEmpty) throw StateError('offline');
+          return true;
+        },
+      ),
+    );
+    await tester.tap(find.byKey(const Key('ai-writing-send')));
+    await tester.pumpAndSettle();
+    expect(api.createdTitles, hasLength(1));
+    expect(api.appends, 0);
+    expect(find.text('公开讨论已变化或无法核实，请返回原帖重新选择。'), findsOneWidget);
+    expect(find.text('公开讨论'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ai-writing-new')));
+    await tester.pumpAndSettle();
+    expect(find.text('公开讨论'), findsNothing);
+  });
+
+  testWidgets('shortening a long reply never truncates the original', (
+    tester,
+  ) async {
+    final original = '文' * 281;
+    final api = FakeWritingApi()
+      ..messages.add(
+        AiWritingMessage(
+          id: 'long',
+          sequence: 1,
+          role: 'assistant',
+          content: original,
+        ),
+      );
+    await pumpScreen(tester, api, initialConversationId: linkedId);
+    final edit = find.text('精简为帖子');
+    final field = find.byKey(const Key('ai-post-edit-text'));
+    final apply = find.byKey(const Key('ai-post-apply'));
+    Future<void> open() async {
+      await tester.ensureVisible(edit);
+      await tester.tap(edit);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).controller!.text, original);
+      expect(tester.widget<FilledButton>(apply).onPressed, isNull);
+    }
+
+    await open();
+    await tester.enterText(field, '   ');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(apply).onPressed, isNull);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    await open();
+    await tester.enterText(field, '短' * 280);
+    await tester.pump();
+    await tester.tap(apply);
+    await tester.pumpAndSettle();
+    final editor = find.byKey(const Key('compose-content-field'));
+    expect(tester.widget<TextField>(editor).controller!.text, '短' * 280);
+    expect(api.messages.single.content, original);
+    expect(api.appends, 0);
+  });
+
+  testWidgets('session change closes the long reply editor', (tester) async {
+    final store = TokenStore();
+    final api = FakeWritingApi()
+      ..messages.add(
+        AiWritingMessage(
+          id: 'long',
+          sequence: 1,
+          role: 'assistant',
+          content: '文' * 281,
+        ),
+      );
+    await pumpScreen(tester, api, initialConversationId: linkedId, store: store);
+    final edit = find.text('精简为帖子');
+    await tester.ensureVisible(edit);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    final field = find.byKey(const Key('ai-post-edit-text'));
+    await tester.enterText(field, '未确认草稿');
+    store.beginSessionChange();
+    await tester.pumpAndSettle();
+    expect(field, findsNothing);
+    expect(find.text('未确认草稿'), findsNothing);
+    expect(find.byType(ComposePostScreen), findsNothing);
+  });
 
   testWidgets(
     'a saved AI draft opens as editable post text and expires with the session',
@@ -1093,6 +1249,450 @@ void main() {
       expect(api.knowledgeGenerations, 0);
     },
   );
+  const documentReply = AiWritingMessage(
+    id: 'document-answer',
+    sequence: 51,
+    role: 'assistant',
+    content: '群内回答',
+    citations: [
+      AiKnowledgeCitation(
+        kind: 'group_knowledge_doc',
+        id: 11,
+        groupId: 7,
+        revision: 2,
+      ),
+    ],
+  );
+
+  testWidgets('linked group documents restore on forward-only servers', (
+    tester,
+  ) async {
+    final api = FakeWritingApi()
+      ..historyPurpose = 'knowledge'
+      ..historyGroupId = 7
+      ..legacyHistory = true;
+    api.messages.addAll([
+      for (var sequence = 1; sequence <= 50; sequence++)
+        AiWritingMessage(
+          id: 'message-$sequence',
+          sequence: sequence,
+          role: 'user',
+          content: 'question $sequence',
+        ),
+      documentReply,
+    ]);
+    await pumpScreen(
+      tester,
+      api,
+      knowledge: true,
+      initialConversationId: linkedId,
+    );
+    expect(api.historyGroups, [7, 7]);
+    expect(find.text('群文档 #11 · 版本 2'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, '群文档 #11 · 版本 2'), findsNothing);
+    expect(find.text('群内回答'), findsOneWidget);
+    api.messages.last = const AiWritingMessage(
+      id: 'document-answer',
+      sequence: 51,
+      role: 'assistant',
+      content: '资料已变更，历史回答不可用。',
+    );
+    await tester.tap(find.widgetWithText(TextButton, '重新核对引用'));
+    await tester.pumpAndSettle();
+    expect(find.text('群文档 #11 · 版本 2'), findsNothing);
+    expect(find.text('群内回答'), findsNothing);
+    expect(find.text('资料已变更，历史回答不可用。'), findsOneWidget);
+    expect(api.knowledgeGenerations, 0);
+
+    await tester.enterText(find.byKey(const Key('ai-knowledge-search')), '猫');
+    await tester.enterText(find.byKey(const Key('ai-writing-input')), '问题');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('ai-writing-send')));
+    await tester.pumpAndSettle();
+    expect(api.generationGroups, [7]);
+    expect(api.historyGroups, everyElement(7));
+  });
+
+  for (final status in [403, 404]) {
+    testWidgets('group append $status clears the old answer and selection', (
+      tester,
+    ) async {
+      final api = FakeWritingApi()
+        ..historyPurpose = 'knowledge'
+        ..historyGroupId = 7
+        ..appendFailure = ApiException(
+          code: status * 100 + 1,
+          statusCode: status,
+          message: 'denied',
+        );
+      api.messages.add(documentReply);
+      await pumpScreen(
+        tester,
+        api,
+        knowledge: true,
+        initialConversationId: linkedId,
+      );
+      expect(find.text('群文档 #11 · 版本 2'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('ai-knowledge-search')), '猫');
+      await tester.enterText(find.byKey(const Key('ai-writing-input')), '问题');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('ai-writing-send')));
+      await tester.pumpAndSettle();
+      expect(api.appends, 1);
+      expect(api.knowledgeGenerations, 0);
+      expect(find.text('群内回答'), findsNothing);
+      expect(find.text('群文档 #11 · 版本 2'), findsNothing);
+      expect(find.text('选择群组'), findsOneWidget);
+    });
+  }
+
+  Future<FakeWritingApi> openGroupHistoryFixture(WidgetTester tester) async {
+    final api = FakeWritingApi()
+      ..historyPurpose = 'knowledge'
+      ..historyGroupId = 7;
+    api.messages.add(documentReply);
+    await pumpScreen(
+      tester,
+      api,
+      knowledge: true,
+      initialConversationId: linkedId,
+    );
+    await tester.enterText(find.byKey(const Key('ai-writing-input')), '未发草稿');
+    await tester.pump();
+    return api;
+  }
+
+  void background(WidgetTester tester) {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+  }
+
+  void foreground(WidgetTester tester) {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  }
+
+  testWidgets('resume waits for fresh group evidence without resending', (
+    tester,
+  ) async {
+    final api = await openGroupHistoryFixture(tester);
+    final pending = Completer<void>();
+    api.pendingHistory = pending;
+    background(tester);
+    foreground(tester);
+    await tester.pump();
+    expect(find.text('群内回答'), findsNothing);
+    expect(find.text('群文档 #11 · 版本 2'), findsNothing);
+    api.messages[0] = const AiWritingMessage(
+      id: 'document-answer',
+      sequence: 51,
+      role: 'assistant',
+      content: '资料已变更，历史回答不可用。',
+    );
+    pending.complete();
+    await tester.pumpAndSettle();
+    expect(api.historyIds, [linkedId, linkedId]);
+    expect(find.text('资料已变更，历史回答不可用。'), findsOneWidget);
+    expect(find.text('未发草稿'), findsOneWidget);
+    expect(api.appends, 0);
+    expect(api.knowledgeGenerations, 0);
+  });
+
+  testWidgets('resume dismisses history and fails closed offline or revoked', (
+    tester,
+  ) async {
+    final api = await openGroupHistoryFixture(tester);
+    await tester.tap(find.byKey(const Key('ai-writing-history')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    api.historyFailures[linkedId] = StateError('offline');
+    background(tester);
+    foreground(tester);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('群内回答'), findsNothing);
+    expect(find.text('历史会话读取失败，请重试。'), findsOneWidget);
+    api.historyFailures[linkedId] = ApiException(
+      code: 40301,
+      statusCode: 403,
+      message: 'not a member',
+    );
+    background(tester);
+    foreground(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('选择群组'), findsOneWidget);
+    expect(find.text('未发草稿'), findsOneWidget);
+    expect(find.text('群文档 #11 · 版本 2'), findsNothing);
+    expect(api.appends, 0);
+    expect(api.knowledgeGenerations, 0);
+  });
+
+  testWidgets('a history read started before pause cannot reopen a dialog', (
+    tester,
+  ) async {
+    final api = await openGroupHistoryFixture(tester);
+    final old = Completer<void>();
+    api.pendingHistory = old;
+    await tester.tap(find.byKey(const Key('ai-writing-history')));
+    await tester.pump();
+    background(tester);
+    foreground(tester);
+    await tester.pump();
+    expect(api.historyIds, [linkedId, linkedId]);
+    final fresh = Completer<void>();
+    api.pendingHistory = fresh;
+    old.complete();
+    await tester.pump();
+    expect(api.historyIds, [linkedId, linkedId, linkedId]);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('群内回答'), findsNothing);
+    fresh.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('群内回答'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('session changes while hidden clear group drafts and history', (
+    tester,
+  ) async {
+    final store = TokenStore();
+    final api = FakeWritingApi()
+      ..historyPurpose = 'knowledge'
+      ..historyGroupId = 7;
+    api.messages.add(documentReply);
+    await pumpScreen(
+      tester,
+      api,
+      knowledge: true,
+      initialConversationId: linkedId,
+      store: store,
+    );
+    await tester.enterText(find.byKey(const Key('ai-writing-input')), '未发草稿');
+    background(tester);
+    store.beginSessionChange();
+    foreground(tester);
+    await tester.pumpAndSettle();
+    expect(api.historyIds, [linkedId]);
+    expect(find.text('群内回答'), findsNothing);
+    expect(find.text('未发草稿'), findsNothing);
+  });
+
+  testWidgets('failed group rechecks never open a filtered history list', (
+    tester,
+  ) async {
+    final api = await openGroupHistoryFixture(tester);
+    var lists = 0;
+    api.historyPage = (_) {
+      lists++;
+      return const AiConversationPage(items: [], nextCursor: null);
+    };
+    api.historyFailures[linkedId] = StateError('offline');
+    await tester.tap(find.byKey(const Key('ai-writing-history')));
+    await tester.pumpAndSettle();
+    expect(lists, 0);
+    expect(find.text('群内回答'), findsNothing);
+    expect(find.text('历史会话读取失败，请重试。'), findsOneWidget);
+    api.historyFailures[linkedId] = ApiException(
+      code: 40301,
+      statusCode: 403,
+      message: 'not a member',
+    );
+    await tester.tap(find.byKey(const Key('ai-writing-history')));
+    await tester.pumpAndSettle();
+    expect(lists, 0);
+    expect(api.historyIds, [linkedId, linkedId, linkedId]);
+    expect(find.text('选择群组'), findsOneWidget);
+    expect(find.text('未发草稿'), findsOneWidget);
+    expect(find.text('群文档 #11 · 版本 2'), findsNothing);
+  });
+
+  testWidgets('opening empty history rechecks document revisions first', (
+    tester,
+  ) async {
+    final api = await openGroupHistoryFixture(tester);
+    api.messages[0] = const AiWritingMessage(
+      id: 'document-answer',
+      sequence: 51,
+      role: 'assistant',
+      content: '资料已变更，历史回答不可用。',
+    );
+    await tester.tap(find.byKey(const Key('ai-writing-history')));
+    await tester.pumpAndSettle();
+    expect(find.text('暂无知识会话'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, '取消'));
+    await tester.pumpAndSettle();
+    expect(api.historyIds, [linkedId, linkedId]);
+    expect(find.text('群文档 #11 · 版本 2'), findsNothing);
+    expect(find.text('资料已变更，历史回答不可用。'), findsOneWidget);
+    expect(find.text('未发草稿'), findsOneWidget);
+  });
+
+  testWidgets('a late group recheck cannot reopen a previous session', (
+    tester,
+  ) async {
+    final store = TokenStore();
+    final api = FakeWritingApi()
+      ..historyPurpose = 'knowledge'
+      ..historyGroupId = 7;
+    api.messages.add(documentReply);
+    await pumpScreen(
+      tester,
+      api,
+      knowledge: true,
+      initialConversationId: linkedId,
+      store: store,
+    );
+    final pending = Completer<void>();
+    api.pendingHistory = pending;
+    await tester.tap(find.byKey(const Key('ai-writing-history')));
+    await tester.pump();
+    expect(api.historyIds, [linkedId, linkedId]);
+    store.beginSessionChange();
+    pending.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('群内回答'), findsNothing);
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  const sameGroup = AiConversation(
+    id: 'next',
+    purpose: 'knowledge',
+    title: '同群历史',
+    updatedAt: '2026-01-01',
+    knowledgeScope: AiKnowledgeScope.group,
+    groupId: 7,
+  );
+
+  for (final denied in [false, true]) {
+    testWidgets('rechecks original after denied switch (revoked=$denied)', (
+      tester,
+    ) async {
+      final api = await openGroupHistoryFixture(tester);
+      api.historyPage = (_) =>
+          const AiConversationPage(items: [sameGroup], nextCursor: null);
+      await tester.tap(find.byKey(const Key('ai-writing-history')));
+      await tester.pumpAndSettle();
+      api.historyFailures['next'] = ApiException(
+        code: 40401,
+        statusCode: 404,
+        message: 'missing',
+      );
+      if (denied) {
+        api.historyFailures[linkedId] = ApiException(
+          code: 40301,
+          statusCode: 403,
+          message: 'revoked',
+        );
+      }
+      await tester.tap(find.text('同群历史'));
+      await tester.pumpAndSettle();
+      expect(api.historyIds, [linkedId, linkedId, 'next', linkedId]);
+      expect(find.text('未发草稿'), findsOneWidget);
+      expect(find.text('群内回答'), denied ? findsNothing : findsOneWidget);
+      expect(find.text('选择群组'), denied ? findsOneWidget : findsNothing);
+    });
+  }
+
+  testWidgets('group list and selection reject a different scope or group', (
+    tester,
+  ) async {
+    final api = await openGroupHistoryFixture(tester);
+    api.historyPage = (_) => const AiConversationPage(
+      items: [
+        sameGroup,
+        AiConversation(
+          id: 'other',
+          purpose: 'knowledge',
+          title: '其他群',
+          updatedAt: '2026-01-01',
+          knowledgeScope: AiKnowledgeScope.group,
+          groupId: 8,
+        ),
+        AiConversation(
+          id: 'public',
+          purpose: 'knowledge',
+          title: '公开历史',
+          updatedAt: '2026-01-01',
+        ),
+      ],
+      nextCursor: null,
+    );
+    await tester.tap(find.byKey(const Key('ai-writing-history')));
+    await tester.pumpAndSettle();
+    expect(find.text('其他群'), findsNothing);
+    expect(find.text('公开历史'), findsNothing);
+    api.historyGroupId = 8;
+    await tester.tap(find.text('同群历史'));
+    await tester.pumpAndSettle();
+    expect(api.historyIds, [linkedId, linkedId]);
+    expect(find.text('未发草稿'), findsOneWidget);
+    expect(find.text('群内回答'), findsOneWidget);
+    expect(find.text('此会话已不存在或无法访问，可以开始新会话。'), findsOneWidget);
+  });
+
+  testWidgets('access denied while listing group conversations clears history', (
+    tester,
+  ) async {
+    final api = FakeWritingApi()
+      ..historyPurpose = 'knowledge'
+      ..historyGroupId = 7
+      ..historyPage = (_) =>
+          throw ApiException(code: 40301, statusCode: 403, message: 'denied');
+    api.messages.add(documentReply);
+    await pumpScreen(
+      tester,
+      api,
+      knowledge: true,
+      initialConversationId: linkedId,
+      locale: const Locale('en'),
+    );
+    expect(find.text('Group document #11 · Revision 2'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ai-writing-history')));
+    await tester.pumpAndSettle();
+    expect(find.text('Group document #11 · Revision 2'), findsNothing);
+    expect(find.text('Select a group'), findsOneWidget);
+  });
+
+  testWidgets('membership loss clears group answers even in a public group', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = FakeWritingApi()
+      ..historyPurpose = 'knowledge'
+      ..historyGroupId = 7;
+    api.messages.addAll([
+      documentReply,
+      const AiWritingMessage(
+        id: 'post-answer',
+        sequence: 52,
+        role: 'assistant',
+        content: '群帖回答',
+        citations: [
+          AiKnowledgeCitation(kind: 'group_post', id: 9, groupId: 7, postId: 9),
+        ],
+      ),
+    ]);
+    await pumpScreen(
+      tester,
+      api,
+      knowledge: true,
+      initialConversationId: linkedId,
+      groups: _CitationGroups()..privacy = 'public',
+    );
+    expect(find.text('群文档 #11 · 版本 2'), findsOneWidget);
+    await tester.tap(find.text('群帖子 #9'));
+    await tester.pumpAndSettle();
+    expect(find.text('群内回答'), findsNothing);
+    expect(find.text('群文档 #11 · 版本 2'), findsNothing);
+    expect(find.text('群帖回答'), findsNothing);
+    expect(find.text('选择群组'), findsOneWidget);
+  });
+
   testWidgets('group citation opens the exact public group comment', (
     tester,
   ) async {

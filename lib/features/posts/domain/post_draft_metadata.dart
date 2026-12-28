@@ -2,13 +2,77 @@ import 'dart:convert';
 
 import 'post_models.dart';
 
+typedef DiscussionReply = ({int id, int postId, String content});
+typedef DiscussionSource = ({int id, String visibility, String content});
+
+class DiscussionReview {
+  const DiscussionReview({required this.text, required this.verify});
+
+  final String text;
+  final Future<bool> Function() verify;
+}
+
+Future<DiscussionReview?> prepareDiscussion({
+  required int postId,
+  required Set<int> seen,
+  required Future<List<DiscussionReply>> Function() readComments,
+  required Future<DiscussionSource> Function() readPost,
+  required bool Function() current,
+  required bool Function() sameSource,
+}) async {
+  final remaining = {...seen};
+  final rows = remaining.isEmpty
+      ? const <DiscussionReply>[]
+      : await readComments();
+  if (!current()) return null;
+  final post = await readPost();
+  if (!current()) return null;
+  final included = <DiscussionReply>[];
+  final text = discussionTextDraft(
+    postId: postId,
+    visibility: post.visibility,
+    content: post.content,
+    comments: rows.where(
+      (row) => row.postId == postId && remaining.remove(row.id),
+    ),
+    included: included,
+  );
+  if (post.id != postId || text.isEmpty) {
+    throw const FormatException('Discussion is unavailable');
+  }
+
+  // A new comment with identical text cannot replace a removed source.
+  return DiscussionReview(
+    text: text,
+    verify: () async {
+      if (!sameSource()) return false;
+      if (included.isNotEmpty) {
+        final visible = await readComments();
+        if (!sameSource()) return false;
+        for (final row in included) {
+          final matches = visible.where(
+            (item) => item.postId == postId && item.id == row.id,
+          );
+          if (matches.length != 1 || matches.single != row) return false;
+        }
+      }
+      final fresh = await readPost();
+      return sameSource() && fresh == post;
+    },
+  );
+}
+
 String discussionSummaryDraft(V2Post post, Iterable<V2Comment> comments) =>
     discussionTextDraft(
       postId: post.postId,
       visibility: post.visibility,
       content: post.content,
       comments: comments.map(
-        (comment) => (postId: comment.postId, content: comment.content),
+        (comment) => (
+          id: comment.commentId,
+          postId: comment.postId,
+          content: comment.content,
+        ),
       ),
     );
 
@@ -16,7 +80,8 @@ String discussionTextDraft({
   required int postId,
   required String visibility,
   required String content,
-  required Iterable<({int postId, String content})> comments,
+  required Iterable<DiscussionReply> comments,
+  List<DiscussionReply>? included,
 }) {
   final body = content.trim();
   if (visibility != 'public' || body.isEmpty) return '';
@@ -30,6 +95,7 @@ String discussionTextDraft({
     final size = 2 + utf8.encode(text).length;
     if (bytes + size > 16384) break;
     parts.add(text);
+    included?.add(comment);
     bytes += size;
   }
   return parts.join('\n\n');
