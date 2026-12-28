@@ -192,8 +192,39 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
     {
         return Err(SessionStoreError);
     }
+    if feature == "b31-persistence" {
+        for step in value["feature"]["steps"].as_array_mut().ok_or(SessionStoreError)? {
+            if step["kind"] == "index" {
+                normalize_b31_index(step)?;
+            }
+        }
+    }
     super::readiness_b23::compose(&mut value)?;
     Ok(value)
+}
+
+// The exported B3.1 catalog embeds ASC/DESC in each key. Adapt it to
+// the existing ordered index checks without modifying the migration ledger.
+fn normalize_b31_index(step: &mut Value) -> Result<(), SessionStoreError> {
+    let keys = step["columns"].as_array().ok_or(SessionStoreError)?;
+    if keys.is_empty() || step.get("directions").is_some() {
+        return Err(SessionStoreError);
+    }
+    let mut columns = Vec::new();
+    let mut directions = Vec::new();
+    for key in keys {
+        let mut parts = key.as_str().ok_or(SessionStoreError)?.split_whitespace();
+        let column = parts.next().ok_or(SessionStoreError)?;
+        let direction = parts.next().ok_or(SessionStoreError)?;
+        if !matches!(direction, "ASC" | "DESC") || parts.next().is_some() {
+            return Err(SessionStoreError);
+        }
+        columns.push(Value::String(column.to_owned()));
+        directions.push(Value::String(direction.to_owned()));
+    }
+    step["columns"] = Value::Array(columns);
+    step["directions"] = Value::Array(directions);
+    Ok(())
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
@@ -933,7 +964,7 @@ where
     for name in index_names {
         if let Some(mut row) = read("SELECT index_name, table_name, uniqueness, status, table_owner, index_type, visibility, funcidx_status FROM user_indexes WHERE index_name = :name", bind("name", &name))?.into_iter().next() {
             let mut cols = read("SELECT column_name, descend, column_position FROM user_ind_columns WHERE index_name = :name ORDER BY column_position", bind("name", &name))?;
-            if strict {
+            if strict || spec["feature"]["id"] == "b31-persistence" {
                 for (i, column) in cols.iter_mut().enumerate() {
                     if text(column, "DESCEND") != Some("DESC") {
                         continue;
@@ -996,5 +1027,46 @@ mod unified_catalog_tests {
         assert!(catalog("group-post-bookmarks").is_ok());
         assert!(catalog("user-feedback").is_ok());
         assert!(catalog("b31-persistence").is_ok());
+    }
+}
+
+#[cfg(test)]
+mod b31_index_tests {
+    use super::*;
+
+    #[test]
+    fn embedded_index_directions_are_checked_against_oracle_expressions() {
+        let spec = catalog("b31-persistence").unwrap();
+        let indexes: Vec<_> = spec["feature"]["steps"].as_array().unwrap().iter()
+            .filter(|step| step["kind"] == "index").collect();
+        assert_eq!(indexes.len(), 4);
+        assert_eq!(indexes.iter().filter(|step| step["directions"][1] == "DESC").count(), 2);
+        let index = indexes.iter().find(|step| step["name"] == "IDX_ACCOUNT_EXPORT_JOBS_USER").unwrap();
+        assert_eq!(index["columns"], json!(["USER_ID", "CREATED_AT"]));
+        assert_eq!(index["directions"], json!(["ASC", "DESC"]));
+        let only_index = json!({"feature":{"id":"b31-persistence","steps":[index]}});
+        let mut snapshot = json!({
+            "owner": {"user":"NEKO", "schema":"NEKO"}, "ledgerPresent":false, "tables":{},
+            "indexes":{"IDX_ACCOUNT_EXPORT_JOBS_USER":{
+                "TABLE_NAME":"N_ACCOUNT_EXPORT_JOBS", "UNIQUENESS":"NONUNIQUE", "STATUS":"VALID",
+                "columns":[
+                    {"COLUMN_NAME":"USER_ID", "DESCEND":"ASC"},
+                    {"COLUMN_NAME":"SYS_NC00007$", "DESCEND":"DESC",
+                     "COLUMN_EXPRESSION":"SYS_OP_DESCEND(\"CREATED_AT\")"}
+                ]
+            }}
+        });
+        assert!(validate_catalog_snapshot(&snapshot, &only_index).is_ok());
+        snapshot["indexes"]["IDX_ACCOUNT_EXPORT_JOBS_USER"]["columns"][1]["COLUMN_EXPRESSION"] = json!("USER_ID");
+        assert!(validate_catalog_snapshot(&snapshot, &only_index).is_err());
+        snapshot["indexes"]["IDX_ACCOUNT_EXPORT_JOBS_USER"]["columns"][1] = json!({"COLUMN_NAME":"CREATED_AT","DESCEND":"ASC"});
+        assert!(validate_catalog_snapshot(&snapshot, &only_index).is_err());
+    }
+
+    #[test]
+    fn malformed_index_keys_are_not_silently_treated_as_ascending() {
+        for raw in ["POST_ID", "POST_ID DESC EXTRA", "POST_ID SIDEWAYS"] {
+            assert!(normalize_b31_index(&mut json!({"columns": [raw]})).is_err());
+        }
     }
 }
