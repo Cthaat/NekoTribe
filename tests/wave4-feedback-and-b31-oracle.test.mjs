@@ -55,7 +55,7 @@ const mod = await import(`data:text/javascript;base64,${Buffer.from(built.output
 test('Wave 4b schema catalogs (user-feedback & b31-persistence) stay byte-identical across all 4 repos', () => {
   for (const [file, expectedId, expectedSteps] of [
     ['user-feedback-schema-catalog.json', 'USER-FEEDBACK-SCHEMA-CATALOG', 3],
-    ['b31-persistence-schema-catalog.json', 'B31-PERSISTENCE-SCHEMA-CATALOG', 13]
+    ['b31-persistence-schema-catalog.json', 'B31-PERSISTENCE-SCHEMA-CATALOG', 14]
   ]) {
     const nuxtText = readFileSync(resolve(nuxtRoot, 'specifications/requirements', file), 'utf8');
     const parsed = JSON.parse(nuxtText);

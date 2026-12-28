@@ -331,12 +331,15 @@ export default defineNuxtConfig({
       unreadSummaryEnabled: true,
       wsUrl: '',
       apiBase: '',
+      siteUrl: '',
       storageBase: '',
       b13MediaMultipartEnabled: true,
       b21BookmarksRevisionsEnabled: true,
       b22ChatDiscoveryEnabled: true,
       b23AiReadingEnabled: true,
+      b23KnowledgeDocumentsEnabled: 'auto',
       b31ClientEnabled: true,
+      browserPushCheck: process.env.NUXT_PUBLIC_BROWSER_PUSH_CHECK || '0',
       vapidPublicKey: process.env.NUXT_PUBLIC_VAPID_PUBLIC_KEY || ''
     }
   }
