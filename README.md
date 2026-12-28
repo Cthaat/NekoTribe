@@ -107,6 +107,14 @@ Windows 开发执行 `flutter run -d windows`。Android 通过 `flutter devices`
 
 Nuxt、Go、Rust 可共用同一套 Oracle 和 Redis。切换后端前请核对迁移、会话签名密钥、存储路径及文件基址，确保同一数据集的会话与媒体能够继续使用。AI 模型、知识索引、本地文件与 S3 由后端配置，客户端通过配置好的 API 访问。
 
+### 群文档问答引用
+
+默认构建具备解析同群文档引用的能力，但不发送能力头。Nuxt 在未收到该头时不会恢复依赖群文档的回答，群帖和群评论仍按原协议使用。启用后客户端显示文档编号和修订版本，不请求文档全文。全局开关 `NEKOTRIBE_B23_CLIENT_ENABLED=false` 会禁止声明群文档能力，即使单独启用了下方开关。
+
+在所有可选后端都支持群文档历史、部署已批准文档检索且 Web 跨源预检允许 `x-neko-knowledge-capability` 后，构建时加入 `--dart-define=NEKOTRIBE_GROUP_KNOWLEDGE_DOC_V1=true`。只有群问答的 `GET /api/v2/ai/conversations/{id}/messages` 和 `POST /api/v2/ai/conversations/{id}/knowledge-generate` 会携带值为 `group-knowledge-doc-v1` 的能力头，支持 JSON 和 SSE。混合部署未确认兼容时保持关闭。
+
+上线前用普通成员验证提问、恢复旧会话、文档更新后重新核对引用和退群后再次访问。服务器返回资料变更提示时应替换旧回答，访问被拒时应清除当前群历史。
+
 ### Web 静态部署
 
 在解压包的 `web/` 目录运行以下命令，把示例域名换成实际服务地址。

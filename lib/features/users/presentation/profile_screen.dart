@@ -20,6 +20,7 @@ import '../../../shared/widgets/glass/liquid_glass_tokens.dart';
 import '../../../shared/widgets/safe_back_button.dart';
 import '../../../shared/widgets/status_views.dart';
 import '../../../shared/widgets/ui/subtle_grid_box.dart';
+import '../../b31/presentation/b31_lists_sheet.dart';
 import '../../posts/domain/post_models.dart';
 import '../../posts/presentation/post_card.dart';
 import '../../posts/presentation/report_dialog.dart';
@@ -533,6 +534,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with SingleTicker
                           ),
                   ),
                   actions: [
+                    if (signedIn && !_changing && !_restricted &&
+                        user.userId == widget.userId && !user.relationship.isSelf &&
+                        ref.watch(b31ClientEnabledProvider))
+                      IconButton(
+                        key: const Key('profile-b31-lists'),
+                        tooltip: l10n.t('b31.lists.title'),
+                        icon: const Icon(Icons.playlist_add),
+                        onPressed: _relationshipBusy ? null : () {
+                          if (_isCurrent(menuScope)) {
+                            showB31ListsSheet(context: context, candidate: user);
+                          }
+                        },
+                      ),
                     if (signedIn &&
                         !_changing &&
                         user.userId == widget.userId &&
