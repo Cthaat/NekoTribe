@@ -57,6 +57,8 @@ jobs:
           cache-dependency-path: nuxt/yarn.lock
       - run: corepack enable
       - run: yarn install --frozen-lockfile
+      - name: Verify parity gates including strict canonical copies
+        run: node --test tests/parity.test.mjs
       - name: Check public preview visibility and cache semantics
         run: node --test tests/b32-og-etag.test.mjs
       - name: Check anonymous share paths, payloads and login return targets
