@@ -1,0 +1,130 @@
+name: R10 platform-specific Nuxt checks
+on:
+  push:
+    branches: [test-handoff/r10-stage-b-supplement]
+    paths: ['.github/workflows/platform.yml']
+permissions:
+  contents: read
+jobs:
+  platform:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+        working-directory: nuxt
+    env:
+      NUXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 0e4d662149b268cab5dfb7a1fe133b2505d4c97c
+          path: nuxt
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.23.5'
+          package-manager-cache: false
+      - name: Verify the candidate and prepare TAP checks
+        run: |
+          node --version
+          git log -1 --format='%H %T'
+          test "$(git rev-parse HEAD^{tree})" = 15a5088ba392677f643702148802c8ea10c1023e
+          test -z "$(git status --porcelain -uall)"
+          cat > ../tap.sh <<'SH'
+          set -eo pipefail
+          name=$1
+          count=$2
+          shift 2
+          node --test --test-reporter=tap "$@" | tee "../$name.tap"
+          grep -Ex "# pass $count" "../$name.tap"
+          grep -Fx '# skipped 0' "../$name.tap"
+          SH
+      - name: Windows case handling and both PowerShell SQL guards
+        if: runner.os == 'Windows'
+        run: |
+          bash ../tap.sh windows 4 --test-name-pattern='alternate Windows path casing|syntax and reset SQL guard' \
+            tests/contracts.test.mjs tests/parity.test.mjs tests/startup-powershell-safety.test.mjs
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: runner.os == 'Linux'
+        with:
+          ref: 38099f622d04f37171dffe443cfc7aa7d930f03c
+          path: go
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: runner.os == 'Linux'
+        with:
+          ref: 15a84a5018f0da72923e8a092f9944643e9af9f1
+          path: rust
+          persist-credentials: false
+      - name: Check both peer trees and compare the three frozen cursor files
+        if: runner.os == 'Linux'
+        id: peers
+        run: |
+          test "$(git -C ../go rev-parse HEAD^{tree})" = 1b73789fedd7eb64279bf155731fd29454def0a2
+          test "$(git -C ../rust rev-parse HEAD^{tree})" = a398a1d64c94c64b0dc6228432ccf28fc0da2ac7
+          for peer in go rust; do
+            git -C "../$peer" log -1 --format='%H %T'
+            cmp specifications/scenarios/global-search.json "../$peer/contracts/scenarios/global-search.json"
+          done
+      - name: Render Compose configs only
+        if: runner.os == 'Linux'
+        env:
+          NEKO_TEST_COMPOSE: 'true'
+        run: |
+          docker compose version
+          bash ../tap.sh compose 4 tests/compose-config.test.mjs
+      - name: Install from the unchanged lockfile
+        id: install
+        if: "!cancelled() && steps.peers.outcome == 'success'"
+        run: |
+          test "$(corepack yarn --version)" = 1.22.22
+          corepack yarn install --frozen-lockfile
+      - name: Use the shared search fixtures
+        if: "!cancelled() && steps.install.outcome == 'success'"
+        run: |
+          export NEKO_SEARCH_SCENARIOS="$PWD/specifications/scenarios/global-search.json"
+          bash ../tap.sh cursors 1 --test-name-pattern='frozen three-backend golden cursors' tests/global-search-http.test.mjs
+      - name: Run three isolated loopback Redis tests
+        if: "!cancelled() && steps.install.outcome == 'success'"
+        run: |
+          # Extract Ubuntu packages into the ephemeral runner without installing services.
+          redis="$RUNNER_TEMP/redis"
+          mkdir -p "$redis/archives/partial"
+          sudo apt-get update -qq
+          sudo apt-get -o Dir::Cache::archives="$redis/archives" --download-only --no-install-recommends -y install redis-server redis-tools
+          for pkg in "$redis"/archives/*.deb; do dpkg-deb -x "$pkg" "$redis"; done
+          export LD_LIBRARY_PATH="$redis/usr/lib/x86_64-linux-gnu"
+          export REDIS_SERVER_BINARY="$redis/usr/bin/redis-server"
+          export NEKO_AI_TEST_REDIS_BIN="$REDIS_SERVER_BINARY" NEKO_OTP_TEST_REDIS_BIN="$REDIS_SERVER_BINARY"
+          "$REDIS_SERVER_BINARY" --version
+          bash ../tap.sh redis 3 --test-concurrency=1 --test-name-pattern='isolated Redis' \
+            tests/ai-model-quota.test.mjs tests/auth-otp-send-limit.test.mjs tests/b0-1-admission.test.mjs
+      - name: Linux shell and offline SQLPlus stub without any database
+        if: "!cancelled() && steps.peers.outcome == 'success'"
+        env:
+          NEKO_TEST_SHELL_CONTAINER: 'true'
+        run: |
+          docker pull container-registry.oracle.com/os/oraclelinux:9-slim
+          bash ../tap.sh shell 1 tests/startup-shell-safety.test.mjs
+      - name: Verify clean worktrees
+        if: always()
+        run: |
+          for dir in . ../go ../rust; do
+            if [[ -d "$dir/.git" ]]; then
+              git -C "$dir" status --short
+              test -z "$(git -C "$dir" status --porcelain -uall)"
+            fi
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: platform-${{ runner.os }}-${{ github.run_attempt }}
+          path: '*.tap'
+          if-no-files-found: error
+          retention-days: 30
