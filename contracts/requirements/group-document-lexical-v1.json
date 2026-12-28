@@ -1,0 +1,125 @@
+{
+  "id": "group-document-lexical-v1",
+  "scope": "group_knowledge_doc",
+  "maxQueryBytes": 256,
+  "maxTokens": 12,
+  "maxLimit": 20,
+  "normalization": "Reject invalid UTF-8, C0/DEL, input or NFKC result over 256 UTF-8 bytes. NFKC the query, lowercase ASCII A-Z, trim ASCII spaces. Preserve the full phrase for literal matching. Index-free lookup uses LOWER on stored title and full CLOB; no rewrite or truncation of the versioned source.",
+  "segments": "Maximal ASCII [a-z0-9]+ words and Han U+3400..4DBF or U+4E00..9FFF runs. All other characters are boundaries. Split Han at stop words (listed order, longest first), never join across a boundary. Emit overlapping bigrams, omit isolated Han characters. Unique first occurrence order. No tokens means no document query.",
+  "stop": [
+    "请问",
+    "什么",
+    "几点",
+    "多少",
+    "怎么",
+    "如何",
+    "是否",
+    "可以",
+    "哪里",
+    "哪个",
+    "哪些",
+    "几天",
+    "多久",
+    "几个",
+    "吗",
+    "呢",
+    "的",
+    "了"
+  ],
+  "ranking": "One literal hit per distinct term per field. Coverage numerator = 3*title + body (common denominator is the query token count). One contiguous normalized phrase hit adds 49 > 4*12. No scoring of inaccessible rows. Group, member, user, length filters remain part of the same SQL query. Sort score DESC, doc_id DESC, cap in Oracle.",
+  "title": 3,
+  "body": 1,
+  "exact": 49,
+  "sql": [
+    "SELECT doc_id,group_id,revision,title,content FROM (",
+    "  SELECT d.*, CASE WHEN INSTR(LOWER(d.title),q.full_phrase)>0 OR DBMS_LOB.INSTR(LOWER(d.content),q.full_phrase)>0 THEN 49 ELSE 0 END",
+    "    #scores# AS lexical_score",
+    "  FROM (#authorized#) d",
+    "  CROSS JOIN (SELECT :full_phrase AS full_phrase#terms# FROM dual) q",
+    ") WHERE lexical_score>0 ORDER BY lexical_score DESC, doc_id DESC FETCH FIRST :row_limit ROWS ONLY"
+  ],
+  "termScore": "+ CASE WHEN INSTR(LOWER(d.title),q.k@)>0 THEN 3 ELSE 0 END + CASE WHEN DBMS_LOB.INSTR(LOWER(d.content),q.k@)>0 THEN 1 ELSE 0 END",
+  "vectors": [
+    {
+      "query": "请问实验室周三几点开放？",
+      "tokens": [
+        "实验",
+        "验室",
+        "室周",
+        "周三",
+        "开放"
+      ]
+    },
+    {
+      "query": "ＡＩ，Ｎｕｘｔ４ / １２：周三周三？",
+      "tokens": [
+        "ai",
+        "nuxt4",
+        "12",
+        "周三",
+        "三周"
+      ]
+    },
+    {
+      "query": "a%' OR 1=1 --_:x",
+      "tokens": [
+        "a",
+        "or",
+        "1",
+        "x"
+      ]
+    },
+    {
+      "query": "如何？请问，是否可以呢",
+      "tokens": []
+    },
+    {
+      "query": "ab AB, CD 99 %_ 好",
+      "tokens": [
+        "ab",
+        "cd",
+        "99"
+      ]
+    },
+    {
+      "query": "甲乙的丙丁",
+      "tokens": [
+        "甲乙",
+        "丙丁"
+      ]
+    },
+    {
+      "query": "a b c d e f g h i j k l m n",
+      "tokens": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g",
+        "h",
+        "i",
+        "j",
+        "k",
+        "l"
+      ]
+    },
+    {
+      "query": "％＿？！",
+      "tokens": []
+    },
+    {
+      "query": "ＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡ",
+      "tokens": []
+    },
+    {
+      "query": "A\u0000B",
+      "tokens": []
+    },
+    {
+      "query": "",
+      "tokens": []
+    }
+  ]
+}
