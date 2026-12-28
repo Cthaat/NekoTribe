@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { detachBrowserSubscription, pushHost, saveBrowserSubscription, watchPushSession } from '../app/services/b31-browser-push.ts';
+import {
+  confirmsPushDeletion, detachBrowserSubscription, pushHost, saveBrowserSubscription, watchPushSession
+} from '../app/services/b31-browser-push.ts';
 
 const endpoint = 'https://push.example.org/device/opaque?secret=hidden';
 const sub = { endpoint, toJSON: () => ({ keys: { p256dh: 'public', auth: 'private' } }) };
@@ -58,6 +60,14 @@ test('reject wrong receipts and discard work after switching accounts', async ()
   manager.subscribe = async () => { scope.abort(); return sub; };
   await assert.rejects(saveBrowserSubscription(manager, key, 7, [], scope.signal, assert.fail),
     error => error.name === 'AbortError');
+});
+
+test('removing a registration requires the same id and an explicit boolean', () => {
+  assert.equal(confirmsPushDeletion({ deleted: true, id: 'a' }, 'a'), true);
+  for (const receipt of [null, 'ok', { id: 'a' }, { id: 'a', deleted: 'true' },
+    { id: 'a', deleted: false }, { id: 'b', deleted: true }]) {
+    assert.equal(confirmsPushDeletion(receipt, 'a'), false);
+  }
 });
 
 test('local removal is device specific and requires a second read', async () => {

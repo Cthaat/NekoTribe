@@ -21,6 +21,11 @@ export function watchPushSession(
   return stop;
 }
 
+export function confirmsPushDeletion(data: unknown, id: string): boolean {
+  return !!id && !!data && typeof data === 'object' &&
+    'deleted' in data && data.deleted === true && 'id' in data && data.id === id;
+}
+
 export function pushHost(endpoint: string): string {
   try {
     const parsed = new URL(endpoint);

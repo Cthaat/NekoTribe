@@ -31,6 +31,7 @@ import {
 
 import { authQueueFor } from '@/services/auth-request-queue';
 import {
+  confirmsPushDeletion,
   detachBrowserSubscription,
   pushHost,
   readBrowserSubscription,
@@ -276,7 +277,7 @@ async function handleDeleteSubscription(item: B31PushSubscriptionRecord): Promis
   try {
     const receipt = await v2B31DeletePushSubscription(item.id, { signal });
     if (signal.aborted) return;
-    if (!receipt.deleted || receipt.id !== item.id) throw new Error('B31_DELETE_MISMATCH');
+    if (!confirmsPushDeletion(receipt, item.id)) throw new Error('B31_DELETE_MISMATCH');
     subscriptions.value = subscriptions.value.filter(row => row.id !== item.id);
     toast.success(t('b31.pushPrefs.deleted'));
     await disconnectLocal(item.endpoint);
