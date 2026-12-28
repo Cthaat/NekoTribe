@@ -58,6 +58,8 @@ jobs:
       - run: yarn install --frozen-lockfile
       - name: Check ESLint and Nitro archive glob resolution
         run: node --test tests/minimatch-runtime.test.mjs
+      - name: Verify knowledge evaluation labels and scoring with synthetic observations
+        run: node --test tests/knowledge-evaluation.test.mjs
       - name: Check bundling options, session recovery and AI policy imports
         run: >-
           node --experimental-transform-types --test
