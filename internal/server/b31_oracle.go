@@ -1079,6 +1079,45 @@ func b31OracleDeletePushSub(w http.ResponseWriter, r *http.Request, codec *auth.
 	return true
 }
 
+// The job columns are TIMESTAMP without a zone. The manifest, both stored
+// values and the API must refer to one database UTC sample.
+const b31ExportTimeMask = `'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"'`
+const b31ExportTimeLayout = "2006-01-02T15:04:05.000Z"
+const b31ExportExpired = `(status = 'expired' OR expires_at <= SYS_EXTRACT_UTC(SYSTIMESTAMP))`
+
+func b31ExportTimes(ctx context.Context, tx *sql.Tx) (string, string, error) {
+	var sample string
+	err := tx.QueryRowContext(ctx, `SELECT TO_CHAR(SYS_EXTRACT_UTC(SYSTIMESTAMP), `+b31ExportTimeMask+`) AS export_utc FROM dual`).Scan(&sample)
+	if err != nil {
+		return "", "", err
+	}
+	now, err := time.Parse(b31ExportTimeLayout, sample)
+	if err != nil {
+		return "", "", err
+	}
+	return sample, now.Add(b31ExportTTL).Format(b31ExportTimeLayout), nil
+}
+
+func b31ExpireExport(ctx context.Context, conn *sql.Conn, user int64, id string) error {
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx,
+		`UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL
+		 WHERE job_id = :job_id AND user_id = :user_id AND `+b31ExportExpired,
+		sql.Named("job_id", id), sql.Named("user_id", user))
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil || count != 1 {
+		return errors.New("failed to expire one export job")
+	}
+	return tx.Commit()
+}
+
 func b31OracleCreateExport(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repository SessionRepository, conn *sql.Conn) bool {
 	user, ok := interactionActor(w, r, codec, repository)
 	if !ok {
@@ -1106,7 +1145,8 @@ func b31OracleCreateExport(w http.ResponseWriter, r *http.Request, codec *auth.T
 		return true
 	}
 	_, err = tx.ExecContext(r.Context(),
-		`UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL WHERE user_id = :user_id AND status != 'expired' AND expires_at <= CURRENT_TIMESTAMP`,
+		`UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL WHERE user_id = :user_id AND `+b31ExportExpired+`
+		 AND (status != 'expired' OR artifact_bytes IS NOT NULL OR payload_base64 IS NOT NULL)`,
 		sql.Named("user_id", user),
 	)
 	if err != nil {
@@ -1128,9 +1168,11 @@ func b31OracleCreateExport(w http.ResponseWriter, r *http.Request, codec *auth.T
 		respond(w, 503, 50301, "导出服务暂不可用", nil)
 		return true
 	}
-	now := time.Now().UTC()
-	exp := now.Add(b31ExportTTL)
-	createdAt := now.Format(time.RFC3339Nano)
+	createdAt, expiresAt, err := b31ExportTimes(r.Context(), tx)
+	if err != nil {
+		respond(w, 503, 50301, "导出服务暂不可用", nil)
+		return true
+	}
 	payload, ct, err := b31BuildExportPayload(user, format, createdAt, snapshot)
 	if err != nil {
 		respond(w, 503, 50301, "导出服务暂不可用", nil)
@@ -1140,10 +1182,11 @@ func b31OracleCreateExport(w http.ResponseWriter, r *http.Request, codec *auth.T
 	n := len(payload)
 	result, err := tx.ExecContext(r.Context(),
 		`INSERT INTO n_account_export_jobs (job_id, user_id, export_format, status, content_type, artifact_bytes, payload_base64, created_at, expires_at)
-		 VALUES (:job_id, :user_id, :export_format, 'ready', :content_type, :artifact_bytes, :payload_base64, :created_at, :expires_at)`,
+		 VALUES (:job_id, :user_id, :export_format, 'ready', :content_type, :artifact_bytes, :payload_base64,
+		         TO_TIMESTAMP(:created_at, `+b31ExportTimeMask+`), TO_TIMESTAMP(:expires_at, `+b31ExportTimeMask+`))`,
 		sql.Named("job_id", jobID), sql.Named("user_id", user), sql.Named("export_format", format),
 		sql.Named("content_type", ct), sql.Named("artifact_bytes", n), sql.Named("payload_base64", base64.StdEncoding.EncodeToString(payload)),
-		sql.Named("created_at", now), sql.Named("expires_at", exp),
+		sql.Named("created_at", createdAt), sql.Named("expires_at", expiresAt),
 	)
 	if err != nil {
 		respond(w, 503, 50301, "导出服务暂不可用", nil)
@@ -1156,7 +1199,7 @@ func b31OracleCreateExport(w http.ResponseWriter, r *http.Request, codec *auth.T
 	}
 	respond(w, 200, 200, "success", &b31ExportJob{
 		ID: jobID, UserID: user, Format: format, Status: "ready",
-		CreatedAt: createdAt, ExpiresAt: exp.Format(time.RFC3339Nano), ArtifactBytes: &n,
+		CreatedAt: createdAt, ExpiresAt: expiresAt, ArtifactBytes: &n,
 	})
 	return true
 }
@@ -1171,11 +1214,14 @@ func b31OracleGetExport(w http.ResponseWriter, r *http.Request, codec *auth.Toke
 	}
 	var job b31ExportJob
 	var artifactBytes sql.NullInt64
-	var createdAt, expiresAt sql.NullTime
+	var expired int
 	err := conn.QueryRowContext(r.Context(),
-		`SELECT job_id, user_id, export_format, status, artifact_bytes, created_at, expires_at FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id`,
+		`SELECT job_id, user_id, export_format, status, artifact_bytes,
+		        TO_CHAR(created_at, `+b31ExportTimeMask+`), TO_CHAR(expires_at, `+b31ExportTimeMask+`),
+		        CASE WHEN `+b31ExportExpired+` THEN 1 ELSE 0 END
+		   FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id`,
 		sql.Named("job_id", id), sql.Named("user_id", user),
-	).Scan(&job.ID, &job.UserID, &job.Format, &job.Status, &artifactBytes, &createdAt, &expiresAt)
+	).Scan(&job.ID, &job.UserID, &job.Format, &job.Status, &artifactBytes, &job.CreatedAt, &job.ExpiresAt, &expired)
 	if errors.Is(err, sql.ErrNoRows) {
 		respond(w, 404, 40401, "导出任务不存在", nil)
 		return true
@@ -1184,14 +1230,8 @@ func b31OracleGetExport(w http.ResponseWriter, r *http.Request, codec *auth.Toke
 		respond(w, 503, 50301, "导出服务暂不可用", nil)
 		return true
 	}
-	if ts := profileDate(createdAt); ts != nil {
-		job.CreatedAt = *ts
-	}
-	if ts := profileDate(expiresAt); ts != nil {
-		job.ExpiresAt = *ts
-	}
-	if expiresAt.Valid && !time.Now().UTC().Before(expiresAt.Time.UTC()) {
-		if _, err := conn.ExecContext(r.Context(), `UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL WHERE job_id = :job_id AND user_id = :user_id`, sql.Named("job_id", id), sql.Named("user_id", user)); err != nil {
+	if expired == 1 {
+		if err := b31ExpireExport(r.Context(), conn, user, id); err != nil {
 			respond(w, 503, 50301, "导出服务暂不可用", nil)
 			return true
 		}
@@ -1216,11 +1256,13 @@ func b31OracleDownloadExport(w http.ResponseWriter, r *http.Request, codec *auth
 	var status string
 	var contentType, payloadB64 sql.NullString
 	var artifactBytes sql.NullInt64
-	var expiresAt sql.NullTime
+	var expired int
 	err := conn.QueryRowContext(r.Context(),
-		`SELECT status, content_type, payload_base64, artifact_bytes, expires_at FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id`,
+		`SELECT status, content_type, payload_base64, artifact_bytes,
+		        CASE WHEN `+b31ExportExpired+` THEN 1 ELSE 0 END
+		   FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id`,
 		sql.Named("job_id", id), sql.Named("user_id", user),
-	).Scan(&status, &contentType, &payloadB64, &artifactBytes, &expiresAt)
+	).Scan(&status, &contentType, &payloadB64, &artifactBytes, &expired)
 	if errors.Is(err, sql.ErrNoRows) {
 		respond(w, 404, 40401, "导出任务不存在", nil)
 		return true
@@ -1229,8 +1271,8 @@ func b31OracleDownloadExport(w http.ResponseWriter, r *http.Request, codec *auth
 		respond(w, 503, 50301, "导出服务暂不可用", nil)
 		return true
 	}
-	if status == "expired" || (expiresAt.Valid && !time.Now().UTC().Before(expiresAt.Time.UTC())) {
-		if _, err := conn.ExecContext(r.Context(), `UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL WHERE job_id = :job_id AND user_id = :user_id`, sql.Named("job_id", id), sql.Named("user_id", user)); err != nil {
+	if expired == 1 {
+		if err := b31ExpireExport(r.Context(), conn, user, id); err != nil {
 			respond(w, 503, 50301, "导出服务暂不可用", nil)
 			return true
 		}
