@@ -3288,6 +3288,7 @@
     "group_post": "Group post",
     "group_comment": "Group comment",
     "group_knowledge_doc": "Group knowledge document",
+    "documentRevision": "Group document #{id} · Revision {revision}",
     "terms": "Platform terms",
     "recheckSources": "Recheck sources"
   },
