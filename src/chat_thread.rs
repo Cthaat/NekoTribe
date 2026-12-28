@@ -28,7 +28,7 @@ use std::sync::Arc;
 const MAX_ID: i64 = 9_007_199_254_740_991;
 const CATALOG_SHA256: &str = "d9903011e1fe379bd0745c8f6b5feececdff2b90aa2895dad6df62839fe9a368";
 const UNIFIED_CATALOG_SHA256: &str =
-    "8cfb7415e33b90b42247f6a1bcd16fe95fd4cd68c76aa49db30b6e8b9567adf9";
+    "05f0104c53319548864f36564ca57fac9934901d5b4999896ca8c0b953b6bad1";
 
 pub(crate) struct Settings {
     catalog: Value,
