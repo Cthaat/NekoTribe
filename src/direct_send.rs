@@ -135,10 +135,6 @@ dm.created_at,dm.updated_at,dm.edited_at,dm.deleted_at,u.username,u.avatar_url,u
 u.is_verified,u.followers_count,u.following_count,u.posts_count,u.likes_count,'self' AS relation
 FROM n_direct_messages dm JOIN v_user_profile_public u ON u.user_id=dm.sender_id
 WHERE dm.message_id=:message_id AND dm.sender_id=:sender_id";
-const DELIVERY: &str = "SELECT NVL(us.push_notification_enabled,1) AS push_enabled,NVL(np.is_enabled,1) AS type_enabled
-FROM n_users u LEFT JOIN n_user_settings us ON us.user_id=u.user_id
-LEFT JOIN n_notification_preferences np ON np.user_id=u.user_id AND np.notification_type='direct_message'
-WHERE u.user_id=:target_user_id AND u.is_active=1";
 const NOTICE: &str = "INSERT INTO n_notifications
 (notification_id,user_id,actor_id,type,title,message,resource_type,resource_id,priority,metadata_json)
 VALUES (:notification_id,:target_user_id,:sender_id,'direct_message',:title,:preview,'direct_message',:message_id,'normal',:metadata)";
@@ -329,11 +325,7 @@ pub(crate) fn execute(
             direct_extras::enrich(&tx, sender, std::slice::from_mut(&mut message))?;
         }
         normalize_author(&mut message, storage)?;
-        let delivery = query(
-            connection,
-            DELIVERY,
-            BindMap::from([number("target_user_id", recipient as i64)]),
-        )?;
+        let (delivery, loaded) = crate::b31::alerts::read(connection, recipient as i64, "direct_message")?;
         let mut push_notice = None;
         if let Some(row) = delivery
             .first()
@@ -371,7 +363,7 @@ pub(crate) fn execute(
                     text("metadata", &metadata),
                 ]),
             )?;
-            if row_number(row, "PUSH_ENABLED") != 0 {
+            if crate::b31::alerts::allows(row, recipient as i64, "direct_message", loaded, chrono::Utc::now()) {
                 push_notice = Some(notification as u64);
             }
         }

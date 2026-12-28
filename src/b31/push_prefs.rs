@@ -9,7 +9,7 @@ use axum::{
     Json, Router,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use chrono::{DateTime, FixedOffset, Timelike, Utc};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use url::Url;
@@ -209,7 +209,9 @@ pub fn validate_push_keys(keys: &PushKeysInput) -> Result<(), ApiError> {
 
 pub fn parse_hh_mm_minutes(raw: &str) -> Result<u32, ApiError> {
     let bytes = raw.as_bytes();
-    if bytes.len() != 5 || bytes[2] != b':' {
+    if bytes.len() != 5 || bytes[2] != b':'
+        || !bytes[..2].iter().chain(&bytes[3..]).all(u8::is_ascii_digit)
+    {
         return Err(ApiError::unprocessable("时间格式必须为 HH:MM"));
     }
     let h: u32 = raw[0..2]
@@ -224,21 +226,11 @@ pub fn parse_hh_mm_minutes(raw: &str) -> Result<u32, ApiError> {
     Ok(h * 60 + m)
 }
 
-pub fn resolve_iana_offset_seconds(tz: &str) -> Option<i32> {
-    match tz {
-        "UTC" | "Etc/UTC" | "GMT" | "Europe/London" => Some(0),
-        "Europe/Paris" | "Europe/Berlin" => Some(3600),
-        "Asia/Kolkata" => Some(5 * 3600 + 1800),
-        "Asia/Bangkok" => Some(7 * 3600),
-        "Asia/Shanghai" | "Asia/Singapore" | "Asia/Taipei" | "Asia/Hong_Kong" => Some(8 * 3600),
-        "Asia/Tokyo" | "Asia/Seoul" => Some(9 * 3600),
-        "Australia/Sydney" => Some(10 * 3600),
-        "America/New_York" => Some(-5 * 3600),
-        "America/Chicago" => Some(-6 * 3600),
-        "America/Denver" => Some(-7 * 3600),
-        "America/Los_Angeles" => Some(-8 * 3600),
-        _ => None,
+pub fn resolve_iana_timezone(tz: &str) -> Option<jiff::tz::TimeZone> {
+    if tz.is_empty() || tz.len() > 64 || tz == "Local" {
+        return None;
     }
+    jiff::tz::TimeZone::get(tz).ok().filter(|zone| !zone.is_unknown())
 }
 
 pub fn is_in_quiet_hours(
@@ -248,12 +240,12 @@ pub fn is_in_quiet_hours(
     if !prefs.quiet_hours_enabled {
         return Ok(false);
     }
-    let offset_sec = resolve_iana_offset_seconds(&prefs.timezone)
+    let zone = resolve_iana_timezone(&prefs.timezone)
         .ok_or_else(|| ApiError::unprocessable("timezone 必须为合法 IANA 时区标识"))?;
-    let offset =
-        FixedOffset::east_opt(offset_sec).ok_or_else(|| ApiError::unprocessable("无效时区偏移"))?;
-    let local = utc_time.with_timezone(&offset);
-    let now_min = local.hour() * 60 + local.minute();
+    let stamp = jiff::Timestamp::from_second(utc_time.timestamp())
+        .map_err(|_| ApiError::unprocessable("无效时间戳"))?;
+    let local = zone.to_datetime(stamp);
+    let now_min = local.hour() as u32 * 60 + local.minute() as u32;
     let start = parse_hh_mm_minutes(&prefs.quiet_start)?;
     let end = parse_hh_mm_minutes(&prefs.quiet_end)?;
     if start == end {
@@ -387,7 +379,7 @@ impl PushPrefsStore {
             next.quiet_end = s.clone();
         }
         if let Some(ref tz) = patch.timezone {
-            if resolve_iana_offset_seconds(tz).is_none() {
+            if resolve_iana_timezone(tz).is_none() {
                 return Err(ApiError::unprocessable("timezone 必须为合法 IANA 时区标识"));
             }
             next.timezone = tz.clone();

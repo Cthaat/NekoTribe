@@ -12,7 +12,7 @@ use crate::{
         async_exports::{build_payload, export_unavailable, EXPORT_TTL_SECONDS},
         lists_threads::{MAX_LISTS_PER_USER, MAX_MEMBERS_PER_LIST, MAX_THREAD_POSTS},
         push_prefs::{
-            parse_hh_mm_minutes, resolve_iana_offset_seconds, validate_push_endpoint,
+            parse_hh_mm_minutes, resolve_iana_timezone, validate_push_endpoint,
             validate_push_keys, NotificationPrefsPatch, PushSubscriptionInput,
             MAX_PUSH_SUBSCRIPTIONS_PER_USER,
         },
@@ -532,7 +532,7 @@ fn exec_json(connection: &oracle::Connection, op: B31OracleOp) -> Result<Value, 
                 ub.insert("quiet_end".into(), DbValue::String(s.clone()));
             }
             if let Some(ref tz) = patch.timezone {
-                if resolve_iana_offset_seconds(tz).is_none() {
+                if resolve_iana_timezone(tz).is_none() {
                     return Err(ApiError::unprocessable("timezone 必须为合法 IANA 时区标识"));
                 }
                 clauses.push("timezone = :timezone");

@@ -32,7 +32,7 @@ jobs:
       - run: cargo check --locked
       - name: Run library and route tests without live services
         run: |
-          cargo test --locked --lib --test contract_test --test ai_knowledge_route_test --test ai_conversation_route_test
+          cargo test --locked --lib --test contract_test --test ai_knowledge_route_test --test ai_conversation_route_test --test notification_store_test --test post_comment_notification_test --test post_create_notification_test --test post_like_repository_test
   contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 10
