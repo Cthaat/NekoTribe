@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/api_exception.dart';
 import '../../../shared/i18n/app_localizations.dart';
 import '../../../shared/providers/providers.dart';
 import '../../../shared/theme/tokens.dart';
@@ -41,6 +42,17 @@ class _B31AccountExportsSheetState
   CancelToken? _request;
   late VoidCallback _stopListening;
   bool get _busy => _request != null;
+  bool get _activeJob => _job?.status == 'pending' || _job?.status == 'running';
+
+  bool _validJob(B31ExportJob job) =>
+      RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(job.id) &&
+      job.id != 'latest' &&
+      job.userId > 0 &&
+      const {'json', 'markdown', 'zip'}.contains(job.format) &&
+      const {'ready', 'expired', 'pending', 'running'}.contains(job.status) &&
+      (job.status == 'ready'
+          ? (job.artifactBytes ?? 0) > 0
+          : job.artifactBytes == null);
   String? _bannerText;
 
   @override
@@ -94,7 +106,7 @@ class _B31AccountExportsSheetState
           .read(b31ClientApiProvider)
           .createAccountExport(format: _format, cancelToken: token);
       if (!_current(token)) return;
-      if (job.id.trim().isEmpty || job.format != _format) {
+      if (!_validJob(job) || job.format != _format) {
         throw const FormatException('Invalid export job');
       }
       setState(() => _job = job);
@@ -114,25 +126,36 @@ class _B31AccountExportsSheetState
     }
   }
 
-  Future<void> _refreshStatus() async {
-    final current = _job;
-    if (current == null) return;
+  Future<void> _refreshStatus({bool recover = false}) async {
+    final current = recover ? null : _job;
+    if (current == null && !recover) return;
     final token = _begin();
     if (token == null) return;
     final l10n = AppLocalizations.of(context);
     try {
       final updated = await ref
           .read(b31ClientApiProvider)
-          .getAccountExportStatus(current.id, cancelToken: token);
+          .getAccountExportStatus(current?.id ?? 'latest', cancelToken: token);
       if (!_current(token)) return;
-      if (updated.id != current.id || updated.userId != current.userId ||
-          updated.format != current.format) {
+      if (!_validJob(updated) ||
+          (current != null &&
+              (updated.id != current.id ||
+                  updated.userId != current.userId ||
+                  updated.format != current.format))) {
         throw const FormatException('Export job changed');
       }
-      setState(() => _job = updated);
+      setState(() {
+        _job = updated;
+        _format = updated.format;
+      });
     } catch (error) {
       if (!_current(token)) return;
       setState(() {
+        if (error is ApiException && error.isNotFound) {
+          _job = null;
+          _bannerText = l10n.t('b31.exports.none');
+          return;
+        }
         _bannerText = l10n.t(B31ClientApi.isExpiredError(error)
             ? 'b31.exports.expired'
             : 'b31.exports.refresh_failed');
@@ -203,6 +226,9 @@ class _B31AccountExportsSheetState
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(b31ClientApiProvider, (previous, next) {
+      if (!identical(previous, next)) _clear();
+    });
     ref.listen(tokenStoreProvider, (previous, next) {
       _stopListening();
       _clear();
@@ -249,14 +275,25 @@ class _B31AccountExportsSheetState
                 ('zip', 'ZIP'),
               ],
               onSelect: (next) {
-                if (!_busy) setState(() => _format = next);
+                if (!_busy && !_activeJob) setState(() => _format = next);
               },
             ),
             const SizedBox(height: 12),
-            FilledButton(
-              key: const Key('b31-export-start'),
-              onPressed: _busy ? null : _startExport,
-              child: Text(l10n.t('b31.exports.start')),
+            Wrap(
+              spacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                OutlinedButton(
+                  key: const Key('b31-export-recover'),
+                  onPressed: _busy ? null : () => _refreshStatus(recover: true),
+                  child: Text(l10n.t('b31.exports.recover')),
+                ),
+                FilledButton(
+                  key: const Key('b31-export-start'),
+                  onPressed: _busy || _activeJob ? null : _startExport,
+                  child: Text(l10n.t('b31.exports.start')),
+                ),
+              ],
             ),
             const SizedBox(height: 12),
             if (_bannerText != null)
@@ -277,7 +314,10 @@ class _B31AccountExportsSheetState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('${_job!.format.toUpperCase()} · ${_job!.status}'),
+                    Text(
+                      '${_job!.format.toUpperCase()} · '
+                      '${l10n.t('b31.exports.status.${_job!.status}')}',
+                    ),
                     const SizedBox(height: 4),
                     Text(
                       _job!.expiresAt,
@@ -291,7 +331,7 @@ class _B31AccountExportsSheetState
                       children: [
                         TextButton(
                           key: const Key('b31-export-refresh'),
-                          onPressed: _busy ? null : _refreshStatus,
+                          onPressed: _busy ? null : () => _refreshStatus(),
                           child: Text(l10n.t('common.refresh')),
                         ),
                         if (_job!.status == 'ready')

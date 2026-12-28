@@ -86,6 +86,22 @@ class _FakeB31Api extends B31ClientApi {
   CancelToken? downloadToken;
   Completer<void>? delayDownload;
   B31ExportJob? currentExport;
+  final statusRequests = <String>[];
+  Completer<void>? delayStatus;
+
+  @override
+  Future<B31ExportJob> getAccountExportStatus(
+    String id, {
+    CancelToken? cancelToken,
+  }) async {
+    statusRequests.add(id);
+    await delayStatus?.future;
+    final job = currentExport;
+    if (job == null) {
+      throw ApiException(code: 40401, statusCode: 404, message: 'missing');
+    }
+    return job;
+  }
 
   @override
   Future<B31NotificationPreferences> getNotificationPreferences({
@@ -779,6 +795,54 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  B31ExportJob recoveredJob({bool ready = false, int user = 1}) => B31ExportJob(
+    id: 'q1-test',
+    userId: user,
+    format: 'zip',
+    status: ready ? 'ready' : 'pending',
+    createdAt: '2026-02-01T00:00:00Z',
+    expiresAt: '2026-02-02T00:00:00Z',
+    artifactBytes: ready ? 42 : null,
+  );
+
+  testWidgets('recovers an existing export and refreshes the exact owned job', (
+    tester,
+  ) async {
+    final api = _FakeB31Api();
+    await openExport(tester, api, _SaveTarget());
+    await tapExport(tester, 'recover');
+    expect(find.text('No recent export is available.'), findsOneWidget);
+    api.currentExport = recoveredJob();
+    await tapExport(tester, 'recover');
+    expect(find.text('ZIP · Queued'), findsOneWidget);
+    expect(find.byKey(const Key('b31-export-download')), findsNothing);
+    api.currentExport = recoveredJob(ready: true, user: 2);
+    await tapExport(tester, 'refresh');
+    expect(find.byKey(const Key('b31-export-download')), findsNothing);
+    api.currentExport = recoveredJob(ready: true);
+    await tapExport(tester, 'refresh');
+    expect(api.statusRequests, ['latest', 'latest', 'q1-test', 'q1-test']);
+    expect(find.byKey(const Key('b31-export-download')), findsOneWidget);
+    expect(api.downloads, 0);
+  });
+
+  testWidgets('late latest-export replies are discarded on account change', (
+    tester,
+  ) async {
+    final store = _StubTokenStore();
+    final api = _FakeB31Api()
+      ..currentExport = recoveredJob(ready: true)
+      ..delayStatus = Completer<void>();
+    await openExport(tester, api, _SaveTarget(), store: store);
+    await tester.tap(find.byKey(const Key('b31-export-recover')));
+    await tester.pump();
+    store.beginSessionChange();
+    api.delayStatus!.complete();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('b31-export-download')), findsNothing);
+    expect(find.byKey(const Key('b31-export-refresh')), findsNothing);
+  });
 
   for (final (label, suffix, mime) in [
     ('JSON', 'json', 'application/json; charset=utf-8'),
