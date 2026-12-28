@@ -56,6 +56,8 @@ jobs:
           cache-dependency-path: nuxt/yarn.lock
       - run: corepack enable
       - run: yarn install --frozen-lockfile
+      - name: Check public preview visibility and cache semantics
+        run: node --test tests/b32-og-etag.test.mjs
       - name: Check ESLint and Nitro archive glob resolution
         run: node --test tests/minimatch-runtime.test.mjs
       - name: Verify knowledge evaluation labels and scoring with synthetic observations

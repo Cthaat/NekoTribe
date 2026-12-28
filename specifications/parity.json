@@ -1506,7 +1506,7 @@
       },
       {
         "path": "server/handlers/b32/og-meta.get.ts",
-        "sha256": "af819927a13a29a4392da9c2fbcec14382df14c17a63eacd77b357f4957f1074"
+        "sha256": "ec730e5c6563bd58907f3bce02efc551e2cb9657ea88f3a0172376756e3d0f84"
       },
       {
         "path": "server/handlers/bookmark-collections/create.post.ts",
@@ -1934,7 +1934,7 @@
       },
       {
         "path": "server/services/b32/og-etag.ts",
-        "sha256": "53745765778bb8327faf2918e162a2ae59cc78506dbce3f85355a5b53852926f"
+        "sha256": "7e778443c5422fcb664e165ca7bf91ec83b4ec549ea2ed99c00990662dca6a44"
       },
       {
         "path": "server/services/v2/account-resources.ts",
