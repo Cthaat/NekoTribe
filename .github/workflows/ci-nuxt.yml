@@ -56,8 +56,12 @@ jobs:
           cache-dependency-path: nuxt/yarn.lock
       - run: corepack enable
       - run: yarn install --frozen-lockfile
+      - name: Check public preview visibility and cache semantics
+        run: node --test tests/b32-og-etag.test.mjs
       - name: Check ESLint and Nitro archive glob resolution
         run: node --test tests/minimatch-runtime.test.mjs
+      - name: Verify knowledge evaluation labels and scoring with synthetic observations
+        run: node --test tests/knowledge-evaluation.test.mjs
       - name: Check bundling options, session recovery and AI policy imports
         run: >-
           node --experimental-transform-types --test
@@ -67,10 +71,18 @@ jobs:
           tests/ai-inference-transport.test.mjs tests/ai-vision.test.mjs tests/ai-user-provider.test.mjs
       - name: Check Nitro native binding packaging and extraction
         run: node --test tests/node-pre-gyp-tar.test.mjs
+      - name: Check scoped AI citations, recovery and capability preflight
+        run: >-
+          node --experimental-transform-types --test
+          server/utils/cors.test.ts tests/b23-client.test.mjs tests/ai-knowledge-client.test.mjs
+          tests/ai-knowledge-citations.test.mjs tests/ai-knowledge-history.test.mjs
+          tests/ai-conversation-access.test.mjs tests/ai-writing-client.test.mjs
       - name: Check Sharp resolution, native loading and image codecs
         run: node --test tests/sharp-runtime.test.mjs
       - name: Run media and storage regressions
         run: node --experimental-transform-types --test tests/media-*.test.mjs tests/storage*.test.mjs
+      - name: Check account export persistence and download failures
+        run: node --test tests/b31-lists-threads-exports.test.mjs tests/b31-export-persistence.test.mjs
       - name: Check Zod forms, account policy and API validation
         run: >-
           node --experimental-transform-types --test
@@ -79,6 +91,7 @@ jobs:
           tests/public-account-flows.test.mjs tests/security-otp.test.mjs
           tests/auth-compatibility.test.mjs tests/post-drafts.test.mjs
           tests/global-search-client.test.mjs tests/unread-summary-client.test.mjs
+          tests/b31-client.test.mjs
       - name: Check account form methods, SSR metadata and UI interactions
         run: >-
           node --experimental-transform-types --test

@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+
+// Exercise the actual handler, job transactions and encoders with a controllable
+// snapshot and database boundary. Each request owns its connection fixture.
+const stubs = new Map([
+  ['oracledb', 'export default { OUT_FORMAT_OBJECT: 4002 };'],
+  ['~/server/database/readiness', 'export const requireFeatureSchema = db => db.ready();'],
+  ['../../utils/b31-draft', 'export const b31HandlerGate = () => {};'],
+  ['../../services/v2/account-resources', `
+    export const readAccountExportSnapshot = (event, id) => event.snapshot(id);
+  `]
+]);
+const v2 = `
+  export const v2Auth = event => event.auth;
+  export const v2Body = event => event.body;
+  export const v2WithConnection = (event, fn) => fn(event.db);
+  export const v2Ok = data => ({ data });
+  export const v2Number = Number, v2String = String, v2Boolean = Boolean;
+  export const v2DateString = value => value.toISOString();
+  export const v2One = (db, sql, binds) => db.one(sql, binds);
+  export const v2Execute = (db, ...args) => db.write(...args);
+  export const v2Rows = () => { throw Error('unexpected query'); };
+`;
+stubs.set('../../utils/v2', v2);
+stubs.set('~/server/utils/v2', v2);
+const built = await build({
+  stdin: {
+    contents: `
+      export { default as create } from './server/handlers/b31/account-exports.post.ts';
+      export {
+        b31GetAccountExportStatus as status, b31DownloadAccountExport as download,
+        b31ListTimeline, parseTimelineQuery, b31ListOwnedLists, b31CreateList, b31CreatePostThread, b31GetPostThread,
+        b31GetNotificationPreferences, b31ListPushSubscriptions
+      } from './server/services/b31/oracle-store.ts';
+    `,
+    resolveDir: fileURLToPath(new URL('../', import.meta.url)),
+    loader: 'ts'
+  },
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  write: false,
+  plugins: [{
+    name: 'export-boundary',
+    setup(builder) {
+      builder.onResolve({ filter: /.*/ }, ({ path }) =>
+        stubs.has(path) ? { path, namespace: 'stub' } : undefined);
+      builder.onLoad({ filter: /.*/, namespace: 'stub' }, ({ path }) => ({ contents: stubs.get(path) }));
+    }
+  }]
+});
+const api = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`);
+const code = expected => error => error?.data?.code === expected;
+const snapshot = {
+  posts: [{ post_id: 35, content: '本人帖子', created_at: '2026-01-02' }],
+  bookmarks: [{ post_id: 88, created_at: '2026-01-03' }]
+};
+
+function fixture(format = 'json') {
+  const db = {
+    commits: 0, rollbacks: 0, row: null,
+    ready() {},
+    commit() { this.commits++; },
+    rollback() { this.rollbacks++; },
+    write(sql, binds, autoCommit) {
+      assert.equal(autoCommit, false);
+      if (!sql.includes('INSERT INTO')) return 0;
+      this.row = { STATUS: 'ready' };
+      for (const [key, value] of Object.entries(binds)) this.row[key.toUpperCase()] = value;
+      return 1;
+    },
+    one(sql, binds) {
+      if (sql.includes('FOR UPDATE')) return { USER_ID: binds.user_id };
+      if (!binds.job_id) return null;
+      return this.row?.USER_ID === binds.user_id && this.row.JOB_ID === binds.job_id ? this.row : null;
+    },
+    execute(sql, binds) { return { rows: [this.one(sql, binds)].filter(Boolean) }; }
+  };
+  return {
+    auth: { userId: 7 }, body: { format, userId: 99 }, db,
+    snapshot(id) { assert.equal(id, 7); return snapshot; }
+  };
+}
+
+test('invalid formats and snapshot failures never start an export transaction', async () => {
+  const event = fixture('csv');
+  const failure = new Error('snapshot unavailable');
+  event.snapshot = () => Promise.reject(failure);
+  await assert.rejects(api.create(event), code(42201));
+  event.body.format = 'json';
+  await assert.rejects(api.create(event), error => error === failure);
+  event.snapshot = () => ({ posts: [] });
+  await assert.rejects(api.create(event), code(50301));
+  assert.equal(event.db.row, null);
+  assert.equal(event.db.commits, 0);
+});
+
+test('a verified empty account still exports successfully', async () => {
+  const event = fixture();
+  event.snapshot = () => ({ posts: [], bookmarks: [] });
+  const { data } = await api.create(event);
+  const file = await api.download(event, 7, data.id);
+  const parsed = JSON.parse(file.payload.toString());
+  assert.deepEqual(parsed.posts, []);
+  assert.deepEqual(parsed.bookmarks, []);
+  assert.equal(event.db.commits, 1);
+});
+
+test('the authenticated owner can reopen the committed snapshot in all formats', async () => {
+  for (const format of ['json', 'markdown', 'zip']) {
+    const event = fixture(format);
+    const { data } = await api.create(event);
+    assert.equal(event.db.commits, 1);
+    assert.equal(data.status, 'ready');
+    assert.equal(data.userId, 7);
+    await assert.rejects(api.status(event, 99, data.id), code(40401));
+    await assert.rejects(api.download(event, 99, data.id), code(40401));
+    const { payload } = await api.download(event, 7, data.id);
+    assert.equal(payload.length, data.artifactBytes);
+    if (format === 'json') {
+      const parsed = JSON.parse(payload.toString());
+      assert.deepEqual(parsed.posts, snapshot.posts);
+      assert.deepEqual(parsed.bookmarks, snapshot.bookmarks);
+    } else if (format === 'markdown') {
+      assert.match(payload.toString(), /本人帖子/);
+      assert.match(payload.toString(), /Post 88/);
+    } else {
+      assert.ok(payload.includes(Buffer.from('posts.json')));
+      assert.ok(payload.includes(Buffer.from('bookmarks.json')));
+    }
+  }
+});
+
+test('an unavailable store cannot create or serve process-local jobs', async () => {
+  const event = fixture();
+  event.db.ready = () => { throw Error('unavailable'); };
+  await assert.rejects(api.create(event), code(50301));
+  await assert.rejects(api.status(event, 7, 'missing'), code(50301));
+  await assert.rejects(api.download(event, 7, 'missing'), code(50301));
+});
+
+test('missing writes, failed readback and failed commit roll back instead of reporting ready', async () => {
+  for (const override of [
+    { write: () => 0 },
+    { one: sql => sql.includes('FOR UPDATE') ? { USER_ID: 7 } : null },
+    { commit: () => { throw Error('commit failed'); } }
+  ]) {
+    const event = fixture();
+    Object.assign(event.db, override);
+    await assert.rejects(api.create(event), code(50301));
+    assert.equal(event.db.rollbacks, 1);
+    assert.equal(event.db.commits, 0);
+  }
+});
+
+test('a corrupt ready payload is not returned as a successful download', async () => {
+  const event = fixture();
+  const { data } = await api.create(event);
+  event.db.row.PAYLOAD_BASE64 = 'YQ==';
+  await assert.rejects(api.download(event, 7, data.id), code(50301));
+});
+
+test('social and notification reads and writes cannot fall back to process-local storage', async () => {
+  const event = fixture();
+  event.db.ready = () => { throw Error('schema missing'); };
+  for (const request of [
+    () => api.b31ListOwnedLists(event, 7),
+    () => api.b31CreateList(event, 7, { name: 'offline', visibility: 'private' }),
+    () => api.b31CreatePostThread(event, 7, ['offline']),
+    () => api.b31GetPostThread(event, 5, 7),
+    () => api.b31GetNotificationPreferences(event, 7),
+    () => api.b31ListPushSubscriptions(event, 7)
+  ]) {
+    await assert.rejects(request(), code(50301));
+  }
+});
+
+test('a failed expiry write cannot report completed cleanup', async () => {
+  const event = fixture();
+  const { data } = await api.create(event);
+  event.db.row.EXPIRES_AT = new Date(0);
+  event.db.write = () => { throw Error('storage unavailable'); };
+  await assert.rejects(api.download(event, 7, data.id), code(50301));
+});
+
+test('list pages use the last delivered cursor, recheck privacy and distinguish equal IDs', async () => {
+  const event = fixture();
+  const rows = Array.from({ length: 51 }, (_, index) => {
+    const id = index === 50 ? 42 : 91 - index;
+    const source = index === 50 ? 'post' : 'thread';
+    return {
+      POST_ID: id, AUTHOR_ID: 19, THREAD_ID: 7, THREAD_POSITION: 1,
+      CONTENT: source, POST_SOURCE: source, VISIBILITY: 'public', CREATED_AT: new Date(0),
+      SORT_KEY: '20261228010203123456789' + (source === 'thread' ? '1' : '0') + String(id).padStart(19, '0')
+    };
+  });
+  event.db.one = () => ({ OWNER_ID: 17, LIST_ID: 7, VISIBILITY: 'public', CREATED_AT: new Date(0), UPDATED_AT: new Date(0) });
+  event.db.execute = (sql, binds) => {
+    assert.match(sql, /fn_can_view_post/);
+    assert.match(sql, /u.is_active = 1 AND u.status = 'active'/);
+    assert.match(sql, /n_user_blocks/);
+    assert.match(sql, /ORDER BY sort_key DESC FETCH FIRST 51 ROWS ONLY/);
+    assert.equal(binds.viewer_id, 9);
+    return { rows: rows.filter(row => row.SORT_KEY < binds.before_key) };
+  };
+  const legacy = await api.b31ListTimeline(event, 7, 9);
+  assert.equal(legacy.length, 50);
+  const first = await api.b31ListTimeline(event, 7, 9, { pageMode: 'cursor' });
+  assert.equal(first.items[49].id, 42);
+  assert.equal(first.items[49].source, 'thread');
+  assert.equal(first.nextCursor, 'v1.7.' + rows[49].SORT_KEY);
+  const query = { pageMode: 'cursor', cursor: first.nextCursor };
+  const second = await api.b31ListTimeline(event, 7, 9, query);
+  assert.equal(second.items.length, 1);
+  assert.equal(second.items[0].id, 42);
+  assert.equal(second.items[0].source, 'post');
+  assert.equal(second.nextCursor, null);
+  rows.pop();
+  assert.equal((await api.b31ListTimeline(event, 7, 9, { pageMode: 'cursor' })).nextCursor, null);
+  for (const invalid of [
+    { cursor: first.nextCursor }, { pageMode: 'offset' }, { ...query, cursor: '' },
+    { ...query, cursor: [first.nextCursor] }, { ...query, pageMode: ['cursor'] },
+    { ...query, cursor: first.nextCursor.replace('v1.7.', 'v1.8.') }
+  ]) assert.throws(() => api.parseTimelineQuery(7, invalid), code(42201));
+  event.db.one = () => ({ OWNER_ID: 17, VISIBILITY: 'private', CREATED_AT: new Date(0), UPDATED_AT: new Date(0) });
+  await assert.rejects(api.b31ListTimeline(event, 7, 9, query), code(40401));
+});
+
+test('a filtered anchor never exposes the remaining thread', async () => {
+  const event = fixture();
+  event.db.execute = (sql, binds) => {
+    assert.match(sql, /p.author_id = a.author_id/);
+    assert.equal(binds.viewer_id, 9);
+    return { rows: [{ POST_ID: 2, AUTHOR_ID: 17, THREAD_ID: 3, CREATED_AT: new Date(0) }] };
+  };
+  await assert.rejects(api.b31GetPostThread(event, 1, 9), code(40401));
+});
