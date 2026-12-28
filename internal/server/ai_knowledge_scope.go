@@ -262,7 +262,7 @@ func (r scopedKnowledgeReader) get(ctx context.Context, viewer int64, candidate 
 		if r.access.KnowledgeScope != knowledgeGroup || r.access.GroupID == nil || candidate.GroupID != *r.access.GroupID || !knowledgeDocumentHistoryEnabled(ctx) {
 			return knowledgeSource{}, false, nil
 		}
-		rows, err := readKnowledgeDocuments(ctx, r.conn, viewer, candidate.GroupID, " AND d.doc_id=:doc_id AND d.revision=:revision",
+		rows, err := readKnowledgeDocuments(ctx, r.conn, viewer, candidate.GroupID, knowledgeDocumentRead+" AND d.doc_id=:doc_id AND d.revision=:revision",
 			sql.Named("doc_id", candidate.ID), sql.Named("revision", candidate.Revision))
 		if len(rows) != 1 || err != nil {
 			return knowledgeSource{}, false, err
@@ -285,9 +285,11 @@ func (r scopedKnowledgeReader) search(ctx context.Context, viewer int64, kind, t
 		if r.access.KnowledgeScope != knowledgeGroup || r.access.GroupID == nil || currentKnowledgeDocumentRun(ctx) == nil {
 			return nil, errKnowledgeProvider
 		}
-		return readKnowledgeDocuments(ctx, r.conn, viewer, *r.access.GroupID,
-			" AND (INSTR(d.title,:term)>0 OR DBMS_LOB.INSTR(d.content,:term)>0) ORDER BY d.doc_id DESC FETCH FIRST :row_limit ROWS ONLY",
-			sql.Named("term", term), sql.Named("row_limit", limit))
+		statement, binds := documentLexicalSQL(term, limit)
+		if statement == "" {
+			return nil, nil
+		}
+		return readKnowledgeDocuments(ctx, r.conn, viewer, *r.access.GroupID, statement, binds...)
 	}
 	query := r.sourceQuery(kind, true)
 	if query == "" {

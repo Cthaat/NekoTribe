@@ -1,10 +1,60 @@
 package server
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+type b32OgRecord struct {
+	payload    b32OgMetaPayload
+	visibility string
+}
+
+var b32TestRecords = map[string]b32OgRecord{
+	"post:101": {
+		visibility: "public",
+		payload: b32OgMetaPayload{
+			Description: "Public post description for OG meta preview.",
+			ID:          "101",
+			Image:       strPtr("https://cdn.nekotribe.example/media/post-101.png"),
+			SiteName:    "NekoTribe",
+			Title:       "Hello NekoTribe Public Post",
+			Type:        "post",
+			UpdatedAt:   "2026-12-01T00:00:00Z",
+			URL:         "https://nekotribe.example/posts/101",
+		},
+	},
+	"tag:rust": {
+		visibility: "public",
+		payload: b32OgMetaPayload{
+			Description: "Topic #rust discussions and community showcases.",
+			ID:          "rust",
+			Image:       nil,
+			SiteName:    "NekoTribe",
+			Title:       "#rust",
+			Type:        "tag",
+			UpdatedAt:   "2026-12-01T00:00:00Z",
+			URL:         "https://nekotribe.example/tags/rust",
+		},
+	},
+	"post:private-999": {
+		visibility: "private",
+		payload: b32OgMetaPayload{
+			Description: "Must never leak",
+			ID:          "private-999",
+			Image:       strPtr("https://cdn.nekotribe.example/private/secret.png"),
+			SiteName:    "NekoTribe",
+			Title:       "Secret Draft",
+			Type:        "post",
+			UpdatedAt:   "2026-12-01T00:00:00Z",
+			URL:         "https://nekotribe.example/posts/private-999",
+		},
+	},
+}
+
+func strPtr(v string) *string { return &v }
 
 func TestB32OgMetaDefaultOffGate(t *testing.T) {
 	t.Setenv("GO_B32_ENABLE", "0")
@@ -19,8 +69,12 @@ func TestB32OgMetaDefaultOffGate(t *testing.T) {
 
 func TestB32OgMetaStrongETagIsolationAndCacheHeaders(t *testing.T) {
 	t.Setenv("GO_B32_ENABLE", "1")
-	codec, _ := fixture(t)
-	handler := NewHandler(codec, store(), CorsPolicy{})
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b32ServePreview(w, r, func(typ, id string) (b32OgMetaPayload, bool) {
+			record, ok := b32TestRecords[typ+":"+id]
+			return record.payload, ok && record.visibility == "public"
+		})
+	})
 
 	// 1. Unauthenticated 200 + strong Go-prefixed ETag + public Cache-Control
 	req := httptest.NewRequest("GET", "/api/v2/public/og-meta?type=post&id=101", nil)
@@ -92,5 +146,52 @@ func TestB32OgMetaStrongETagIsolationAndCacheHeaders(t *testing.T) {
 	handler.ServeHTTP(wPriv, reqPriv)
 	if wPriv.Code != 404 || strings.Contains(wPriv.Body.String(), "Secret") {
 		t.Fatalf("expected 404 sanitized for private post, got %d %s", wPriv.Code, wPriv.Body.String())
+	}
+}
+
+func TestB32NoFixtureFallbackWithoutOracle(t *testing.T) {
+	t.Setenv("GO_B32_ENABLE", "1")
+	codec, _ := fixture(t)
+	handler := NewHandler(codec, store(), CorsPolicy{})
+	for _, query := range []string{"type=post&id=101", "type=tag&id=rust"} {
+		req := httptest.NewRequest("GET", "/api/v2/public/og-meta?"+query, nil)
+		req.Header.Set("If-None-Match", `"go-b32v1-179ec5084f6626f4"`)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != 404 || w.Header().Get("ETag") != "" || w.Header().Get("Cache-Control") != "private, no-store" || strings.Contains(w.Body.String(), "nekotribe.example") {
+			t.Fatalf("unexpected preview for %s: %d %s", query, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestB32CheckVisibilityBeforeETag(t *testing.T) {
+	t.Setenv("GO_B32_ENABLE", "1")
+	payload := b32TestRecords["post:101"].payload
+	payload.Description = "实际内容"
+	visible := true
+	resolve := func(typ, id string) (b32OgMetaPayload, bool) {
+		return payload, visible && typ == "post" && id == "101"
+	}
+	request := func(tag string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "/api/v2/public/og-meta?type=post&id=101", nil)
+		r.Header.Set("If-None-Match", tag)
+		w := httptest.NewRecorder()
+		b32ServePreview(w, r, resolve)
+		return w
+	}
+	first := request("")
+	tag := first.Header().Get("ETag")
+	if !strings.Contains(first.Body.String(), "实际内容") || tag == "" || request(tag).Code != 304 {
+		t.Fatal("expected the resolved public record")
+	}
+	payload.Description = "已编辑"
+	edited := request(tag)
+	if edited.Code != 200 || edited.Header().Get("ETag") == tag {
+		t.Fatal("stale preview after edit")
+	}
+	visible = false
+	hidden := request(edited.Header().Get("ETag"))
+	if hidden.Code != 404 || hidden.Header().Get("ETag") != "" || strings.Contains(hidden.Body.String(), "已编辑") {
+		t.Fatal("revoked record survived conditional request")
 	}
 }
