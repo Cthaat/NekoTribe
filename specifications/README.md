@@ -6,8 +6,8 @@
 
 - `requirements/authentication.md`：16 项兼容需求、35 个待执行完整业务场景、7 项需统一修订的缺口。另有三端相同的25个token样例和29个会话撤销HTTP/JWT隔离场景；后者需求见 `auth-session-revocation.md`，不能代替真实Oracle或完整认证验收。
 - `requirements/ai-product-scope.md`：三个已确认 AI 方向与角色权限；`ai-model-switching.md` 是完整切换要求；`ai-model-configuration.md` 和 `ai-inference-transport.md` 是已实现的配置/非流式传输组件。52 个配置样例和 55 个传输样例和 24 个工具历史样例已在三端隔离测试通过，后者使用合成 loopback 提供方；实际模型调用、产品权限接线及完整场景仍未验收。
-- `parity.json`：当前 **147** 个登记项覆盖 **225** 个规范操作、**180** 份场景与 **399** 份共享文件（含 AI、WebRTC、投票/草稿/Markdown/链接预览与公共存储等扩展工作）；部分关联操作合为工作项，旧登记 ID 保存在 `supersedes`，不删除 HTTP 接口。`server/` 基线源码固定 LF SHA-256，`sourceAudits` 共 **136** 项（其中 **126** 项待审查 `unreviewed`）。13 个旧情感分析操作标记退役；所有功能均未获得完整业务验收。
-- `clientTrackingVersion:1`：每个功能必须登记客户端范围。当前 `clientTracking` 中 **139** 项为 `required`（均已登记 `nuxtWeb` / `flutter` 任务与目标版本，双端验收均仍待完成）、**8** 项为 `notRequired`、**0** 项为 `unreviewed`；缺少适用客户端验收仍阻断最终发布，规则见 [双客户端同步登记](client-tracking.md)。
+- `parity.json` 在 `afea519f` 登记 **158** 项功能、**250** 个去重操作字符串（含退役记录）、**187** 份场景文件及 **425** 份共享文件。部分操作合并登记，旧 ID 见 `supersedes`。功能中有 **13** 项 `review: unreviewed`，见[逐项审查清单](review-backlog.md)。`sourceAudits` 单独记录 **511** 条源码来源，其中 **496** 条 `disposition: unreviewed`。源码摘要按 LF 计算 SHA-256。
+- `clientTrackingVersion: 1` 要求逐项登记客户端范围。上述版本有 **149** 项 `clientScope.state` 为 `required`，**9** 项为 `not-required`，**0** 项为 `unreviewed`。范围已登记的功能仍需分别核对 Web、Flutter 与后端的验收证据。详见[双客户端同步登记](client-tracking.md)。
 - `requirements/auth-session-list.md`：三端会话列表行为及 16 条分页样例；隔离测试不代替真实 Oracle、时区与跨实例验收。
 - `requirements/auth-otp-verification.md` 与 `auth-otp-creation.md`：验证码校验和邮件创建的共同规则与隔离场景；短信提供方、真实邮件及数据库联测仍需完成。
 - `requirements/auth-registration.md`：三端注册、验证码门槛与 29 条隔离场景；真实 Oracle 触发器、并发注册和跨后端登录尚待验收。
@@ -31,7 +31,7 @@
 - `requirements/user-self-profile-update.md`：三端当前用户资料部分更新和 18 条隔离场景；真实 Oracle 日期、约束、事务和跨实例缓存待验收。
 - `requirements/user-public-profile.md`：三端公开资料和 21 条隔离场景，真实 Oracle 在线状态、时区及双端联调待验收。
 - `requirements/user-self-profile.md`：三端当前用户资料与 10 条隔离鉴权场景；真实共享数据和两客户端联调待验收。
-- 2026-10-28 初期审计时登记了 97 份公共文件与 50 份场景文件；目前已扩展至 **399** 份 `sharedFiles` 与 **180** 份登记场景，当前数量以检查器实时输出为准，业务通过数见验收记录。
+- 2026-10-28 初期审计登记了 97 份公共文件与 50 份场景文件。后续变动按[清单中的统计方法](review-backlog.md#复核方法)重新计算，业务通过情况见对应版本的验收记录。
 
 ## 两种检查
 
