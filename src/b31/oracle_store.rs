@@ -429,7 +429,7 @@ fn exec_json(connection: &oracle::Connection, op: B31OracleOp) -> Result<Value, 
                         ub,
                     )
                     .map_err(|_| super::unavailable())?;
-                    if changed != 1 {
+                    if changed.rows_affected != 1 {
                         return Err(super::unavailable());
                     }
                     id
