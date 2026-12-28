@@ -331,6 +331,7 @@ export default defineNuxtConfig({
       unreadSummaryEnabled: true,
       wsUrl: '',
       apiBase: '',
+      siteUrl: '',
       storageBase: '',
       b13MediaMultipartEnabled: true,
       b21BookmarksRevisionsEnabled: true,

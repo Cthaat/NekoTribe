@@ -1,4 +1,11 @@
 {
+  "publicShare": {
+    "preview": "公开预览",
+    "login": "登录后查看详情",
+    "unavailable": "暂时无法预览",
+    "hidden": "内容可能已删除或不再公开。登录后可按当前权限查看。",
+    "retry": "预览服务暂时不可用，请稍后重试。"
+  },
   "githubOAuth": {
     "title": "GitHub",
     "description": "绑定 GitHub 账号后可用它登录。",

@@ -1661,6 +1661,10 @@
         "sha256": "109bdd45a974906d7562836dc6d74520e3081c2b47409f3ddf6cb65ad1032431"
       },
       {
+        "path": "server/routes/icon.png.get.ts",
+        "sha256": "44200a18ac9a194b2e7595a13ad591186dedd0b9b9a0c07a3b8dd7397cc74c4c"
+      },
+      {
         "path": "server/routes/metrics.get.ts",
         "sha256": "ef4e4d81377a0836d53d15593c9d6cb63c2dfb6ac013ebbf966141c131d9416a"
       },
@@ -23887,6 +23891,13 @@
     {
       "id": "SOURCE-server-routes-_ws.ts",
       "source": "server/routes/_ws.ts",
+      "disposition": "unreviewed",
+      "featureIds": [],
+      "reason": ""
+    },
+    {
+      "id": "SOURCE-server-routes-icon.png.get.ts",
+      "source": "server/routes/icon.png.get.ts",
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""

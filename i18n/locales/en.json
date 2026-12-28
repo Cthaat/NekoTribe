@@ -1,4 +1,11 @@
 {
+  "publicShare": {
+    "preview": "Public preview",
+    "login": "Sign in to view details",
+    "unavailable": "Preview unavailable",
+    "hidden": "This content may have been removed or made private. Sign in to check your access.",
+    "retry": "The preview service is temporarily unavailable. Please try again later."
+  },
   "githubOAuth": {
     "title": "GitHub",
     "description": "Link your GitHub account to use it as a sign-in method.",
