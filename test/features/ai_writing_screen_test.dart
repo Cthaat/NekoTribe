@@ -1227,6 +1227,123 @@ void main() {
     return api;
   }
 
+  void background(WidgetTester tester) {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+  }
+
+  void foreground(WidgetTester tester) {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  }
+
+  testWidgets('resume waits for fresh group evidence without resending', (
+    tester,
+  ) async {
+    final api = await openGroupHistoryFixture(tester);
+    final pending = Completer<void>();
+    api.pendingHistory = pending;
+    background(tester);
+    foreground(tester);
+    await tester.pump();
+    expect(find.text('群内回答'), findsNothing);
+    expect(find.text('群文档 #11 · 版本 2'), findsNothing);
+    api.messages[0] = const AiWritingMessage(
+      id: 'document-answer',
+      sequence: 51,
+      role: 'assistant',
+      content: '资料已变更，历史回答不可用。',
+    );
+    pending.complete();
+    await tester.pumpAndSettle();
+    expect(api.historyIds, [linkedId, linkedId]);
+    expect(find.text('资料已变更，历史回答不可用。'), findsOneWidget);
+    expect(find.text('未发草稿'), findsOneWidget);
+    expect(api.appends, 0);
+    expect(api.knowledgeGenerations, 0);
+  });
+
+  testWidgets('resume dismisses history and fails closed offline or revoked', (
+    tester,
+  ) async {
+    final api = await openGroupHistoryFixture(tester);
+    await tester.tap(find.byKey(const Key('ai-writing-history')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    api.historyFailures[linkedId] = StateError('offline');
+    background(tester);
+    foreground(tester);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('群内回答'), findsNothing);
+    expect(find.text('历史会话读取失败，请重试。'), findsOneWidget);
+    api.historyFailures[linkedId] = ApiException(
+      code: 40301,
+      statusCode: 403,
+      message: 'not a member',
+    );
+    background(tester);
+    foreground(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('选择群组'), findsOneWidget);
+    expect(find.text('未发草稿'), findsOneWidget);
+    expect(find.text('群文档 #11 · 版本 2'), findsNothing);
+    expect(api.appends, 0);
+    expect(api.knowledgeGenerations, 0);
+  });
+
+  testWidgets('a history read started before pause cannot reopen a dialog', (
+    tester,
+  ) async {
+    final api = await openGroupHistoryFixture(tester);
+    final old = Completer<void>();
+    api.pendingHistory = old;
+    await tester.tap(find.byKey(const Key('ai-writing-history')));
+    await tester.pump();
+    background(tester);
+    foreground(tester);
+    await tester.pump();
+    expect(api.historyIds, [linkedId, linkedId]);
+    final fresh = Completer<void>();
+    api.pendingHistory = fresh;
+    old.complete();
+    await tester.pump();
+    expect(api.historyIds, [linkedId, linkedId, linkedId]);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('群内回答'), findsNothing);
+    fresh.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('群内回答'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('session changes while hidden clear group drafts and history', (
+    tester,
+  ) async {
+    final store = TokenStore();
+    final api = FakeWritingApi()
+      ..historyPurpose = 'knowledge'
+      ..historyGroupId = 7;
+    api.messages.add(documentReply);
+    await pumpScreen(
+      tester,
+      api,
+      knowledge: true,
+      initialConversationId: linkedId,
+      store: store,
+    );
+    await tester.enterText(find.byKey(const Key('ai-writing-input')), '未发草稿');
+    background(tester);
+    store.beginSessionChange();
+    foreground(tester);
+    await tester.pumpAndSettle();
+    expect(api.historyIds, [linkedId]);
+    expect(find.text('群内回答'), findsNothing);
+    expect(find.text('未发草稿'), findsNothing);
+  });
+
   testWidgets('failed group rechecks never open a filtered history list', (
     tester,
   ) async {

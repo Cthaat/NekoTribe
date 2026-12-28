@@ -354,6 +354,7 @@ class AppLocalizations {
       'ai.knowledge.scope.public': '平台公开知识',
       'ai.knowledge.scope.personal': '我的收藏与帖子',
       'ai.knowledge.scope.group': '已加入的群',
+      'ai.knowledge.scope.checking': '正在重新确认知识访问权限…',
       'ai.knowledge.scope.choose_group': '选择群组',
       'ai.knowledge.scope.no_groups': '暂无可用于知识问答的群。',
       'ai.knowledge.all_comments': '查看全部评论',
@@ -2046,6 +2047,7 @@ class AppLocalizations {
       'ai.knowledge.scope.public': 'Public knowledge',
       'ai.knowledge.scope.personal': 'My bookmarks and posts',
       'ai.knowledge.scope.group': 'My groups',
+      'ai.knowledge.scope.checking': 'Checking knowledge access…',
       'ai.knowledge.scope.choose_group': 'Select a group',
       'ai.knowledge.scope.no_groups':
           'You have no groups available for knowledge Q&A.',

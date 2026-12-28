@@ -124,7 +124,11 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
   String _preview = '';
   VoidCallback? _stopListening;
   Route<Object?>? _dialog;
-  bool get _active => mounted && !_expired;
+  AppLifecycleListener? _lifecycle;
+  String? _openingLink;
+  bool _suspended = false;
+  bool _foreground = true;
+  bool get _active => mounted && !_expired && !_suspended;
 
   Future<void> _openGroupCitation(AiKnowledgeCitation source) async {
     final groupId = source.groupId, postId = source.postId;
@@ -262,7 +266,72 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
       _input.text = discussion;
       _writingMode = _WritingMode.summary;
     }
-    if (id != null) _restoreConversation(id);
+    if (widget.knowledge && !_expired) {
+      _lifecycle = AppLifecycleListener(onStateChange: _lifecycleChanged);
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
+        _foreground = false;
+        _openingLink = id;
+        _suspended = id != null;
+      }
+    }
+    if (id != null && !_suspended) _restoreConversation(id);
+  }
+
+  void _lifecycleChanged(AppLifecycleState state) {
+    if (!mounted || _expired) return;
+    if (state == AppLifecycleState.resumed) {
+      _foreground = true;
+      _resumeIfReady();
+      return;
+    }
+    if (state != AppLifecycleState.hidden &&
+        state != AppLifecycleState.paused &&
+        state != AppLifecycleState.detached) {
+      return;
+    }
+    _foreground = false;
+    if (_suspended ||
+        (_knowledgeScope != AiKnowledgeScope.group && _openingLink == null)) {
+      return;
+    }
+    setState(() {
+      _suspended = true;
+      _groupCitationRequest++;
+      _messages = [];
+      _preview = '';
+      _notice = null;
+      _copiedMessageId = null;
+      _needsRefresh = _conversation != null;
+      _forwardOnly = false;
+      _oldestPageComplete = false;
+    });
+    _copyFeedbackTimer?.cancel();
+    _generation?.cancel();
+    _dismissDialog();
+  }
+
+  // Leave _active false until the pre-background operation has discarded its
+  // result. A resume can arrive while a history request is still in flight.
+  void _finishOperation() {
+    if (!mounted || _expired) return;
+    setState(() => _busy = false);
+    _resumeIfReady();
+  }
+
+  void _resumeIfReady() {
+    if (!_suspended || !_foreground || _busy || !mounted || _expired) return;
+    if (ref.read(tokenStoreProvider).isSessionChanging) {
+      _expire();
+      return;
+    }
+    setState(() => _suspended = false);
+    final link = _openingLink;
+    if (link != null) {
+      unawaited(_restoreConversation(link));
+    } else if (_conversation != null && _knowledgeGroupId != null) {
+      unawaited(_reconcile());
+    }
   }
 
   void _dismissDialog() {
@@ -276,7 +345,9 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
   }
 
   void _expire() {
-    if (!_active) return;
+    if (!mounted || _expired) return;
+    _openingLink = null;
+    _suspended = false;
     _generation?.cancel();
     _dismissDialog();
     _input.clear();
@@ -331,6 +402,7 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
 
   @override
   void dispose() {
+    _lifecycle?.dispose();
     _copyFeedbackTimer?.cancel();
     _generation?.cancel();
     _stopListening?.call();
@@ -512,7 +584,7 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
         setState(() => _notice = 'ai.writing.history_failed');
       }
     } finally {
-      if (_active) setState(() => _busy = false);
+      _finishOperation();
     }
   }
 
@@ -717,6 +789,7 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
         previous == _conversation &&
         previousGroup == _knowledgeGroupId &&
         identical(api, ref.read(aiWritingApiProvider));
+    if (!fromHistory) _openingLink = id;
     var recheckPrevious = false;
     setState(() {
       _busy = true;
@@ -769,7 +842,8 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
         setState(() => _notice = 'ai.writing.history_failed');
       }
     } finally {
-      if (_active) setState(() => _busy = false);
+      if (_active && !fromHistory) _openingLink = null;
+      _finishOperation();
     }
     if (recheckPrevious && current() && await _reconcile() && current()) {
       setState(() => _notice = 'ai.writing.conversation_missing');
@@ -895,7 +969,7 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
         });
       }
     } finally {
-      if (_active) setState(() => _busy = false);
+      _finishOperation();
     }
   }
 
@@ -948,7 +1022,7 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
       }
       return false;
     } finally {
-      if (_active) setState(() => _busy = false);
+      _finishOperation();
     }
   }
 
@@ -1132,7 +1206,7 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
         });
       }
     } finally {
-      if (_active) setState(() => _busy = false);
+      _finishOperation();
     }
   }
 
@@ -1295,6 +1369,11 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
         backgroundColor: social.surfaceBase,
         appBar: const LiquidGlassAppBar(leading: SafeBackButton()),
         body: Center(child: Text(l10n.t('visibility.sessionChanged'))),
+      );
+    }
+    if (_suspended) {
+      return Scaffold(
+        body: Center(child: Text(l10n.t('ai.knowledge.scope.checking'))),
       );
     }
     final availability = ref.watch(aiAvailabilityProvider);
