@@ -9,6 +9,7 @@ import {
   B23_TRANSLATE_MAX_BYTES,
   classifyB23Error,
   isB23AiReadingEnabled,
+  supportsKnowledgeDocuments,
   normalizeB23LanguageTag,
   parseB23ChannelDigestEnvelope,
   parseB23KnowledgeDocDeleteEnvelope,
@@ -27,7 +28,22 @@ import {
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
-test('B2.3 runtime flag defaults to false in nuxt.config.ts and helpers', () => {
+test('document capability keeps legacy cross-origin APIs compatible until explicitly enabled', () => {
+  const origin = 'https://app.example';
+  const supports = (apiBase, mode = 'auto', enabled = true) => supportsKnowledgeDocuments({
+    apiBase, b23KnowledgeDocumentsEnabled: mode, b23AiReadingEnabled: enabled
+  }, origin);
+  for (const base of ['', '/gateway', origin, origin + ':443']) assert.equal(supports(base), true);
+  for (const base of ['https://api.example', '//other.example', origin + ':3000', 'https://[']) {
+    assert.equal(supports(base), false);
+  }
+  assert.equal(supports('//other.example', true), true);
+  assert.equal(supports('//other.example', 'true'), true);
+  assert.equal(supports('', true, false), false);
+  assert.equal(supports('', 'false'), false);
+});
+
+test('B2.3 runtime flag requires explicit true and is enabled in nuxt.config.ts', () => {
   assert.equal(isB23AiReadingEnabled(undefined), false);
   assert.equal(isB23AiReadingEnabled({}), false);
   assert.equal(isB23AiReadingEnabled({ b23AiReadingEnabled: false }), false);

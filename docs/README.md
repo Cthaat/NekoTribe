@@ -64,6 +64,8 @@
 - [附录一 · 代码审查与修复验收](plans/ai-community/01-code-review.md) — 问题优先级、源码位置和建议验收场景。
 - [附录二 · 158 项功能对照表](plans/ai-community/02-feature-matrix.md) — 双客户端与三套后端的实现登记快照，实际验收结果需另行记录。
 - [附录三 · 毕设、实验、答辩与简历](plans/ai-community/03-thesis-and-resume.md) — 检索质量与权限实验、后端对照、答辩演示和个人贡献整理。
+- [04 通知交付](plans/ai-community/04-notification-delivery.md) · [05 群问答演示](plans/ai-community/05-knowledge-resume-demo.md)
+- [06 R10 任务书与范围冻结](plans/ai-community/06-task-progress-R10.md) · [实验手册](plans/ai-community/experiment/README.md)
 
 ### 8. 子目录说明
 - [三后端对照评测与压测指南](../scripts/benchmark/README.md) — `scripts/benchmark/run.mjs` 的 `parity` 与 `benchmark` 模式用法。

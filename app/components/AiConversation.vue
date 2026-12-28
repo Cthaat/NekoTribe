@@ -14,16 +14,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { writingApi } from '@/api/v2/ai-writing';
 import { knowledgeApi, scopedKnowledgeApi, type KnowledgeScope } from '@/api/v2/ai-knowledge';
 import { aiMessageBytes, aiMessageContent, aiMessageMaxBytes, citationTarget, createWritingController, initialWritingState } from '@/services/ai-writing-controller';
-import type { KnowledgeCitation } from '@/services/ai-writing-controller';
+import type { GroupQuestionDraft, KnowledgeCitation } from '@/services/ai-writing-controller';
 import { aiModelVersion, isAiReplyConfigRevision } from '@/utils/ai-model-version';
+import { supportsKnowledgeDocuments } from '@/utils/b23-ai-reading';
 import { authQueueFor } from '@/services/auth-request-queue';
-import { stageAiPostDraft } from '@/utils/ai-post-draft';
+import { aiPostLimit, canUseAiPost, stageAiPostDraft } from '@/utils/ai-post-draft';
 import { takeDiscussionDraft } from '@/utils/ai-discussion-draft';
 import AiSkillStatus from '@/components/AiSkillStatus.vue';
 import AppEmptyState from '@/components/app/AppEmptyState.vue';
 
-const props = defineProps<{ purpose: 'writing' | 'knowledge'; composerDraft?: string; knowledgeScope?: KnowledgeScope; knowledgeGroupId?: number }>();
-const emit = defineEmits<{ applyDraft: [text: string] }>();
+const props = defineProps<{ purpose: 'writing' | 'knowledge'; composerDraft?: string; knowledgeScope?: KnowledgeScope; knowledgeGroupId?: number; groupDraft?: GroupQuestionDraft }>();
+const emit = defineEmits<{ applyDraft: [text: string]; draftTaken: [] }>();
 const embedded = computed(() => props.composerDraft !== undefined);
 const { t } = useAppLocale();
 const localePath = useLocalePath();
@@ -31,9 +32,11 @@ const route = useRoute();
 const router = useRouter();
 const label = (key: string) => t(`${props.purpose === 'knowledge' ? 'aiKnowledge' : 'aiWriting'}.${key}`);
 const state = reactive(initialWritingState());
+const documentSupport = props.knowledgeScope === 'group' &&
+  supportsKnowledgeDocuments(useRuntimeConfig().public, useRequestURL().origin);
 const controller = createWritingController(
   props.purpose === 'knowledge'
-    ? (props.knowledgeScope ? scopedKnowledgeApi(props.knowledgeScope, props.knowledgeGroupId) : knowledgeApi)
+    ? (props.knowledgeScope ? scopedKnowledgeApi(props.knowledgeScope, props.knowledgeGroupId, documentSupport) : knowledgeApi)
     : writingApi, state, props.purpose,
   id => {
     if (routeConversation(route.query.conversation) === id) void updateLocation(null).catch(() => {});
@@ -62,12 +65,33 @@ const app = useNuxtApp();
 const auth = authQueueFor(app);
 const discussionPrefilled = ref(false);
 const openingComposer = ref(false);
+const editingPost = ref(false);
+const postText = ref('');
+
+function shortenWithAI(text: string) {
+  if (closed.value || auth.isIdentityChanging || openingComposer.value) return;
+  if (controller.prefillShortening(text,t('aiWriting.shortenPrompt'))) writingMode.value = 'draft';
+}
+
+function editLongReply(text: string) {
+  if (props.purpose !== 'writing' || closed.value || state.busy || auth.isIdentityChanging || openingComposer.value) return;
+  postText.value = text;
+  editingPost.value = true;
+}
+
+function closePostEditor() {
+  editingPost.value = false;
+  postText.value = '';
+}
+
+watch(() => state.id, closePostEditor);
 const messageList = ref<HTMLElement | null>(null);
 let unsubscribe: (() => void) | undefined;
 let pendingRestore = false;
 const lastUser = computed(() => state.messages.at(-1)?.role === 'user');
 const errorText = computed(() => state.error === 'quota'
   ? t(state.quotaRetry ? 'aiGroupDraft.quotaRetry' : 'aiGroupDraft.quota', {seconds: state.quotaRetry})
+  : state.error === 'discussion-changed' ? t('aiWriting.discussionChanged')
   : state.error === 'title-too-long' ? t('aiWriting.conversationTitleTooLong')
   : state.error ? label(`errors.${state.error}`) : '');
 function citationId(source: KnowledgeCitation): number {
@@ -93,8 +117,18 @@ function citationHref(source: KnowledgeCitation): string | null {
     ...(source.kind === 'comment' ? {query:{comment:source.id}} : {}),
   });
 }
+function suspendGroup() {
+  const saved = controller.suspendGroup();
+  if (saved) closeSession();
+  return saved;
+}
+defineExpose({ suspendGroup });
+
 function closeSession() {
+  closePostEditor();
   controller.close();
+  pendingRestore = false;
+  historyOpen.value = false;
   deleteOpen.value = false;
   closed.value = true;
   resetCopyFeedback();
@@ -115,8 +149,9 @@ async function copyReply(text: string, messageId?: number | string): Promise<voi
 }
 
 async function useAsPost(text: string): Promise<void> {
-  if (closed.value || auth.isIdentityChanging || openingComposer.value || !text.trim() || text.length > 280) return;
+  if (props.purpose !== 'writing' || closed.value || auth.isIdentityChanging || openingComposer.value || !canUseAiPost(text)) return;
   if (embedded.value) {
+    closePostEditor();
     emit('applyDraft', text);
     return;
   }
@@ -158,10 +193,15 @@ async function restoreLocation() {
 async function selectHistory(id: string) {
   const path = route.fullPath;
   await controller.select(id, () => path === route.fullPath);
-  if (state.id === id && path === route.fullPath) await updateLocation(id);
+  if (!closed.value && state.id === id && path === route.fullPath) await updateLocation(id);
+}
+function openHistory() {
+  if (props.knowledgeScope === 'group') void controller.loadHistory();
+  historyOpen.value = true;
 }
 async function startNew() {
   controller.reset();
+  if (!state.busy) discussionPrefilled.value = false;
   if (!state.id) await updateLocation(null);
 }
 onMounted(() => {
@@ -174,14 +214,19 @@ onMounted(() => {
     } else if (props.purpose === 'writing' && !routeConversation(route.query.conversation)) {
       const draft = takeDiscussionDraft(app, auth.revision);
       if (draft) {
-        state.draft = draft;
+        controller.prefillDiscussion(draft);
         writingMode.value = 'summary';
         discussionPrefilled.value = true;
       }
     }
-    void controller.loadHistory();
+    if (props.knowledgeScope !== 'group') void controller.loadHistory();
     void controller.loadAvailability();
-    void restoreLocation();
+    const raw = route.query.conversation;
+    const restored = props.groupDraft && controller.resumeGroup(
+      props.groupDraft, routeConversation(raw), () => !closed.value && route.query.conversation === raw
+    );
+    if (props.groupDraft) emit('draftTaken');
+    if (!restored) void restoreLocation();
   }
 });
 watch(() => route.query.conversation, () => { void restoreLocation(); });
@@ -191,7 +236,7 @@ watch([() => state.id, () => state.messages.at(-1)?.message_id], () => {
 }, { flush: 'post' });
 onBeforeUnmount(() => {
   unsubscribe?.();
-  controller.close();
+  closeSession();
 });
 async function confirmDelete() {
   deleteOpen.value = false;
@@ -199,7 +244,7 @@ async function confirmDelete() {
   await controller.remove();
   if (!state.id && !state.error) {
     if (path === route.fullPath) await updateLocation(null);
-    await controller.loadHistory();
+    if (props.knowledgeScope !== 'group') await controller.loadHistory();
   }
 }
 async function submit() {
@@ -215,7 +260,7 @@ async function submit() {
       attemptedId && routeConversation(route.query.conversation) === attemptedId) {
     await updateLocation(null);
   }
-  if (!state.error) await controller.loadHistory();
+  if (!state.error && props.knowledgeScope !== 'group') await controller.loadHistory();
 }
 </script>
 
@@ -261,7 +306,7 @@ async function submit() {
         >
           <RefreshCw :class="['size-4', { 'animate-spin': state.availability === 'loading' }]" aria-hidden="true" />
         </Button>
-        <Button variant="outline" size="icon" class="size-8" :aria-label="label('history')" :title="label('history')" :disabled="state.busy" @click="historyOpen = true">
+        <Button variant="outline" size="icon" class="size-8" :aria-label="label('history')" :title="label('history')" :disabled="state.busy" @click="openHistory">
           <History class="size-4" aria-hidden="true" />
         </Button>
         <Button variant="outline" size="icon" class="size-8" :aria-label="label('new')" :title="label('new')" :disabled="state.busy" @click="startNew">
@@ -333,16 +378,30 @@ async function submit() {
                 </span>
               </Button>
               <Button
-                v-if="purpose === 'writing' && message.content.length <= 280"
+                v-if="purpose === 'writing' && message.content.length <= aiPostLimit"
                 variant="secondary"
                 size="sm"
                 class="h-7 rounded-md px-2.5 text-xs"
                 :disabled="openingComposer"
                 @click="useAsPost(message.content)"
               >{{ t(embedded ? 'aiWriting.applyToComposer' : 'aiWriting.useAsPost') }}</Button>
-              <span v-if="purpose === 'writing' && message.content.length > 280" class="self-center text-xs text-muted-foreground">
-                {{ t('aiWriting.postTooLong') }}
-              </span>
+              <Button
+                v-if="purpose === 'writing' && message.content.length > aiPostLimit"
+                variant="secondary"
+                size="sm"
+                class="h-7 rounded-md px-2.5 text-xs"
+                :title="state.draft ? t('aiWriting.keepInput') : t('aiWriting.shortenPrompt')"
+                :disabled="openingComposer || state.busy || !!state.draft"
+                @click="shortenWithAI(message.content)"
+              >{{ t('aiWriting.shorten') }}</Button>
+              <Button
+                v-if="purpose === 'writing' && message.content.length > aiPostLimit"
+                variant="secondary"
+                size="sm"
+                class="h-7 rounded-md px-2.5 text-xs"
+                :disabled="openingComposer || state.busy"
+                @click="editLongReply(message.content)"
+              >{{ t('aiWriting.editPost') }}</Button>
             </div>
             <p v-if="aiModelVersion(message.role, message.model_version)" class="mt-2 break-all text-[11px] text-muted-foreground">
               {{ t('aiModelVersion') }} · {{ message.model_version }}
@@ -354,7 +413,10 @@ async function submit() {
               <p class="mb-1.5 font-medium text-muted-foreground">{{ label('sources') }}</p>
               <ul class="flex flex-wrap gap-1.5">
                 <li v-for="source in message.citations" :key="`${source.kind}-${citationId(source)}`">
-                  <NuxtLink v-if="citationHref(source)" class="inline-flex rounded-md border border-border/60 bg-card px-2 py-0.5 text-xs transition-colors hover:bg-accent" :to="citationHref(source) || ''">{{ label(source.kind) }} #{{ citationId(source) }}</NuxtLink>
+                  <span v-if="source.kind === 'group_knowledge_doc'" class="inline-flex rounded-md border border-border/60 bg-card px-2 py-0.5 text-xs text-muted-foreground">
+                    {{ t('aiKnowledge.documentRevision', { id: source.doc_id, revision: source.revision }) }}
+                  </span>
+                  <NuxtLink v-else-if="citationHref(source)" class="inline-flex rounded-md border border-border/60 bg-card px-2 py-0.5 text-xs transition-colors hover:bg-accent" :to="citationHref(source) || ''">{{ label(source.kind) }} #{{ citationId(source) }}</NuxtLink>
                   <span v-else class="inline-flex rounded-md border border-border/60 bg-card px-2 py-0.5 text-xs text-muted-foreground">{{ label(source.kind) }} #{{ citationId(source) }}</span>
                 </li>
               </ul>
@@ -469,6 +531,36 @@ async function submit() {
         </div>
       </div>
     </section>
+
+    <Dialog :open="editingPost" @update:open="!$event && closePostEditor()">
+      <DialogContent class="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{{ t('aiWriting.editPost') }}</DialogTitle>
+          <DialogDescription>{{ t('aiWriting.postTooLong') }}</DialogDescription>
+        </DialogHeader>
+        <div class="space-y-2">
+          <Label :for="`${messageCounterId}-post`">{{ t('aiWriting.postDraft') }}</Label>
+          <Textarea
+            :id="`${messageCounterId}-post`"
+            v-model="postText"
+            class="min-h-36 max-h-[38dvh] overflow-y-auto"
+            :disabled="openingComposer"
+            :aria-invalid="postText.length > aiPostLimit"
+            :aria-describedby="`${messageCounterId}-post-limit`"
+          />
+          <p :id="`${messageCounterId}-post-limit`" role="status" class="text-right text-xs tabular-nums"
+             :class="postText.length > aiPostLimit ? 'text-destructive' : 'text-muted-foreground'">
+            {{ postText.length }} / {{ aiPostLimit }}
+          </p>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" @click="closePostEditor">{{ t('common.cancel') }}</Button>
+          <Button type="button" :disabled="openingComposer || !canUseAiPost(postText)" @click="useAsPost(postText)">
+            {{ t(embedded ? 'aiWriting.applyToComposer' : 'aiWriting.useAsPost') }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
 
     <Dialog v-model:open="historyOpen">
       <DialogContent class="max-w-md">

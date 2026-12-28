@@ -64,11 +64,9 @@ import { toast } from 'vue-sonner';
 import { useRoute } from 'vue-router';
 import { usePreferenceStore } from '~/stores/user';
 import { authQueueFor } from '@/services/auth-request-queue';
-import { discussionDraft, stageDiscussionDraft } from '@/utils/ai-discussion-draft';
+import { prepareDiscussion, stageDiscussionDraft } from '@/utils/ai-discussion-draft';
 import AiPostReadingTools from '@/components/b23/AiPostReadingTools.vue';
 import { isB23AiReadingEnabled } from '@/utils/b23-ai-reading';
-import B31PostThreadDialog from '@/components/b31/B31PostThreadDialog.vue';
-import { isB31ClientEnabled } from '@/utils/b31-client';
 
 const route = useRoute();
 const localePath = useLocalePath();
@@ -80,10 +78,6 @@ const router = useRouter();
 const b23AiReadingEnabled = computed(() =>
   isB23AiReadingEnabled(useRuntimeConfig().public)
 );
-const b31ClientEnabled = computed(() =>
-  isB31ClientEnabled(useRuntimeConfig().public)
-);
-const b31ThreadViewOpen = ref(false);
 const editDialogOpen = ref(false);
 const editContent = ref('');
 const editVisibility = ref<V2PostVisibility>('public');
@@ -205,17 +199,14 @@ async function openDiscussionSummary(): Promise<void> {
   const seen = new Set(comments.value.filter(comment => comment.postId === post.id).map(comment => comment.id));
   summaryPending.value = true;
   try {
-    const confirmed = seen.size
-      ? (await v2ListComments(post.id, { page: 1, pageSize: 20, sort: 'oldest' })).items
-        .filter(comment => comment.postId === post.id && seen.delete(comment.id))
-      : [];
-    if (!valid()) return;
-    const updated = await v2GetPost(post.id);
-    if (!valid()) return;
-    const text = updated.id === post.id ? discussionDraft(updated, confirmed) : '';
-    if (!text) throw Error('DISCUSSION_SUMMARY_UNAVAILABLE');
+    const postId = post.id;
+    const review = await prepareDiscussion(postId, seen,
+      async () => (await app.runWithContext(() =>
+        v2ListComments(postId, { page: 1, pageSize: 20, sort: 'oldest' }))).items,
+      () => app.runWithContext(() => v2GetPost(postId)), valid);
+    if (!review || !valid()) return;
     const path = localePath('/ai/writing');
-    const cancel = stageDiscussionDraft(app, auth.revision, text);
+    const cancel = stageDiscussionDraft(app, auth.revision, review, auth);
     try {
       if (await router.push(path) || router.currentRoute.value.path !== path) cancel();
     } catch (error) {
@@ -930,25 +921,7 @@ async function handleSubmitPostReply(
           <Pencil class="size-3.5" />
           <span>{{ t('post.actions.edit') }}</span>
         </Button>
-        <Button
-          v-if="b31ClientEnabled"
-          type="button"
-          variant="outline"
-          size="sm"
-          class="h-8 gap-1 px-2 text-xs"
-          @click="b31ThreadViewOpen = true"
-        >
-          <MessageSquare class="size-3.5 text-primary" />
-          <span>{{ t('b31.thread.viewAction') }}</span>
-        </Button>
       </div>
-
-      <B31PostThreadDialog
-        v-if="b31ClientEnabled"
-        v-model:open="b31ThreadViewOpen"
-        mode="view"
-        :post-id="tweet.id"
-      />
 
       <RetweetModal
         v-if="selectedTweetForRetweet"

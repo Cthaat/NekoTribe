@@ -24,7 +24,7 @@ import {
   type B31PostThreadResult,
   type B31PostVisibility,
   type B31PushSubscriptionRecord,
-  type B31ThreadPostRecord,
+  type B31TimelinePage,
   type B31UserListRecord
 } from '@/utils/b31-client';
 
@@ -238,15 +238,16 @@ export async function v2B31RemoveUserListMember(
 
 export async function v2B31GetUserListTimeline(
   listId: number,
-  options: B31RequestOptions = {}
-): Promise<B31ThreadPostRecord[]> {
+  options: B31RequestOptions & { cursor?: string } = {}
+): Promise<B31TimelinePage> {
   if (!Number.isInteger(listId) || listId <= 0) {
     throw new Error('B31_INVALID_LIST_ID');
   }
-  const envelope = await v2Request<unknown>(`/api/v2/lists/${listId}/timeline`, {
-    signal: options.signal
-  });
-  return parseB31ListTimelineEnvelope(envelope);
+  const envelope = await v2Request<unknown, undefined, { pageMode: string; cursor?: string }>(
+    `/api/v2/lists/${listId}/timeline`,
+    { signal: options.signal, query: { pageMode: 'cursor', cursor: options.cursor } }
+  );
+  return parseB31ListTimelineEnvelope(envelope, listId, options.cursor);
 }
 
 export async function v2B31CreateAccountExport(

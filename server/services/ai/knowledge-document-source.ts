@@ -1,5 +1,6 @@
 import type { H3Event } from 'h3';
 import oracledb from 'oracledb';
+import { lexicalStatement } from '../../../scripts/knowledge-index/document-lexical.mjs';
 import { v2Auth } from '~/server/utils/v2';
 import { v2ServiceUnavailable } from '~/server/utils/auth-entry-errors';
 import { requireGroupKnowledgeDocsSchema } from '~/server/database/readiness';
@@ -33,10 +34,11 @@ function source(row: DocumentRow, group: number): KnowledgeSource {
 
 export async function discoverKnowledgeDocuments(event: H3Event, connection: oracledb.Connection,
   group: number, term: string, limit: number): Promise<KnowledgeSource[]> {
+  const plan = lexicalStatement(base, term, limit);
+  if (!plan) return [];
   await requireGroupKnowledgeDocsSchema(connection);
-  const { rows } = await connection.execute<DocumentRow>(base +
-    ' AND (INSTR(d.title,:term)>0 OR DBMS_LOB.INSTR(d.content,:term)>0) ORDER BY d.doc_id DESC FETCH FIRST :limit ROWS ONLY',
-  { viewer: v2Auth(event).userId, group_id: group, term, limit }, opts);
+  const { rows } = await connection.execute<DocumentRow>(plan.sql,
+    { viewer: v2Auth(event).userId, group_id: group, ...plan.binds }, opts);
   if (!rows || rows.length > limit) v2ServiceUnavailable();
   return rows.map(row => source(row, group));
 }

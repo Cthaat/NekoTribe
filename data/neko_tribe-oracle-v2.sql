@@ -6984,6 +6984,8 @@ CONSTRAINT uq_push_sub_user_ep UNIQUE (user_id, endpoint)
 
 CREATE INDEX idx_push_subscriptions_user ON n_push_subscriptions (user_id ASC, created_at ASC);
 
+CREATE UNIQUE INDEX uq_push_endpoint ON n_push_subscriptions (endpoint ASC);
+
 CREATE TABLE n_account_export_jobs (
 job_id VARCHAR2(64) NOT NULL,
 user_id NUMBER(10) NOT NULL,

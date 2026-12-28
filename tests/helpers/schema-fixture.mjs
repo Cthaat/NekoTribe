@@ -87,6 +87,7 @@ export function schemaFixture({ baseline = false } = {}) {
     if (upper.includes('FROM USER_TAB_COLUMNS')) return state.tables.get(binds.table_name)?.columns ?? [];
     if (upper.includes('FROM USER_CONSTRAINTS C')) return state.tables.get(binds.table_name)?.constraints ?? [];
     if (upper.includes('FROM USER_CONS_COLUMNS C')) return (state.tables.get(binds.table_name)?.constraints ?? []).flatMap(c => c.columns.map((name, i) => ({ CONSTRAINT_NAME: c.CONSTRAINT_NAME, COLUMN_NAME: name, POSITION: i + 1, REFERENCED_COLUMN: c.referencedColumns[i] })));
+    if (upper.includes('FROM N_PUSH_SUBSCRIPTIONS')) return state.pushConflict ? [{ REVIEW_REQUIRED: 1 }] : [];
     if (upper.includes('FROM USER_INDEXES')) return state.indexes.has(binds.name) ? [state.indexes.get(binds.name)] : [];
     if (upper.includes('FROM USER_IND_EXPRESSIONS')) return state.indexes.get(binds.name)?.expressions ?? [];
     if (upper.includes('FROM USER_IND_COLUMNS')) return state.indexes.get(binds.name)?.columns ?? [];
