@@ -1,0 +1,117 @@
+name: R10 Stage B supplemental checks
+on:
+  push:
+    branches: [test-handoff/r10-stage-b-supplement]
+    paths: ['.github/workflows/supplement.yml']
+permissions:
+  contents: read
+
+# Supplement PR logs with uncached Go runs, patch-specific race checks and
+# the Flutter capability suite. Each job gets its own unmerged candidate.
+jobs:
+  supplement:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - target: cursor
+            commit: e44b109805c82ccc8a950a0ded9a4cda00a9558f
+            tree: 138f0a40eca0cfa760d5162ddab35af856a72ee7
+            pattern: '^TestCursorClosingConn'
+          - target: calls
+            commit: 46c237cdd1561c7cc4ed7983dc3b243e52d5757a
+            tree: 33e2408e49f454b1adf86029e6da282bd8de3acc
+            pattern: '^TestCallHistory'
+          - target: go
+            commit: 38099f622d04f37171dffe443cfc7aa7d930f03c
+            tree: 1b73789fedd7eb64279bf155731fd29454def0a2
+          - target: flutter
+            commit: 47b935e70bed4929fceac5092ea5e6486248ddab
+            tree: f8cd2ce1908c6053c858cfe457afee50ff25c81e
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      EXPECTED: ${{ matrix.commit }} ${{ matrix.tree }}
+      PATTERN: ${{ matrix.pattern }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ matrix.commit }}
+          persist-credentials: false
+      - name: Verify clean candidate before setup
+        run: |
+          OUT="$RUNNER_TEMP/evidence"
+          mkdir "$OUT"
+          echo "OUT=$OUT" >> "$GITHUB_ENV"
+          git log -1 --format='%H %T' | tee "$OUT/pin.txt"
+          test "$(cat "$OUT/pin.txt")" = "$EXPECTED"
+          test -z "$(git status --porcelain -uall)"
+          cat /etc/os-release
+          df -h . && df -i .
+          free -h
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        if: matrix.target != 'flutter'
+        with:
+          go-version: '1.26.9'
+          cache: false
+      - name: Go tools and vet
+        if: matrix.target != 'flutter'
+        run: |
+          go version | tee "$OUT/version.txt"
+          test "$(go env GOVERSION)" = go1.26.9
+          go env CGO_ENABLED GOOS GOARCH
+          go vet ./...
+      - name: Check all four named top-level tests
+        if: matrix.pattern != ''
+        run: |
+          go test -v -count=1 ./internal/server -run "$PATTERN" | tee "$OUT/unit.log"
+          grep -E '^--- PASS: ' "$OUT/unit.log" | cut -d ' ' -f 3 | sort > "$OUT/tests.txt"
+          test "$(wc -l < "$OUT/tests.txt")" -eq 4
+          ! grep -q -- '--- SKIP:' "$OUT/unit.log" || exit 1
+      - name: Require the same passes under the race detector
+        if: matrix.pattern != ''
+        run: |
+          go test -race -v -count=1 ./internal/server -run "$PATTERN" | tee "$OUT/race.log"
+          grep -E '^--- PASS: ' "$OUT/race.log" | cut -d ' ' -f 3 | sort > "$OUT/race-tests.txt"
+          diff -u "$OUT/tests.txt" "$OUT/race-tests.txt"
+          ! grep -q -- '--- SKIP:' "$OUT/race.log" || exit 1
+      - name: Uncached Go suite
+        if: matrix.target != 'flutter'
+        run: go test -count=1 ./... | tee "$OUT/packages.log"
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        if: matrix.target == 'flutter'
+        with:
+          channel: stable
+          flutter-version: '3.41.9'
+          cache: false
+      - name: Resolve Flutter packages
+        if: matrix.target == 'flutter'
+        run: |
+          flutter --version | tee "$OUT/version.txt"
+          grep -F 'Flutter 3.41.9 ' "$OUT/version.txt"
+          flutter pub get
+      - name: Run the five knowledge-enabled Flutter suites
+        if: matrix.target == 'flutter'
+        run: |
+          flutter test --reporter expanded --dart-define=NEKOTRIBE_GROUP_KNOWLEDGE_DOC_V1=true \
+            test/features/ai_writing_screen_test.dart test/features/group_posts_screen_test.dart \
+            test/features/post_detail_scope_test.dart test/features/compose_post_screen_test.dart \
+            test/features/api_contract_test.dart | tee "$OUT/flutter.log"
+          grep -E '\+[1-9][0-9]*: All tests passed!' "$OUT/flutter.log"
+      - name: Verify final commit, tree and working copy
+        if: always()
+        run: |
+          test "$(git log -1 --format='%H %T')" = "$EXPECTED"
+          git status --porcelain -uall | tee "$OUT/status.txt"
+          test ! -s "$OUT/status.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: ${{ matrix.target }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: error
+          retention-days: 30
