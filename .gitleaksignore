@@ -263,3 +263,7 @@ ea5d7b81bb217daaf8d0a22a45d588a8c478bfea:tests/acceptance/b11-offline-contract-s
 123b3bbf5c1b5e5edde3e6f4dded6396bc1feef9:specifications/requirements/user-feedback-schema-catalog.json:generic-api-key:120
 123b3bbf5c1b5e5edde3e6f4dded6396bc1feef9:specifications/requirements/user-feedback-schema-catalog.json:generic-api-key:60
 123b3bbf5c1b5e5edde3e6f4dded6396bc1feef9:specifications/requirements/user-feedback-schema-catalog.json:generic-api-key:93
+
+# Original public catalog SHA-256s (GitHub OAuth and passkeys), verified against afea519f.
+86505c1800a7aee29ebb872bd7ae9ad8ffb8e75c:scripts/lib/r10-transition.mjs:generic-api-key:23
+86505c1800a7aee29ebb872bd7ae9ad8ffb8e75c:scripts/lib/r10-transition.mjs:generic-api-key:28
