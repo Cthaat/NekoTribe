@@ -6,6 +6,7 @@ import '../../../core/constants/api_paths.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/utils/json_utils.dart';
 import 'ai_model_version.dart';
+import 'b23_ai_reading_api.dart' show b23MaxId, kB23AiReadingEnabledDefault;
 
 class AiSkillAvailability {
   const AiSkillAvailability({
@@ -230,12 +231,15 @@ class AiKnowledgeCitation {
     this.postId,
     this.groupId,
     this.version,
+    this.revision,
   });
   final String kind;
   final int id;
   final int? postId;
   final int? groupId;
   final String? version;
+  final int? revision;
+  int? get docId => kind == 'group_knowledge_doc' ? id : null;
 
   factory AiKnowledgeCitation.fromJson(Map<String, dynamic> data) {
     final kind = data['kind'],
@@ -243,14 +247,39 @@ class AiKnowledgeCitation {
         version = data['version'],
         postId = data['post_id'],
         groupId = data['group_id'];
+    if (version is! String ||
+        version.length != 64 ||
+        !RegExp(r'^[0-9a-f]{64}$').hasMatch(version)) {
+      throw const FormatException('Invalid AI citation version');
+    }
+    if (kind == 'group_knowledge_doc') {
+      final docId = data['doc_id'], revision = data['revision'];
+      // The wire format includes neither a generic id nor a post location.
+      if (data.length != 5 ||
+          groupId is! int ||
+          groupId < 1 ||
+          groupId > b23MaxId ||
+          docId is! int ||
+          docId < 1 ||
+          docId > b23MaxId ||
+          revision is! int ||
+          revision < 1 ||
+          revision > b23MaxId) {
+        throw const FormatException('Invalid group document citation');
+      }
+      return AiKnowledgeCitation(
+        kind: 'group_knowledge_doc',
+        id: docId,
+        groupId: groupId,
+        revision: revision,
+        version: version,
+      );
+    }
     final group = kind == 'group_post' || kind == 'group_comment';
     if ((!group && kind != 'post' && kind != 'comment' && kind != 'terms') ||
         id is! int ||
         id < 1 ||
         id > 999999999999999 ||
-        version is! String ||
-        version.length != 64 ||
-        !RegExp(r'^[0-9a-f]{64}$').hasMatch(version) ||
         (postId != null &&
             (postId is! int || postId < 1 || postId > 999999999999999)) ||
         (kind == 'post' && postId != null && postId != id) ||
@@ -293,7 +322,10 @@ class AiWritingMessage {
   final int? configRevision;
   final List<AiKnowledgeCitation> citations;
 
-  factory AiWritingMessage.fromJson(Map<String, dynamic> json) {
+  factory AiWritingMessage.fromJson(
+    Map<String, dynamic> json, {
+    int? knowledgeGroupId,
+  }) {
     final id = json['message_id'];
     final sequence = json['sequence_no'];
     final role = json['role'];
@@ -311,6 +343,15 @@ class AiWritingMessage {
     if (citations != null && citations is! List) {
       throw const FormatException('Invalid AI citations');
     }
+    final sources = <AiKnowledgeCitation>[];
+    for (final item in (citations as List?) ?? const []) {
+      final source = AiKnowledgeCitation.fromJson(toMap(item));
+      if ((knowledgeGroupId != null || source.docId != null) &&
+          (role != 'assistant' || source.groupId != knowledgeGroupId)) {
+        throw const FormatException('Citation outside group conversation');
+      }
+      sources.add(source);
+    }
     return AiWritingMessage(
       id: id,
       sequence: sequence,
@@ -318,18 +359,33 @@ class AiWritingMessage {
       content: content,
       modelVersion: aiModelVersion(role, json['model_version']),
       configRevision: aiReplyConfigRevision(role, json['config_revision']),
-      citations:
-          (citations as List?)
-              ?.map((item) => AiKnowledgeCitation.fromJson(toMap(item)))
-              .toList() ??
-          const [],
+      citations: sources,
     );
   }
 }
 
 class AiWritingApi {
-  AiWritingApi(this._client);
+  AiWritingApi(
+    this._client, {
+    bool groupDocumentsEnabled = const bool.fromEnvironment(
+      'NEKOTRIBE_GROUP_KNOWLEDGE_DOC_V1',
+    ),
+  }) : _groupDocumentsEnabled =
+           kB23AiReadingEnabledDefault && groupDocumentsEnabled;
   final ApiClient _client;
+  final bool _groupDocumentsEnabled;
+
+  // Read compatible history even during a reader-first rollout. Only opt in
+  // to new dependencies on deployments with compatible retrieval and CORS.
+  Map<String, String>? _knowledgeHeaders(int? knowledgeGroupId) {
+    if (!_groupDocumentsEnabled ||
+        knowledgeGroupId == null ||
+        knowledgeGroupId < 1 ||
+        knowledgeGroupId > b23MaxId) {
+      return null;
+    }
+    return const {'x-neko-knowledge-capability': 'group-knowledge-doc-v1'};
+  }
 
   Future<AiAvailability> availability() => availabilityWithCancel(null);
 
@@ -415,6 +471,7 @@ class AiWritingApi {
 
   Future<bool> generateKnowledge(
     String id, {
+    int? knowledgeGroupId,
     String? searchPhrase,
     CancelToken? cancelToken,
     bool selectSkill = false,
@@ -424,6 +481,7 @@ class AiWritingApi {
     _client,
     '${ApiPaths.aiConversations}/${Uri.encodeComponent(id)}/knowledge-generate',
     method: 'POST',
+    headers: _knowledgeHeaders(knowledgeGroupId),
     cancelToken: cancelToken,
     onDelta: onDelta,
     data: searchPhrase == null && !selectSkill && expectedSequence == null
@@ -516,10 +574,12 @@ class AiWritingApi {
 
   Future<List<AiWritingMessage>> listMessages(
     String id, {
+    int? knowledgeGroupId,
     int afterSequence = 0,
     int? beforeSequence,
   }) => _client.requestData<List<AiWritingMessage>>(
     '${ApiPaths.aiConversations}/${Uri.encodeComponent(id)}/messages',
+    headers: _knowledgeHeaders(knowledgeGroupId),
     query: {
       if (beforeSequence == null) 'after_sequence': afterSequence,
       if (beforeSequence != null) 'before_sequence': beforeSequence,
@@ -537,7 +597,10 @@ class AiWritingApi {
             'AI message belongs to another conversation',
           );
         }
-        final message = AiWritingMessage.fromJson(row);
+        final message = AiWritingMessage.fromJson(
+          row,
+          knowledgeGroupId: knowledgeGroupId,
+        );
         if (!messageIds.add(message.id)) {
           throw const FormatException('Duplicate AI history message');
         }
