@@ -373,6 +373,7 @@ class AppLocalizations {
       'ai.knowledge.comment': '评论',
       'ai.knowledge.group_post': '群帖子',
       'ai.knowledge.group_comment': '群评论',
+      'ai.knowledge.group_knowledge_doc': '群文档 #{id} · 版本 {revision}',
       'ai.knowledge.terms': '平台条款',
       'ai.writing.title': 'AI 写作助手',
       'ai.writing.history': '历史会话',
@@ -2050,6 +2051,8 @@ class AppLocalizations {
       'ai.knowledge.comment': 'Comment',
       'ai.knowledge.group_post': 'Group post',
       'ai.knowledge.group_comment': 'Group comment',
+      'ai.knowledge.group_knowledge_doc':
+          'Group document #{id} · Revision {revision}',
       'ai.knowledge.terms': 'Platform terms',
       'ai.writing.title': 'AI writing assistant',
       'ai.writing.history': 'Conversation history',

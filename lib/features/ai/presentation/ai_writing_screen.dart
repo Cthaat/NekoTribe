@@ -99,6 +99,10 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
   AiKnowledgeScope _knowledgeScope = AiKnowledgeScope.public;
   int? _scopeGroupId;
   String? _scopeGroupName;
+  int? get _knowledgeGroupId =>
+      widget.knowledge && _knowledgeScope == AiKnowledgeScope.group
+      ? _scopeGroupId
+      : null;
   bool get _scopeReady =>
       _knowledgeScope != AiKnowledgeScope.group || _scopeGroupId != null;
   List<AiWritingMessage> _messages = [];
@@ -146,23 +150,34 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
     try {
       final group = await groups.getGroupById(groupId);
       if (!current()) return;
+      if (_knowledgeGroupId == groupId &&
+          (group.groupId != groupId ||
+              group.isActive != 1 ||
+              !group.membership.isMember ||
+              group.membership.status != 'active')) {
+        _clearGroupHistory();
+        return;
+      }
       if (group.groupId == groupId &&
-          (group.privacy == 'public' ||
-              (_knowledgeScope == AiKnowledgeScope.group &&
-                  _scopeGroupId == groupId &&
-                  group.membership.isMember &&
-                  group.membership.status == 'active')) &&
+          (group.privacy == 'public' || _knowledgeGroupId == groupId) &&
           group.isActive == 1 &&
           group.slug.isNotEmpty) {
         final path = '/groups/${Uri.encodeComponent(group.slug)}/posts/$postId';
         final comment = source.kind == 'group_comment'
             ? '?comment=${source.id}'
             : '';
-        unawaited(context.push<void>('$path$comment'));
+        await context.push<void>('$path$comment');
+        if (current() && _knowledgeGroupId == groupId) await _reconcile();
         return;
       }
-    } on Exception {
+    } on Exception catch (error) {
       if (!current()) return;
+      if (_knowledgeGroupId == groupId &&
+          error is ApiException &&
+          (error.isForbidden || error.isNotFound)) {
+        _clearGroupHistory();
+        return;
+      }
     }
     final l10n = AppLocalizations.of(context);
     ScaffoldMessenger.of(context).showSnackBar(
@@ -325,11 +340,18 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
     super.dispose();
   }
 
-  Future<void> _refresh() async {
+  Future<bool> _refresh() async {
     final id = _conversation;
-    if (!_active || id == null) return;
-    final recent = await _readRecent(id);
-    if (!_active) return;
+    final groupId = _knowledgeGroupId;
+    if (!_active || id == null) return false;
+    final api = ref.read(aiWritingApiProvider);
+    final recent = await _readRecent(id, groupId);
+    if (!_active ||
+        id != _conversation ||
+        groupId != _knowledgeGroupId ||
+        !identical(api, ref.read(aiWritingApiProvider))) {
+      return false;
+    }
     setState(() {
       _messages = recent.messages;
       _oldestPageComplete = recent.messages.length < 50;
@@ -337,10 +359,26 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
       _needsRefresh = false;
       _savedReplyPending = false;
     });
+    return true;
+  }
+
+  void _clearGroupHistory() {
+    _resetKnowledgeScope(
+      AiKnowledgeScope.group,
+      notice: 'ai.writing.conversation_missing',
+    );
   }
 
   bool _forgetMissing(String? id, Object error, {String? submitted}) {
-    if (!_active || id == null || error is! ApiException || !error.isNotFound) {
+    if (!_active || error is! ApiException) return false;
+    if (_knowledgeGroupId != null &&
+        _conversation == id &&
+        (error.isForbidden || error.isNotFound)) {
+      if (_input.text.isEmpty && submitted != null) _input.text = submitted;
+      _clearGroupHistory();
+      return true;
+    }
+    if (id == null || !error.isNotFound) {
       return false;
     }
     final linked = _conversation == id || widget.initialConversationId == id;
@@ -362,12 +400,14 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
 
   Future<List<AiWritingMessage>> _readMessagePage(
     String id, {
+    required int? knowledgeGroupId,
     int after = 0,
     int? before,
   }) async {
     final api = ref.read(aiWritingApiProvider);
     final page = await api.listMessages(
       id,
+      knowledgeGroupId: knowledgeGroupId,
       afterSequence: after,
       beforeSequence: before,
     );
@@ -387,13 +427,18 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
 
   Future<List<AiWritingMessage>> _readForwardWindow(
     String id, {
+    required int? knowledgeGroupId,
     List<AiWritingMessage> initial = const [],
     int before = 10000000000,
   }) async {
     final entries = [...initial];
     var after = entries.lastOrNull?.sequence ?? 0;
     while (_active) {
-      final page = await _readMessagePage(id, after: after);
+      final page = await _readMessagePage(
+        id,
+        knowledgeGroupId: knowledgeGroupId,
+        after: after,
+      );
       entries.addAll(page.where((message) => message.sequence < before));
       if (entries.length > 50) entries.removeRange(0, entries.length - 50);
       final last = page.lastOrNull?.sequence ?? after;
@@ -405,27 +450,40 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
 
   Future<({List<AiWritingMessage> messages, bool forwardOnly})> _readRecent(
     String id,
+    int? knowledgeGroupId,
   ) async {
-    final recent = await _readMessagePage(id, before: 10000000000);
+    final recent = await _readMessagePage(
+      id,
+      knowledgeGroupId: knowledgeGroupId,
+      before: 10000000000,
+    );
     // Older servers ignore before_sequence and may return their first full page.
     final forwardOnly = recent.length == 50 && recent.first.sequence == 1;
     final messages = forwardOnly
-        ? await _readForwardWindow(id, initial: recent)
+        ? await _readForwardWindow(
+            id,
+            knowledgeGroupId: knowledgeGroupId,
+            initial: recent,
+          )
         : recent;
     return (messages: messages, forwardOnly: forwardOnly);
   }
 
   Future<List<AiWritingMessage>> _readOlder(String id, int before) async {
-    if (!_forwardOnly) return _readMessagePage(id, before: before);
+    final groupId = _knowledgeGroupId;
+    if (!_forwardOnly) {
+      return _readMessagePage(id, knowledgeGroupId: groupId, before: before);
+    }
     final after = before > 51 ? before - 51 : 0;
     final nearby = (await _readMessagePage(
       id,
+      knowledgeGroupId: groupId,
       after: after,
     )).where((message) => message.sequence < before).toList();
     // A sequence gap can leave part or all of the page outside this range.
     return after == 0 || nearby.length == 50
         ? nearby
-        : _readForwardWindow(id, before: before);
+        : _readForwardWindow(id, knowledgeGroupId: groupId, before: before);
   }
 
   Future<void> _loadOlderMessages() async {
@@ -459,22 +517,45 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
   }
 
   Future<void> _openHistory() async {
-    if (!_active || _busy || !_scopeReady) return;
-    final id = await _showScopedDialog<String>(
+    if (!_active || _busy || !_scopeReady || _dialog != null) return;
+    final previous = _conversation;
+    final scope = _knowledgeScope;
+    final groupId = _knowledgeGroupId;
+    final api = ref.read(aiWritingApiProvider);
+    bool current() =>
+        _active &&
+        !_busy &&
+        previous == _conversation &&
+        scope == _knowledgeScope &&
+        groupId == _knowledgeGroupId &&
+        identical(api, ref.read(aiWritingApiProvider)) &&
+        ModalRoute.of(context)?.isCurrent != false;
+
+    // The server can silently filter revoked conversations out of a 200 list.
+    if (groupId != null && previous != null) {
+      if (!await _reconcile() || !current()) return;
+    }
+    final result = await _showScopedDialog<({String? id, bool denied})>(
       builder: (_) => _HistoryDialog(
-        api: ref.read(aiWritingApiProvider),
+        api: api,
         knowledge: widget.knowledge,
-        knowledgeScope: widget.knowledge ? _knowledgeScope : null,
-        groupId: _scopeGroupId,
+        knowledgeScope: widget.knowledge ? scope : null,
+        groupId: groupId,
       ),
     );
-    if (!_active || id == null) return;
+    if (!current() || result == null) return;
+    if (result.denied) {
+      _clearGroupHistory();
+      return;
+    }
+    final id = result.id;
+    if (id == null) return;
     if (id == _conversation) {
       await _reconcile();
       return;
     }
-    if (_updateLocation(id)) return;
-    await _restoreConversation(id);
+    if (!widget.knowledge && _updateLocation(id)) return;
+    await _restoreConversation(id, fromHistory: true);
   }
 
   void _setKnowledgeScope(AiKnowledgeScope scope, [V2Group? group]) {
@@ -483,8 +564,17 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
         (_knowledgeScope == scope && _scopeGroupId == group?.groupId)) {
       return;
     }
+    _resetKnowledgeScope(scope, group: group);
+  }
+
+  void _resetKnowledgeScope(
+    AiKnowledgeScope scope, {
+    V2Group? group,
+    String? notice,
+  }) {
     _search.clear();
     setState(() {
+      _groupCitationRequest++;
       _knowledgeScope = scope;
       _scopeGroupId = group?.groupId;
       _scopeGroupName = group?.name;
@@ -495,7 +585,7 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
       _oldestPageComplete = false;
       _needsRefresh = false;
       _savedReplyPending = false;
-      _notice = null;
+      _notice = notice;
     });
     _updateLocation(null);
   }
@@ -504,6 +594,8 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
     if (!_active || _busy || _dialog != null) return;
     final l10n = AppLocalizations.of(context);
     final api = ref.read(groupsApiProvider);
+    final previousGroup = _knowledgeGroupId;
+    var lostMembership = false;
     Future<List<V2Group>> loadGroups() async {
       final groups = <V2Group>[];
       for (var page = 1; _active; page++) {
@@ -517,7 +609,12 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
                 group.membership.status == 'active',
           ),
         );
-        if (!result.hasNext || result.items.isEmpty) break;
+        if (!result.hasNext) {
+          lostMembership = previousGroup != null &&
+              !groups.any((group) => group.groupId == previousGroup);
+          break;
+        }
+        if (result.items.isEmpty) break;
       }
       return groups;
     }
@@ -562,6 +659,10 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
         ],
       ),
     );
+    if (!_active) return;
+    if (lostMembership && previousGroup == _knowledgeGroupId) {
+      _clearGroupHistory();
+    }
     if (selected != null) _setKnowledgeScope(AiKnowledgeScope.group, selected);
   }
 
@@ -606,22 +707,39 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
     return true;
   }
 
-  Future<void> _restoreConversation(String id) async {
+  Future<void> _restoreConversation(String id, {bool fromHistory = false}) async {
     if (!_active || _busy) return;
+    final previous = _conversation;
+    final previousGroup = _knowledgeGroupId;
+    final api = ref.read(aiWritingApiProvider);
+    bool current() =>
+        _active &&
+        previous == _conversation &&
+        previousGroup == _knowledgeGroupId &&
+        identical(api, ref.read(aiWritingApiProvider));
+    var recheckPrevious = false;
     setState(() {
       _busy = true;
       _notice = null;
     });
     try {
-      final record = await ref.read(aiWritingApiProvider).readConversation(id);
-      if (!_active) return;
+      final record = await api.readConversation(id);
+      if (!current()) return;
       if (record.id != id ||
-          record.purpose != (widget.knowledge ? 'knowledge' : 'writing')) {
+          record.purpose != (widget.knowledge ? 'knowledge' : 'writing') ||
+          (fromHistory &&
+              widget.knowledge &&
+              (record.knowledgeScope != _knowledgeScope ||
+                  record.groupId != previousGroup))) {
         setState(() => _notice = 'ai.writing.conversation_missing');
         return;
       }
-      final recent = await _readRecent(id);
-      if (!_active) return;
+      final groupId = widget.knowledge &&
+              record.knowledgeScope == AiKnowledgeScope.group
+          ? record.groupId
+          : null;
+      final recent = await _readRecent(id, groupId);
+      if (!current()) return;
       _input.clear();
       _search.clear();
       setState(() {
@@ -636,12 +754,25 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
         _needsRefresh = false;
         _savedReplyPending = false;
       });
+      if (fromHistory && widget.knowledge) _updateLocation(id);
     } catch (error) {
-      if (!_forgetMissing(id, error) && _active) {
+      if (!current()) return;
+      if (fromHistory &&
+          previous != null &&
+          previousGroup != null &&
+          error is ApiException &&
+          (error.isForbidden || error.isNotFound)) {
+        // The selected conversation alone may have been deleted. Recheck the
+        // original before showing any of its answers again.
+        recheckPrevious = true;
+      } else if (!_forgetMissing(id, error)) {
         setState(() => _notice = 'ai.writing.history_failed');
       }
     } finally {
       if (_active) setState(() => _busy = false);
+    }
+    if (recheckPrevious && current() && await _reconcile() && current()) {
+      setState(() => _notice = 'ai.writing.conversation_missing');
     }
   }
 
@@ -746,8 +877,7 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
       }
       if (!_active) return;
       _input.clear();
-      await _refresh();
-      if (!_active) return;
+      if (!await _refresh() || !_active) return;
       if (!_matchesLatestUser(sequence)) {
         setState(() => _notice = 'ai.writing.sequence_conflict');
         return;
@@ -769,16 +899,16 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
     }
   }
 
-  Future<void> _reconcile({bool generate = false}) async {
+  Future<bool> _reconcile({bool generate = false}) async {
     final id = _conversation;
-    if (!_active || _busy || id == null) return;
+    if (!_active || _busy || id == null) return false;
     if (generate &&
         (_savedReplyPending ||
             !_generationEnabled(ref.read(aiAvailabilityProvider)))) {
-      return;
+      return false;
     }
     final phrase = generate && widget.knowledge ? _validatedSearch() : null;
-    if (generate && widget.knowledge && phrase == null) return;
+    if (generate && widget.knowledge && phrase == null) return false;
     final last = _messages.lastOrNull;
     final expected = last?.role == 'user' ? last?.sequence : null;
     setState(() {
@@ -787,12 +917,11 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
       if (!generate && widget.knowledge) _messages = [];
     });
     try {
-      await _refresh();
-      if (!_active) return;
+      if (!await _refresh() || !_active) return false;
       if (generate && expected != null) {
         if (!_matchesLatestUser(expected)) {
           setState(() => _notice = 'ai.writing.sequence_conflict');
-          return;
+          return false;
         }
         if (!await _generate(
           ref.read(aiWritingApiProvider),
@@ -800,11 +929,12 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
           phrase,
           expected,
         )) {
-          return;
+          return false;
         }
-        if (!_active) return;
-        await _refresh();
+        if (!_active) return false;
+        return await _refresh();
       }
+      return true;
     } catch (error) {
       if (!_forgetMissing(id, error) && _active) {
         setState(() {
@@ -816,6 +946,7 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
               : 'ai.writing.failed';
         });
       }
+      return false;
     } finally {
       if (_active) setState(() => _busy = false);
     }
@@ -898,6 +1029,7 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
       } else {
         hasEvidence = await api.generateKnowledge(
           id,
+          knowledgeGroupId: _knowledgeGroupId,
           searchPhrase: phrase,
           cancelToken: generation,
           selectSkill: selectSkill,
@@ -1486,7 +1618,9 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
                                       runSpacing: 6,
                                       children: [
                                         for (final source in message.citations)
-                                          if (source.kind == 'terms')
+                                          if (source.docId != null)
+                                            _documentCitation(source, l10n)
+                                          else if (source.kind == 'terms')
                                             _termsCitation(source, l10n)
                                           else if (source.kind ==
                                                   'group_post' ||
@@ -1939,6 +2073,14 @@ class _AiWritingScreenState extends ConsumerState<AiWritingScreen> {
     );
   }
 
+  Widget _documentCitation(AiKnowledgeCitation source, AppLocalizations l10n) {
+    final label = l10n
+        .t('ai.knowledge.group_knowledge_doc')
+        .replaceAll('{id}', '${source.docId}')
+        .replaceAll('{revision}', '${source.revision}');
+    return Text(label, style: Theme.of(context).textTheme.labelMedium);
+  }
+
   Widget _termsCitation(AiKnowledgeCitation source, AppLocalizations l10n) {
     final theme = Theme.of(context);
     final title = '${l10n.t('ai.knowledge.terms')} #${source.id}';
@@ -2012,14 +2154,25 @@ class _HistoryDialogState extends State<_HistoryDialog> {
         _items.addAll(
           page.items.where(
             (item) =>
-                item.purpose == (widget.knowledge ? 'knowledge' : 'writing'),
+                item.purpose == (widget.knowledge ? 'knowledge' : 'writing') &&
+                (!widget.knowledge ||
+                    (item.knowledgeScope == widget.knowledgeScope &&
+                        item.groupId == widget.groupId)),
           ),
         );
         _next = next;
         _first = false;
       });
-    } catch (_) {
-      if (mounted) setState(() => _failed = true);
+    } catch (error) {
+      if (!mounted) return;
+      if (widget.knowledgeScope == AiKnowledgeScope.group &&
+          error is ApiException &&
+          (error.isForbidden || error.isNotFound) &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context, (id: null, denied: true));
+        return;
+      }
+      setState(() => _failed = true);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -2060,7 +2213,10 @@ class _HistoryDialogState extends State<_HistoryDialog> {
                                 : item.id,
                           ),
                           subtitle: Text(item.updatedAt),
-                          onTap: () => Navigator.pop(context, item.id),
+                          onTap: () => Navigator.pop(
+                            context,
+                            (id: item.id, denied: false),
+                          ),
                         );
                       },
                     ),
