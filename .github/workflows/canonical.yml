@@ -1,0 +1,138 @@
+name: R10 canonical Nuxt regression
+on:
+  push:
+    branches: [test-handoff/r10-canonical-nuxt]
+    paths: ['.github/workflows/canonical.yml', 'pins.json', 'matrix.py']
+permissions:
+  contents: read
+
+# CI evidence only. No real services, model calls, deployments or database migrations.
+jobs:
+  canonical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      LAB: ${{ github.workspace }}/combined
+      NUXT_TELEMETRY_DISABLED: '1'
+    defaults:
+      run:
+        shell: bash
+        working-directory: combined/nuxt
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.23.5'
+      - name: Pin the four candidate trees independently of the draft peer aliases
+        working-directory: .
+        run: |
+          mkdir "$LAB"
+          python3 -B - <<'PY'
+          from matrix import git, pins, repo, require, root
+          for stack in ('nuxt', 'go', 'rust', 'flutter'):
+              key = stack + ('-dual' if stack == 'nuxt' else '-next')
+              sha, tree = pins[key]
+              path = root / stack
+              path.mkdir()
+              git(path, 'init', '--quiet')
+              git(path, 'fetch', '--quiet', '--no-tags', '--depth=1', repo, sha)
+              git(path, 'switch', '--quiet', '--detach', 'FETCH_HEAD')
+              actual = git(path, 'log', '-1', '--format=%H %T')
+              print(stack, actual)
+              require(actual.split() == [sha, tree] and not git(path, 'status', '--porcelain'), stack)
+          PY
+          cat /etc/os-release
+          node --version
+          git --version
+          df -h "$LAB"
+          df -i "$LAB"
+          free -h
+      - name: Offline knowledge tests
+        run: |
+          node --test tests/knowledge-evaluation.test.mjs tests/knowledge-observation.test.mjs tests/knowledge-report.test.mjs
+          node --test tests/document-lexical.test.mjs tests/cross-backend-parity.test.mjs
+      - name: Confirm unchanged synthetic dataset and reject empty forms
+        run: |
+          digest=704150f06233fc6b2133f66ff7e707e052cbf25afca8d8817d5c7da0948215b4
+          for tool in score lexical-offline; do
+            node "scripts/knowledge-evaluation/$tool.mjs" > "$RUNNER_TEMP/$tool.jsonl"
+            head -n 1 "$RUNNER_TEMP/$tool.jsonl" | tee "$RUNNER_TEMP/$tool.json"
+            jq -e --arg hash "$digest" '.dataset == $hash' "$RUNNER_TEMP/$tool.json"
+          done
+          jq -e '.questions == 60' "$RUNNER_TEMP/score.json"
+          jq -es 'length == 2 and (.[1] | length) == 60' "$RUNNER_TEMP/lexical-offline.jsonl"
+          d=docs/plans/ai-community/experiment/review
+          for operation in check prepare; do
+            argv=("$operation" "$d/A.md" "$d/B.md")
+            if [[ "$operation" == prepare ]]; then argv+=("$LAB/should-not-exist.json"); fi
+            rc=0
+            node scripts/knowledge-evaluation/labels.mjs "${argv[@]}" > "$RUNNER_TEMP/$operation.log" 2>&1 || rc=$?
+            cat "$RUNNER_TEMP/$operation.log"
+            echo "$operation exit=$rc"
+            test "$rc" -eq 1
+          done
+          jq -e '.ready == false' "$RUNNER_TEMP/check.log"
+          grep -F 'incomplete forms' "$RUNNER_TEMP/prepare.log"
+          test ! -e "$LAB/should-not-exist.json"
+      - name: Verify canonical contracts and peer selection
+        run: |
+          node scripts/contracts.mjs check --workspace-root ..
+          node scripts/parity.mjs check --workspace-root .. > "$RUNNER_TEMP/parity.json"
+          jq '{features,operations,sharedFiles,sharedScope,prestaged,accepted,ready}' "$RUNNER_TEMP/parity.json"
+          jq -e '.sharedFiles == 426 and .sharedScope == "workspace" and ((.prestaged // []) == [])' "$RUNNER_TEMP/parity.json"
+      - name: Cold install from the frozen lock
+        run: |
+          corepack enable
+          test "$(yarn --version)" = 1.22.22
+          yarn install --frozen-lockfile
+          yarn nuxt prepare
+      - name: Offline schema plan and catalog checks
+        run: |
+          yarn schema-catalog:check
+          node scripts/migrate-db.mjs --plan
+          node scripts/b31-persistence-schema-catalog.mjs --check
+          yarn ai-terms:check
+      - name: Type check
+        run: yarn typecheck --dotenv .env.example
+      - name: Canonical schemas, export, visibility and knowledge
+        run: |
+          node --test tests/schema-migrations.test.mjs tests/wave4-feedback-and-b31-oracle.test.mjs
+          node --test tests/b31-export-persistence.test.mjs tests/b31-lists-threads-exports.test.mjs tests/b32-og-etag.test.mjs tests/ai-knowledge-service.test.mjs tests/ai-knowledge-conversation-service.test.mjs
+      - name: Web writing, knowledge, share and notification regression
+        run: node --experimental-transform-types --test tests/ai-writing-client.test.mjs tests/ai-knowledge-client.test.mjs tests/public-share.test.mjs tests/browser-push.test.mjs tests/notification-local-delivery.test.mjs tests/b31-client.test.mjs
+      - name: Full Nuxt package test command
+        id: suite
+        run: yarn test
+      - name: Verify resources and build with the PR sourcemap setting
+        id: build
+        if: ${{ !cancelled() && (steps.suite.outcome == 'success' || steps.suite.outcome == 'failure') }}
+        env:
+          NUXT_DISABLE_SOURCEMAP: '1'
+        run: |
+          df -h "$LAB"
+          df -i "$LAB"
+          free -h
+          yarn build
+      - name: Verify chunk budget
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node scripts/check-client-chunks.mjs
+      - name: Loopback SSR regression
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node --test tests/acceptance/public-share-ssr.mjs
+      - name: Record final commits and require clean checkouts
+        if: always()
+        working-directory: .
+        run: |
+          df -h .
+          free -h
+          python3 -B - <<'PY'
+          from matrix import git, pins, require, root
+          for stack in ('nuxt', 'go', 'rust', 'flutter'):
+              path = root / stack
+              actual = git(path, 'log', '-1', '--format=%H %T')
+              changes = git(path, 'status', '--porcelain', '-uall')
+              print(stack, actual, 'changed files', len(changes.splitlines()))
+              require(actual.split() == pins[stack + ('-dual' if stack == 'nuxt' else '-next')] and not changes, stack)
+          PY
