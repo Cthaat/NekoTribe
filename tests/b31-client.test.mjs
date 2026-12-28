@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   B31_MAX_THREAD_POSTS,
+  appendB31Timeline,
+  parseB31ListTimelineEnvelope,
   classifyB31Error,
   createdB31ThreadAnchor,
   matchesB31Thread,
@@ -23,7 +25,7 @@ import {
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
-test('B3.1 runtime flag defaults to false in nuxt.config.ts and helpers', () => {
+test('B3.1 is enabled by Nuxt config and disabled by the helper without configuration', () => {
   assert.equal(isB31ClientEnabled(undefined), false);
   assert.equal(isB31ClientEnabled({}), false);
   assert.equal(isB31ClientEnabled({ b31ClientEnabled: false }), false);
@@ -261,4 +263,29 @@ test('zh and en i18n catalogs have symmetric b31 keys', () => {
       val && typeof val === 'object' ? flatten(val, `${prefix}${key}.`) : [`${prefix}${key}`]
     );
   assert.deepEqual(flatten(zh.b31).sort(), flatten(en.b31).sort());
+});
+
+test('timeline sources survive equal IDs, overlap and legacy fallback', () => {
+  const post = {
+    id: 3, authorId: 8, threadId: 3, threadPosition: 1, content: 'hello',
+    visibility: 'public', createdAt: '2026-02-01T00:00:00Z', source: 'post'
+  };
+  const thread = { ...post, source: 'thread', threadId: 7 };
+  const parse = (items, nextCursor = null, cursor) =>
+    parseB31ListTimelineEnvelope({ data: { items, nextCursor } }, 7, cursor);
+  const { items } = parse([thread, post]);
+  assert.deepEqual(items.map(item => item.source), ['thread', 'post']);
+  assert.deepEqual(appendB31Timeline([items[0]], items), items);
+  assert.equal(parseB31ListTimelineEnvelope({ data: [thread] }, 7).items[0].source, 'unknown');
+  assert.equal(parse([{ ...post, visibility: 'mentioned' }]).items[0].visibility, 'mentioned');
+  assert.throws(() => parse([{ ...thread, visibility: 'mentioned' }]));
+  assert.throws(() => parse([post, post]));
+  assert.throws(() => parse([{ ...thread, source: undefined }]));
+  const boundary = 'v1.7.2026122801020312345678910000000000000000042';
+  const full = Array.from({ length: 50 }, (_, index) => ({ ...post, id: 91 - index }));
+  assert.equal(parse(full, boundary).nextCursor, boundary);
+  assert.throws(() => parse(full, boundary, boundary));
+  assert.throws(() => parse(full, boundary.replace('v1.7.', 'v1.8.')));
+  assert.throws(() => parse([post], boundary));
+  assert.throws(() => parseB31ListTimelineEnvelope({ data: [post] }, 7, boundary));
 });

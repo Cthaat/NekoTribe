@@ -32,7 +32,7 @@ const built = await build({
       export { default as create } from './server/handlers/b31/account-exports.post.ts';
       export {
         b31GetAccountExportStatus as status, b31DownloadAccountExport as download,
-        b31ListOwnedLists, b31CreateList, b31CreatePostThread, b31GetPostThread,
+        b31ListTimeline, parseTimelineQuery, b31ListOwnedLists, b31CreateList, b31CreatePostThread, b31GetPostThread,
         b31GetNotificationPreferences, b31ListPushSubscriptions
       } from './server/services/b31/oracle-store.ts';
     `,
@@ -184,4 +184,57 @@ test('a failed expiry write cannot report completed cleanup', async () => {
   event.db.row.EXPIRES_AT = new Date(0);
   event.db.write = () => { throw Error('storage unavailable'); };
   await assert.rejects(api.download(event, 7, data.id), code(50301));
+});
+
+test('list pages use the last delivered cursor, recheck privacy and distinguish equal IDs', async () => {
+  const event = fixture();
+  const rows = Array.from({ length: 51 }, (_, index) => {
+    const id = index === 50 ? 42 : 91 - index;
+    const source = index === 50 ? 'post' : 'thread';
+    return {
+      POST_ID: id, AUTHOR_ID: 19, THREAD_ID: 7, THREAD_POSITION: 1,
+      CONTENT: source, POST_SOURCE: source, VISIBILITY: 'public', CREATED_AT: new Date(0),
+      SORT_KEY: '20261228010203123456789' + (source === 'thread' ? '1' : '0') + String(id).padStart(19, '0')
+    };
+  });
+  event.db.one = () => ({ OWNER_ID: 17, LIST_ID: 7, VISIBILITY: 'public', CREATED_AT: new Date(0), UPDATED_AT: new Date(0) });
+  event.db.execute = (sql, binds) => {
+    assert.match(sql, /fn_can_view_post/);
+    assert.match(sql, /u.is_active = 1 AND u.status = 'active'/);
+    assert.match(sql, /n_user_blocks/);
+    assert.match(sql, /ORDER BY sort_key DESC FETCH FIRST 51 ROWS ONLY/);
+    assert.equal(binds.viewer_id, 9);
+    return { rows: rows.filter(row => row.SORT_KEY < binds.before_key) };
+  };
+  const legacy = await api.b31ListTimeline(event, 7, 9);
+  assert.equal(legacy.length, 50);
+  const first = await api.b31ListTimeline(event, 7, 9, { pageMode: 'cursor' });
+  assert.equal(first.items[49].id, 42);
+  assert.equal(first.items[49].source, 'thread');
+  assert.equal(first.nextCursor, 'v1.7.' + rows[49].SORT_KEY);
+  const query = { pageMode: 'cursor', cursor: first.nextCursor };
+  const second = await api.b31ListTimeline(event, 7, 9, query);
+  assert.equal(second.items.length, 1);
+  assert.equal(second.items[0].id, 42);
+  assert.equal(second.items[0].source, 'post');
+  assert.equal(second.nextCursor, null);
+  rows.pop();
+  assert.equal((await api.b31ListTimeline(event, 7, 9, { pageMode: 'cursor' })).nextCursor, null);
+  for (const invalid of [
+    { cursor: first.nextCursor }, { pageMode: 'offset' }, { ...query, cursor: '' },
+    { ...query, cursor: [first.nextCursor] }, { ...query, pageMode: ['cursor'] },
+    { ...query, cursor: first.nextCursor.replace('v1.7.', 'v1.8.') }
+  ]) assert.throws(() => api.parseTimelineQuery(7, invalid), code(42201));
+  event.db.one = () => ({ OWNER_ID: 17, VISIBILITY: 'private', CREATED_AT: new Date(0), UPDATED_AT: new Date(0) });
+  await assert.rejects(api.b31ListTimeline(event, 7, 9, query), code(40401));
+});
+
+test('a filtered anchor never exposes the remaining thread', async () => {
+  const event = fixture();
+  event.db.execute = (sql, binds) => {
+    assert.match(sql, /p.author_id = a.author_id/);
+    assert.equal(binds.viewer_id, 9);
+    return { rows: [{ POST_ID: 2, AUTHOR_ID: 17, THREAD_ID: 3, CREATED_AT: new Date(0) }] };
+  };
+  await assert.rejects(api.b31GetPostThread(event, 1, 9), code(40401));
 });

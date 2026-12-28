@@ -477,7 +477,7 @@ export function parseB31NotificationPreferencesEnvelope(
   return data as unknown as B31NotificationPreferences;
 }
 
-function parseThreadPost(raw: unknown): B31ThreadPostRecord {
+function parsePostFields(raw: unknown) {
   const obj = asObj(raw);
   if (
     typeof obj.id !== 'number' ||
@@ -486,11 +486,21 @@ function parseThreadPost(raw: unknown): B31ThreadPostRecord {
     typeof obj.threadPosition !== 'number' ||
     typeof obj.content !== 'string' ||
     typeof obj.createdAt !== 'string' ||
-    !B31_POST_VISIBILITIES.includes(obj.visibility as B31PostVisibility)
-  ) {
+    (obj.deleted !== undefined && typeof obj.deleted !== 'boolean')
+  ) throw new Error('B31_INVALID_THREAD_POST');
+  return {
+    id: obj.id, authorId: obj.authorId, threadId: obj.threadId,
+    threadPosition: obj.threadPosition, content: obj.content,
+    createdAt: obj.createdAt, deleted: obj.deleted
+  };
+}
+
+function parseThreadPost(raw: unknown): B31ThreadPostRecord {
+  const visibility = asObj(raw).visibility;
+  if (visibility !== 'public' && visibility !== 'followers' && visibility !== 'private') {
     throw new Error('B31_INVALID_THREAD_POST');
   }
-  return obj as unknown as B31ThreadPostRecord;
+  return { ...parsePostFields(raw), visibility };
 }
 
 export function parseB31PostThreadEnvelope(
@@ -575,12 +585,64 @@ export function parseB31UserListEnvelope(
   return parseUserList(asObj(envelope).data);
 }
 
+export type B31TimelineItem = Omit<B31ThreadPostRecord, 'visibility'> & {
+  visibility: B31PostVisibility | 'mentioned';
+  source: 'thread' | 'post' | 'unknown';
+};
+
+export interface B31TimelinePage {
+  items: B31TimelineItem[];
+  nextCursor: string | null;
+}
+
 export function parseB31ListTimelineEnvelope(
-  envelope: unknown
-): B31ThreadPostRecord[] {
-  const env = asObj(envelope);
-  if (!Array.isArray(env.data)) throw new Error('B31_INVALID_ENVELOPE');
-  return env.data.map(parseThreadPost);
+  envelope: unknown,
+  listId: number,
+  cursor?: string
+): B31TimelinePage {
+  const { data } = asObj(envelope);
+  const legacy = Array.isArray(data);
+  const page = legacy ? { items: data, nextCursor: null } : asObj(data);
+  const { items, nextCursor } = page;
+  if (
+    !Array.isArray(items) || items.length > 50 || (legacy && cursor) ||
+    (nextCursor !== null && (
+      typeof nextCursor !== 'string' || !nextCursor.startsWith(`v1.${listId}.`) ||
+      !/^v1\.[1-9]\d*\.[0-9]{23}[01][0-9]{19}$/.test(nextCursor) ||
+      items.length !== 50 || (cursor !== undefined && nextCursor >= cursor)
+    ))
+  ) throw new Error('B31_INVALID_TIMELINE');
+
+  const seen = new Set<string>();
+  const posts = items.map((raw: unknown): B31TimelineItem => {
+    const row = asObj(raw);
+    const source = legacy ? 'unknown' : row.source;
+    const mentioned = source === 'post' && row.visibility === 'mentioned';
+    const post = mentioned ? { ...parsePostFields(row), visibility: 'mentioned' as const } : parseThreadPost(row);
+    const key = `${source}:${post.id}`;
+    if (
+      (!legacy && source !== 'post' && source !== 'thread') ||
+      ![post.id, post.authorId, post.threadId, post.threadPosition].every(
+        value => Number.isSafeInteger(value) && value > 0
+      ) ||
+      post.deleted || post.threadPosition > B31_MAX_THREAD_POSTS ||
+      (!legacy && seen.has(key))
+    ) throw new Error('B31_INVALID_TIMELINE');
+    seen.add(key);
+    return {
+      ...post,
+      source: source === 'thread' || source === 'post' ? source : 'unknown'
+    };
+  });
+  return { items: posts, nextCursor };
+}
+
+export function appendB31Timeline(
+  current: B31TimelineItem[],
+  items: B31TimelineItem[]
+): B31TimelineItem[] {
+  const seen = new Set(current.map(post => `${post.source}:${post.id}`));
+  return [...current, ...items.filter(post => !seen.has(`${post.source}:${post.id}`))];
 }
 
 export function parseB31ExportJobEnvelope(
