@@ -1,3 +1,4 @@
+import { allowsCommunityAlert, isCommunityAlert } from '../b31/notification-preferences';
 import { hintUser } from './unread-hints';
 import type { H3Event } from 'h3';
 import type oracledb from 'oracledb';
@@ -91,10 +92,26 @@ async function v2NotificationDelivery(
     };
   }
 
-  return {
-    canStore: v2Boolean(row.TYPE_ENABLED ?? 1),
-    canPush: v2Boolean(row.PUSH_NOTIFICATION_ENABLED ?? 1)
-  };
+  const canStore = v2Boolean(row.TYPE_ENABLED ?? 1);
+  const canPush = canStore && v2Boolean(row.PUSH_NOTIFICATION_ENABLED ?? 1);
+  if (!canPush || !isCommunityAlert(type)) return { canStore, canPush };
+
+  try {
+    const prefs = await v2One(
+      connection,
+      `SELECT user_id, mentions, replies, likes, follows, direct_messages, group_events,
+              push_enabled, quiet_hours_enabled, quiet_start, quiet_end, timezone
+         FROM n_user_notif_prefs WHERE user_id = :user_id`,
+      { user_id: userId }
+    );
+    return {
+      canStore,
+      canPush: !prefs || (Number(prefs.USER_ID) === userId && allowsCommunityAlert(type, prefs))
+    };
+  } catch {
+    // A missing table or corrupt window must not break inbox writes or bypass a mute.
+    return { canStore, canPush: false };
+  }
 }
 
 async function v2MapNotificationById(

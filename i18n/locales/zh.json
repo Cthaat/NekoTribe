@@ -3388,7 +3388,7 @@
     "pushPrefs": {
       "title": "Web Push 订阅与通知偏好",
       "channels": {
-        "pushEnabled": "启用 Web Push 推送",
+        "pushEnabled": "社区实时提醒",
         "mentions": "提及通知",
         "replies": "回复通知",
         "likes": "点赞通知",
@@ -3396,6 +3396,7 @@
         "directMessages": "私聊消息",
         "groupEvents": "群组事件"
       },
+      "alertScope": "关闭提醒或开启免打扰后，站内通知和私信仍会保留。登录安全提醒由安全设置控制。免打扰状态以已保存的时段为准，开始和结束相同表示全天。",
       "quietHours": "免打扰时段",
       "quietActive": "当前处于所选时段",
       "quietStandby": "当前不在所选时段",

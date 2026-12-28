@@ -140,3 +140,24 @@ test('Notification preferences validate IANA timezone and overnight quiet hours'
     false
   );
 });
+
+test('community alert gates preserve security events and use local time across DST', () => {
+  const prefs = { PUSH_ENABLED: 1, QUIET_HOURS_ENABLED: 0 };
+  for (const [type, column] of Object.entries({
+    mention: 'MENTIONS', like: 'LIKES', comment: 'REPLIES', reply: 'REPLIES', follow: 'FOLLOWS',
+    direct_message: 'DIRECT_MESSAGES', group_invite: 'GROUP_EVENTS', group_post: 'GROUP_EVENTS',
+    group_comment: 'GROUP_EVENTS'
+  })) {
+    assert.equal(b31.isCommunityAlert(type), true, type);
+    assert.equal(b31.allowsCommunityAlert(type, { ...prefs, [column]: 1 }), true, type);
+    assert.equal(b31.allowsCommunityAlert(type, { ...prefs, [column]: 0 }), false, type);
+  }
+  assert.equal(b31.isCommunityAlert('login_alert'), false);
+  assert.equal(b31.allowsCommunityAlert('retweet', { ...prefs, PUSH_ENABLED: 0 }), false);
+  const window = { ...prefs, QUIET_HOURS_ENABLED: 1, QUIET_START: '08:00', QUIET_END: '09:00', TIMEZONE: 'America/New_York' };
+  const allowed = date => b31.allowsCommunityAlert('retweet', window, new Date(date));
+  assert.equal(allowed('2026-01-01T12:30Z'), true);
+  assert.equal(allowed('2026-07-01T12:00Z'), false);
+  assert.equal(allowed('2026-07-01T12:30Z'), false);
+  assert.equal(allowed('2026-07-01T13:00Z'), true);
+});

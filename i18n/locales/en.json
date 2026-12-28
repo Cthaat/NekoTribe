@@ -3388,7 +3388,7 @@
     "pushPrefs": {
       "title": "Web Push & Notification Preferences",
       "channels": {
-        "pushEnabled": "Enable Web Push",
+        "pushEnabled": "Real-time community alerts",
         "mentions": "Mentions",
         "replies": "Replies",
         "likes": "Likes",
@@ -3396,6 +3396,7 @@
         "directMessages": "Direct messages",
         "groupEvents": "Group events"
       },
+      "alertScope": "Muting alerts keeps inbox items and messages. Login alerts follow your security settings. Quiet status uses the saved schedule. Equal start and end times mute all day.",
       "quietHours": "Quiet hours",
       "quietActive": "Inside the selected window",
       "quietStandby": "Outside the selected window",

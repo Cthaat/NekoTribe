@@ -48,6 +48,7 @@ let stopWatching: (() => void) | undefined;
 const expired = ref(false);
 
 const prefs = ref<B31NotificationPreferences | null>(null);
+const quietDraft = ref({ quietHoursEnabled: false, quietStart: '', quietEnd: '', timezone: '' });
 const subscriptions = ref<B31PushSubscriptionRecord[]>([]);
 const loading = ref(false);
 const saving = ref(false);
@@ -192,6 +193,8 @@ async function loadAll(): Promise<void> {
     if (signal.aborted || nextController.signal.aborted) return;
     if (loadedPrefs.userId <= 0 || loadedSubs.some(item => item.userId !== loadedPrefs.userId)) throw new Error('B31_SUBSCRIPTION_MISMATCH');
     prefs.value = loadedPrefs;
+    const { quietHoursEnabled, quietStart, quietEnd, timezone } = loadedPrefs;
+    quietDraft.value = { quietHoursEnabled, quietStart, quietEnd, timezone };
     subscriptions.value = loadedSubs;
     await inspectDevice();
   } catch (err) {
@@ -250,12 +253,7 @@ async function patchPrefs(
 
 async function saveQuietWindow(): Promise<void> {
   if (!prefs.value) return;
-  await patchPrefs({
-    quietHoursEnabled: prefs.value.quietHoursEnabled,
-    quietStart: prefs.value.quietStart,
-    quietEnd: prefs.value.quietEnd,
-    timezone: prefs.value.timezone
-  });
+  await patchPrefs({ ...quietDraft.value });
 }
 
 async function disconnectLocal(endpoint: string): Promise<void> {
@@ -318,6 +316,7 @@ async function handleDeleteSubscription(item: B31PushSubscriptionRecord): Promis
     </div>
 
     <template v-else-if="prefs">
+      <p class="text-xs text-muted-foreground">{{ t('b31.pushPrefs.alertScope') }}</p>
       <div class="grid gap-2.5 sm:grid-cols-2">
         <div
           v-for="channelKey in BOOL_CHANNEL_KEYS"
@@ -352,7 +351,7 @@ async function handleDeleteSubscription(item: B31PushSubscriptionRecord): Promis
           </div>
           <Switch
             id="b31-quiet-enabled"
-            v-model="prefs.quietHoursEnabled"
+            v-model="quietDraft.quietHoursEnabled"
             :disabled="busy"
           />
         </div>
@@ -362,19 +361,19 @@ async function handleDeleteSubscription(item: B31PushSubscriptionRecord): Promis
             <Label for="b31-quiet-start" class="text-[11px] text-muted-foreground">
               {{ t('b31.pushPrefs.quietStart') }}
             </Label>
-            <Input id="b31-quiet-start" :disabled="busy" v-model="prefs.quietStart" placeholder="22:00" class="h-8 text-xs" />
+            <Input id="b31-quiet-start" :disabled="busy" v-model="quietDraft.quietStart" placeholder="22:00" class="h-8 text-xs" />
           </div>
           <div class="grid gap-1">
             <Label for="b31-quiet-end" class="text-[11px] text-muted-foreground">
               {{ t('b31.pushPrefs.quietEnd') }}
             </Label>
-            <Input id="b31-quiet-end" :disabled="busy" v-model="prefs.quietEnd" placeholder="07:00" class="h-8 text-xs" />
+            <Input id="b31-quiet-end" :disabled="busy" v-model="quietDraft.quietEnd" placeholder="07:00" class="h-8 text-xs" />
           </div>
           <div class="grid gap-1">
             <Label for="b31-quiet-tz" class="text-[11px] text-muted-foreground">
               {{ t('b31.pushPrefs.timezone') }}
             </Label>
-            <Input id="b31-quiet-tz" v-model="prefs.timezone" :disabled="busy" placeholder="Asia/Shanghai" class="h-8 text-xs" />
+            <Input id="b31-quiet-tz" v-model="quietDraft.timezone" :disabled="busy" placeholder="Asia/Shanghai" class="h-8 text-xs" />
           </div>
         </div>
 

@@ -1922,7 +1922,7 @@
       },
       {
         "path": "server/services/b31/notification-preferences.ts",
-        "sha256": "e98673ed50ea7bcc7584f962dc4915e5a76fc19e558ee1c45bf9bab03ecc9cda"
+        "sha256": "04caf4c823e092188d8a94d4eea128756762787823cd3c936a2df5cbb7eb1405"
       },
       {
         "path": "server/services/b31/post-threads.ts",
@@ -2150,7 +2150,7 @@
       },
       {
         "path": "server/services/v2/notifications.ts",
-        "sha256": "57fedafc90fb8d675659decfc656e728b602e2865592b1d74d3047dccaa5bdf5"
+        "sha256": "d6722a1960669b7cd9fed5ed8b225eb79ebad6c3a0d1e8845286ed00065db419"
       },
       {
         "path": "server/services/v2/passkey-auth.ts",
