@@ -39,6 +39,8 @@ func (c *alertConn) QueryContext(_ context.Context, q string, args []driver.Name
 			return &alertRows{}, nil
 		}
 		return &alertRows{values: []driver.Value{c.state.alerts, c.state.email, "recipient@example.test"}}, nil
+	case q == b31ReadNotifPrefsSQL:
+		return &alertRows{done: true, values: make([]driver.Value, 13)}, nil
 	case strings.Contains(q, "NVL(us.push_notification_enabled"):
 		if c.state.inactive {
 			return emptyRows{&c.state.driverState}, nil
