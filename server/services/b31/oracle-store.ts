@@ -869,9 +869,9 @@ export async function b31CreateAccountExportJob(
   event: H3Event,
   userId: number,
   format: ExportFormat,
-  data: Required<AccountExportDataInput>
+  data: Required<AccountExportDataInput> | 'queue'
 ): Promise<ExportJobRecord> {
-  if (!Array.isArray(data?.posts) || !Array.isArray(data.bookmarks)) exportUnavailable();
+  if (data !== 'queue' && (!Array.isArray(data?.posts) || !Array.isArray(data.bookmarks))) exportUnavailable();
 
   return withB31Oracle(
     event,
@@ -904,24 +904,26 @@ export async function b31CreateAccountExportJob(
         if (typeof createdAt !== 'string' || !Number.isFinite(Date.parse(createdAt)) ||
             new Date(createdAt).toISOString() !== createdAt) exportUnavailable();
         const expiresAt = new Date(Date.parse(createdAt) + EXPORT_TTL_SECONDS * 1000).toISOString();
-        const built = buildAccountExportPayload(userId, format, createdAt, data);
-        const jobId = randomUUID().replaceAll('-', '');
+        const built = data === 'queue' ? null : buildAccountExportPayload(userId, format, createdAt, data);
+        const jobId = (built ? '' : 'q1-') + randomUUID().replaceAll('-', '');
+        const status = built ? 'ready' : 'pending';
 
         const inserted = await v2Execute(
           connection,
           `INSERT INTO n_account_export_jobs (
             job_id, user_id, export_format, status, content_type, artifact_bytes, payload_base64, created_at, expires_at
           ) VALUES (
-            :job_id, :user_id, :export_format, 'ready', :content_type, :artifact_bytes, :payload_base64,
+            :job_id, :user_id, :export_format, :status, :content_type, :artifact_bytes, :payload_base64,
             TO_TIMESTAMP(:created_at, '${EXPORT_UTC_FORMAT}'), TO_TIMESTAMP(:expires_at, '${EXPORT_UTC_FORMAT}')
           )`,
           {
             job_id: jobId,
             user_id: userId,
             export_format: format,
-            content_type: built.contentType,
-            artifact_bytes: built.payload.length,
-            payload_base64: built.payload.toString('base64'),
+            status,
+            content_type: built?.contentType ?? 'application/octet-stream',
+            artifact_bytes: built?.payload.length ?? null,
+            payload_base64: built?.payload.toString('base64') ?? null,
             created_at: createdAt,
             expires_at: expiresAt
           },
@@ -935,9 +937,9 @@ export async function b31CreateAccountExportJob(
         );
         if (!saved) exportUnavailable();
         const mapped = mapExportJobRow(saved);
-        if (mapped.id !== jobId || mapped.userId !== userId || mapped.status !== 'ready' ||
+        if (mapped.id !== jobId || mapped.userId !== userId || mapped.status !== status ||
             mapped.createdAt !== createdAt || mapped.expiresAt !== expiresAt ||
-            saved.EXPORT_FORMAT !== format || mapped.artifactBytes !== built.payload.length) {
+            saved.EXPORT_FORMAT !== format || mapped.artifactBytes !== (built?.payload.length ?? null)) {
           exportUnavailable();
         }
         await connection.commit();
@@ -980,6 +982,16 @@ export async function b31GetAccountExportStatus(
     event,
     async connection => {
       try {
+        if (jobId === 'latest') {
+          const latest = await v2One(connection,
+            `SELECT job_id FROM n_account_export_jobs
+             WHERE user_id = :user_id AND status IN ('pending','running','ready')
+               AND expires_at > SYS_EXTRACT_UTC(SYSTIMESTAMP)
+             ORDER BY CASE WHEN status IN ('pending','running') THEN 0 ELSE 1 END, created_at DESC, job_id DESC
+             FETCH FIRST 1 ROW ONLY`, { user_id: userId });
+          if (!latest) b31NotFound('导出任务不存在');
+          jobId = v2String(latest.JOB_ID);
+        }
         const row = await v2One(
           connection,
           B31_ORACLE_SQL.getExportStatus,

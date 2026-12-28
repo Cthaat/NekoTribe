@@ -13,6 +13,8 @@ export default defineEventHandler(async event => {
   if (format !== 'json' && format !== 'markdown' && format !== 'zip') {
     b31Unprocessable('导出格式仅支持 json、markdown 或 zip');
   }
-  const data = await readAccountExportSnapshot(event, auth.userId);
+  const data = process.env.NEKO_B31_EXPORT_QUEUE === '1'
+    ? 'queue'
+    : await readAccountExportSnapshot(event, auth.userId);
   return v2Ok(await b31CreateAccountExportJob(event, auth.userId, format, data));
 });

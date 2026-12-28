@@ -645,18 +645,24 @@ export function appendB31Timeline(
   return [...current, ...items.filter(post => !seen.has(`${post.source}:${post.id}`))];
 }
 
+export function matchesB31ExportJob(previous: B31ExportJobRecord, next: B31ExportJobRecord): boolean {
+  return previous.id === next.id && previous.userId === next.userId && previous.format === next.format;
+}
+
 export function parseB31ExportJobEnvelope(
   envelope: unknown
 ): B31ExportJobRecord {
   const obj = asObj(asObj(envelope).data);
   if (
-    typeof obj.id !== 'string' ||
-    typeof obj.userId !== 'number' ||
+    typeof obj.id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(obj.id) || obj.id === 'latest' ||
+    typeof obj.userId !== 'number' || !Number.isSafeInteger(obj.userId) || obj.userId <= 0 ||
     !B31_EXPORT_FORMATS.includes(obj.format as B31ExportFormat) ||
     !B31_EXPORT_STATUSES.includes(obj.status as B31ExportStatus) ||
     typeof obj.createdAt !== 'string' ||
     typeof obj.expiresAt !== 'string' ||
-    (obj.artifactBytes !== null && typeof obj.artifactBytes !== 'number')
+    (obj.status === 'ready'
+      ? typeof obj.artifactBytes !== 'number' || !Number.isSafeInteger(obj.artifactBytes) || obj.artifactBytes <= 0
+      : obj.artifactBytes !== null)
   ) {
     throw new Error('B31_INVALID_EXPORT_JOB');
   }

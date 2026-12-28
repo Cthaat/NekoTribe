@@ -13,6 +13,7 @@ import {
   isInB31QuietHours,
   isValidB31IanaTimeZone,
   parseB31ExportJobEnvelope,
+  matchesB31ExportJob,
   parseB31NotificationPreferencesEnvelope,
   parseB31PostThreadEnvelope,
   parseB31UserListsEnvelope,
@@ -220,6 +221,14 @@ test('Thread, custom list, export validators and parsers match contract limits',
     }
   });
   assert.equal(jobRes.status, 'ready');
+  const pending = parseB31ExportJobEnvelope({data: {...jobRes, id: 'q1-abc', status: 'pending', artifactBytes: null}});
+  assert.equal(matchesB31ExportJob(pending, {...jobRes, id: pending.id}), true);
+  for (const change of [{id:'other'}, {userId:2}, {format:'json'}]) {
+    assert.equal(matchesB31ExportJob(pending, {...pending, ...change}), false);
+  }
+  for (const bad of [{id:'latest'}, {id:'../job'}, {userId:0}, {artifactBytes:null}, {status:'pending'}]) {
+    assert.throws(() => parseB31ExportJobEnvelope({data:{...jobRes, ...bad}}), /INVALID_EXPORT_JOB/);
+  }
 });
 
 test('Thread reads use a created member, reject collisions and allow gaps after deletion', () => {

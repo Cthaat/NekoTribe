@@ -85,6 +85,12 @@ function fixture(format = 'json') {
     one(sql, binds) {
       if (sql.includes('FOR UPDATE')) return { USER_ID: binds.user_id };
       if (sql.includes('AS export_utc')) return { EXPORT_UTC: this.utc };
+      if (sql.includes('ORDER BY CASE WHEN status')) {
+        assert.match(sql, /user_id = :user_id/);
+        assert.match(sql, /expires_at > SYS_EXTRACT_UTC/);
+        return this.row?.USER_ID === binds.user_id && this.row.EXPIRES_AT > this.utc &&
+          this.row.STATUS !== 'expired' ? { JOB_ID: this.row.JOB_ID } : null;
+      }
       if (!binds.job_id) return null;
       if (this.row?.USER_ID !== binds.user_id || this.row.JOB_ID !== binds.job_id) return null;
       assert.match(sql, /expires_at <= SYS_EXTRACT_UTC\(SYSTIMESTAMP\)/);
@@ -109,6 +115,40 @@ test('invalid formats and snapshot failures never start an export transaction', 
   await assert.rejects(api.create(event), code(50301));
   assert.equal(event.db.row, null);
   assert.equal(event.db.commits, 0);
+});
+
+test('queue mode commits only pending metadata and latest resolves the authenticated job', async t => {
+  const previous = process.env.NEKO_B31_EXPORT_QUEUE;
+  process.env.NEKO_B31_EXPORT_QUEUE = '1';
+  t.after(() => {
+    if (previous === undefined) delete process.env.NEKO_B31_EXPORT_QUEUE;
+    else process.env.NEKO_B31_EXPORT_QUEUE = previous;
+  });
+  const event = fixture('zip');
+  event.snapshot = () => assert.fail('snapshot belongs to the worker');
+  await assert.rejects(api.status(event, 7, 'latest'), code(40401));
+  const { data } = await api.create(event);
+  assert.match(data.id, /^q1-[a-f0-9]{32}$/);
+  assert.equal(data.status, 'pending');
+  assert.equal(event.db.commits, 1);
+  assert.equal(event.db.row.PAYLOAD_BASE64, null);
+  assert.equal(data.artifactBytes, null);
+  assert.deepEqual(await api.status(event, 7, 'latest'), data);
+  await assert.rejects(api.status(event, 99, 'latest'), code(40401));
+  await assert.rejects(api.download(event, 7, data.id), code(40901));
+  await assert.rejects(api.download(event, 7, 'latest'), code(40401));
+  const one = event.db.one.bind(event.db);
+  event.db.one = (sql, binds) => sql.includes("AND status IN ('pending','running')") ?
+    { JOB_ID: data.id } : one(sql, binds);
+  await assert.rejects(api.create(event), code(40901));
+  assert.equal(event.db.commits, 1);
+  event.db.one = one;
+  event.db.utc = data.expiresAt;
+  await assert.rejects(api.status(event, 7, 'latest'), code(40401));
+  const failed = fixture();
+  failed.db.commit = () => { throw Error('failed commit'); };
+  await assert.rejects(api.create(failed), code(50301));
+  assert.equal(failed.db.rollbacks, 1);
 });
 
 test('a verified empty account still exports successfully', async () => {
