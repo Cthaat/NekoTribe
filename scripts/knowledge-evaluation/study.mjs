@@ -92,6 +92,29 @@ function receipt(row, id, role, sequence) {
     row.sequence_no === sequence, 'message receipt');
 }
 
+// A later phase must suppress every answer that used a retired source, even if uncited.
+export async function recheckHistory(call, sample, row, map, active) {
+  const cid = row.conversation;
+  check(uuid(cid) && row.outcome === 'answer','prior conversation');
+  const { data } = await call(sample.actor,'/ai/conversations/'+cid+'/messages?after_sequence=0&limit=50');
+  check(Array.isArray(data) && data.length === 2,'prior history length');
+  const [question,answer] = data;
+  receipt(question,cid,'user',1);
+  receipt(answer,cid,'assistant',2);
+  check(question.content === sample.question && hash([question.message_id,answer.message_id]) === row.receiptDigest,
+    'prior message identity');
+  const retired = row.model.filter(ref => !active.has(ref));
+  if (retired.length) {
+    check(answer.content === '资料已变更，历史回答不可用。' &&
+      (answer.citations == null || (Array.isArray(answer.citations) && !answer.citations.length)),
+    'retired evidence still visible');
+  } else {
+    check(hash(answer.content) === row.answerDigest && hash(map(answer.citations,'recheck')) === hash(row.history),
+      'unchanged evidence lost');
+  }
+  return {id:row.id, retired, status:retired.length ? 'hidden' : 'retained'};
+}
+
 // Requests are confined to a new single-turn conversation. Both reads go through the normal API.
 export async function trial({ call, traceFor, sample, group, viewer, mode, map }) {
   const { actor, question, id } = sample;
@@ -136,7 +159,8 @@ export async function trial({ call, traceFor, sample, group, viewer, mode, map }
   check(first.refs.every(x => trace.model.includes(x)), 'citation outside model evidence');
   const again = await read('history');
   check(hash(first) === hash(again), 'history changed');
-  return { id, conversation:cid, answerDigest:first.digest, outcome:answer ? 'answer' : 'refuse', elapsedMs,
+  return { id, conversation:cid, receiptDigest:hash([user.message_id,result.message?.message_id]),
+    answerDigest:first.digest, outcome:answer ? 'answer' : 'refuse', elapsedMs,
     ...trace, delivery:first.refs, history:again.refs,
     citations:first.refs.map(ref => ({ref,supported:null})), pointsCorrect:null };
 }

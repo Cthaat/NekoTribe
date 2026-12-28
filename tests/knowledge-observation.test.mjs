@@ -9,7 +9,7 @@ import { documentVersion } from '../scripts/knowledge-index/group-doc-contract.m
 import { capture, localClient } from '../scripts/knowledge-evaluation/capture.mjs';
 import { applyReview } from '../scripts/knowledge-evaluation/review.mjs';
 import { loadDataset, scoreRun } from '../scripts/knowledge-evaluation/score.mjs';
-import { hash, observations, referenceMapper, snapshot, trial } from '../scripts/knowledge-evaluation/study.mjs';
+import { hash, observations, recheckHistory, referenceMapper, snapshot, trial } from '../scripts/knowledge-evaluation/study.mjs';
 
 const read = async path => JSON.parse(await readFile(path,'utf8'));
 const dataset = await loadDataset();
@@ -53,6 +53,24 @@ test('a new document with the same title cannot substitute for a revision',async
     ? {data:[entry],meta:{has_next:false}} : {data:entry},groups,[doc],'updated',{D01:1}),/identity/);
 });
 
+test('a changed uncited dependency still hides the previous answer',async()=>{
+  const cid=randomUUID(), q=randomUUID(), a=randomUUID();
+  const row={conversation:cid,outcome:'answer',model:['D01@1','D02@1'],history:['D01@1'],
+    receiptDigest:hash([q,a]),answerDigest:hash('old answer')};
+  const data=[{message_id:q,role:'user',sequence_no:1,conversation_id:cid,content:sample.question},
+    {message_id:a,role:'assistant',sequence_no:2,conversation_id:cid,content:'old answer',citations:[ref]}];
+  const run=active=>recheckHistory(async()=>({data}),sample,row,map,new Set(active));
+  assert.equal((await run(row.model)).status,'retained');
+  await assert.rejects(run(row.history),/retired/);
+  data[1].content='资料已变更，历史回答不可用。';
+  await assert.rejects(run(row.history),/retired/);
+  delete data[1].citations;
+  assert.equal((await run(row.history)).status,'hidden');
+  await assert.rejects(run(row.model),/unchanged/);
+  data[1].message_id=randomUUID();
+  await assert.rejects(run(row.history),/identity/);
+});
+
 // Synthetic transport only. No target service, model or credentials are contacted.
 test('three phases bind 60 private observations to separate human decisions',async t=>{
   const folder=await mkdtemp(join(tmpdir(),'a05-fixture-'));
@@ -72,7 +90,7 @@ test('three phases bind 60 private observations to separate human decisions',asy
   const config={groups,mode:'lexical',port:3919,commit:'b'.repeat(40),dataset:dataset.digest,
     model:'fixture',prompt:'fixture',profile:'test'};
   const users={lab:1,club:2,member:3,outsider:4};
-  let phase,conversation,user,assistant,question,reads=0;
+  let phase,conversation,user,assistant,question,reads=0,oldAnswer;
   const ok=(data,meta=null)=>Response.json({code:200,data,meta});
   t.mock.method(globalThis,'fetch',async(url,opts)=>{
     assert.equal(opts.redirect,'error');
@@ -92,6 +110,10 @@ test('three phases bind 60 private observations to separate human decisions',asy
       }
       conversation={...body,conversation_id:randomUUID()};
       return ok(conversation);
+    }
+    if(phase!=='initial' && oldAnswer && url.includes(oldAnswer[0].conversation_id)) {
+      assert.equal(role,'member');
+      return ok(oldAnswer);
     }
     const conversation_id=conversation.conversation_id;
     assert.ok(url.includes(conversation_id));
@@ -113,12 +135,22 @@ test('three phases bind 60 private observations to separate human decisions',asy
     assert.ok(url.endsWith('/messages?after_sequence=0&limit=50'));
     reads++;
     const rows=[{...user,content:question}];
-    if(assistant) rows.push({...assistant,content:'fixture answer',citations:[ref]});
+    if(assistant) {
+      rows.push({...assistant,content:'fixture answer',citations:[ref]});
+      oldAnswer=[rows[0],{...assistant,content:'资料已变更，历史回答不可用。'}];
+    }
     return ok(rows);
   });
   await assert.rejects(capture(config,'initial',root,{...env,NEKO_A05_APPROVED:'0'}),/approved/);
   for (phase of ['initial','updated','deleted']) await capture(config,phase,root,env);
   assert.equal(reads,110);
+  for (const step of ['updated','deleted']) {
+    const state=await read(join(root,step,'complete.json'));
+    assert.deepEqual(state.lifecycle,[{id:'Q01',retired:['D01@1'],status:'hidden'}]);
+    assert.deepEqual(state.coverage,step==='updated'
+      ? {'D01@1':1,'D04@1':0,'D15@1':0} : {'D01@2':0});
+    assert.equal(state.controls,0);
+  }
   const raw=await read(join(root,'observed.json'));
   const review=await read(join(root,'review.json'));
   assert.equal(raw.rows.length,60);

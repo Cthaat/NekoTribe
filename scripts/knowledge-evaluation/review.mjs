@@ -9,7 +9,7 @@ export function applyReview(dataset, observed, review) {
   const decisions = new Map(review.rows.map(item => [item.id,item]));
   check(decisions.size === review.rows.length && observed.rows.length === dataset.samples.size, 'review count');
   const rows = observed.rows.map(row => {
-    const {conversation,answerDigest,configuration,...record} = row;
+    const {conversation,receiptDigest,answerDigest,configuration,...record} = row;
     if (row.outcome === 'deny') return record;
     const decision = decisions.get(row.id);
     check(decision?.checked === true && decision.answerDigest === answerDigest, 'unchecked or changed answer');

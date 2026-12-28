@@ -3,7 +3,7 @@ import { join, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { documentId, documentCapabilityHeader, documentCapability } from '../knowledge-index/group-doc-contract.mjs';
 import { loadDataset } from './score.mjs';
-import { check, hash, phases, referenceMapper, roles, snapshot, StudyError, trial, validateConfig } from './study.mjs';
+import { check, hash, phases, recheckHistory, referenceMapper, roles, snapshot, StudyError, trial, validateConfig } from './study.mjs';
 
 const json = async path => JSON.parse(await readFile(path,'utf8'));
 const save = (file,value) => writeFile(file,JSON.stringify(value,null,2)+'\n',{flag:'wx',mode:0o600});
@@ -59,6 +59,21 @@ export async function capture(config, phase, root, env) {
     if (prior) check(prior.run === run && prior.phase === phases[index-1],'changed run');
     stage = 'inventory';
     const ids = await snapshot(call,config.groups,corpus,phase,prior?.ids);
+    const active = new Set(corpus.filter(doc => ids[doc.id] && (phase === 'initial'
+      ? doc.revision === 1 : !corpus.some(next => next.id === doc.id && next.revision > doc.revision)))
+      .map(doc => doc.id + '@' + doc.revision));
+    const lifecycle = [];
+    for (const earlier of phases.slice(0,index)) {
+      stage = 'verify '+earlier;
+      const batch = await readPhase(root,dataset,earlier,run,prior.configuration);
+      for (const row of batch) {
+        if (row.outcome !== 'answer') continue;
+        stage = 'history '+row.id;
+        const sample = dataset.samples.get(row.id);
+        const map = referenceMapper(corpus,config.groups,ids,sample.permitted);
+        lifecycle.push(await recheckHistory(call,sample,row,map,active));
+      }
+    }
     let configuration = prior?.configuration;
     const traceFor = cid => json(join(env.NEKO_A05_TRACE_DIR,hash(cid)+'.json'));
     const rows = [];
@@ -78,7 +93,11 @@ export async function capture(config, phase, root, env) {
     }
     stage = 'inventory recheck';
     await snapshot(call,config.groups,corpus,phase,ids);
-    const state = {run,phase,ids,configuration,count:rows.length,observations:hash(rows)};
+    const retired = phase === 'updated' ? ['D01@1','D04@1','D15@1'] : phase === 'deleted' ? ['D01@2'] : [];
+    const coverage = Object.fromEntries(retired.map(key => [key,
+      lifecycle.filter(item => item.retired.includes(key)).length]));
+    const controls = lifecycle.filter(item => item.status === 'retained').length;
+    const state = {run,phase,ids,configuration,count:rows.length,observations:hash(rows),lifecycle,coverage,controls};
     await save(join(dir,'complete.json'),state);
     if (phase === 'deleted') await assemble(root,config,dataset,run,configuration);
   } catch (error) {
@@ -89,22 +108,24 @@ export async function capture(config, phase, root, env) {
   }
 }
 
+async function readPhase(root,dataset,phase,run,configuration) {
+  const folder = join(root,phase);
+  const state = await json(join(folder,'complete.json'));
+  const batch = [];
+  for (const sample of dataset.samples.values()) {
+    if (sample.phase !== phase) continue;
+    const row = await json(join(folder,sample.id+'.json'));
+    check(row.id === sample.id,'sample sequence');
+    batch.push(row);
+  }
+  check(state.run === run && state.phase === phase && state.configuration === configuration &&
+    state.observations === hash(batch) && state.count === batch.length,'changed phase');
+  return batch;
+}
+
 async function assemble(root,config,dataset,run,configuration) {
   const rows = [];
-  for (const phase of phases) {
-    const folder = join(root,phase);
-    const state = await json(join(folder,'complete.json'));
-    const batch = [];
-    for (const sample of dataset.samples.values()) {
-      if (sample.phase !== phase) continue;
-      const row = await json(join(folder,sample.id+'.json'));
-      check(row.id === sample.id,'sample sequence');
-      batch.push(row);
-    }
-    check(state.run === run && state.phase === phase && state.configuration === configuration &&
-      state.observations === hash(batch) && state.count === batch.length,'changed phase');
-    rows.push(...batch);
-  }
+  for (const phase of phases) rows.push(...await readPhase(root,dataset,phase,run,configuration));
   const turns = rows.filter(row => row.outcome !== 'deny');
   check(new Set(turns.map(row => row.conversation)).size === turns.length,'reused conversation');
   const { mode,model,prompt,profile,commit } = config;
