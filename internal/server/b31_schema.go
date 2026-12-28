@@ -1,0 +1,34 @@
+package server
+
+import (
+	"encoding/json"
+	"strings"
+)
+
+func validB31Catalog(catalog schemaCatalog) bool {
+	return catalog.ID == "B31-PERSISTENCE-SCHEMA-CATALOG" && catalog.Feature.ID == "b31-persistence" &&
+		catalog.Revision == 1 && len(catalog.Feature.Steps) == 13
+}
+
+// B3.1 publishes "COLUMN DESC" while the Oracle index checker uses parallel
+// name and direction arrays. Adapt the embedded contract without changing it.
+func b31DirectionalIndex(step schemaStep) (schemaStep, error) {
+	var keys []string
+	if len(step.Directions) != 0 || json.Unmarshal(step.Columns, &keys) != nil || len(keys) == 0 {
+		return schemaStep{}, errSessionStore
+	}
+	for i, key := range keys {
+		parts := strings.Fields(key)
+		if len(parts) != 2 || (parts[1] != "ASC" && parts[1] != "DESC") {
+			return schemaStep{}, errSessionStore
+		}
+		keys[i] = parts[0]
+		step.Directions = append(step.Directions, parts[1])
+	}
+	columns, err := json.Marshal(keys)
+	if err != nil {
+		return schemaStep{}, err
+	}
+	step.Columns = columns
+	return step, nil
+}
