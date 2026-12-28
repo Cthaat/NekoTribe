@@ -192,10 +192,10 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
     {
         return Err(SessionStoreError);
     }
-    if feature == "b31-persistence" {
+    if uses_inline_directions(feature) {
         for step in value["feature"]["steps"].as_array_mut().ok_or(SessionStoreError)? {
             if step["kind"] == "index" {
-                normalize_b31_index(step)?;
+                normalize_inline_index(step)?;
             }
         }
     }
@@ -203,9 +203,13 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
     Ok(value)
 }
 
-// The exported B3.1 catalog embeds ASC/DESC in each key. Adapt it to
+fn uses_inline_directions(feature: &str) -> bool {
+    matches!(feature, "b31-persistence" | "group-post-bookmarks" | "user-feedback")
+}
+
+// Wave 4 catalogs embed ASC/DESC in each key. Adapt them to
 // the existing ordered index checks without modifying the migration ledger.
-fn normalize_b31_index(step: &mut Value) -> Result<(), SessionStoreError> {
+fn normalize_inline_index(step: &mut Value) -> Result<(), SessionStoreError> {
     let keys = step["columns"].as_array().ok_or(SessionStoreError)?;
     if keys.is_empty() || step.get("directions").is_some() {
         return Err(SessionStoreError);
@@ -971,7 +975,7 @@ where
     for name in index_names {
         if let Some(mut row) = read("SELECT index_name, table_name, uniqueness, status, table_owner, index_type, visibility, funcidx_status FROM user_indexes WHERE index_name = :name", bind("name", &name))?.into_iter().next() {
             let mut cols = read("SELECT column_name, descend, column_position FROM user_ind_columns WHERE index_name = :name ORDER BY column_position", bind("name", &name))?;
-            if strict || spec["feature"]["id"] == "b31-persistence" {
+            if strict || text(&spec["feature"], "id").is_some_and(uses_inline_directions) {
                 for (i, column) in cols.iter_mut().enumerate() {
                     if text(column, "DESCEND") != Some("DESC") {
                         continue;
@@ -1092,9 +1096,39 @@ mod b31_index_tests {
     }
 
     #[test]
+    fn feedback_and_group_bookmark_indexes_check_both_descending_columns() {
+        for (feature, index, table, last) in [
+            ("user-feedback", "IDX_USER_FEEDBACK_USER", "N_USER_FEEDBACK", "FEEDBACK_ID"),
+            ("group-post-bookmarks", "IDX_GROUP_POST_BOOKMARKS_USER", "N_GROUP_POST_BOOKMARKS", "POST_ID"),
+        ] {
+            let spec = catalog(feature).unwrap();
+            let step = spec["feature"]["steps"].as_array().unwrap().iter()
+                .find(|item| item["name"] == index).unwrap();
+            assert_eq!(step["columns"], json!(["USER_ID", "CREATED_AT", last]));
+            assert_eq!(step["directions"], json!(["ASC", "DESC", "DESC"]));
+            let only = json!({"feature":{"id":feature,"steps":[step]}});
+            let mut snapshot = json!({
+                "owner":{"user":"NEKO","schema":"NEKO"}, "ledgerPresent":false, "tables":{},
+                "indexes":{}
+            });
+            snapshot["indexes"][index] = json!({
+                "TABLE_NAME":table, "UNIQUENESS":"NONUNIQUE", "STATUS":"VALID",
+                "columns":[
+                    {"COLUMN_NAME":"USER_ID","DESCEND":"ASC"},
+                    {"COLUMN_NAME":"SYS_NC00002$","DESCEND":"DESC","COLUMN_EXPRESSION":"SYS_OP_DESCEND(\"CREATED_AT\")"},
+                    {"COLUMN_NAME":"SYS_NC00003$","DESCEND":"DESC","COLUMN_EXPRESSION":format!("SYS_OP_DESCEND(\"{last}\")")}
+                ]
+            });
+            assert!(validate_catalog_snapshot(&snapshot, &only).is_ok());
+            snapshot["indexes"][index]["columns"][2]["COLUMN_EXPRESSION"] = json!("USER_ID");
+            assert!(validate_catalog_snapshot(&snapshot, &only).is_err());
+        }
+    }
+
+    #[test]
     fn malformed_index_keys_are_not_silently_treated_as_ascending() {
         for raw in ["POST_ID", "POST_ID DESC EXTRA", "POST_ID SIDEWAYS"] {
-            assert!(normalize_b31_index(&mut json!({"columns": [raw]})).is_err());
+            assert!(normalize_inline_index(&mut json!({"columns": [raw]})).is_err());
         }
     }
 }
