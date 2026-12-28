@@ -1,8 +1,8 @@
 # Explicit schema migrations (T13)
 
-自 T13 起，功能数据库结构的定义、检查与增量升级统一收拢到数据库层（最初覆盖 5 组特性结构，现已随后续版本在 `server/database/schema-definition.mjs` 中扩展至 **19 组共 64 个迁移步骤**，完整清单以 `node scripts/migrate-db.mjs --plan` 实测为准）。默认只打印离线计划；只有显式 `--check` / `--apply` 才连接目标，`--dotenv` 用于选择私有环境文件。业务请求不再执行结构变更，缺少结构时返回通用 503。下面记录核心不变量、权限与恢复边界。
+自 T13 起，功能数据库结构的定义、检查与增量升级统一收拢到数据库层（最初覆盖 5 组特性结构，现已随后续版本在 `server/database/schema-definition.mjs` 中扩展至 **30 组共 113 个迁移步骤**，完整清单以 `node scripts/migrate-db.mjs --plan` 实测为准）。默认只打印离线计划；只有显式 `--check` / `--apply` 才连接目标，`--dotenv` 用于选择私有环境文件。业务请求不再执行结构变更，缺少结构时返回通用 503。下面记录核心不变量、权限与恢复边界。
 
-The schema definitions in `server/database/schema-definition.mjs` are the authority for the incremental feature schemas (originally the five formerly request-created schemas in T13, now expanded to 19 feature groups / 64 steps). The database engine and HTTP readiness adapter consume those same definitions. The full SQL baseline remains a new-environment bootstrap, never an upgrade script; a static test keeps its feature objects aligned with this authority.
+The schema definitions in `server/database/schema-definition.mjs` are the authority for the incremental feature schemas (originally the five formerly request-created schemas in T13, now expanded to 30 feature groups / 113 steps). The database engine and HTTP readiness adapter consume those same definitions. The full SQL baseline remains a new-environment bootstrap, never an upgrade script; a static test keeps its feature objects aligned with this authority.
 
 `node scripts/migrate-db.mjs` prints an offline plan and never loads credentials or a database driver. `--check` explicitly connects for read-only inspection. `--apply` explicitly connects and applies missing feature objects and missing global settings under an Oracle session lock. Credentials are read from environment or `.env`, never command-line arguments or diagnostic output.
 
@@ -25,3 +25,22 @@ The baseline and authority currently have identical required column types, nulla
 Concurrent checks of the same feature on one live connection share only their in-flight promise (for example, mapping a page of posts). Success and failure both discard that promise immediately. Subsequent calls, other features and other connections still inspect their own current schema; there is no cached ready result or time-based permission bypass.
 
 The static implementation tests alone do not establish real database acceptance. The 2026-10-26 runtime audit records subsequent Oracle Free 23.26.3 tests, including a real implicit NOT NULL metadata difference and its repair. Those results do not establish Oracle 19c or arbitrary cross-owner least-privilege compatibility. Before changing production privileges or deploying, verify against the actual target version, data and account model.
+
+## A08 浏览器订阅归属
+
+`a08-push-endpoint-unique-v1` 在原有账号内约束之外追加 `UQ_PUSH_ENDPOINT`。单个端点只能归属一个账号。同账号续订保留编号。登记已占用的端点返回 42201，不返回其他账号信息。由原账号退订或由用户在浏览器解除旧订阅后生成新的端点。禁止凭端点地址替其他账号删除、转移或更新密钥。路径与查询中的推送令牌区分大小写。
+
+升级前备份并验证可恢复性，暂停三个后端的订阅写入并排空旧版本。先在隔离库按以下只读查询统计需复核的组数。不得输出原始端点、密钥或用户信息。
+
+```sql
+SELECT COUNT(*) AS review_groups FROM (
+  SELECT 1 FROM n_push_subscriptions
+  GROUP BY endpoint
+  HAVING COUNT(*) > 1
+    OR NOT REGEXP_LIKE(endpoint, '^https://[a-z0-9.-]+[a-z0-9]/', 'c')
+    OR INSTR(endpoint, '#') > 0
+    OR REGEXP_LIKE(endpoint, '/([.]|%2[eE]){1,2}(/|[?]|$)')
+);
+```
+
+如果结果非零，先由授权人员核对历史客户端保存的地址与设备归属，安排相应账号主动退订、重新登记。不要按时间戳挑选保留者。首次记录迁移时也会检查，发现歧义会停止。确认无冲突后在维护窗口按本文执行显式迁移和复查，全端同步升级到相同清单再恢复流量。缺失或不兼容的索引会使 B3.1 持久化检查失败，影响列表、串帖、偏好、订阅与导出。旧版本可能拒绝新的迁移记录。回退需要恢复匹配的数据库快照和全套服务，不能仅切换应用或删掉迁移记录。真实离线投递、浏览器端点持有证明与历史消息隔离需要单独验收。

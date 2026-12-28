@@ -44,6 +44,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Separator } from '@/components/ui/separator';
 import { Cat, Eye, EyeOff, ShieldCheck } from 'lucide-vue-next';
 import { navigateTo } from '#app';
+import { publicShareTarget } from '~/utils/public-share';
 import { normalizeGroupInviteCode } from '~/utils/group-invite';
 import { cancelPasskeyPrompt, passkeyCancelled, supportsPasskeys } from '@/api/v2/passkeys';
 import { v2LoginWithGitHub, v2LoginWithPasskey } from '@/services/auth';
@@ -121,7 +122,8 @@ async function completeLogin(response: LoginVM): Promise<void> {
       ` ${response.user.name || t('nav.user.fallbackName')}`
   });
   const invite = normalizeGroupInviteCode(route.query.code);
-  await navigateTo(localePath(invite ? `/groups/invite/${invite}` : '/'));
+  const share = publicShareTarget(route.query.share);
+  await navigateTo(localePath(invite ? `/groups/invite/${invite}` : share?.path ?? '/'));
 }
 
 async function onValidSubmit(

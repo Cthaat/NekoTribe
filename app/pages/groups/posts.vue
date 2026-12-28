@@ -62,7 +62,7 @@ import type {
 import type { CommentVM } from '@/types/posts';
 import { usePreferenceStore } from '~/stores/user';
 import { authQueueFor } from '@/services/auth-request-queue';
-import { discussionDraft, stageDiscussionDraft } from '@/utils/ai-discussion-draft';
+import { prepareDiscussion, stageDiscussionDraft } from '@/utils/ai-discussion-draft';
 
 const { t } = useAppLocale();
 const localePath = useLocalePath();
@@ -578,20 +578,21 @@ async function summarizeGroupDiscussion(): Promise<void> {
   const path = localePath('/ai/writing');
   summaryPending.value = true;
   try {
-    const confirmed = seen.size
-      ? (await listGroupPostComments(post.group.id, post.id, 1, 20, undefined, sort)).comments
-        .filter(comment => comment.postId === post.id && seen.delete(comment.id))
-      : [];
-    if (!valid()) return;
-    const updated = await getGroupPost(post.group.id, post.id);
-    if (!valid()) return;
-    const text = discussionDraft({
-      id: updated.id,
-      content: updated.content,
-      visibility: updated.group?.isActive === true ? updated.group.privacy : 'private'
-    }, confirmed);
-    if (!text) throw Error('DISCUSSION_SUMMARY_UNAVAILABLE');
-    const cancel = stageDiscussionDraft(app, revision, text);
+    const groupId = post.group.id;
+    const postId = post.id;
+    const review = await prepareDiscussion(postId, seen,
+      async () => (await app.runWithContext(() =>
+        listGroupPostComments(groupId, postId, 1, 20, undefined, sort))).comments,
+      async () => {
+        const updated = await app.runWithContext(() => getGroupPost(groupId, postId));
+        return {
+          id: updated.id, content: updated.content,
+          visibility: updated.group?.id === groupId && updated.group.isActive === true
+            ? updated.group.privacy : 'private'
+        };
+      }, valid);
+    if (!review || !valid()) return;
+    const cancel = stageDiscussionDraft(app, revision, review);
     try {
       if (await router.push(path) || router.currentRoute.value.path !== path) cancel();
     } catch (error) {
