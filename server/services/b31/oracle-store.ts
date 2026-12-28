@@ -13,7 +13,7 @@ import {
   v2String,
   v2WithConnection
 } from '~/server/utils/v2';
-import { b31Conflict, b31Gone, b31NotFound, b31Unprocessable } from './errors';
+import { b31Conflict, b31Gone, b31NotFound, b31Throw, b31Unprocessable } from './errors';
 import {
   defaultUserListStore,
   MAX_LISTS_PER_USER,
@@ -43,7 +43,6 @@ import {
 } from './push-subscriptions';
 import {
   buildAccountExportPayload,
-  defaultAccountExportStore,
   EXPORT_TTL_SECONDS,
   type AccountExportDataInput,
   type ExportFormat,
@@ -816,16 +815,18 @@ export async function b31DeletePushSubscription(
   );
 }
 
+// Export jobs must stay available to the owner across restarts and instances.
+function exportUnavailable(): never {
+  return b31Throw(503, '导出服务暂不可用，请稍后重试');
+}
+
 export async function b31CreateAccountExportJob(
   event: H3Event,
   userId: number,
-  rawFormat: unknown,
-  data?: AccountExportDataInput
+  format: ExportFormat,
+  data: Required<AccountExportDataInput>
 ): Promise<ExportJobRecord> {
-  if (rawFormat !== 'json' && rawFormat !== 'markdown' && rawFormat !== 'zip') {
-    b31Unprocessable('导出格式仅支持 json、markdown 或 zip');
-  }
-  const format: ExportFormat = rawFormat;
+  if (!Array.isArray(data?.posts) || !Array.isArray(data.bookmarks)) exportUnavailable();
 
   return withB31Oracle(
     event,
@@ -853,7 +854,7 @@ export async function b31CreateAccountExportJob(
         const built = buildAccountExportPayload(userId, format, createdAt, data);
         const jobId = randomUUID().replaceAll('-', '');
 
-        await v2Execute(
+        const inserted = await v2Execute(
           connection,
           `INSERT INTO n_account_export_jobs (
             job_id, user_id, export_format, status, content_type, artifact_bytes, payload_base64, created_at, expires_at
@@ -872,23 +873,19 @@ export async function b31CreateAccountExportJob(
           },
           false
         );
+        if (inserted !== 1) exportUnavailable();
         const saved = await v2One(
           connection,
           `SELECT job_id, user_id, export_format, status, content_type, artifact_bytes, created_at, expires_at
            FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id`,
           { job_id: jobId, user_id: userId }
         );
-        const mapped: ExportJobRecord = saved
-          ? mapExportJobRow(saved)
-          : {
-              id: jobId,
-              userId,
-              format,
-              status: 'ready',
-              createdAt,
-              expiresAt: expiresAt.toISOString(),
-              artifactBytes: built.payload.length
-            };
+        if (!saved) exportUnavailable();
+        const mapped = mapExportJobRow(saved);
+        if (mapped.id !== jobId || mapped.userId !== userId || mapped.status !== 'ready' ||
+            saved.EXPORT_FORMAT !== format || mapped.artifactBytes !== built.payload.length) {
+          exportUnavailable();
+        }
         await connection.commit();
         return mapped;
       } catch (error) {
@@ -896,7 +893,7 @@ export async function b31CreateAccountExportJob(
         throw error;
       }
     },
-    () => defaultAccountExportStore.createJob(userId, rawFormat, { data })
+    exportUnavailable
   );
 }
 
@@ -935,7 +932,7 @@ export async function b31GetAccountExportStatus(
         throw error;
       }
     },
-    () => defaultAccountExportStore.getStatus(userId, jobId)
+    exportUnavailable
   );
 }
 
@@ -969,12 +966,16 @@ export async function b31DownloadAccountExport(
         b31Gone('导出链接已过期并清理');
       }
       const b64 = row.PAYLOAD_BASE64 === null || row.PAYLOAD_BASE64 === undefined ? '' : v2String(row.PAYLOAD_BASE64);
-      if (mapped.status !== 'ready' || !b64) b31Conflict('导出任务尚未就绪');
+      if (mapped.status !== 'ready') b31Conflict('导出任务尚未就绪');
+      const payload = Buffer.from(b64, 'base64');
+      if (!payload.length || payload.length !== mapped.artifactBytes || payload.toString('base64') !== b64) {
+        exportUnavailable();
+      }
       return {
         contentType: v2String(row.CONTENT_TYPE) || 'application/octet-stream',
-        payload: Buffer.from(b64, 'base64')
+        payload
       };
     },
-    () => defaultAccountExportStore.download(userId, jobId)
+    exportUnavailable
   );
 }

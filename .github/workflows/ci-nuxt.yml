@@ -71,6 +71,8 @@ jobs:
         run: node --test tests/sharp-runtime.test.mjs
       - name: Run media and storage regressions
         run: node --experimental-transform-types --test tests/media-*.test.mjs tests/storage*.test.mjs
+      - name: Check account export persistence and download failures
+        run: node --test tests/b31-lists-threads-exports.test.mjs tests/b31-export-persistence.test.mjs
       - name: Check Zod forms, account policy and API validation
         run: >-
           node --experimental-transform-types --test
