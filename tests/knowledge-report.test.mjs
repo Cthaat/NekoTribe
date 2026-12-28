@@ -154,6 +154,45 @@ test('paired deltas use IDs, reject mixed environments and suppress incomplete c
   assert.equal(compare(dataset,[lexical,index]).comparable,false);
 });
 
+test('pairwise rank changes keep actual magnitudes even if Hit@5 and win counts tie', () => {
+  const lexical = run('lexical',hash(1)).scored;
+  const index = run('index',hash(1)).scored;
+  const outage = run('outage',hash(1)).scored;
+  const place = (trial,id,rank) => {
+    const row = trial.rows.find(row => row.id === id);
+    const sample = dataset.samples.get(id);
+    const other = [...sample.permitted].filter(ref => !sample.sources.includes(ref));
+    row.candidates = [...other.slice(0,rank-1),sample.sources[0]];
+  };
+  // Limit the contrast to two direct questions with reciprocal gains of 2/3 and -1/6.
+  for (const trial of [lexical,index,outage]) {
+    for (const id of ['Q01','Q02']) place(trial,id,1);
+    place(trial,'Q03',3);
+    place(trial,'Q04',2);
+  }
+  place(index,'Q03',1);
+  place(index,'Q04',3);
+  place(outage,'Q03',5);
+  place(outage,'Q04',1);
+  const {paired} = compare(dataset,[outage,index,lexical]);
+  const {overall,byCategory,pairs} = paired.index;
+  assert.deepEqual(overall.hitAt5.gained,[]);
+  assert.deepEqual(overall.hitAt5.lost,[]);
+  assert.deepEqual(overall.hitAt1.gained,['Q03']);
+  assert.deepEqual(overall.mrrAt5.gained,['Q03']);
+  assert.deepEqual(overall.mrrAt5.lost,['Q04']);
+  assert.equal(overall.mrrAt5.unchanged,37);
+  assert.equal(overall.mrrAt5.difference.value,0.0128);
+  assert.equal(byCategory.direct.mrrAt5.difference.value,0.025);
+  assert.equal(byCategory.unanswerable.mrrAt5.difference.value,null);
+  assert.equal(pairs.find(p => p.id === 'Q03').metrics.mrrAt5,0.6667);
+  assert.equal(pairs.find(p => p.id === 'Q04').metrics.mrrAt5,-0.1667);
+  assert.deepEqual(paired.outage.overall.mrrAt5.lost,['Q03']);
+  assert.deepEqual(paired.outage.overall.hitAt1.gained,['Q04']);
+  assert.equal(paired.outage.overall.mrrAt5.difference.value,0.0094);
+  assert.ok(!Object.hasOwn(pairs.find(p => p.id === 'Q46').metrics,'mrrAt5'));
+});
+
 test('report replays decisions and checks phase coverage without publishing private data', async t => {
   const root = await mkdtemp(join(tmpdir(),'a05-report-'));
   t.after(() => rm(root,{recursive:true,force:true}));
@@ -184,6 +223,11 @@ test('report replays decisions and checks phase coverage without publishing priv
   }
   const markdown = await buildReport(root,roots);
   assert.match(markdown,/index \| Hit@5 \| Q01 \| Q02/);
+  assert.ok(markdown.includes('| index | Hit@1 | Q01 | Q02 | 37 |'));
+  assert.ok(markdown.includes('| index | MRR@5 | Q01 | Q02 | 37 | 0.0000 |'));
+  assert.ok(markdown.includes('| outage | MRR@5 | — | — | 39 | 0.0000 |'));
+  assert.ok(markdown.includes('| lexical | 总计 | 60 | 38/39 (97.4%) | 0.9744 | 38/39 (97.4%) |'));
+  assert.ok(markdown.includes('| index | 无答案 | 10 | — | — | — |'));
   assert.match(markdown,/D01@2 × 1/);
   assert.doesNotMatch(markdown,/private|chair|conversation/);
   await assert.rejects(buildReport(root,roots.toReversed()),/unbound/);

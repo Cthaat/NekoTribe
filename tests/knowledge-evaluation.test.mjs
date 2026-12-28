@@ -32,6 +32,52 @@ test('the labeled study covers all five categories with explicit denominators', 
   assert.equal(score.accessGate, 'PASS');
 });
 
+test('top ranks use the first correct version in the recorded five positions', () => {
+  const sample = dataset.samples.get('Q01');
+  const [gold] = sample.sources;
+  const [a,b,c,d,e] = [...sample.permitted].filter(x => !sample.sources.includes(x));
+  for (const [candidates,first,mrr,hit] of [
+    [[gold,gold],1,1,1],
+    [[a,b,gold,gold],0,0.3333,1],
+    [[a,b,c,d,gold],0,0.2,1],
+    [[a,b,c,d,e,gold],0,0,0],
+    [[a,a,b,c,d,gold],0,0,0],
+    [[],0,0,0]
+  ]) {
+    const row = {...fixture()[0],candidates};
+    const result = scoreRun(dataset,{...study,rows:[row]});
+    assert.equal(result.accessGate,'INCOMPLETE');
+    assert.deepEqual(result.overall.hitAt1,{numerator:first,denominator:1,value:first});
+    assert.equal(result.overall.mrrAt5,mrr);
+    assert.equal(result.overall.hitAt5.numerator,hit);
+    assert.deepEqual(result.byCategory.direct,result.overall);
+    assert.equal(result.byCategory.access.mrrAt5,null);
+    assert.equal(result.byCategory.unanswerable.hitAt1.value,null);
+  }
+  const stale = scoreRun(dataset,{...study,rows:[{...fixture()[0],candidates:['D01@2',gold]}]});
+  assert.equal(stale.accessGate,'FAIL');
+  assert.equal(stale.overall.hitAt1.value,0);
+  assert.equal(stale.overall.mrrAt5,0.5);
+});
+
+test('overall ranking weights questions, excludes nonanswers and counts the first of multiple keys once', () => {
+  const rows = fixture();
+  const sample = dataset.samples.get(rows[0].id);
+  const others = [...sample.permitted].filter(ref => !sample.sources.includes(ref));
+  const samples = new Map(dataset.samples);
+  samples.set(sample.id,{...sample,sources:[...sample.sources,others[1]]});
+  rows[0].candidates = [others[0],others[1],...sample.sources];
+  const result = scoreRun({...dataset,samples},{...study,rows});
+  assert.equal(result.accessGate,'PASS');
+  assert.deepEqual(result.overall.hitAt1,{numerator:38,denominator:39,value:38/39});
+  assert.equal(result.overall.mrrAt5,0.9872);
+  assert.equal(result.byCategory.direct.mrrAt5,0.975);
+  assert.equal(result.byCategory.revision.hitAt1.denominator,4);
+  assert.equal(result.byCategory.paraphrase.hitAt1.denominator,15);
+  assert.equal(result.byCategory.unanswerable.mrrAt5,null);
+  assert.equal(result.byCategory.access.hitAt1.value,null);
+});
+
 test('wrong revisions and foreign references block a run at every delivery stage', () => {
   for (const category of ['access', 'revision']) {
     const sample = [...dataset.samples.values()].find(item => item.category === category);

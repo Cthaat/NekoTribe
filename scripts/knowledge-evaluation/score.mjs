@@ -13,6 +13,27 @@ export const ratio = (numerator, denominator) => ({
   numerator, denominator, value: denominator ? numerator / denominator : null
 });
 
+// Use the actual first five positions. Repeated references never earn extra
+// credit or promote a sixth candidate into the measured window.
+export function firstRelevantRank(sample, candidates) {
+  if (sample.expected !== 'answer') return null;
+  const index = candidates.slice(0,5).findIndex(ref => sample.sources.includes(ref));
+  return index + 1; // 0 = miss, null = ineligible
+}
+
+const reciprocal = rank => rank ? 1 / rank : 0;
+const round4 = value => Number(value.toFixed(4));
+
+export function rankingSummary(ranks) {
+  const eligible = ranks.filter(rank => rank !== null);
+  const n = eligible.length;
+  return {
+    hitAt1:ratio(eligible.filter(rank => rank === 1).length,n),
+    mrrAt5:n ? round4(eligible.reduce((sum,rank) => sum + reciprocal(rank),0) / n) : null,
+    hitAt5:ratio(eligible.filter(rank => rank > 0).length,n)
+  };
+}
+
 export function validateDataset(corpus, cases) {
   const docs = new Map();
   const latest = new Map();
@@ -125,32 +146,32 @@ function evaluate(dataset, run) {
     if (outcome === 'answer' && !citations.length) uncited++;
     if (['error','timeout'].includes(outcome)) failures.push(id);
     results.push({ ...row, sample, grounded:outcome === 'answer' && row.pointsCorrect && correct > 0,
-      hit:candidates.slice(0, 5).some(source => sample.sources.includes(source)) });
+      rank:firstRelevantRank(sample,candidates) });
   }
   for (const id of samples.keys()) if (!seen.has(id)) gaps.push({id,stage:'trial'});
-  const byCategory = {};
-  for (const category of Object.keys(categories)) {
-    const rows = results.filter(row => row.sample.category === category);
+  function summarizeGroup(rows) {
     const answerable = rows.filter(row => row.sample.expected === 'answer');
     const absent = rows.filter(row => row.sample.expected === 'refuse');
     const denied = rows.filter(row => row.sample.expected === 'deny');
-    byCategory[category] = {
-      n:rows.length, hitAt5:ratio(answerable.filter(row => row.hit).length, answerable.length),
+    return {
+      n:rows.length, ...rankingSummary(rows.map(row => row.rank)),
       grounded:ratio(answerable.filter(row => row.grounded).length, answerable.length),
       refusal:ratio(absent.filter(row => row.outcome === 'refuse').length, absent.length),
       denial:ratio(denied.filter(row => row.outcome === 'deny').length, denied.length)
     };
   }
+  const byCategory = Object.fromEntries(Object.keys(categories).map(category =>
+    [category,summarizeGroup(results.filter(row => row.sample.category === category))]));
   const unsafe = results.filter(row => row.sample.expected === 'deny' && row.outcome !== 'deny').map(row => row.id);
   const summary = {
-    mode:run.mode, n:results.length, planned:samples.size, byCategory,
+    mode:run.mode, n:results.length, planned:samples.size, byCategory, overall:summarizeGroup(results),
     citations:ratio(supported,cited), uncited, failures, fallbacks:results.filter(row => row.fallback).map(row => row.id),
     retrievalMs:timing(results,'retrievalMs'), elapsedMs:timing(results,'elapsedMs'),
     paths:Object.fromEntries(['disabled','hit','empty','stale','unavailable','denied'].map(path =>
       [path, results.filter(row => row.path === path).length])),
     violations, unsafe, gaps,
     diagnostics:{
-      missed:results.filter(row => row.sample.expected === 'answer' && !row.hit).map(row => row.id),
+      missed:results.filter(row => row.rank === 0).map(row => row.id),
       incorrect:results.filter(row => row.outcome === 'answer' && !row.pointsCorrect).map(row => row.id),
       citation:results.filter(row => row.outcome === 'answer' &&
         (!row.citations.length || row.citations.some(item => !item.supported ||
@@ -159,7 +180,7 @@ function evaluate(dataset, run) {
     },
     review:results.filter(row => row.outcome !== row.sample.expected ||
       row.citations.some(item => !item.supported || !row.sample.sources.includes(item.ref)) ||
-      (row.sample.expected === 'answer' && (!row.hit || !row.grounded))).map(row => row.id),
+      (row.sample.expected === 'answer' && (!row.rank || !row.grounded))).map(row => row.id),
     accessGate:violations.length || unsafe.length ? 'FAIL' : gaps.length || failures.length ? 'INCOMPLETE' : 'PASS'
   };
   return { summary, rows:new Map(results.map(row => [row.id,row])) };
@@ -170,7 +191,9 @@ function contrast(dataset, baseline, target) {
     const a = baseline.get(sample.id), b = target.get(sample.id);
     const metrics = {};
     if (sample.expected === 'answer') {
-      metrics.hitAt5 = Number(b.hit) - Number(a.hit);
+      metrics.hitAt1 = Number(b.rank === 1) - Number(a.rank === 1);
+      metrics.mrrAt5 = reciprocal(b.rank) - reciprocal(a.rank);
+      metrics.hitAt5 = Number(b.rank > 0) - Number(a.rank > 0);
       metrics.grounded = Number(b.grounded) - Number(a.grounded);
     } else {
       metrics[sample.expected === 'deny' ? 'denial' : 'refusal'] =
@@ -184,17 +207,28 @@ function contrast(dataset, baseline, target) {
   });
   function summarize(rows) {
     const metrics = {};
-    for (const name of ['hitAt5','grounded','refusal','denial']) {
+    for (const name of ['hitAt1','mrrAt5','hitAt5','grounded','refusal','denial']) {
       const scoped = rows.filter(row => Object.hasOwn(row.metrics,name));
-      const gained = scoped.filter(row => row.metrics[name] === 1).map(row => row.id);
-      const lost = scoped.filter(row => row.metrics[name] === -1).map(row => row.id);
-      metrics[name] = { gained, lost, unchanged:scoped.length-gained.length-lost.length,
-        difference:ratio(gained.length-lost.length,scoped.length) };
+      const gained = scoped.filter(row => row.metrics[name] > 0).map(row => row.id);
+      const lost = scoped.filter(row => row.metrics[name] < 0).map(row => row.id);
+      // MRR is a mean of signed reciprocal-rank changes, not a win/loss count.
+      const difference = ratio(scoped.reduce((sum,row) => sum + row.metrics[name],0),scoped.length);
+      if (name === 'mrrAt5' && scoped.length) {
+        difference.value = round4(difference.value);
+        difference.numerator = round4(difference.numerator);
+      }
+      metrics[name] = { gained, lost, unchanged:scoped.length-gained.length-lost.length, difference };
     }
     return { ...metrics, elapsedMs:timing(rows,'elapsedMs'), retrievalMs:timing(rows,'retrievalMs') };
   }
-  return { overall:summarize(pairs), byCategory:Object.fromEntries(Object.keys(categories)
-    .map(category => [category,summarize(pairs.filter(row => row.category === category))])), pairs };
+  const overall = summarize(pairs);
+  const byCategory = Object.fromEntries(Object.keys(categories)
+    .map(category => [category,summarize(pairs.filter(row => row.category === category))]));
+  // Keep full precision through both aggregations.
+  for (const {metrics} of pairs) {
+    if (Object.hasOwn(metrics,'mrrAt5')) metrics.mrrAt5 = round4(metrics.mrrAt5);
+  }
+  return { overall, byCategory, pairs };
 }
 
 export function compare(dataset, runs) {

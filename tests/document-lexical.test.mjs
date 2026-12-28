@@ -42,7 +42,30 @@ test('exact phrase dominates title, body counts unique terms, ties use descendin
 });
 
 test('60 frozen questions use only current same-group synthetic documents', async () => {
-  const {groups,rows} = await offline();
+  const {groups,rows,dataset,notice} = await offline();
+  assert.equal(dataset,'704150f06233fc6b2133f66ff7e707e052cbf25afca8d8817d5c7da0948215b4');
+  assert.equal(notice,'合成离线自测，非论文最终成绩');
+  const cases = JSON.parse(await readFile(new URL('../docs/plans/ai-community/experiment/cases.json',import.meta.url),'utf8'));
+  for (const [name,group] of Object.entries(groups)) {
+    const eligible = cases.filter(q => q.expected === 'answer' && (name === 'all' || q.category === name));
+    const ranks = eligible.map(q => {
+      const row = rows.find(r => r.id === q.id);
+      const positions = q.sources.map(k => row.hits.indexOf(k) + 1).filter(r => r > 0 && r <= 5);
+      const rank = positions.length ? Math.min(...positions) : 0;
+      assert.equal(row.firstRank,rank);
+      return rank;
+    });
+    const n = ranks.length;
+    assert.equal(group.hitAt1.denominator,n);
+    assert.equal(group.hitAt1.numerator,ranks.filter(x => x === 1).length);
+    assert.equal(group.hitAt5.numerator,ranks.filter(x => x > 0).length);
+    const total = ranks.reduce((sum,x) => sum + (x ? 1/x : 0),0);
+    assert.equal(group.mrrAt5,n ? Number((total/n).toFixed(4)) : null);
+  }
+  assert.equal(groups.all.eligible,39);
+  assert.equal(groups.all.hits,36);
+  assert.equal(groups.access.hitAt1.value,null);
+  assert.equal(groups.unanswerable.mrrAt5,null);
   assert.equal(rows.length,60);
   assert.equal(groups.all.leaks,0);
   assert.equal(groups.access.denied,5);

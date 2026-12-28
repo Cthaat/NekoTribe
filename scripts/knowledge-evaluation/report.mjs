@@ -66,7 +66,7 @@ const delta = d => d.denominator ? (d.value > 0 ? '+' : '')+(100*d.value).toFixe
 const timing = t => t.n ? [t.n,t.p50.toFixed(2),t.p95.toFixed(2)].join(' / ') : '—';
 const list = ids => ids.length ? ids.join('、') : '—';
 const categories = { direct:'直接',paraphrase:'改写',unanswerable:'无答案',access:'权限',revision:'版本' };
-const metrics = { hitAt5:'Hit@5',grounded:'有据回答',refusal:'无依据拒答',denial:'权限拒绝' };
+const metrics = { hitAt1:'Hit@1',mrrAt5:'MRR@5',hitAt5:'Hit@5',grounded:'有据回答',refusal:'无依据拒答',denial:'权限拒绝' };
 
 function render(frozen, report, runs) {
   const output = [
@@ -80,13 +80,16 @@ function render(frozen, report, runs) {
     '',
     '## 各组结果',
     '',
-    '| 条件 | 题组 | 题数 | Hit@5 | 有据回答 | 无依据拒答 | 权限拒绝 |',
-    '| --- | --- | ---: | --- | --- | --- | --- |'
+    '排名只统计标准可回答题，MRR@5 与 Hit@1 的分母相同。前五位未命中按零计，横线表示无适用样本。',
+    '',
+    '| 条件 | 题组 | 题数 | Hit@1 | MRR@5 | Hit@5 | 有据回答 | 无依据拒答 | 权限拒绝 |',
+    '| --- | --- | ---: | --- | ---: | --- | --- | --- | --- |'
   ];
+  const mrr = value => value === null ? '—' : value.toFixed(4);
   for (const result of report.results) {
-    for (const [category,group] of Object.entries(result.byCategory)) {
-      output.push('| '+[result.mode,categories[category],group.n,
-        ...Object.keys(metrics).map(key => ratio(group[key]))].join(' | ')+' |');
+    for (const [category,group] of Object.entries({...result.byCategory,all:result.overall})) {
+      output.push('| '+[result.mode,category === 'all' ? '总计' : categories[category],group.n,
+        ...Object.keys(metrics).map(key => key === 'mrrAt5' ? mrr(group[key]) : ratio(group[key]))].join(' | ')+' |');
     }
   }
   output.push('','## 引用、路径与耗时','','耗时栏依次为样本量、中位数、P95，单位毫秒。横线表示无适用样本。索引命中路径只表示有候选通过版本核验。','',
@@ -106,13 +109,14 @@ function render(frozen, report, runs) {
   for (const {mode,diagnostics:d} of report.results) {
     output.push('| '+[mode,list(d.missed),list(d.incorrect),list(d.citation),list(d.unexpected)].join(' | ')+' |');
   }
-  output.push('','## 同题对照','','差值为本条件减去 lexical。改善和退步均按题号配对。耗时列统计逐题差值，负值表示更快。','',
+  output.push('','## 同题对照','','差值为本条件减去 lexical。改善和退步均按题号配对。MRR@5 列出平均倒数排名差，其他比率列出百分点差。耗时列统计逐题差值，负值表示更快。','',
     '| 条件 | 指标 | 改善题号 | 退步题号 | 不变题数 | 净变化 |',
     '| --- | --- | --- | --- | ---: | --- |');
   for (const [mode,{overall}] of Object.entries(report.paired)) {
     for (const [key,name] of Object.entries(metrics)) {
       const m = overall[key];
-      output.push('| '+[mode,name,list(m.gained),list(m.lost),m.unchanged,delta(m.difference)].join(' | ')+' |');
+      const change = key === 'mrrAt5' ? mrr(m.difference.value) : delta(m.difference);
+      output.push('| '+[mode,name,list(m.gained),list(m.lost),m.unchanged,change].join(' | ')+' |');
     }
   }
   for (const [mode,{overall}] of Object.entries(report.paired)) {

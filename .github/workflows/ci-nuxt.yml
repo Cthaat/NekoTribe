@@ -64,7 +64,11 @@ jobs:
       - name: Check ESLint and Nitro archive glob resolution
         run: node --test tests/minimatch-runtime.test.mjs
       - name: Verify knowledge evaluation labels and scoring with synthetic observations
-        run: node --test tests/knowledge-evaluation.test.mjs tests/knowledge-report.test.mjs tests/knowledge-observation.test.mjs tests/ai-knowledge-service.test.mjs tests/ai-knowledge-conversation-service.test.mjs tests/document-lexical.test.mjs tests/cross-backend-parity.test.mjs
+        run: node --test tests/knowledge-evaluation.test.mjs tests/knowledge-report.test.mjs tests/knowledge-observation.test.mjs tests/document-lexical.test.mjs
+      - name: Validate the frozen study dataset
+        run: node scripts/knowledge-evaluation/score.mjs
+      - name: Verify knowledge services and cross-backend HTTP fixtures
+        run: node --test tests/ai-knowledge-service.test.mjs tests/ai-knowledge-conversation-service.test.mjs tests/cross-backend-parity.test.mjs
       - name: Synthetic lexical retrieval (not thesis results)
         run: node scripts/knowledge-evaluation/lexical-offline.mjs
       - name: Check bundling options, session recovery and AI policy imports
