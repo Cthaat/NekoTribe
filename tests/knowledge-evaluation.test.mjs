@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { compare, loadDataset, scoreRun } from '../scripts/knowledge-evaluation/score.mjs';
 
@@ -83,4 +84,37 @@ test('record median, nearest-rank P95 and fallback evidence on observed timings'
   const score = scoreRun(dataset, {...study, rows});
   assert.deepEqual(score.elapsedMs, {n:60,p50:30.5,p95:57});
   assert.deepEqual(score.fallbacks, [rows[0].id]);
+});
+
+test('independent review forms match the corpus, roles, phases and private question map', async () => {
+  const base = new URL('../docs/plans/ai-community/experiment/', import.meta.url);
+  const read = path => readFile(new URL(path, base), 'utf8');
+  const corpus = JSON.parse(await read('corpus.json'));
+  const lines = (text, pattern) => text.split('\n').filter(line => pattern.test(line))
+    .map(line => line.split('|').slice(1, -1).map(cell => cell.trim()));
+  const mapping = lines(await read('review/README.md'), /^\| Q\d+ \|/);
+  assert.equal(mapping.length, dataset.samples.size);
+  assert.deepEqual(new Set(mapping.map(row => row[0])), new Set(dataset.samples.keys()));
+  assert.ok(mapping.some(([,a,b]) => a.slice(1) !== b.slice(1)));
+  for (const [column, label] of [[1, 'A'], [2, 'B']]) {
+    const form = await read('review/' + label + '.md');
+    assert.doesNotMatch(form, /\bQ\d+\b|cases\.json|参考答案|正确答案/);
+    assert.deepEqual(lines(form, /^\| D\d+@\d+ \|/),
+      corpus.map(doc => [doc.id + '@' + doc.revision, doc.title, doc.content]));
+    const rows = lines(form, /^\| [AB]\d+ \|/);
+    assert.equal(rows.length, dataset.samples.size);
+    const index = new Map(rows.map(row => [row[0], row]));
+    assert.equal(index.size, rows.length);
+    for (const entry of mapping) {
+      const sample = dataset.samples.get(entry[0]);
+      const key = entry[column];
+      assert.ok(key.startsWith(label));
+      assert.deepEqual(index.get(key), [key, sample.actor === 'member' ? '甲' : '乙',
+        sample.group === 'lab' ? '实验室' : '摄影社',
+        { initial: '初始', updated: '更新后', deleted: '删除后' }[sample.phase],
+        sample.question, '', '', '', '', ''], entry[0] + ' / ' + key);
+      index.delete(key);
+    }
+    assert.equal(index.size, 0);
+  }
 });
