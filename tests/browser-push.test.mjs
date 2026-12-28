@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { checkBrowserReceipt } from '../app/services/b31-push-check.ts';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import {
-  confirmsPushDeletion, detachBrowserSubscription, pushHost, saveBrowserSubscription, watchPushSession
+  ensurePushWorker, confirmsPushDeletion, detachBrowserSubscription, pushHost, saveBrowserSubscription, watchPushSession
 } from '../app/services/b31-browser-push.ts';
 
 const endpoint = 'https://push.example.org/device/opaque?secret=hidden';
-const sub = { endpoint, toJSON: () => ({ keys: { p256dh: 'public', auth: 'private' } }) };
-const record = { id: 'device', userId: 7, endpoint };
 const key = new Uint8Array(65);
+key[0] = 4;
+const sub = { endpoint, options: { applicationServerKey: key.slice().buffer }, toJSON: () => ({ keys: { p256dh: 'public', auth: 'private' } }) };
+const record = { id: 'device', userId: 7, endpoint };
 
 test('expire a visible panel once even if identity changes before mount', () => {
   for (const mode of ['pending', 'before', 'after']) {
@@ -119,4 +122,124 @@ test('worker shows generic alerts and checks destinations again when clicked', a
   assert.equal(focused, 1);
   await click('/user/7/notifications');
   assert.equal(opened.at(-1), origin + '/user/7/notifications');
+});
+
+test('refuse rotated keys and never report success after a change during save', async () => {
+  const changed = { ...sub, options: { applicationServerKey: new Uint8Array(65).buffer } };
+  for (const existing of [changed, { ...sub, options: {} }]) {
+    const manager = { getSubscription: async () => existing, subscribe: assert.fail };
+    await assert.rejects(saveBrowserSubscription(manager, key, 7, [record],
+      new AbortController().signal, assert.fail), /VAPID_CHANGED/);
+  }
+  for (const after of [null, changed, { ...sub, endpoint: 'other' },
+    { ...sub, toJSON: () => ({ keys: { p256dh: 'public', auth: 'new' } }) }]) {
+    let device = sub;
+    const manager = { getSubscription: async () => device, subscribe: assert.fail };
+    await assert.rejects(saveBrowserSubscription(manager, key, 7, [record],
+      new AbortController().signal, async () => { device = after; return record; }), /DEVICE_CHANGED/);
+  }
+});
+
+const origin = 'https://community.example';
+
+function install(t, name, value) {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+  Object.defineProperty(globalThis, name, { configurable: true, value });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, name, previous);
+    else delete globalThis[name];
+  });
+}
+
+test('worker setup checks ownership, times out and cancels without touching another scope', async t => {
+  install(t, 'location', { origin });
+  const active = { scriptURL: origin + '/sw-push.js', state: 'activated' };
+  const reg = { scope: origin + '/', active };
+  const scope = new AbortController();
+  const container = { getRegistration: async () => reg, register: async () => reg };
+  assert.equal(await ensurePushWorker(container, scope.signal), reg);
+  for (const conflict of [{ ...reg, scope: origin + '/other/' },
+    { ...reg, waiting: { scriptURL: origin + '/different.js' } }]) {
+    let touched = false;
+    await assert.rejects(ensurePushWorker({ getRegistration: async () => conflict,
+      register() { touched = true; } }, scope.signal), /WORKER_UNAVAILABLE/);
+    assert.equal(touched, false);
+  }
+  container.register = () => new Promise(() => {});
+  await assert.rejects(ensurePushWorker(container, scope.signal, 5), /WORKER_UNAVAILABLE/);
+  const pending = ensurePushWorker(container, scope.signal);
+  scope.abort();
+  await assert.rejects(pending, error => error.name === 'AbortError');
+});
+
+test('browser receipt is bound to the initiating tab, nonce, owner and live keys', async t => {
+  install(t, 'location', { origin });
+  const container = new EventTarget();
+  const worker = {
+    scriptURL: origin + '/sw-push.js',
+    postMessage({ kind }, [port]) {
+      assert.equal(kind, 'nekotribe-push-check-v1');
+      port.postMessage('test-tab');
+      port.close();
+    }
+  };
+  container.controller = worker;
+  install(t, 'navigator', { serviceWorker: container });
+  const local = { ...record, id: 'a'.repeat(32) };
+  const expected = 'b'.repeat(32);
+  for (const mode of ['ok', 'abort', 'owner', 'controller', 'changed']) {
+    const scope = new AbortController();
+    let device = sub;
+    const pending = checkBrowserReceipt(local, key, scope.signal, ticket => {
+      const fields = ticket.split('.');
+      assert.deepEqual(fields.slice(0, 4), ['v1', '7', local.id, 'test-tab']);
+      assert.match(fields[4], /^[a-f0-9]{32}$/);
+      const digest = createHash('sha256').update([fields.slice(0, 6).join('.'), endpoint, 'public',
+        'private', Buffer.from(key).toString('base64url')].join('\n')).digest('hex');
+      assert.equal(fields[6], digest);
+      assert.ok(!ticket.includes('opaque') && !ticket.includes('private'));
+      const emit = (source, nonce, receipt) => container.dispatchEvent(Object.assign(new Event('message'), {
+        origin, source, data: { kind: 'nekotribe-push-check-v1', nonce, receipt }
+      }));
+      emit({}, fields[4], 'c'.repeat(32));
+      emit(worker, 'wrong', 'd'.repeat(32));
+      if (mode === 'abort') scope.abort();
+      if (mode === 'controller') container.dispatchEvent(new Event('controllerchange'));
+      if (mode === 'changed') device = null;
+      emit(worker, fields[4], expected);
+    }, async () => [mode === 'owner' ? { ...local, userId: 8 } : local], async () => device);
+    if (mode === 'ok') assert.equal(await pending, expected);
+    else await assert.rejects(pending, /CHECK_/);
+  }
+});
+
+test('worker never broadcasts or persists a probe, including malformed and expired requests', async () => {
+  const events = {}, alerts = [], messages = [];
+  const self = {
+    location: { origin },
+    addEventListener: (name, fn) => { events[name] = fn; },
+    registration: { showNotification: (title, options) => alerts.push({ title, options }) },
+    clients: {
+      matchAll: assert.fail,
+      get: async id => {
+        assert.equal(id, 'tab-1');
+        return { type: 'window', url: origin + '/account/settings', postMessage: data => messages.push(data) };
+      }
+    }
+  };
+  runInNewContext(readFileSync(new URL('../public/sw-push.js', import.meta.url), 'utf8'), { self, URL });
+  const request = { kind: 'nekotribe-push-check-v1', client: 'tab-1', nonce: 'c'.repeat(32),
+    receipt: 'b'.repeat(32), deadline: Math.floor(Date.now() / 1000) + 100, url: '/tweet/77' };
+  let tab;
+  events.message({ origin, source: { type: 'window', id: request.client },
+    ports: [{ postMessage: id => { tab = id; } }], data: { kind: request.kind } });
+  assert.equal(tab, request.client);
+  for (const data of [{ ...request, deadline: 0 }, { ...request, receipt: 'bad' }, request]) {
+    let pending;
+    events.push({ data: { json: () => data }, waitUntil(promise) { pending = promise; } });
+    await pending;
+  }
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].receipt, request.receipt);
+  assert.deepEqual(JSON.parse(JSON.stringify(alerts)), [{ title: 'NekoTribe', options: { data: { url: '/' } } }]);
 });

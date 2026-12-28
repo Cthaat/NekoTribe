@@ -31,6 +31,8 @@ import {
 
 import { authQueueFor } from '@/services/auth-request-queue';
 import {
+  browserKeyMatches,
+  ensurePushWorker,
   confirmsPushDeletion,
   detachBrowserSubscription,
   pushHost,
@@ -38,6 +40,8 @@ import {
   saveBrowserSubscription,
   watchPushSession
 } from '@/services/b31-browser-push';
+
+import { checkBrowserReceipt } from '@/services/b31-push-check';
 
 const { t } = useAppLocale();
 const queue = authQueueFor(useNuxtApp());
@@ -62,7 +66,8 @@ const removingLocal = ref(false);
 const unlinked = computed(() => !!localEndpoint.value &&
   !subscriptions.value.some(item => item.endpoint === localEndpoint.value));
 const browserSubscribing = ref(false);
-const busy = computed(() => loading.value || saving.value || browserSubscribing.value ||
+const checking = ref(false);
+const busy = computed(() => checking.value || loading.value || saving.value || browserSubscribing.value ||
   removingLocal.value || deletingId.value !== null);
 const runtimeConfig = useRuntimeConfig();
 
@@ -78,6 +83,52 @@ const browserPushSupported = computed(
 const vapidPublicKey = computed(() =>
   String(runtimeConfig.public.vapidPublicKey ?? '').trim()
 );
+
+const keyChanged = ref(false);
+const currentRecord = computed(() => subscriptions.value.find(row => row.endpoint === localEndpoint.value));
+const checkEnabled = computed(() => String(runtimeConfig.public.browserPushCheck) === '1');
+const ticket = ref('');
+const receipt = ref('');
+let checkScope: AbortController | undefined;
+let checkTimer: ReturnType<typeof setTimeout> | undefined;
+
+function clearCheck(): void {
+  checkScope?.abort();
+  checkScope = undefined;
+  clearTimeout(checkTimer);
+  ticket.value = '';
+  receipt.value = '';
+  checking.value = false;
+}
+
+async function startCheck(): Promise<void> {
+  const record = currentRecord.value;
+  if (!record || signal.aborted || busy.value || !checkEnabled.value || !prefs.value?.pushEnabled ||
+      prefs.value.userId !== record.userId || isQuietNow.value || keyChanged.value || inspectionFailed.value) return;
+  clearCheck();
+  const session = new AbortController();
+  checkScope = session;
+  checking.value = true;
+  try {
+    if (Notification.permission !== 'granted') throw new Error('B31_CHECK_PERMISSION');
+    const code = await checkBrowserReceipt(
+      record, urlBase64ToUint8Array(vapidPublicKey.value), session.signal,
+      value => {
+        ticket.value = value;
+        const expires = Number(value.split('.')[5]) * 1000;
+        checkTimer = setTimeout(clearCheck, Math.max(0, expires - Date.now()));
+      },
+      () => v2B31ListPushSubscriptions({ signal: session.signal })
+    );
+    if (session.signal.aborted) return;
+    ticket.value = '';
+    receipt.value = code;
+  } catch {
+    if (session.signal.aborted) return;
+    clearCheck();
+    toast.error(t('b31.pushPrefs.checkFailed'));
+  }
+}
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -97,9 +148,11 @@ async function inspectDevice(): Promise<void> {
     const current = await readBrowserSubscription();
     if (signal.aborted) return;
     localEndpoint.value = current?.endpoint ?? '';
+    keyChanged.value = !!current && !!vapidPublicKey.value &&
+      !browserKeyMatches(current, urlBase64ToUint8Array(vapidPublicKey.value));
     inspectionFailed.value = false;
   } catch {
-    inspectionFailed.value = true;
+    if (!signal.aborted) inspectionFailed.value = true;
   }
 }
 
@@ -118,13 +171,8 @@ async function handleBrowserSubscribe(): Promise<void> {
       toast.error(t('b31.pushPrefs.permissionDenied'));
       return;
     }
-    const registration = await navigator.serviceWorker.register('/sw-push.js');
+    const registration = await ensurePushWorker(navigator.serviceWorker, signal);
     signal.throwIfAborted();
-    await navigator.serviceWorker.ready;
-    signal.throwIfAborted();
-    if (!registration.active || new URL(registration.active.scriptURL).pathname !== '/sw-push.js') {
-      throw new Error('B31_WORKER_UNAVAILABLE');
-    }
     const saved = await saveBrowserSubscription(
       registration.pushManager, urlBase64ToUint8Array(vapidPublicKey.value),
       owner, subscriptions.value, signal,
@@ -151,6 +199,7 @@ function cancelActive(): void {
 const now = ref(new Date());
 let clock: ReturnType<typeof setInterval> | undefined;
 onBeforeUnmount(() => {
+  clearCheck();
   stopWatching?.();
   scope.abort();
   cancelActive();
@@ -214,6 +263,7 @@ async function loadAll(): Promise<void> {
 
 onMounted(() => {
   stopWatching = watchPushSession(queue, ownerRevision, () => {
+    clearCheck();
     expired.value = true;
     scope.abort();
     cancelActive();
@@ -396,7 +446,7 @@ async function handleDeleteSubscription(item: B31PushSubscriptionRecord): Promis
             size="sm"
             variant="outline"
             class="h-7 gap-1.5 text-xs shadow-none"
-            :disabled="busy || unlinked || inspectionFailed || !vapidPublicKey"
+            :disabled="busy || unlinked || inspectionFailed || keyChanged || !vapidPublicKey"
             @click="handleBrowserSubscribe"
           >
             <Loader2 v-if="browserSubscribing" class="size-3 animate-spin" aria-hidden="true" />
@@ -409,11 +459,31 @@ async function handleDeleteSubscription(item: B31PushSubscriptionRecord): Promis
         <p v-if="!browserPushSupported" role="status" class="text-xs">{{ t('b31.pushPrefs.unsupported') }}</p>
         <p v-else-if="inspectionFailed" role="alert" class="text-xs">{{ t('b31.pushPrefs.inspectFailed') }}</p>
         <p v-else-if="!vapidPublicKey" role="status" class="text-xs">{{ t('b31.pushPrefs.vapidMissing') }}</p>
-        <div v-if="unlinked" class="space-y-2 rounded-lg border p-3 text-xs">
-          <p>{{ t('b31.pushPrefs.unlinked') }}</p>
+        <div v-if="!inspectionFailed && (unlinked || keyChanged)" class="space-y-2 rounded-lg border p-3 text-xs">
+          <p>{{ unlinked ? t('b31.pushPrefs.unlinked') : t('b31.pushPrefs.keyChanged') }}</p>
           <Button size="sm" variant="outline" :disabled="busy" @click="disconnectLocal(localEndpoint)">
             {{ t('b31.pushPrefs.disconnectLocal') }}
           </Button>
+        </div>
+        <div
+          v-if="checkEnabled && currentRecord && !inspectionFailed && !keyChanged && vapidPublicKey"
+          class="space-y-2 rounded-lg border p-3 text-xs"
+        >
+          <p>{{ t('b31.pushPrefs.checkHint') }}</p>
+          <Button
+            v-if="!checking"
+            size="sm"
+            variant="outline"
+            :disabled="busy || !prefs.pushEnabled || isQuietNow"
+            @click="startCheck"
+          >
+            {{ t('b31.pushPrefs.checkStart') }}
+          </Button>
+          <template v-else>
+            <p role="status">{{ receipt ? t('b31.pushPrefs.receipt') : t('b31.pushPrefs.ticket') }}</p>
+            <code class="block select-all break-all" translate="no">{{ receipt || ticket }}</code>
+            <Button size="sm" variant="outline" @click="clearCheck">{{ t('b31.pushPrefs.checkEnd') }}</Button>
+          </template>
         </div>
         <div v-if="subscriptions.length === 0" class="text-xs text-muted-foreground">
           {{ t('b31.pushPrefs.emptySubscriptions') }}

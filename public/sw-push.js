@@ -16,10 +16,38 @@ function notificationUrl(path) {
   }
 }
 
+const checkKind = 'nekotribe-push-check-v1';
+self.addEventListener('message', event => {
+  if (event.origin === self.location.origin && event.source?.type === 'window' &&
+      event.data?.kind === checkKind && event.ports?.length === 1) {
+    event.ports[0].postMessage(event.source.id);
+  }
+});
+
+async function showCheck(data) {
+  if (!Number.isSafeInteger(data.deadline) || data.deadline * 1000 <= Date.now() ||
+      data.deadline * 1000 > Date.now() + 120000 ||
+      typeof data.client !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(data.client) ||
+      typeof data.receipt !== 'string' || !/^[a-f0-9]{32}$/.test(data.receipt) ||
+      typeof data.nonce !== 'string' || !/^[a-f0-9]{32}$/.test(data.nonce)) return;
+  await self.registration.showNotification('NekoTribe', { data: { url: '/' } });
+  // Never broadcast a receipt, even to other tabs on this origin.
+  const client = await self.clients.get(data.client);
+  if (client?.type === 'window' && new URL(client.url).origin === self.location.origin &&
+      data.deadline * 1000 > Date.now()) {
+    client.postMessage({ kind: checkKind, nonce: data.nonce, receipt: data.receipt });
+  }
+}
+
 self.addEventListener('push', event => {
   let path;
   try {
-    path = event.data?.json()?.url;
+    const data = event.data?.json();
+    if (data?.kind === checkKind) {
+      event.waitUntil(showCheck(data));
+      return;
+    }
+    path = data?.url;
   } catch {
     // The device may be shared. Never copy a raw payload to the lock screen.
   }

@@ -36,10 +36,65 @@ export function pushHost(endpoint: string): string {
   return '—';
 }
 
+function isPushWorker(worker: ServiceWorker | null): worker is ServiceWorker {
+  return !!worker && worker.scriptURL === new URL('/sw-push.js', location.origin).href;
+}
+
+function ownsScope(registration: ServiceWorkerRegistration): boolean {
+  return registration.scope === new URL('/', location.origin).href;
+}
+
+// navigator.serviceWorker.ready may resolve to a different scope, or never settle.
+export async function ensurePushWorker(
+  container: ServiceWorkerContainer,
+  signal: AbortSignal,
+  timeout = 12000
+): Promise<ServiceWorkerRegistration> {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    let finished = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const finish = (registered?: ServiceWorkerRegistration) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      clearTimeout(limit);
+      signal.removeEventListener('abort', cancel);
+      if (registered) resolve(registered);
+      else reject(signal.aborted ? signal.reason : new Error('B31_WORKER_UNAVAILABLE'));
+    };
+    const cancel = () => finish();
+    const limit = setTimeout(cancel, timeout);
+    signal.addEventListener('abort', cancel, { once: true });
+    const check = (reg: ServiceWorkerRegistration) => {
+      if (finished) return;
+      if (!ownsScope(reg)) return cancel();
+      if (isPushWorker(reg.active) && reg.active.state === 'activated') return finish(reg);
+      timer = setTimeout(() => check(reg), 100);
+    };
+    void container.getRegistration('/').then(current => {
+      if (finished) return;
+      if (current && (!ownsScope(current) ||
+          [current.active, current.waiting, current.installing].some(worker => worker && !isPushWorker(worker)))) {
+        return cancel();
+      }
+      return container.register('/sw-push.js', { scope: '/' }).then(check);
+    }).catch(cancel);
+  });
+}
+
+export function browserKeyMatches(subscription: PushSubscription, key: Uint8Array<ArrayBuffer>): boolean {
+  const actual = subscription.options?.applicationServerKey;
+  if (!actual || actual.byteLength !== 65 || key.length !== 65 || key[0] !== 4) return false;
+  const bytes = new Uint8Array(actual);
+  return key.every((value, index) => value === bytes[index]);
+}
+
 export async function readBrowserSubscription(): Promise<PushSubscription | null> {
   const registration = await navigator.serviceWorker.getRegistration('/');
-  if (!registration?.active || new URL(registration.active.scriptURL).pathname !== '/sw-push.js') {
-    return null;
+  if (!registration) return null;
+  if (!ownsScope(registration) || !isPushWorker(registration.active)) {
+    throw new Error('B31_WORKER_UNAVAILABLE');
   }
   return registration.pushManager.getSubscription();
 }
@@ -75,6 +130,7 @@ export async function saveBrowserSubscription(
   }
   const subscription = existing ?? await manager.subscribe({ userVisibleOnly: true, applicationServerKey });
   signal.throwIfAborted();
+  if (!browserKeyMatches(subscription, applicationServerKey)) throw new Error('B31_VAPID_CHANGED');
   const { keys } = subscription.toJSON();
   if (!keys?.p256dh || !keys.auth) throw new Error('B31_MISSING_KEYS');
   const saved = await save({
@@ -84,6 +140,13 @@ export async function saveBrowserSubscription(
   signal.throwIfAborted();
   if (saved.endpoint !== subscription.endpoint || saved.userId !== owner || !saved.id) {
     throw new Error('B31_SUBSCRIPTION_MISMATCH');
+  }
+  const current = await manager.getSubscription();
+  signal.throwIfAborted();
+  const liveKeys = current?.toJSON().keys;
+  if (!current || current.endpoint !== saved.endpoint || !browserKeyMatches(current, applicationServerKey) ||
+      liveKeys?.p256dh !== keys.p256dh || liveKeys.auth !== keys.auth) {
+    throw new Error('B31_DEVICE_CHANGED');
   }
   return saved;
 }
