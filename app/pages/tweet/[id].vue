@@ -206,7 +206,7 @@ async function openDiscussionSummary(): Promise<void> {
       () => app.runWithContext(() => v2GetPost(postId)), valid);
     if (!review || !valid()) return;
     const path = localePath('/ai/writing');
-    const cancel = stageDiscussionDraft(app, auth.revision, review);
+    const cancel = stageDiscussionDraft(app, auth.revision, review, auth);
     try {
       if (await router.push(path) || router.currentRoute.value.path !== path) cancel();
     } catch (error) {

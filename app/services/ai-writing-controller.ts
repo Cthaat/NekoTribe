@@ -108,6 +108,18 @@ export function createWritingController(
     discussion = review;
     state.draft = review.text;
   }
+  function prefillShortening(text: string, instruction: string): boolean {
+    if (signal.aborted || state.busy || state.draft || purpose !== 'writing' ||
+        text.length <= 280 || !instruction.trim()) return false;
+    const content = aiMessageContent(text, instruction);
+    if (aiMessageBytes(content) > aiMessageMaxBytes) {
+      state.error = 'too-long';
+      return false;
+    }
+    state.draft = content;
+    state.error = null;
+    return true;
+  }
   async function verifyDiscussion() {
     const source = discussion;
     if (!source || signal.aborted) return false;
@@ -497,5 +509,5 @@ export function createWritingController(
     finally {if (!signal.aborted) state.busy=false}
   }
   function reset() {if(!state.busy){discussion=undefined;state.id=null;displayMessages([]);state.draft='';state.titleDraft='';state.searchPhrase='';state.error=null;state.refreshRequired=false;state.savedReplyPending=false;state.insufficientEvidence=false}}
-  return {prefillDiscussion,send,retry,loadHistory,loadOlderMessages,loadAvailability,select,remove,reset,stopGeneration,close,suspendGroup,resumeGroup};
+  return {prefillDiscussion,prefillShortening,send,retry,loadHistory,loadOlderMessages,loadAvailability,select,remove,reset,stopGeneration,close,suspendGroup,resumeGroup};
 }

@@ -34,11 +34,11 @@ test('group discussion rechecks visibility before preparing a writing draft', as
     export function fixture(getGroupPost, listGroupPostComments, prepareDiscussion, stageDiscussionDraft) {
       const app = {runWithContext:fn=>fn()}, opened = [], reported = [];
       const router = {currentRoute:{value:{path:'/ai/writing'}},async push(path){opened.push(path)}};
-      const authQueueFor = () => ({revision:1,isIdentityChanging:false});
+      const authQueueFor = () => ({revision:1,isIdentityChanging:false,subscribe:()=>()=>{}});
       const currentCommentScope = () => () => true;
       const preferenceStore = {isLoggedIn:true};
       const summaryPending = {value:false};
-      const commentPost = {value:{id:42,content:'old post',group:{id:7,privacy:'public',isActive:true}}};
+      const commentPost = {value:{id:42,content:'old post',group:{id:7,privacy:'public',isActive:true,isMember:true,membershipStatus:'active'}}};
       const comments = {value:[
         {id:1,postId:42,content:'old comment'},
         {id:2,postId:42,content:'deleted comment'},
@@ -53,10 +53,10 @@ test('group discussion rechecks visibility before preparing a writing draft', as
     }
   `, {loader:'ts',format:'esm'});
   const { fixture } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
-  let privacy = 'private';
+  let privacy = 'private', isMember = true;
   const view = fixture(async (groupId, postId) => {
     assert.deepEqual([groupId,postId],[7,42]);
-    return {id:42,content:'current post',group:{id:7,privacy,isActive:true}};
+    return {id:42,content:'current post',group:{id:7,privacy,isActive:true,isMember,membershipStatus:isMember?'active':'left'}};
   },async (...params) => {
     assert.deepEqual(params,[7,42,1,20,undefined,'newest']);
     return {comments:[
@@ -75,6 +75,14 @@ test('group discussion rechecks visibility before preparing a writing draft', as
   const review = takeDiscussionDraft(view.app,1);
   assert.equal(review.text,'current post\n\nedited comment');
   assert.equal(await review.verify(new AbortController().signal),true);
+  assert.equal(review.anchor.sourceType,'group_post');
+  assert.equal(review.anchor.groupId,7);
+  assert.equal(review.anchor.postId,42);
+  assert.equal(review.anchor.visibility,'public');
+  assert.match(review.anchor.snapshotDigest,/^[0-9a-f]{64}$/);
+  isMember = false;
+  assert.equal(await review.verify(new AbortController().signal),false);
+  isMember = true;
   privacy = 'private';
   assert.equal(await review.verify(new AbortController().signal),false);
 });
@@ -90,7 +98,7 @@ test('ordinary post summary transfers only refreshed public content', async () =
       const router = {currentRoute:{value:{path:'/ai/writing'}},async push(path){opened.push(path)}};
       const active = () => true, currentPage = () => active;
       const currentPostId = {value:42}, citedCommentId = {value:undefined};
-      const preferenceStore = {isLoggedIn:true}, auth = {revision:1};
+      const preferenceStore = {isLoggedIn:true}, auth = {revision:1,subscribe:()=>()=>{}};
       const summaryPending = {value:false};
       const tweet = {value:{id:42,visibility:'public',content:'old post'}};
       const comments = {value:[{id:1,postId:42,content:'old comment'}]};
@@ -117,6 +125,8 @@ test('ordinary post summary transfers only refreshed public content', async () =
   const review = takeDiscussionDraft(view.app,1);
   assert.equal(review.text,'current post\n\nedited comment');
   assert.equal(await review.verify(new AbortController().signal),true);
+  assert.equal(review.anchor.sourceType,'post');
+  assert.equal(review.anchor.groupId,undefined);
   visibility = 'private';
   assert.equal(await review.verify(new AbortController().signal),false);
 });
@@ -560,6 +570,82 @@ test('reset drops the source guard and session change cancels a pending check', 
   await sending;
   assert.deepEqual(next.state,initialWritingState());
   assert.deepEqual(next.stats(),{appends:0,generations:0});
+});
+
+test('a pending hand-off is purged immediately on identity change', () => {
+  const app = {};
+  let listener;
+  const auth = {subscribe(fn){ listener=fn; return () => {listener=undefined;}; }};
+  stageDiscussionDraft(app,1,{text:'staged',verify:assert.fail},auth);
+  listener();
+  assert.equal(listener,undefined);
+  assert.equal(takeDiscussionDraft(app,1),undefined);
+});
+
+test('deleted or restricted source blocks send without discarding an edit', async () => {
+  for (const reason of ['deleted','followers','private']) {
+    let stale = false;
+    const review = await prepareDiscussion(7,new Set(),assert.fail,async()=>{
+      if (stale && reason==='deleted') throw Error('gone');
+      return {id:7,visibility:stale?reason:'public',content:'initial'};
+    },()=>true);
+    const f=fixture();
+    f.controller.prefillDiscussion(review);
+    f.state.draft += ' user notes';
+    stale = true;
+    await f.controller.send();
+    assert.equal(f.state.draft,'initial user notes');
+    assert.equal(f.state.error,'discussion-changed');
+    assert.deepEqual(f.stats(),{appends:0,generations:0});
+  }
+});
+
+test('AI shortening prefills only, keeps current edits and respects session close', () => {
+  const f=fixture(), reply='界'.repeat(281);
+  assert.equal(f.controller.prefillShortening('a'.repeat(280),'shorten'),false);
+  assert.equal(f.controller.prefillShortening(reply,'shorten'),true);
+  assert.equal(f.state.draft,'shorten\n\n'+reply);
+  assert.equal(f.controller.prefillShortening(reply,'replace'),false);
+  assert.deepEqual(f.stats(),{appends:0,generations:0});
+  f.controller.close();
+  assert.equal(f.controller.prefillShortening(reply,'again'),false);
+  assert.equal(f.state.draft,'');
+});
+
+test('embedded hand-off preserves attachments and tags on cancel, conflict and confirmation', async () => {
+  const page = readFileSync(new URL('../app/components/TweetComposer.vue',import.meta.url),'utf8');
+  const start = page.indexOf('function openWritingAssistant()');
+  const end = page.indexOf('watch(writingOpen',start);
+  assert.ok(start >= 0 && end > start);
+  const {code} = await transform(`
+    export function composer() {
+      const tweetContent={value:'original'}, writingDraft={value:''}, writingOpen={value:false};
+      const mediaBusy={value:false}, preferences={isLoggedIn:true}, MAX_CHARS=280;
+      const auth={revision:1,isIdentityChanging:false};
+      let writingRevision=0, assistantApplied=false;
+      const tags=['tag'], attachments=[7];
+      ${page.slice(start,end)}
+      return {tweetContent, writingOpen, tags, attachments, openWritingAssistant, applyWritingDraft};
+    }
+  `,{loader:'ts',format:'esm'});
+  const {composer} = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+  const c = composer();
+  c.openWritingAssistant();
+  c.writingOpen.value=false;
+  c.applyWritingDraft('cancelled');
+  assert.equal(c.tweetContent.value,'original');
+  c.openWritingAssistant();
+  c.applyWritingDraft('x'.repeat(281));
+  assert.equal(c.tweetContent.value,'original');
+  c.tweetContent.value='manual edit';
+  c.applyWritingDraft('stale');
+  assert.equal(c.tweetContent.value,'manual edit');
+  c.openWritingAssistant();
+  c.applyWritingDraft('x'.repeat(280));
+  assert.equal(c.tweetContent.value.length,280);
+  assert.equal(c.writingOpen.value,false);
+  assert.deepEqual(c.tags,['tag']);
+  assert.deepEqual(c.attachments,[7]);
 });
 
 test('hand-off accepts an edited copy only within the existing UTF-16 post limit', () => {

@@ -560,6 +560,7 @@ const canSummarizeDiscussion = computed(() =>
   preferenceStore.isLoggedIn && citedComment.value === undefined &&
   commentPost.value?.group?.privacy === 'public' &&
   commentPost.value.group.isActive === true &&
+  commentPost.value.group.isMember && commentPost.value.group.membershipStatus === 'active' &&
   Boolean(commentPost.value.content.trim())
 );
 
@@ -587,12 +588,13 @@ async function summarizeGroupDiscussion(): Promise<void> {
         const updated = await app.runWithContext(() => getGroupPost(groupId, postId));
         return {
           id: updated.id, content: updated.content,
-          visibility: updated.group?.id === groupId && updated.group.isActive === true
+          visibility: updated.group?.id === groupId && updated.group.isActive === true &&
+            updated.group.isMember && updated.group.membershipStatus === 'active'
             ? updated.group.privacy : 'private'
         };
-      }, valid);
+      }, valid, groupId);
     if (!review || !valid()) return;
-    const cancel = stageDiscussionDraft(app, revision, review);
+    const cancel = stageDiscussionDraft(app, revision, review, auth);
     try {
       if (await router.push(path) || router.currentRoute.value.path !== path) cancel();
     } catch (error) {

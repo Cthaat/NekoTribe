@@ -35,6 +35,13 @@ export function discussionDraft(post: DiscussionPost, comments: readonly Discuss
 }
 
 export interface DiscussionReview {
+  readonly anchor: {
+    readonly sourceType: 'post' | 'group_post';
+    readonly postId: number;
+    readonly groupId?: number;
+    readonly visibility: 'public';
+    readonly snapshotDigest: string;
+  };
   text: string;
   verify: (signal: AbortSignal) => Promise<boolean>;
 }
@@ -46,7 +53,8 @@ export async function prepareDiscussion(
   seen: ReadonlySet<number>,
   comments: () => Promise<readonly (DiscussionComment & { id: number })[]>,
   post: () => Promise<DiscussionPost>,
-  current: () => boolean
+  current: () => boolean,
+  groupId?: number
 ): Promise<DiscussionReview | null> {
   const ids = new Set(seen);
   const confirmed = ids.size ? (await comments()).filter(row =>
@@ -58,7 +66,13 @@ export async function prepareDiscussion(
   if (!draft) throw Error('DISCUSSION_SUMMARY_UNAVAILABLE');
   const original = fresh.content;
   const sources = draft.included.map(({id,content}) => ({id,content}));
+  const snapshot = JSON.stringify([groupId ?? null, postId, original, sources.map(row => [row.id,row.content])]);
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(snapshot));
+  if (!current()) return null;
+  const snapshotDigest = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2,'0')).join('');
   return {
+    anchor: { sourceType: groupId === undefined ? 'post' : 'group_post', postId,
+      ...(groupId === undefined ? {} : {groupId}), visibility:'public', snapshotDigest },
     text:draft.text,
     async verify(signal) {
       signal.throwIfAborted();
@@ -77,18 +91,24 @@ export async function prepareDiscussion(
   };
 }
 
-const pending = new WeakMap<object, { revision: number; review: DiscussionReview }>();
+type Identity = { subscribe: (fn: () => void) => () => void };
+const pending = new WeakMap<object, { revision: number; review: DiscussionReview; clear: () => void }>();
 
-export function stageDiscussionDraft(app: object, revision: number, review: DiscussionReview): () => void {
-  const draft = { revision, review };
-  pending.set(app, draft);
-  return () => {
-    if (pending.get(app) === draft) pending.delete(app);
-  };
+export function stageDiscussionDraft(app: object, revision: number, review: DiscussionReview, auth?: Identity): () => void {
+  pending.get(app)?.clear();
+  let unsubscribe: (() => void) | undefined;
+  function clear() {
+    if (pending.get(app)?.clear === clear) pending.delete(app);
+    unsubscribe?.();
+    unsubscribe = undefined;
+  }
+  pending.set(app,{revision,review,clear});
+  unsubscribe = auth?.subscribe(clear);
+  return clear;
 }
 
 export function takeDiscussionDraft(app: object, revision: number): DiscussionReview | undefined {
   const draft = pending.get(app);
-  pending.delete(app);
+  draft?.clear();
   return draft?.revision === revision ? draft.review : undefined;
 }

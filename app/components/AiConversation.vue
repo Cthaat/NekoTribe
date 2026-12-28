@@ -68,6 +68,11 @@ const openingComposer = ref(false);
 const editingPost = ref(false);
 const postText = ref('');
 
+function shortenWithAI(text: string) {
+  if (closed.value || auth.isIdentityChanging || openingComposer.value) return;
+  if (controller.prefillShortening(text,t('aiWriting.shortenPrompt'))) writingMode.value = 'draft';
+}
+
 function editLongReply(text: string) {
   if (props.purpose !== 'writing' || closed.value || state.busy || auth.isIdentityChanging || openingComposer.value) return;
   postText.value = text;
@@ -380,6 +385,15 @@ async function submit() {
                 :disabled="openingComposer"
                 @click="useAsPost(message.content)"
               >{{ t(embedded ? 'aiWriting.applyToComposer' : 'aiWriting.useAsPost') }}</Button>
+              <Button
+                v-if="purpose === 'writing' && message.content.length > aiPostLimit"
+                variant="secondary"
+                size="sm"
+                class="h-7 rounded-md px-2.5 text-xs"
+                :title="state.draft ? t('aiWriting.keepInput') : t('aiWriting.shortenPrompt')"
+                :disabled="openingComposer || state.busy || !!state.draft"
+                @click="shortenWithAI(message.content)"
+              >{{ t('aiWriting.shorten') }}</Button>
               <Button
                 v-if="purpose === 'writing' && message.content.length > aiPostLimit"
                 variant="secondary"
