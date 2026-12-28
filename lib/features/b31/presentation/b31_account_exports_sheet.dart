@@ -1,6 +1,7 @@
-import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,6 +11,9 @@ import '../../../shared/theme/tokens.dart';
 import '../../../shared/widgets/glass/liquid_glass_bars.dart';
 import '../../../shared/widgets/glass/liquid_glass_overlays.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
+import '../../media/presentation/attachment_save.dart';
+import '../../media/presentation/save_attachment_native.dart'
+    if (dart.library.js_interop) '../../media/presentation/save_attachment_web.dart';
 import '../data/b31_client_api.dart';
 
 Future<void> showB31AccountExportsSheet({required BuildContext context}) {
@@ -20,7 +24,9 @@ Future<void> showB31AccountExportsSheet({required BuildContext context}) {
 }
 
 class B31AccountExportsSheet extends ConsumerStatefulWidget {
-  const B31AccountExportsSheet({super.key});
+  const B31AccountExportsSheet({super.key, this.save = saveAttachment});
+
+  final AttachmentSaver save;
 
   @override
   ConsumerState<B31AccountExportsSheet> createState() =>
@@ -31,26 +37,69 @@ class _B31AccountExportsSheetState
     extends ConsumerState<B31AccountExportsSheet> {
   String _format = 'json';
   B31ExportJob? _job;
-  B31ExportDownload? _lastDownload;
-  bool _busy = false;
+  AttachmentSaveResult? _saveResult;
+  CancelToken? _request;
+  late VoidCallback _stopListening;
+  bool get _busy => _request != null;
   String? _bannerText;
 
-  Future<void> _startExport() async {
-    if (_busy) return;
-    final l10n = AppLocalizations.of(context);
+  @override
+  void initState() {
+    super.initState();
+    _stopListening = ref.read(tokenStoreProvider).listenSessionChanges(_clear);
+  }
+
+  void _clear() {
+    _request?.cancel();
     setState(() {
-      _busy = true;
+      _request = null;
+      _job = null;
+      _saveResult = null;
       _bannerText = null;
-      _lastDownload = null;
     });
+  }
+
+  @override
+  void dispose() {
+    _stopListening();
+    _request?.cancel();
+    super.dispose();
+  }
+
+  CancelToken? _begin() {
+    if (_busy || ref.read(tokenStoreProvider).isSessionChanging) return null;
+    final token = CancelToken();
+    setState(() {
+      _request = token;
+      _bannerText = null;
+      _saveResult = null;
+    });
+    return token;
+  }
+
+  bool _current(CancelToken token) =>
+      mounted && identical(_request, token) && !token.isCancelled;
+
+  void _finish(CancelToken token) {
+    if (_current(token)) setState(() => _request = null);
+  }
+
+  Future<void> _startExport() async {
+    final token = _begin();
+    if (token == null) return;
+    final l10n = AppLocalizations.of(context);
+    _job = null;
     try {
       final job = await ref
           .read(b31ClientApiProvider)
-          .createAccountExport(format: _format);
-      if (!mounted) return;
+          .createAccountExport(format: _format, cancelToken: token);
+      if (!_current(token)) return;
+      if (job.id.trim().isEmpty || job.format != _format) {
+        throw const FormatException('Invalid export job');
+      }
       setState(() => _job = job);
     } catch (e) {
-      if (!mounted) return;
+      if (!_current(token)) return;
       setState(() {
         if (B31ClientApi.isConflictError(e)) {
           _bannerText = l10n.t('b31.exports.conflict');
@@ -61,60 +110,104 @@ class _B31AccountExportsSheetState
         }
       });
     } finally {
-      if (mounted) setState(() => _busy = false);
+      _finish(token);
     }
   }
 
   Future<void> _refreshStatus() async {
     final current = _job;
-    if (current == null || _busy) return;
-    setState(() {
-      _busy = true;
-      _bannerText = null;
-    });
+    if (current == null) return;
+    final token = _begin();
+    if (token == null) return;
+    final l10n = AppLocalizations.of(context);
     try {
       final updated = await ref
           .read(b31ClientApiProvider)
-          .getAccountExportStatus(current.id);
-      if (!mounted) return;
+          .getAccountExportStatus(current.id, cancelToken: token);
+      if (!_current(token)) return;
+      if (updated.id != current.id || updated.userId != current.userId ||
+          updated.format != current.format) {
+        throw const FormatException('Export job changed');
+      }
       setState(() => _job = updated);
+    } catch (error) {
+      if (!_current(token)) return;
+      setState(() {
+        _bannerText = l10n.t(B31ClientApi.isExpiredError(error)
+            ? 'b31.exports.expired'
+            : 'b31.exports.refresh_failed');
+      });
     } finally {
-      if (mounted) setState(() => _busy = false);
+      _finish(token);
     }
   }
 
   Future<void> _download() async {
     final current = _job;
-    if (current == null || _busy) return;
+    if (current == null || current.status != 'ready') return;
+    final token = _begin();
+    if (token == null) return;
     final l10n = AppLocalizations.of(context);
-    setState(() {
-      _busy = true;
-      _bannerText = null;
-    });
+    var failure = 'b31.exports.save_failed';
     try {
-      final archive = await ref
-          .read(b31ClientApiProvider)
-          .downloadAccountExport(current.id);
-      if (!mounted) return;
-      setState(() => _lastDownload = archive);
+      final (extension, mime) = switch (current.format) {
+        'json' => ('json', 'application/json'),
+        'markdown' => ('md', 'text/markdown'),
+        'zip' => ('zip', 'application/zip'),
+        _ => throw const FormatException('Unsupported export format'),
+      };
+      final api = ref.read(b31ClientApiProvider);
+      Future<Uint8List> readBytes() async {
+        if (!_current(token)) throw StateError('Export cancelled');
+        failure = 'b31.exports.download_failed';
+        final archive = await api.downloadAccountExport(
+          current.id,
+          cancelToken: token,
+        );
+        if (!_current(token)) throw StateError('Export cancelled');
+        final type = archive.contentType.split(';').first.trim().toLowerCase();
+        final size = current.artifactBytes;
+        if (archive.bytes.isEmpty || type != mime ||
+            (size != null && archive.bytes.length != size)) {
+          throw const FormatException('Invalid export artifact');
+        }
+        failure = 'b31.exports.save_failed';
+        return archive.bytes;
+      }
+
+      // Open the picker during the tap. Fetch once, only when it needs data.
+      final result = await widget.save(
+        'nekotribe-export.$extension',
+        readBytes: readBytes,
+        readParts: () async* {
+          yield await readBytes();
+        },
+        isCurrent: () => _current(token),
+      );
+      if (_current(token)) setState(() => _saveResult = result);
     } catch (e) {
-      if (!mounted) return;
+      if (!_current(token)) return;
       setState(() {
         if (B31ClientApi.isExpiredError(e)) {
           _bannerText = l10n.t('b31.exports.expired');
         } else if (B31ClientApi.isConflictError(e)) {
           _bannerText = l10n.t('b31.exports.not_ready');
         } else {
-          _bannerText = l10n.t('b31.exports.download_failed');
+          _bannerText = l10n.t(failure);
         }
       });
     } finally {
-      if (mounted) setState(() => _busy = false);
+      _finish(token);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(tokenStoreProvider, (previous, next) {
+      _stopListening();
+      _clear();
+      _stopListening = next.listenSessionChanges(_clear);
+    });
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
@@ -124,8 +217,8 @@ class _B31AccountExportsSheetState
       height: height,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: ListView(
+          padding: EdgeInsets.zero,
           children: [
             Row(
               children: [
@@ -155,7 +248,9 @@ class _B31AccountExportsSheetState
                 ('markdown', 'Markdown'),
                 ('zip', 'ZIP'),
               ],
-              onSelect: (next) => setState(() => _format = next),
+              onSelect: (next) {
+                if (!_busy) setState(() => _format = next);
+              },
             ),
             const SizedBox(height: 12),
             FilledButton(
@@ -211,11 +306,15 @@ class _B31AccountExportsSheetState
                 ),
               ),
             ],
-            if (_lastDownload != null) ...[
+            if (_saveResult != null) ...[
               const SizedBox(height: 8),
               Text(
-                '${_lastDownload!.contentType} (${_lastDownload!.bytes.length} B)',
-                key: const Key('b31-export-downloaded'),
+                l10n.t(switch (_saveResult!) {
+                  AttachmentSaveResult.saved => 'b31.exports.saved',
+                  AttachmentSaveResult.requested => 'b31.exports.requested',
+                  AttachmentSaveResult.cancelled => 'b31.exports.cancelled',
+                }),
+                key: Key('b31-export-${_saveResult!.name}'),
                 style: theme.textTheme.bodySmall,
               ),
             ],
