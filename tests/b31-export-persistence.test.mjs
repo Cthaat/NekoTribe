@@ -19,7 +19,7 @@ const v2 = `
   export const v2WithConnection = (event, fn) => fn(event.db);
   export const v2Ok = data => ({ data });
   export const v2Number = Number, v2String = String, v2Boolean = Boolean;
-  export const v2DateString = value => value.toISOString();
+  export const v2DateString = value => new Date(value).toISOString();
   export const v2One = (db, sql, binds) => db.one(sql, binds);
   export const v2Execute = (db, ...args) => db.write(...args);
   export const v2Rows = () => { throw Error('unexpected query'); };
@@ -61,21 +61,34 @@ const snapshot = {
 
 function fixture(format = 'json') {
   const db = {
-    commits: 0, rollbacks: 0, row: null,
+    commits: 0, rollbacks: 0, row: null, utc: '2024-02-29T23:59:59.123Z',
     ready() {},
     commit() { this.commits++; },
     rollback() { this.rollbacks++; },
     write(sql, binds, autoCommit) {
       assert.equal(autoCommit, false);
+      if (sql.includes('UPDATE n_account_export_jobs') && binds.job_id) {
+        assert.match(sql, /job_id = :job_id AND user_id = :user_id/);
+        assert.match(sql, /artifact_bytes = NULL, payload_base64 = NULL/);
+        assert.match(sql, /expires_at <= SYS_EXTRACT_UTC/);
+        if (this.row.USER_ID !== binds.user_id || this.row.JOB_ID !== binds.job_id) return 0;
+        Object.assign(this.row, { STATUS: 'expired', ARTIFACT_BYTES: null, PAYLOAD_BASE64: null });
+        return 1;
+      }
       if (!sql.includes('INSERT INTO')) return 0;
+      assert.match(sql, /TO_TIMESTAMP\(:created_at/);
+      assert.match(sql, /TO_TIMESTAMP\(:expires_at/);
       this.row = { STATUS: 'ready' };
       for (const [key, value] of Object.entries(binds)) this.row[key.toUpperCase()] = value;
       return 1;
     },
     one(sql, binds) {
       if (sql.includes('FOR UPDATE')) return { USER_ID: binds.user_id };
+      if (sql.includes('AS export_utc')) return { EXPORT_UTC: this.utc };
       if (!binds.job_id) return null;
-      return this.row?.USER_ID === binds.user_id && this.row.JOB_ID === binds.job_id ? this.row : null;
+      if (this.row?.USER_ID !== binds.user_id || this.row.JOB_ID !== binds.job_id) return null;
+      assert.match(sql, /expires_at <= SYS_EXTRACT_UTC\(SYSTIMESTAMP\)/);
+      return { ...this.row, IS_EXPIRED: Number(this.row.STATUS === 'expired' || this.row.EXPIRES_AT <= this.utc) };
     },
     execute(sql, binds) { return { rows: [this.one(sql, binds)].filter(Boolean) }; }
   };
@@ -145,7 +158,8 @@ test('an unavailable store cannot create or serve process-local jobs', async () 
 test('missing writes, failed readback and failed commit roll back instead of reporting ready', async () => {
   for (const override of [
     { write: () => 0 },
-    { one: sql => sql.includes('FOR UPDATE') ? { USER_ID: 7 } : null },
+    { one: sql => sql.includes('FOR UPDATE') ? { USER_ID: 7 } :
+      sql.includes('AS export_utc') ? { EXPORT_UTC: '2024-02-29T23:59:59.123Z' } : null },
     { commit: () => { throw Error('commit failed'); } }
   ]) {
     const event = fixture();
@@ -178,10 +192,55 @@ test('social and notification reads and writes cannot fall back to process-local
   }
 });
 
+test('database UTC controls the manifest, 24h boundary and owner-only cleanup', async () => {
+  for (const first of ['status', 'download']) {
+    const event = fixture();
+    const { data } = await api.create(event);
+    assert.equal(data.createdAt, event.db.utc);
+    assert.equal(data.expiresAt, '2024-03-01T23:59:59.123Z');
+    event.db.utc = '2024-03-01T23:59:59.122Z';
+    const { payload } = await api.download(event, 7, data.id);
+    assert.equal(JSON.parse(payload.toString()).manifest.exportedAt, data.createdAt);
+    event.db.utc = data.expiresAt;
+    await assert.rejects(api[first](event, 8, data.id), code(40401));
+    assert.equal(event.db.commits, 1);
+    if (first === 'download') await assert.rejects(api.download(event, 7, data.id), code(41001));
+    else assert.equal((await api.status(event, 7, data.id)).status, 'expired');
+    assert.equal(event.db.commits, 2);
+    assert.equal(event.db.row.ARTIFACT_BYTES, null);
+    assert.equal(event.db.row.PAYLOAD_BASE64, null);
+    await assert.rejects(api.download(event, 7, data.id), code(41001));
+  }
+});
+
+test('already expired jobs are cleaned and a missing write or commit fails closed', async () => {
+  for (const op of ['status', 'download']) {
+    for (const failure of ['none', 'no row', 'commit']) {
+      const event = fixture();
+      const { data } = await api.create(event);
+      event.db.row.STATUS = 'expired';
+      if (failure === 'no row') event.db.write = () => 0;
+      if (failure === 'commit') event.db.commit = () => { throw Error('commit failed'); };
+      if (failure !== 'none') {
+        await assert.rejects(api[op](event, 7, data.id), code(50301));
+        assert.equal(event.db.rollbacks, 1);
+      } else {
+        if (op === 'download') await assert.rejects(api.download(event, 7, data.id), code(41001));
+        else assert.equal((await api.status(event, 7, data.id)).artifactBytes, null);
+        assert.equal(event.db.row.PAYLOAD_BASE64, null);
+      }
+    }
+  }
+  const bad = fixture();
+  bad.db.utc = null;
+  await assert.rejects(api.create(bad), code(50301));
+  assert.equal(bad.db.row, null);
+});
+
 test('a failed expiry write cannot report completed cleanup', async () => {
   const event = fixture();
   const { data } = await api.create(event);
-  event.db.row.EXPIRES_AT = new Date(0);
+  event.db.utc = event.db.row.EXPIRES_AT;
   event.db.write = () => { throw Error('storage unavailable'); };
   await assert.rejects(api.download(event, 7, data.id), code(50301));
 });

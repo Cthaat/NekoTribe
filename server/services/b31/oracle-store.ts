@@ -51,6 +51,15 @@ const CLOB_STRING_FETCH = {
     metadata.dbType === oracledb.DB_TYPE_CLOB ? { type: oracledb.STRING } : undefined
 };
 
+// These columns are Oracle TIMESTAMPs without a time zone. Store and read
+// UTC explicitly, including when another API process owns the next request.
+const EXPORT_UTC_FORMAT = 'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"';
+const EXPORT_EXPIRED = "(status = 'expired' OR expires_at <= SYS_EXTRACT_UTC(SYSTIMESTAMP))";
+const EXPORT_COLUMNS = `job_id, user_id, export_format, status, content_type, artifact_bytes,
+    TO_CHAR(created_at, '${EXPORT_UTC_FORMAT}') AS created_at,
+    TO_CHAR(expires_at, '${EXPORT_UTC_FORMAT}') AS expires_at,
+    CASE WHEN ${EXPORT_EXPIRED} THEN 1 ELSE 0 END AS is_expired`;
+
 export const B31_ORACLE_SQL = {
   ownedLists: `SELECT l.list_id, l.owner_id, l.name, l.description, l.visibility, l.created_at, l.updated_at,
     (SELECT COUNT(*) FROM n_user_list_members m WHERE m.list_id = l.list_id) AS member_count
@@ -131,7 +140,9 @@ ORDER BY x.sort_key DESC`,
     FROM n_user_notif_prefs WHERE user_id = :user_id`,
   listPushSubs: `SELECT subscription_id, user_id, endpoint, user_agent, created_at, updated_at
     FROM n_push_subscriptions WHERE user_id = :user_id ORDER BY created_at ASC`,
-  getExportJob: `SELECT job_id, user_id, export_format, status, content_type, artifact_bytes, payload_base64, created_at, expires_at
+  getExportStatus: `SELECT ${EXPORT_COLUMNS}
+    FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id`,
+  getExportJob: `SELECT ${EXPORT_COLUMNS}, payload_base64
     FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id`
 } as const;
 
@@ -874,7 +885,8 @@ export async function b31CreateAccountExportJob(
           connection,
           `UPDATE n_account_export_jobs
            SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL
-           WHERE user_id = :user_id AND status != 'expired' AND expires_at <= CURRENT_TIMESTAMP`,
+           WHERE user_id = :user_id AND ${EXPORT_EXPIRED}
+             AND (status != 'expired' OR artifact_bytes IS NOT NULL OR payload_base64 IS NOT NULL)`,
           { user_id: userId },
           false
         );
@@ -886,9 +898,12 @@ export async function b31CreateAccountExportJob(
         );
         if (active) b31Conflict('已有进行中的导出任务');
 
-        const now = new Date();
-        const createdAt = now.toISOString();
-        const expiresAt = new Date(now.getTime() + EXPORT_TTL_SECONDS * 1000);
+        const clock = await v2One(connection,
+          `SELECT TO_CHAR(SYS_EXTRACT_UTC(SYSTIMESTAMP), '${EXPORT_UTC_FORMAT}') AS export_utc FROM dual`);
+        const createdAt = clock?.EXPORT_UTC;
+        if (typeof createdAt !== 'string' || !Number.isFinite(Date.parse(createdAt)) ||
+            new Date(createdAt).toISOString() !== createdAt) exportUnavailable();
+        const expiresAt = new Date(Date.parse(createdAt) + EXPORT_TTL_SECONDS * 1000).toISOString();
         const built = buildAccountExportPayload(userId, format, createdAt, data);
         const jobId = randomUUID().replaceAll('-', '');
 
@@ -897,7 +912,8 @@ export async function b31CreateAccountExportJob(
           `INSERT INTO n_account_export_jobs (
             job_id, user_id, export_format, status, content_type, artifact_bytes, payload_base64, created_at, expires_at
           ) VALUES (
-            :job_id, :user_id, :export_format, 'ready', :content_type, :artifact_bytes, :payload_base64, :created_at, :expires_at
+            :job_id, :user_id, :export_format, 'ready', :content_type, :artifact_bytes, :payload_base64,
+            TO_TIMESTAMP(:created_at, '${EXPORT_UTC_FORMAT}'), TO_TIMESTAMP(:expires_at, '${EXPORT_UTC_FORMAT}')
           )`,
           {
             job_id: jobId,
@@ -906,7 +922,7 @@ export async function b31CreateAccountExportJob(
             content_type: built.contentType,
             artifact_bytes: built.payload.length,
             payload_base64: built.payload.toString('base64'),
-            created_at: now,
+            created_at: createdAt,
             expires_at: expiresAt
           },
           false
@@ -914,13 +930,13 @@ export async function b31CreateAccountExportJob(
         if (inserted !== 1) exportUnavailable();
         const saved = await v2One(
           connection,
-          `SELECT job_id, user_id, export_format, status, content_type, artifact_bytes, created_at, expires_at
-           FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id`,
+          B31_ORACLE_SQL.getExportStatus,
           { job_id: jobId, user_id: userId }
         );
         if (!saved) exportUnavailable();
         const mapped = mapExportJobRow(saved);
         if (mapped.id !== jobId || mapped.userId !== userId || mapped.status !== 'ready' ||
+            mapped.createdAt !== createdAt || mapped.expiresAt !== expiresAt ||
             saved.EXPORT_FORMAT !== format || mapped.artifactBytes !== built.payload.length) {
           exportUnavailable();
         }
@@ -934,6 +950,27 @@ export async function b31CreateAccountExportJob(
   );
 }
 
+async function cleanExpiredExport(
+  connection: oracledb.Connection,
+  row: Record<string, unknown>,
+  userId: number,
+  jobId: string
+): Promise<boolean> {
+  if (row.IS_EXPIRED === 0 && row.STATUS !== 'expired') return false;
+  if (row.IS_EXPIRED !== 1) exportUnavailable();
+  const count = await v2Execute(
+    connection,
+    `UPDATE n_account_export_jobs
+     SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL
+     WHERE job_id = :job_id AND user_id = :user_id AND ${EXPORT_EXPIRED}`,
+    { job_id: jobId, user_id: userId },
+    false
+  );
+  if (count !== 1) exportUnavailable();
+  await connection.commit();
+  return true;
+}
+
 export async function b31GetAccountExportStatus(
   event: H3Event,
   userId: number,
@@ -945,22 +982,12 @@ export async function b31GetAccountExportStatus(
       try {
         const row = await v2One(
           connection,
-          `SELECT job_id, user_id, export_format, status, content_type, artifact_bytes, created_at, expires_at
-           FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id`,
+          B31_ORACLE_SQL.getExportStatus,
           { job_id: jobId, user_id: userId }
         );
         if (!row) b31NotFound('导出任务不存在');
         const mapped = mapExportJobRow(row);
-        if (mapped.status !== 'expired' && Date.now() >= Date.parse(mapped.expiresAt)) {
-          await v2Execute(
-            connection,
-            `UPDATE n_account_export_jobs
-             SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL
-             WHERE job_id = :job_id AND user_id = :user_id`,
-            { job_id: jobId, user_id: userId },
-            false
-          );
-          await connection.commit();
+        if (await cleanExpiredExport(connection, row, userId, jobId)) {
           return { ...mapped, status: 'expired', artifactBytes: null };
         }
         return mapped;
@@ -988,21 +1015,14 @@ export async function b31DownloadAccountExport(
       const row = rows?.[0];
       if (!row) b31NotFound('导出任务不存在');
       const mapped = mapExportJobRow(row);
-      if (mapped.status === 'expired' || Date.now() >= Date.parse(mapped.expiresAt)) {
-        try {
-          await v2Execute(
-            connection,
-            `UPDATE n_account_export_jobs
-             SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL
-             WHERE job_id = :job_id AND user_id = :user_id`,
-            { job_id: jobId, user_id: userId },
-            true
-          );
-        } catch {
-          exportUnavailable();
-        }
-        b31Gone('导出链接已过期并清理');
+      let expired: boolean;
+      try {
+        expired = await cleanExpiredExport(connection, row, userId, jobId);
+      } catch {
+        try { await connection.rollback(); } catch {}
+        exportUnavailable();
       }
+      if (expired) b31Gone('导出链接已过期并清理');
       const b64 = row.PAYLOAD_BASE64 === null || row.PAYLOAD_BASE64 === undefined ? '' : v2String(row.PAYLOAD_BASE64);
       if (mapped.status !== 'ready') b31Conflict('导出任务尚未就绪');
       const payload = Buffer.from(b64, 'base64');
