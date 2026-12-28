@@ -1,5 +1,5 @@
 import type { Connection } from 'oracledb';
-import policy from '../../../specifications/requirements/ai-vision.json';
+import policy from '../../../specifications/requirements/ai-vision.json' with { type: 'json' };
 import { getStorageProvider } from '~/server/storage';
 import { StorageHttpError } from '../../storage/http';
 import { v2Rows } from '~/server/utils/v2';

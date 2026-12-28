@@ -1,6 +1,6 @@
 import { setResponseHeader, type H3Event } from 'h3';
 import type { Connection } from 'oracledb';
-import policy from '../../../specifications/requirements/ai-vision.json';
+import policy from '../../../specifications/requirements/ai-vision.json' with { type: 'json' };
 import { safeV2Action, v2ServiceUnavailable } from '~/server/utils/auth-entry-errors';
 import { AiQuotaError, requireAiModelQuota, throwAiQuotaResponse } from '~/server/utils/ai-model-quota';
 import { v2Auth, v2BadRequest, v2Conflict, v2Connection, v2Execute, v2NotFound, v2Ok, v2One,

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Connection } from 'oracledb';
-import policy from '../../../specifications/requirements/ai-vision.json';
+import policy from '../../../specifications/requirements/ai-vision.json' with { type: 'json' };
 import { normalizeLocalStorageKey } from '../../storage/local-path';
 import { v2One } from '~/server/utils/v2';
 

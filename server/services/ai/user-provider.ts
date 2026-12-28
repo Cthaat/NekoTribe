@@ -1,6 +1,6 @@
 import { createError, setResponseHeader, type H3Event } from 'h3';
 import type { Connection } from 'oracledb';
-import policy from '../../../specifications/requirements/ai-user-provider.json';
+import policy from '../../../specifications/requirements/ai-user-provider.json' with { type: 'json' };
 import { requireFeatureSchema } from '~/server/database/readiness';
 import { safeV2Action, v2ServiceUnavailable } from '~/server/utils/auth-entry-errors';
 import { v2Auth, v2BadRequest, v2Conflict, v2Connection, v2Execute, v2NotFound, v2Ok, v2One, v2ServerError } from '~/server/utils/v2';
