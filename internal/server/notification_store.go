@@ -55,6 +55,12 @@ func storeNotificationWith(ctx context.Context, query notificationQueryer, inser
 	if typeEnabled == 0 {
 		return nil, nil
 	}
+	allow := pushEnabled != 0
+	if allow && isCommunityAlert(v.Type) {
+		// The inbox write and independent message delivery survive a failed preference read.
+		prefs, err := b31OracleReadNotifPrefs(ctx, query, v.UserID)
+		allow = err == nil && prefs.UserID == v.UserID && allowsCommunityAlert(v.Type, prefs, time.Now())
+	}
 	var id int64
 	if err = query.QueryRowContext(ctx, `SELECT seq_notification_id.NEXTVAL FROM dual`).Scan(&id); err != nil {
 		return nil, errSessionStore
@@ -66,12 +72,6 @@ func storeNotificationWith(ctx context.Context, query notificationQueryer, inser
 		sql.Named("priority", v.Priority), sql.Named("metadata_json", v.MetadataJSON))
 	if err != nil {
 		return nil, err
-	}
-	allow := pushEnabled != 0
-	if allow && isCommunityAlert(v.Type) {
-		// The inbox write and independent message delivery survive a failed preference read.
-		prefs, err := b31OracleReadNotifPrefs(ctx, query, v.UserID)
-		allow = err == nil && prefs.UserID == v.UserID && allowsCommunityAlert(v.Type, prefs, time.Now())
 	}
 	return &notificationStored{ID: id, PushEnabled: allow}, nil
 }
