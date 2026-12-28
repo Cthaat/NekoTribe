@@ -130,7 +130,31 @@ func validatePushEndpointGo(raw string) (string, error) {
 			return "", errors.New("Push endpoint 主机名格式错误")
 		}
 	}
-	parsed.Fragment = ""
+	// Keep opaque tokens and their case. Match browser serialization of
+	// default ports, trailing DNS dots, empty paths and dot segments.
+	parsed.Scheme, parsed.Host, parsed.Fragment = "https", host, ""
+	segments := strings.Split(parsed.EscapedPath(), "/")
+	path := make([]string, 0, len(segments))
+	for i, part := range segments[1:] {
+		switch strings.ReplaceAll(strings.ToLower(part), "%2e", ".") {
+		case "..":
+			if len(path) != 0 {
+				path = path[:len(path)-1]
+			}
+		case ".":
+		default:
+			path = append(path, part)
+			continue
+		}
+		if i == len(segments)-2 {
+			path = append(path, "")
+		}
+	}
+	parsed.RawPath = "/" + strings.Join(path, "/")
+	parsed.Path, err = url.PathUnescape(parsed.RawPath)
+	if err != nil || len(parsed.String()) > b31MaxPushEndpointBytes {
+		return "", errors.New("Push endpoint 无效或过长")
+	}
 	return parsed.String(), nil
 }
 
@@ -166,7 +190,7 @@ func parseHhMmMinutesGo(raw string) (int, error) {
 }
 
 func isValidIANATZGo(tz string) bool {
-	if tz == "" || len(tz) > 64 {
+	if tz == "" || tz == "Local" || len(tz) > 64 {
 		return false
 	}
 	if _, err := time.LoadLocation(tz); err != nil {
@@ -200,6 +224,43 @@ func isInQuietHoursGo(instant time.Time, prefs b31NotificationPrefs) (bool, erro
 		return nowMin >= start && nowMin < end, nil
 	}
 	return nowMin >= start || nowMin < end, nil
+}
+
+func communityChannel(kind string, prefs b31NotificationPrefs) (enabled, community bool) {
+	switch kind {
+	case "mention":
+		return prefs.Mentions, true
+	case "comment", "reply":
+		return prefs.Replies, true
+	case "like":
+		return prefs.Likes, true
+	case "follow":
+		return prefs.Follows, true
+	case "direct_message":
+		return prefs.DirectMessages, true
+	case "group_invite", "group_post", "group_comment":
+		return prefs.GroupEvents, true
+	case "retweet":
+		return true, true
+	}
+	return true, false
+}
+
+func isCommunityAlert(kind string) bool {
+	_, community := communityChannel(kind, b31NotificationPrefs{})
+	return community
+}
+
+func allowsCommunityAlert(kind string, prefs b31NotificationPrefs, now time.Time) bool {
+	enabled, community := communityChannel(kind, prefs)
+	if !community {
+		return true
+	}
+	if !enabled || !prefs.PushEnabled || (prefs.QuietHoursEnabled && !isValidIANATZGo(prefs.Timezone)) {
+		return false
+	}
+	quiet, err := isInQuietHoursGo(now, prefs)
+	return err == nil && !quiet
 }
 
 func defaultNotificationPrefsGo(userID int64) b31NotificationPrefs {
@@ -255,6 +316,9 @@ func (rt *b31Runtime) upsertPushSubscription(userID int64, body map[string]inter
 	count := 0
 	for _, existing := range rt.subs {
 		if existing.UserID != userID {
+			if existing.Endpoint == endpoint {
+				return nil, 42201, "请先解除原订阅，再重新登记"
+			}
 			continue
 		}
 		count++

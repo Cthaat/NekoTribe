@@ -62,6 +62,8 @@ func (c *groupInviteCreateConn) QueryContext(_ context.Context, stmt string, arg
 		return result(int64(1))
 	case groupInviteNamesSQL:
 		return result("Cat", "Owner")
+	case b31ReadNotifPrefsSQL:
+		return &alertRows{done: true, values: make([]driver.Value, 13)}, nil
 	case notificationDeliverySQL:
 		return result(int64(1), int64(1))
 	case "SELECT seq_notification_id.NEXTVAL FROM dual":
