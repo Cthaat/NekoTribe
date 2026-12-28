@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -14,6 +15,8 @@ import 'package:nekotribe/features/b31/presentation/b31_account_exports_sheet.da
 import 'package:nekotribe/features/b31/presentation/b31_lists_sheet.dart';
 import 'package:nekotribe/features/b31/presentation/b31_post_thread_sheet.dart';
 import 'package:nekotribe/features/b31/presentation/b31_push_prefs_sheet.dart';
+import 'package:nekotribe/features/media/presentation/attachment_save.dart';
+import 'package:nekotribe/features/users/domain/user_models.dart';
 import 'package:nekotribe/shared/i18n/app_localizations.dart';
 import 'package:nekotribe/shared/providers/providers.dart';
 import 'package:nekotribe/shared/theme/app_theme.dart';
@@ -71,8 +74,15 @@ class _FakeB31Api extends B31ClientApi {
   final List<B31PushSubscription> subs = [];
   final List<B31UserList> lists = [];
   List<String>? lastCreatedThreadItems;
+  int? lastReadMember;
+  int? addedMember;
+  String? listCursor;
   Object? nextExportError;
   Object? nextDownloadError;
+  B31ExportDownload? artifact;
+  int downloads = 0;
+  CancelToken? downloadToken;
+  Completer<void>? delayDownload;
   B31ExportJob? currentExport;
 
   @override
@@ -160,6 +170,7 @@ class _FakeB31Api extends B31ClientApi {
     required int userId,
     CancelToken? cancelToken,
   }) async {
+    addedMember = userId;
     final idx = lists.indexWhere((l) => l.id == listId);
     final old = lists[idx];
     final updated = B31UserList(
@@ -177,20 +188,28 @@ class _FakeB31Api extends B31ClientApi {
   }
 
   @override
-  Future<List<B31ThreadPost>> getUserListTimeline(
+  Future<B31TimelinePage> getUserListTimeline(
     int listId, {
+    String? cursor,
     CancelToken? cancelToken,
-  }) async => const [
-    B31ThreadPost(
-      id: 71,
-      authorId: 9,
-      threadId: 5,
-      threadPosition: 1,
-      content: 'List timeline post #71',
-      visibility: 'public',
-      createdAt: '2026-02-01T00:02:00Z',
-    ),
-  ];
+  }) async {
+    listCursor = cursor;
+    return B31TimelinePage(
+      nextCursor: cursor == null ? 'next-page' : null,
+      items: [
+        B31ThreadPost(
+          id: 71,
+          authorId: 1,
+          source: cursor == null ? B31PostSource.thread : B31PostSource.post,
+          threadId: 9,
+          threadPosition: 1,
+          content: cursor == null ? 'List timeline post #71' : 'Regular post #71',
+          visibility: 'public',
+          createdAt: '2026-02-01T00:02:00Z',
+        ),
+      ],
+    );
+  }
 
   @override
   Future<B31PostThread> createPostThread({
@@ -220,20 +239,23 @@ class _FakeB31Api extends B31ClientApi {
   Future<B31PostThread> getPostThread(
     int postId, {
     CancelToken? cancelToken,
-  }) async => B31PostThread(
-    threadId: 9,
-    posts: [
-      B31ThreadPost(
-        id: postId,
-        authorId: 1,
-        threadId: 9,
-        threadPosition: 1,
-        content: 'Ordered thread entry 1',
-        visibility: 'public',
-        createdAt: '2026-02-01T00:00:00Z',
-      ),
-    ],
-  );
+  }) async {
+    lastReadMember = postId;
+    return B31PostThread(
+      threadId: 9,
+      posts: [
+        B31ThreadPost(
+          id: postId,
+          authorId: 1,
+          threadId: 9,
+          threadPosition: 1,
+          content: 'Ordered thread entry 1',
+          visibility: 'public',
+          createdAt: '2026-02-01T00:00:00Z',
+        ),
+      ],
+    );
+  }
 
   @override
   Future<B31ExportJob> createAccountExport({
@@ -248,7 +270,7 @@ class _FakeB31Api extends B31ClientApi {
       status: 'ready',
       createdAt: '2026-02-01T00:00:00Z',
       expiresAt: '2026-02-02T00:00:00Z',
-      artifactBytes: 256,
+      artifactBytes: artifact?.bytes.length ?? 11,
     );
     return currentExport!;
   }
@@ -258,11 +280,38 @@ class _FakeB31Api extends B31ClientApi {
     String id, {
     CancelToken? cancelToken,
   }) async {
+    downloads++;
+    downloadToken = cancelToken;
+    if (delayDownload != null) await delayDownload!.future;
     if (nextDownloadError != null) throw nextDownloadError!;
+    if (artifact != null) return artifact!;
     return B31ExportDownload(
       contentType: 'application/json; charset=utf-8',
       bytes: Uint8List.fromList(utf8.encode('{"ok":true}')),
     );
+  }
+}
+
+class _SaveTarget {
+  AttachmentSaveResult result = AttachmentSaveResult.saved;
+  bool failWrite = false;
+  bool useParts = false;
+  String? file;
+  Uint8List? written;
+
+  Future<AttachmentSaveResult> save(
+    String fileName, {
+    required Future<Uint8List> Function() readBytes,
+    required Stream<Uint8List> Function() readParts,
+    required bool Function() isCurrent,
+  }) async {
+    if (result == AttachmentSaveResult.cancelled) return result;
+    final bytes = useParts ? await readParts().single : await readBytes();
+    if (!isCurrent()) return AttachmentSaveResult.cancelled;
+    if (failWrite) throw StateError('Disk full');
+    file = fileName;
+    written = bytes;
+    return result;
   }
 }
 
@@ -280,6 +329,59 @@ Widget _wrapWithLocale(Widget child, List<Override> overrides) {
 }
 
 void main() {
+  test('timeline identifies mixed sources and validates the next boundary', () {
+    final post = <String, Object>{
+      'id': 42, 'source': 'post', 'authorId': 8, 'threadId': 42, 'threadPosition': 1,
+      'content': 'text', 'visibility': 'public', 'createdAt': '2026-02-01T00:00:00Z',
+    };
+    final thread = {...post, 'source': 'thread', 'threadId': 9};
+    B31TimelinePage parse(List<Object> items, [String? next, String? cursor]) =>
+        B31TimelinePage.decode({'items': items, 'nextCursor': next}, 7, cursor);
+    final page = parse([thread, post]);
+    expect(page.items.first.source, B31PostSource.thread);
+    expect(page.items.last.source, B31PostSource.post);
+    expect(page.appendTo([page.items.first]), hasLength(2));
+    final legacy = B31TimelinePage.decode([thread], 7, null);
+    expect(legacy.items.single.source, B31PostSource.unknown);
+    expect(() => parse([post, post]), throwsFormatException);
+    expect(() => parse([{...post, 'source': 'bad'}]), throwsFormatException);
+    expect(() => parse([{...thread, 'id': 0}]), throwsFormatException);
+    const key = 'v1.7.2026122801020312345678910000000000000000042';
+    final full = List.generate(50, (i) => {...post, 'id': 91 - i});
+    expect(parse(full, key).nextCursor, key);
+    expect(() => parse(full, key, key), throwsFormatException);
+    expect(() => parse([post], key), throwsFormatException);
+    expect(() => parse(full, key.replaceFirst('v1.7.', 'v1.8.')), throwsFormatException);
+    expect(() => B31TimelinePage.decode([thread], 7, key), throwsFormatException);
+  });
+
+  test('Thread identity rejects missing members, mixed authors and reordered posts', () {
+    B31ThreadPost member(int id, int position, {int author = 1}) => B31ThreadPost(
+      id: id,
+      threadId: 9,
+      authorId: author,
+      threadPosition: position,
+      content: 'Item',
+      visibility: 'public',
+      createdAt: '2026-02-01T00:00:00Z',
+    );
+    final first = member(100, 1);
+    final second = member(101, 2);
+    final created = B31PostThread(threadId: 9, posts: [first, second]);
+    final anchor = created.createdAnchor;
+    expect(anchor, (id: 100, threadId: 9, authorId: 1));
+    expect(created.matchesAnchor(anchor), isTrue);
+    expect(created.matchesAnchor((id: 100, threadId: 8, authorId: 1)), isFalse);
+    for (final posts in <List<B31ThreadPost>>[
+      [], [first, first], [second], [second, first], [member(100, 1, author: 2)],
+    ]) {
+      expect(B31PostThread(threadId: 9, posts: posts).matchesAnchor(anchor), isFalse);
+    }
+    final filtered = B31PostThread(threadId: 9, posts: [second]);
+    expect(filtered.matchesAnchor((id: 101, threadId: 9, authorId: 1)), isTrue);
+    expect(() => filtered.createdAnchor, throwsFormatException);
+  });
+
   test('B3.1 flag defaults to true and validators enforce SSRF, keys, quiet hours, limits', () {
     expect(kB31ClientEnabledDefault, isTrue);
     final container = ProviderContainer();
@@ -390,7 +492,12 @@ void main() {
       'b31.lists.private',
       'b31.lists.public',
       'b31.lists.create',
-      'b31.lists.member_id',
+      'b31.lists.search_hint',
+      'b31.lists.no_results',
+      'b31.lists.search_failed',
+      'b31.lists.remove_member',
+      'b31.lists.empty_timeline',
+      'b31.lists.open_post',
       'b31.lists.add_member',
       'b31.thread.compose_action',
       'b31.thread.compose_title',
@@ -403,6 +510,11 @@ void main() {
       'b31.exports.download',
       'b31.exports.conflict',
       'b31.exports.expired',
+      'b31.exports.refresh_failed',
+      'b31.exports.save_failed',
+      'b31.exports.saved',
+      'b31.exports.requested',
+      'b31.exports.cancelled',
     ];
     for (final key in keys) {
       expect(zh.t(key), isNot(key));
@@ -480,6 +592,57 @@ void main() {
     await tester.tap(find.text('Core Devs'));
     await tester.pumpAndSettle();
     expect(find.text('List timeline post #71'), findsOneWidget);
+    expect(find.byKey(const ValueKey('b31-thread-71')), findsOneWidget);
+    final more = find.byKey(const Key('b31-list-more'));
+    final list = find.descendant(
+      of: find.byType(B31ListsSheet), matching: find.byType(ListView),
+    );
+    final scrollable = find.descendant(
+      of: list, matching: find.byType(Scrollable),
+    ).first;
+    await tester.scrollUntilVisible(more, 120, scrollable: scrollable);
+    await tester.pumpAndSettle();
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(fakeApi.listCursor, 'next-page');
+    await tester.scrollUntilVisible(
+      find.text('Regular post #71'), 100, scrollable: scrollable,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Regular post #71'), findsOneWidget);
+    expect(find.text('List timeline post #71'), findsOneWidget);
+    expect(more, findsNothing);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(B31ListsSheet)), listen: false,
+    );
+    container.read(tokenStoreProvider).beginSessionChange();
+    await tester.pumpAndSettle();
+    expect(find.text('List timeline post #71'), findsNothing);
+    expect(find.text('Regular post #71'), findsNothing);
+    expect(find.text('Core Devs'), findsNothing);
+  });
+
+  testWidgets('profile candidate adds the selected account without a numeric input', (tester) async {
+    final api = _FakeB31Api();
+    await api.createUserList(name: 'Team');
+    final person = V2PublicUser.fromJson({
+      'user_id': 13, 'username': 'alice', 'display_name': 'Alice',
+    });
+    await tester.pumpWidget(_wrapWithLocale(
+      B31ListsSheet(candidate: person),
+      [b31ClientApiProvider.overrideWithValue(api)],
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Team'));
+    await tester.pumpAndSettle();
+    expect(find.text('@alice'), findsOneWidget);
+    expect(find.byKey(const Key('b31-list-member-input')), findsNothing);
+    final add = find.byKey(const ValueKey('b31-list-add-13'));
+    await tester.ensureVisible(add);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(api.addedMember, 13);
+    expect(api.lists.single.memberCount, 1);
   });
 
   testWidgets('B31PostThreadComposerSheet and ViewerSheet publish and display ordered posts', (
@@ -502,14 +665,113 @@ void main() {
     await tester.pumpAndSettle();
     expect(fakeApi.lastCreatedThreadItems, ['First', 'Second']);
 
+    expect(fakeApi.lastReadMember, 100);
+    expect(find.text('Ordered thread entry 1'), findsOneWidget);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(B31PostThreadComposerSheet)),
+      listen: false,
+    );
+    container.read(tokenStoreProvider).beginSessionChange();
+    await tester.pumpAndSettle();
+    expect(find.text('Ordered thread entry 1'), findsNothing);
+  });
+
+  Future<void> tapExport(WidgetTester tester, String action) async {
+    await tester.tap(find.byKey(Key('b31-export-$action')));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openExport(
+    WidgetTester tester,
+    _FakeB31Api api,
+    _SaveTarget target, {
+    TokenStore? store,
+  }) async {
     await tester.pumpWidget(
-      _wrapWithLocale(
-        const B31PostThreadViewerSheet(postId: 100),
-        [b31ClientApiProvider.overrideWithValue(fakeApi)],
-      ),
+      _wrapWithLocale(B31AccountExportsSheet(save: target.save), [
+        b31ClientApiProvider.overrideWithValue(api),
+        if (store != null) tokenStoreProvider.overrideWithValue(store),
+      ]),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Ordered thread entry 1'), findsOneWidget);
+  }
+
+  for (final (label, suffix, mime) in [
+    ('JSON', 'json', 'application/json; charset=utf-8'),
+    ('Markdown', 'md', 'text/markdown; charset=utf-8'),
+    ('ZIP', 'zip', 'application/zip'),
+  ]) {
+    testWidgets('B31 delivers the ready $label artifact once', (tester) async {
+      final bytes = Uint8List.fromList([1, 2, 3, 4]);
+      final api = _FakeB31Api()
+        ..artifact = B31ExportDownload(contentType: mime, bytes: bytes);
+      final target = _SaveTarget()..useParts = suffix != 'json';
+      await openExport(tester, api, target);
+      await tester.tap(find.text(label).first);
+      await tester.pumpAndSettle();
+      await tapExport(tester, 'start');
+      await tapExport(tester, 'download');
+      expect(target.file, 'nekotribe-export.$suffix');
+      expect(target.written, orderedEquals(bytes));
+      expect(api.downloads, 1);
+      expect(find.text('Export file saved.'), findsOneWidget);
+    });
+  }
+
+  testWidgets('B31 separates cancel, failed write and browser handoff', (tester) async {
+    final api = _FakeB31Api();
+    final target = _SaveTarget()..result = AttachmentSaveResult.cancelled;
+    await openExport(tester, api, target);
+    await tapExport(tester, 'start');
+    await tapExport(tester, 'download');
+    expect(api.downloads, 0);
+    expect(find.text('Save cancelled.'), findsOneWidget);
+    target
+      ..result = AttachmentSaveResult.saved
+      ..failWrite = true;
+    await tapExport(tester, 'download');
+    expect(find.textContaining('Could not save'), findsOneWidget);
+    expect(find.text('Save cancelled.'), findsNothing);
+    target
+      ..result = AttachmentSaveResult.requested
+      ..failWrite = false;
+    await tapExport(tester, 'download');
+    expect(find.textContaining('Download requested'), findsOneWidget);
+    expect(find.text('Export file saved.'), findsNothing);
+  });
+
+  testWidgets('B31 rejects empty, truncated and mismatched artifacts', (tester) async {
+    final api = _FakeB31Api();
+    final target = _SaveTarget();
+    await openExport(tester, api, target);
+    await tapExport(tester, 'start');
+    for (final (type, count) in [
+      ('application/json', 0),
+      ('application/json', 3),
+      ('text/html', 11),
+    ]) {
+      api.artifact = B31ExportDownload(contentType: type, bytes: Uint8List(count));
+      await tapExport(tester, 'download');
+      expect(target.written, isNull);
+      expect(find.text('Failed to download export archive.'), findsOneWidget);
+    }
+  });
+
+  testWidgets('B31 invalidates a late response when switching accounts', (tester) async {
+    final store = _StubTokenStore();
+    final api = _FakeB31Api()..delayDownload = Completer<void>();
+    final target = _SaveTarget();
+    await openExport(tester, api, target, store: store);
+    await tapExport(tester, 'start');
+    await tapExport(tester, 'download');
+    store.beginSessionChange();
+    expect(api.downloadToken!.isCancelled, isTrue);
+    api.delayDownload!.complete();
+    await tester.pumpAndSettle();
+    expect(target.written, isNull);
+    expect(find.text('Export file saved.'), findsNothing);
+    expect(find.byKey(const Key('b31-export-download')), findsNothing);
+    expect(find.byKey(const Key('b31-export-banner')), findsNothing);
   });
 
   testWidgets('B31AccountExportsSheet handles create, download, 409 conflict, and 410 expired', (
@@ -524,7 +786,7 @@ void main() {
 
     await tester.pumpWidget(
       _wrapWithLocale(
-        const B31AccountExportsSheet(),
+        B31AccountExportsSheet(save: _SaveTarget().save),
         [b31ClientApiProvider.overrideWithValue(fakeApi)],
       ),
     );
@@ -545,6 +807,7 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('b31-export-download')));
     await tester.pumpAndSettle();
+    expect(find.textContaining('expired after 24h'), findsOneWidget);
     expect(find.byKey(const Key('b31-export-banner')), findsOneWidget);
   });
 }

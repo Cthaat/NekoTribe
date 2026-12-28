@@ -152,8 +152,11 @@ class B31NotificationPreferences {
   }
 }
 
+enum B31PostSource { post, thread, unknown }
+
 class B31ThreadPost {
   const B31ThreadPost({
+    this.source = B31PostSource.unknown,
     required this.id,
     required this.authorId,
     required this.threadId,
@@ -167,12 +170,16 @@ class B31ThreadPost {
   final int authorId;
   final int threadId;
   final int threadPosition;
+  final B31PostSource source;
   final String content;
   final String visibility;
   final String createdAt;
 
-  factory B31ThreadPost.fromJson(Map<String, dynamic> json) {
+  factory B31ThreadPost.fromJson(Map<String, dynamic> json, {
+    B31PostSource source = B31PostSource.unknown,
+  }) {
     return B31ThreadPost(
+      source: source,
       id: toInt(json['id']) ?? 0,
       authorId: toInt(json['authorId']) ?? 0,
       threadId: toInt(json['threadId']) ?? 0,
@@ -184,17 +191,116 @@ class B31ThreadPost {
   }
 }
 
+typedef B31ThreadAnchor = ({int id, int threadId, int authorId});
+
 class B31PostThread {
   const B31PostThread({required this.threadId, required this.posts});
 
   final int threadId;
   final List<B31ThreadPost> posts;
 
+  // The read endpoint takes a member ID, not a thread ID or a regular post ID.
+  B31ThreadAnchor get createdAnchor {
+    if (posts.isEmpty) throw const FormatException('Missing thread member');
+    final first = posts.first;
+    final anchor = (id: first.id, threadId: threadId, authorId: first.authorId);
+    if (!matchesAnchor(anchor) || posts.last.threadPosition != posts.length) {
+      throw const FormatException('Invalid created thread');
+    }
+    return anchor;
+  }
+
+  bool matchesAnchor(B31ThreadAnchor anchor) {
+    if (anchor.id <= 0 ||
+        anchor.authorId <= 0 ||
+        threadId <= 0 ||
+        threadId != anchor.threadId ||
+        posts.length > b31MaxThreadPosts) {
+      return false;
+    }
+    final ids = <int>{};
+    var previous = 0;
+    for (final post in posts) {
+      if (post.id <= 0 ||
+          !ids.add(post.id) ||
+          post.threadId != threadId ||
+          post.authorId != anchor.authorId ||
+          post.threadPosition <= previous ||
+          post.threadPosition > b31MaxThreadPosts) {
+        return false;
+      }
+      previous = post.threadPosition;
+    }
+    return ids.contains(anchor.id);
+  }
+
   factory B31PostThread.fromJson(Map<String, dynamic> json) {
     return B31PostThread(
       threadId: toInt(json['threadId']) ?? 0,
       posts: toList(json['posts'], (e) => B31ThreadPost.fromJson(toMap(e))),
     );
+  }
+}
+
+class B31TimelinePage {
+  const B31TimelinePage({required this.items, this.nextCursor});
+
+  final List<B31ThreadPost> items;
+  final String? nextCursor;
+
+  static final _cursor = RegExp(r'^v1\.[1-9]\d*\.[0-9]{23}[01][0-9]{19}$');
+
+  factory B31TimelinePage.decode(Object? data, int listId, String? cursor) {
+    final legacy = data is List;
+    final page = legacy ? null : toMap(data);
+    final rows = legacy ? data : page?['items'];
+    final next = page?['nextCursor'];
+    if (rows is! List || rows.length > 50 ||
+        (legacy && cursor != null) ||
+        (!legacy && !(page?.containsKey('nextCursor') ?? false)) ||
+        (next != null && (next is! String ||
+            !_cursor.hasMatch(next) ||
+            !next.startsWith('v1.$listId.') ||
+            rows.length != 50 ||
+            (cursor != null && next.compareTo(cursor) >= 0)))) {
+      throw const FormatException('Invalid timeline page');
+    }
+
+    final seen = <(B31PostSource, int)>{};
+    final items = <B31ThreadPost>[];
+    for (final raw in rows) {
+      final row = toMap(raw);
+      final source = legacy ? B31PostSource.unknown : switch (row['source']) {
+        'post' => B31PostSource.post,
+        'thread' => B31PostSource.thread,
+        _ => throw const FormatException('Invalid timeline source'),
+      };
+      final visibility = row['visibility'];
+      if (row['content'] is! String || row['createdAt'] is! String ||
+          (row['deleted'] != null && row['deleted'] != false) ||
+          (!b31PostVisibilities.contains(visibility) &&
+              !(source == B31PostSource.post && visibility == 'mentioned'))) {
+        throw const FormatException('Invalid timeline entry');
+      }
+      for (final key in ['id', 'threadId', 'authorId', 'threadPosition']) {
+        final value = row[key];
+        if (value is! int || value < 1 || value > 9007199254740991) {
+          throw const FormatException('Invalid timeline identifier');
+        }
+      }
+      final post = B31ThreadPost.fromJson(row, source: source);
+      if (post.threadPosition > b31MaxThreadPosts ||
+          (!legacy && !seen.add((source, post.id)))) {
+        throw const FormatException('Invalid timeline member');
+      }
+      items.add(post);
+    }
+    return B31TimelinePage(items: items, nextCursor: next as String?);
+  }
+
+  List<B31ThreadPost> appendTo(List<B31ThreadPost> previous) {
+    final seen = {for (final post in previous) (post.source, post.id)};
+    return [...previous, ...items.where((post) => seen.add((post.source, post.id)))];
   }
 }
 
@@ -650,15 +756,16 @@ class B31ClientApi {
     );
   }
 
-  Future<List<B31ThreadPost>> getUserListTimeline(
+  Future<B31TimelinePage> getUserListTimeline(
     int listId, {
+    String? cursor,
     CancelToken? cancelToken,
   }) {
-    return _client.requestData<List<B31ThreadPost>>(
+    return _client.requestData<B31TimelinePage>(
       '/api/v2/lists/$listId/timeline',
+      query: {'pageMode': 'cursor', if (cursor != null) 'cursor': cursor},
       cancelToken: cancelToken,
-      decode: (data) =>
-          toList(data, (item) => B31ThreadPost.fromJson(toMap(item))),
+      decode: (data) => B31TimelinePage.decode(data, listId, cursor),
     );
   }
 
