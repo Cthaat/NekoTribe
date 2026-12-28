@@ -86,7 +86,13 @@ test('independent agreement, consent to a frozen draft and adjudication are sepa
   sheet.rows[6].confirmDraft = false;
   assert.throws(() => freezeLabels(data,sheet,commit),/pending/);
   sheet.rows[6].confirmDraft = true;
+  const digest = hash(data.packet);
+  sheet.forms[0] = hash('changed');
+  assert.equal(hash(data.packet),digest);
+  assert.throws(() => freezeLabels(data,sheet,commit),/version/);
+  sheet.forms[0] = data.packet.forms[0];
   sheet.rows[6].left.facts = 'changed';
+  assert.equal(hash(data.packet),digest);
   assert.throws(() => freezeLabels(data,sheet,commit),/altered/);
 });
 

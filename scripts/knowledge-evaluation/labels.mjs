@@ -107,7 +107,9 @@ export async function collectLabels(dataset, a, b) {
 
 export function decisionSheet({summary,packet}) {
   check(summary.ready,'incomplete forms, declarations or reviewer aliases');
-  return { ...packet, chair:'', date:'', rows:packet.rows.map(row => ({
+  // Keep nested opinions and source lists independent from the reviewed originals.
+  const copy = structuredClone(packet);
+  return { ...copy, chair:'', date:'', rows:copy.rows.map(row => ({
     ...row, factsAgree:null, confirmDraft:false, reason:''
   }))};
 }
