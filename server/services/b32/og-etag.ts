@@ -26,10 +26,6 @@ export interface OgMetaPayload {
   url: string;
 }
 
-export interface OgSourceRecord extends OgMetaPayload {
-  visibility: 'public' | 'private' | 'followers' | 'deleted';
-}
-
 export const B32_CONTRACT_EPOCH = 'b32v1';
 export const B32_PUBLIC_CACHE_CONTROL = 'public, max-age=60, stale-while-revalidate=300';
 export const B32_PRIVATE_CACHE_CONTROL = 'private, no-store';
@@ -81,78 +77,6 @@ export function parseOgQuery(query: Record<string, unknown>): { type: OgTargetTy
   return { type: type as OgTargetType, id };
 }
 
-export function createOgMetaCatalog() {
-  const records = new Map<string, OgSourceRecord>([
-    [
-      'post:101',
-      {
-        type: 'post',
-        id: '101',
-        title: 'Hello NekoTribe Public Post',
-        description: 'Public post description for OG meta preview.',
-        image: 'https://cdn.nekotribe.example/media/post-101.png',
-        url: 'https://nekotribe.example/posts/101',
-        siteName: 'NekoTribe',
-        updatedAt: '2026-12-01T00:00:00Z',
-        visibility: 'public'
-      }
-    ],
-    [
-      'tag:rust',
-      {
-        type: 'tag',
-        id: 'rust',
-        title: '#rust',
-        description: 'Topic #rust discussions and community showcases.',
-        image: null,
-        url: 'https://nekotribe.example/tags/rust',
-        siteName: 'NekoTribe',
-        updatedAt: '2026-12-01T00:00:00Z',
-        visibility: 'public'
-      }
-    ],
-    [
-      'post:private-999',
-      {
-        type: 'post',
-        id: 'private-999',
-        title: 'Secret Draft',
-        description: 'Must never leak',
-        image: 'https://cdn.nekotribe.example/private/secret.png',
-        url: 'https://nekotribe.example/posts/private-999',
-        siteName: 'NekoTribe',
-        updatedAt: '2026-12-01T00:00:00Z',
-        visibility: 'private'
-      }
-    ]
-  ]);
-
-  function set(record: OgSourceRecord): void {
-    records.set(`${record.type}:${record.id}`, record);
-  }
-
-  function resolvePublic(type: OgTargetType, id: string): OgMetaPayload {
-    const rec = records.get(`${type}:${id}`);
-    if (!rec || rec.visibility !== 'public') {
-      throw b32NotFound('公开元数据不存在');
-    }
-    return {
-      description: rec.description,
-      id: rec.id,
-      image: rec.image,
-      siteName: rec.siteName,
-      title: rec.title,
-      type: rec.type,
-      updatedAt: rec.updatedAt,
-      url: rec.url
-    };
-  }
-
-  return { set, resolvePublic };
-}
-
-export const defaultOgMetaCatalog = createOgMetaCatalog();
-
 export function hasRequestCredentials(headers: { authorization?: string; cookie?: string }): boolean {
   return Boolean(headers.authorization?.trim() || headers.cookie?.trim());
 }
@@ -160,11 +84,11 @@ export function hasRequestCredentials(headers: { authorization?: string; cookie?
 export function evaluateOgRequest(input: {
   query: Record<string, unknown>;
   headers: { authorization?: string; cookie?: string; ifNoneMatch?: string };
-  catalog?: ReturnType<typeof createOgMetaCatalog>;
-  resolvedPayload?: OgMetaPayload | null;
+  resolvedPayload: OgMetaPayload | null;
 }) {
-  const { type, id } = parseOgQuery(input.query);
-  const payload = input.resolvedPayload ?? (input.catalog ?? defaultOgMetaCatalog).resolvePublic(type, id);
+  const { type } = parseOgQuery(input.query);
+  const payload = input.resolvedPayload;
+  if (!payload || payload.type !== type) throw b32NotFound();
   const etag = computeBackendEtag(payload, 'nuxt');
   const authenticated = hasRequestCredentials(input.headers);
   const cacheControl = authenticated ? B32_PRIVATE_CACHE_CONTROL : B32_PUBLIC_CACHE_CONTROL;
@@ -183,7 +107,7 @@ export function evaluateOgRequest(input: {
   };
 }
 
-export function handleOgMetaEvent(event: H3Event, resolvedPayload?: OgMetaPayload | null) {
+export function handleOgMetaEvent(event: H3Event, resolvedPayload: OgMetaPayload | null) {
   if (!b32Enabled()) throw b32NotFound('未启用 B3.2');
   const result = evaluateOgRequest({
     query: getQuery(event) as Record<string, unknown>,
