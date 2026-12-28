@@ -19,16 +19,6 @@ Future<void> showB31PostThreadComposerSheet({required BuildContext context}) {
   );
 }
 
-Future<void> showB31PostThreadViewerSheet({
-  required BuildContext context,
-  required int postId,
-}) {
-  return showLiquidGlassBottomSheet<void>(
-    context: context,
-    builder: (_) => B31PostThreadViewerSheet(postId: postId),
-  );
-}
-
 class B31PostThreadComposerSheet extends ConsumerStatefulWidget {
   const B31PostThreadComposerSheet({super.key});
 
@@ -42,9 +32,28 @@ class _B31PostThreadComposerSheetState
   final List<TextEditingController> _controllers = [TextEditingController()];
   String _visibility = 'public';
   bool _submitting = false;
+  B31ThreadAnchor? _created;
+  late final VoidCallback _stopListening;
+  bool _expired = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _stopListening = ref.read(tokenStoreProvider).listenSessionChanges(() {
+      if (!mounted || _expired) return;
+      setState(() {
+        _expired = true;
+        _created = null;
+      });
+      for (final controller in _controllers) {
+        controller.clear();
+      }
+    });
+  }
 
   @override
   void dispose() {
+    _stopListening();
     for (final c in _controllers) {
       c.dispose();
     }
@@ -64,25 +73,26 @@ class _B31PostThreadComposerSheetState
   }
 
   Future<void> _submit() async {
-    if (_submitting) return;
+    if (_submitting || _expired || ref.read(tokenStoreProvider).isSessionChanging) {
+      return;
+    }
     final l10n = AppLocalizations.of(context);
     setState(() => _submitting = true);
     try {
-      await ref
+      final thread = await ref
           .read(b31ClientApiProvider)
           .createPostThread(
             items: _controllers.map((c) => c.text).toList(growable: false),
             visibility: _visibility,
           );
-      if (!mounted) return;
-      if (Navigator.of(context).canPop()) {
-        Navigator.of(context).pop();
-      }
+      if (!mounted || _expired) return;
+      final anchor = thread.createdAnchor;
+      setState(() => _created = anchor);
       ScaffoldMessenger.of(context).showSnackBar(
         liquidGlassSnackBar(context, l10n.t('b31.thread.created')),
       );
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || _expired) return;
       ScaffoldMessenger.of(context).showSnackBar(
         liquidGlassSnackBar(context, l10n.t('b31.thread.create_failed')),
       );
@@ -94,6 +104,11 @@ class _B31PostThreadComposerSheetState
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    if (_expired) {
+      return Center(child: Text(l10n.t('b31.common.unavailable')));
+    }
+    final anchor = _created;
+    if (anchor != null) return B31PostThreadViewerSheet(anchor: anchor);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final height = math.min(580.0, MediaQuery.sizeOf(context).height * 0.78);
@@ -119,7 +134,7 @@ class _B31PostThreadComposerSheetState
                 ),
                 TextButton.icon(
                   key: const Key('b31-thread-add-slot'),
-                  onPressed: _controllers.length >= b31MaxThreadPosts
+                  onPressed: _submitting || _controllers.length >= b31MaxThreadPosts
                       ? null
                       : _addSlot,
                   icon: const Icon(Icons.add),
@@ -136,7 +151,9 @@ class _B31PostThreadComposerSheetState
                 ('followers', l10n.t('b31.thread.followers')),
                 ('private', l10n.t('b31.lists.private')),
               ],
-              onSelect: (next) => setState(() => _visibility = next),
+              onSelect: (next) {
+                if (!_submitting) setState(() => _visibility = next);
+              },
             ),
             const SizedBox(height: 12),
             Expanded(
@@ -146,6 +163,7 @@ class _B31PostThreadComposerSheetState
                 itemBuilder: (context, index) => TextField(
                   key: Key('b31-thread-slot-$index'),
                   controller: _controllers[index],
+                  enabled: !_submitting,
                   minLines: 2,
                   maxLines: 4,
                   decoration: InputDecoration(
@@ -153,7 +171,7 @@ class _B31PostThreadComposerSheetState
                     border: const OutlineInputBorder(),
                     suffixIcon: _controllers.length > 1
                         ? IconButton(
-                            onPressed: () => _removeSlot(index),
+                            onPressed: _submitting ? null : () => _removeSlot(index),
                             icon: const Icon(Icons.delete_outline),
                           )
                         : null,
@@ -175,9 +193,9 @@ class _B31PostThreadComposerSheetState
 }
 
 class B31PostThreadViewerSheet extends ConsumerStatefulWidget {
-  const B31PostThreadViewerSheet({super.key, required this.postId});
+  const B31PostThreadViewerSheet({super.key, required this.anchor});
 
-  final int postId;
+  final B31ThreadAnchor anchor;
 
   @override
   ConsumerState<B31PostThreadViewerSheet> createState() =>
@@ -191,16 +209,41 @@ class _B31PostThreadViewerSheetState
   bool _unavailable = false;
   String? _errorText;
   int _reqId = 0;
+  bool _expired = false;
+  late final VoidCallback _stopListening;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_load());
+    final store = ref.read(tokenStoreProvider);
+    _expired = store.isSessionChanging;
+    _stopListening = store.listenSessionChanges(() {
+      if (!mounted || _expired) return;
+      setState(() {
+        _expired = true;
+        _reqId++;
+        _thread = null;
+      });
+    });
+    if (!_expired) unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _stopListening();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant B31PostThreadViewerSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_expired && oldWidget.anchor != widget.anchor) unawaited(_load());
   }
 
   Future<void> _load() async {
     final req = ++_reqId;
     setState(() {
+      _thread = null;
       _loading = true;
       _unavailable = false;
       _errorText = null;
@@ -208,8 +251,11 @@ class _B31PostThreadViewerSheetState
     try {
       final res = await ref
           .read(b31ClientApiProvider)
-          .getPostThread(widget.postId);
+          .getPostThread(widget.anchor.id);
       if (!mounted || req != _reqId) return;
+      if (!res.matchesAnchor(widget.anchor)) {
+        throw const FormatException('Thread anchor mismatch');
+      }
       setState(() => _thread = res);
     } catch (e) {
       if (!mounted || req != _reqId) return;
@@ -232,6 +278,7 @@ class _B31PostThreadViewerSheetState
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    if (_expired) return Center(child: Text(l10n.t('b31.common.unavailable')));
     final height = math.min(540.0, MediaQuery.sizeOf(context).height * 0.74);
 
     return SizedBox(

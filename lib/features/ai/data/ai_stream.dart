@@ -11,6 +11,7 @@ Future<T> generateAiData<T>(
   ApiClient client,
   String path, {
   required String method,
+  Map<String, String>? headers,
   Object? data,
   CancelToken? cancelToken,
   required T Function(Object?) decode,
@@ -20,6 +21,7 @@ Future<T> generateAiData<T>(
     return client.requestData<T>(
       path,
       method: method,
+      headers: headers,
       data: data,
       cancelToken: cancelToken,
       decode: decode,
@@ -32,7 +34,7 @@ Future<T> generateAiData<T>(
     options: Options(
       method: method,
       responseType: ResponseType.stream,
-      headers: {'Accept': 'text/event-stream'},
+      headers: {...?headers, 'Accept': 'text/event-stream'},
       followRedirects: false,
       validateStatus: (_) => true,
     ),
