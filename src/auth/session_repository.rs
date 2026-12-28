@@ -916,14 +916,22 @@ impl<E: SessionExecutor> OracleSessions<E> {
             .map_err(|_| SessionStoreError)?;
         let mut binds = BindMap::from([("user_id".into(), DbValue::I64(user))]);
         binds.insert("notification_type".into(), DbValue::String(n.kind.into()));
-        let rows = self.executor.query("SELECT NVL(us.push_notification_enabled,1) AS push_notification_enabled,NVL(np.is_enabled,1) AS type_enabled FROM n_users u LEFT JOIN n_user_settings us ON us.user_id=u.user_id LEFT JOIN n_notification_preferences np ON np.user_id=u.user_id AND np.notification_type=:notification_type WHERE u.user_id=:user_id AND u.is_active=1",binds).await?;
+        use crate::b31::alerts;
+        let (rows, loaded) = if alerts::channel(n.kind).is_some() {
+            match self.executor.query(alerts::DELIVERY, binds.clone()).await {
+                Ok(rows) => (rows, true),
+                Err(_) => (self.executor.query(alerts::LEGACY, binds).await?, false),
+            }
+        } else {
+            (self.executor.query(alerts::LEGACY, binds).await?, false)
+        };
         let Some(row) = rows.first() else {
             return Ok(None);
         };
         if row_number(row, "TYPE_ENABLED") == 0 {
             return Ok(None);
         }
-        let push_enabled = row_number(row, "PUSH_NOTIFICATION_ENABLED") != 0;
+        let push_enabled = alerts::allows(row, user, n.kind, loaded, chrono::Utc::now());
         let rows = self
             .executor
             .query(

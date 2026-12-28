@@ -1,8 +1,8 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, OnceLock};
 
+use super::{execute_json, B31OracleOp};
 use axum::{
-    extract::{Path, State},
+    extract::{Path, RawQuery, State},
     http::HeaderMap,
     routing::{get, post},
     Json, Router,
@@ -92,11 +92,6 @@ impl Default for SocialStore {
             blocked: HashSet::new(),
         }
     }
-}
-
-fn shared_store() -> &'static Arc<Mutex<SocialStore>> {
-    static STORE: OnceLock<Arc<Mutex<SocialStore>>> = OnceLock::new();
-    STORE.get_or_init(|| Arc::new(Mutex::new(SocialStore::default())))
 }
 
 impl SocialStore {
@@ -388,21 +383,11 @@ async fn create_thread_ep(
     Json(input): Json<CreateThreadInput>,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
-    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
-        .repository
-        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::CreateThread {
-            user,
-            items: input.items.clone(),
-            visibility: input.visibility.clone().unwrap_or_else(|| "public".into()),
-        })
-        .await
-    {
-        return Ok(Json(V2Response::ok(res?)));
-    }
-    let mut g = shared_store()
-        .lock()
-        .map_err(|_| ApiError::server_error("lock"))?;
-    Ok(Json(V2Response::ok(g.create_thread(user, input)?)))
+    execute_json(&state, B31OracleOp::CreateThread {
+        user,
+        items: input.items,
+        visibility: input.visibility.unwrap_or_else(|| "public".into()),
+    }).await
 }
 
 async fn get_thread_ep(
@@ -411,20 +396,10 @@ async fn get_thread_ep(
     Path(id): Path<u64>,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
-    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
-        .repository
-        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::GetThread {
-            viewer: user,
-            post_id: id,
-        })
-        .await
-    {
-        return Ok(Json(V2Response::ok(res?)));
-    }
-    let g = shared_store()
-        .lock()
-        .map_err(|_| ApiError::server_error("lock"))?;
-    Ok(Json(V2Response::ok(g.get_thread(user, id)?)))
+    execute_json(&state, B31OracleOp::GetThread {
+        viewer: user,
+        post_id: id,
+    }).await
 }
 
 async fn list_owned_ep(
@@ -432,19 +407,7 @@ async fn list_owned_ep(
     headers: HeaderMap,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
-    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
-        .repository
-        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::OwnedLists { user })
-        .await
-    {
-        return Ok(Json(V2Response::ok(res?)));
-    }
-    let g = shared_store()
-        .lock()
-        .map_err(|_| ApiError::server_error("lock"))?;
-    Ok(Json(V2Response::ok(
-        serde_json::to_value(g.owned_lists(user)).unwrap_or_else(|_| json!([])),
-    )))
+    execute_json(&state, B31OracleOp::OwnedLists { user }).await
 }
 
 async fn create_list_ep(
@@ -453,24 +416,12 @@ async fn create_list_ep(
     Json(input): Json<CreateListInput>,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
-    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
-        .repository
-        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::CreateList {
-            user,
-            name: input.name.clone(),
-            description: input.description.clone(),
-            visibility: input.visibility.clone(),
-        })
-        .await
-    {
-        return Ok(Json(V2Response::ok(res?)));
-    }
-    let mut g = shared_store()
-        .lock()
-        .map_err(|_| ApiError::server_error("lock"))?;
-    Ok(Json(V2Response::ok(
-        serde_json::to_value(g.create_list(user, input)?).unwrap_or(Value::Null),
-    )))
+    execute_json(&state, B31OracleOp::CreateList {
+        user,
+        name: input.name,
+        description: input.description,
+        visibility: input.visibility,
+    }).await
 }
 
 async fn get_list_ep(
@@ -479,22 +430,10 @@ async fn get_list_ep(
     Path(id): Path<u64>,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
-    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
-        .repository
-        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::GetList {
-            viewer: user,
-            list_id: id,
-        })
-        .await
-    {
-        return Ok(Json(V2Response::ok(res?)));
-    }
-    let g = shared_store()
-        .lock()
-        .map_err(|_| ApiError::server_error("lock"))?;
-    Ok(Json(V2Response::ok(
-        serde_json::to_value(g.get_list(user, id)?).unwrap_or(Value::Null),
-    )))
+    execute_json(&state, B31OracleOp::GetList {
+        viewer: user,
+        list_id: id,
+    }).await
 }
 
 async fn patch_list_ep(
@@ -504,25 +443,13 @@ async fn patch_list_ep(
     Json(input): Json<PatchListInput>,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
-    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
-        .repository
-        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::PatchList {
-            user,
-            list_id: id,
-            name: input.name.clone(),
-            description: input.description.clone(),
-            visibility: input.visibility.clone(),
-        })
-        .await
-    {
-        return Ok(Json(V2Response::ok(res?)));
-    }
-    let mut g = shared_store()
-        .lock()
-        .map_err(|_| ApiError::server_error("lock"))?;
-    Ok(Json(V2Response::ok(
-        serde_json::to_value(g.patch_list(user, id, input)?).unwrap_or(Value::Null),
-    )))
+    execute_json(&state, B31OracleOp::PatchList {
+        user,
+        list_id: id,
+        name: input.name,
+        description: input.description,
+        visibility: input.visibility,
+    }).await
 }
 
 async fn delete_list_ep(
@@ -531,17 +458,7 @@ async fn delete_list_ep(
     Path(id): Path<u64>,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
-    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
-        .repository
-        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::DeleteList { user, list_id: id })
-        .await
-    {
-        return Ok(Json(V2Response::ok(res?)));
-    }
-    let mut g = shared_store()
-        .lock()
-        .map_err(|_| ApiError::server_error("lock"))?;
-    Ok(Json(V2Response::ok(g.delete_list(user, id)?)))
+    execute_json(&state, B31OracleOp::DeleteList { user, list_id: id }).await
 }
 
 async fn add_member_ep(
@@ -550,23 +467,11 @@ async fn add_member_ep(
     Path((id, user_id)): Path<(u64, u64)>,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
-    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
-        .repository
-        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::AddListMember {
-            user,
-            list_id: id,
-            target_id: user_id,
-        })
-        .await
-    {
-        return Ok(Json(V2Response::ok(res?)));
-    }
-    let mut g = shared_store()
-        .lock()
-        .map_err(|_| ApiError::server_error("lock"))?;
-    Ok(Json(V2Response::ok(
-        serde_json::to_value(g.add_member(user, id, user_id)?).unwrap_or(Value::Null),
-    )))
+    execute_json(&state, B31OracleOp::AddListMember {
+        user,
+        list_id: id,
+        target_id: user_id,
+    }).await
 }
 
 async fn remove_member_ep(
@@ -575,53 +480,72 @@ async fn remove_member_ep(
     Path((id, user_id)): Path<(u64, u64)>,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
-    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
-        .repository
-        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::RemoveListMember {
-            user,
-            list_id: id,
-            target_id: user_id,
-        })
-        .await
-    {
-        return Ok(Json(V2Response::ok(res?)));
+    execute_json(&state, B31OracleOp::RemoveListMember {
+        user,
+        list_id: id,
+        target_id: user_id,
+    }).await
+}
+
+pub(super) fn valid_timeline_key(key: &str) -> bool {
+    key.len() == 43 && key.bytes().all(|b| b.is_ascii_digit())
+        && matches!(key.as_bytes()[23], b'0' | b'1')
+}
+
+fn timeline_params(id: u64, raw: &str) -> Result<(bool, String), ApiError> {
+    let bad = || ApiError::unprocessable("无效的列表分页参数");
+    let mut paged = false;
+    let mut cursor = None;
+    for (name, value) in url::form_urlencoded::parse(raw.as_bytes()) {
+        match name.as_ref() {
+            "pageMode" if !paged && value == "cursor" => paged = true,
+            "cursor" if cursor.is_none() => cursor = Some(value),
+            "cursor" | "pageMode" => return Err(bad()),
+            _ => {}
+        }
     }
-    let mut g = shared_store()
-        .lock()
-        .map_err(|_| ApiError::server_error("lock"))?;
-    Ok(Json(V2Response::ok(
-        serde_json::to_value(g.remove_member(user, id, user_id)?).unwrap_or(Value::Null),
-    )))
+    let Some(cursor) = cursor else { return Ok((paged, "9".repeat(43))) };
+    let key = cursor.strip_prefix(&format!("v1.{id}.")).ok_or_else(bad)?;
+    if !paged || !valid_timeline_key(key) {
+        return Err(bad());
+    }
+    Ok((true, key.to_owned()))
 }
 
 async fn timeline_ep(
     State(state): State<NativeState>,
     headers: HeaderMap,
     Path(id): Path<u64>,
+    RawQuery(raw): RawQuery,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
-    if let Ok(crate::b31::oracle_store::B31OracleOutcome::Json(res)) = state
-        .repository
-        .run_b31_oracle(crate::b31::oracle_store::B31OracleOp::ListTimeline {
-            viewer: user,
-            list_id: id,
-        })
-        .await
-    {
-        return Ok(Json(V2Response::ok(res?)));
-    }
-    let g = shared_store()
-        .lock()
-        .map_err(|_| ApiError::server_error("lock"))?;
-    Ok(Json(V2Response::ok(
-        serde_json::to_value(g.timeline(user, id)?).unwrap_or_else(|_| json!([])),
-    )))
+    let (paged, before) = timeline_params(id, raw.as_deref().unwrap_or(""))?;
+    execute_json(&state, B31OracleOp::ListTimeline {
+        viewer: user,
+        list_id: id,
+        paged,
+        before,
+    }).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use axum::http::StatusCode;
+
+    #[test]
+    fn cursor_scopes_and_duplicates() {
+        let key = "2026122801020312345678910000000000000000042";
+        let raw = format!("pageMode=cursor&cursor=v1.7.{key}");
+        assert_eq!(timeline_params(7, "").unwrap(), (false, "9".repeat(43)));
+        assert_eq!(timeline_params(7, "pageMode=cursor").unwrap(), (true, "9".repeat(43)));
+        assert_eq!(timeline_params(7, &raw).unwrap(), (true, key.to_owned()));
+        assert!(timeline_params(6, &raw).is_err());
+        for invalid in ["pageMode=offset", "cursor=", "pageMode=cursor&cursor=v1.7.x",
+                        &format!("{raw}&cursor="), &format!("{raw}&pageMode=cursor")] {
+            assert!(timeline_params(7, invalid).is_err());
+        }
+    }
 
     #[test]
     fn threads_and_lists_enforce_limits_privacy_and_blocks() {
