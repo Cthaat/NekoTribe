@@ -4,6 +4,7 @@ on:
     branches:
       - Rust
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches:
       - Rust
 concurrency:
@@ -31,7 +32,7 @@ jobs:
       - run: cargo check --locked
       - name: Run library and route tests without live services
         run: |
-          cargo test --locked --lib --test contract_test --test ai_knowledge_route_test --test ai_conversation_route_test
+          cargo test --locked --lib --test contract_test --test ai_knowledge_route_test --test ai_conversation_route_test --test notification_store_test --test post_comment_notification_test --test post_create_notification_test --test post_like_repository_test
   contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -41,14 +42,22 @@ jobs:
       rust: ${{ steps.heads.outputs.rust }}
       flutter: ${{ steps.heads.outputs.flutter }}
     steps:
+      - name: Select peers for same-repository joint drafts
+        id: peers
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        run: |
+          if [[ "$GITHUB_HEAD_REF" =~ ^codex/joint/rust/([a-z0-9][a-z0-9-]{0,63})$ ]]; then
+            echo "group=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v4
         with:
-          ref: refs/heads/master
+          ref: ${{ steps.peers.outputs.group && format('refs/heads/codex/joint/nuxt/{0}', steps.peers.outputs.group) || 'refs/heads/master' }}
           path: nuxt
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: refs/heads/codex/go
+          ref: ${{ steps.peers.outputs.group && format('refs/heads/codex/joint/go/{0}', steps.peers.outputs.group) || 'refs/heads/codex/go' }}
           path: go
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -58,7 +67,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: refs/heads/Flutter
+          ref: ${{ steps.peers.outputs.group && format('refs/heads/codex/joint/flutter/{0}', steps.peers.outputs.group) || 'refs/heads/Flutter' }}
           path: flutter
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -74,6 +83,7 @@ jobs:
         run: |
           for target in nuxt go rust flutter; do
             sha=$(git -C "$target" rev-parse HEAD)
+            echo "$target=$sha"
             echo "$target=$sha" >> "$GITHUB_OUTPUT"
           done
   package:
