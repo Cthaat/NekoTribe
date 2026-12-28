@@ -1,5 +1,5 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -920,11 +920,16 @@ fn exec_json(connection: &oracle::Connection, op: B31OracleOp) -> Result<Value, 
             b.insert("user_id".into(), DbValue::I64(user as i64));
             let row = query_one(
                 connection,
-                "SELECT job_id, user_id, export_format, status, artifact_bytes, created_at, expires_at, CASE WHEN expires_at <= CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS is_expired FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id",
+                r#"SELECT job_id, user_id, export_format, status, artifact_bytes,
+                          TO_CHAR(created_at, 'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"') AS created_at,
+                          TO_CHAR(expires_at, 'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"') AS expires_at,
+                          CASE WHEN status = 'expired' OR expires_at <= SYS_EXTRACT_UTC(SYSTIMESTAMP)
+                               THEN 1 ELSE 0 END AS is_expired
+                     FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id"#,
                 &b,
             )?
             .ok_or_else(|| ApiError::not_found("导出任务不存在"))?;
-            if row_number(&row, "IS_EXPIRED") == 1 && row_text(&row, "STATUS") != "expired" {
+            if export_expired(&row)? {
                 expire_export(&OracleTx::new(connection), b)?;
                 let mut val = map_export_job(&row);
                 val["status"] = Value::String("expired".into());
@@ -935,6 +940,33 @@ fn exec_json(connection: &oracle::Connection, op: B31OracleOp) -> Result<Value, 
         }
         B31OracleOp::DownloadExport { .. } => unreachable!(),
     }
+}
+
+fn export_expired(row: &DbRow) -> Result<bool, ApiError> {
+    match row.get("IS_EXPIRED").and_then(DbValue::as_i64) {
+        Some(1) => Ok(true),
+        Some(0) if row_text(row, "STATUS") != "expired" => Ok(false),
+        _ => Err(export_unavailable()),
+    }
+}
+
+// Both columns are zone-less TIMESTAMPs. Use one UTC value for the manifest,
+// the stored job and the creation response, independent of session time zones.
+fn export_times(tx: &dyn Transaction) -> Result<(String, String), ApiError> {
+    let rows = tx.query(
+        r#"SELECT TO_CHAR(SYS_EXTRACT_UTC(SYSTIMESTAMP), 'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"') AS export_utc FROM dual"#,
+        BindMap::new(),
+    ).map_err(|_| export_unavailable())?;
+    let [row] = rows.as_slice() else { return Err(export_unavailable()); };
+    let sample = row_text(row, "EXPORT_UTC");
+    let now = DateTime::parse_from_rfc3339(&sample)
+        .map_err(|_| export_unavailable())?
+        .with_timezone(&Utc);
+    if now.to_rfc3339_opts(SecondsFormat::Millis, true) != sample {
+        return Err(export_unavailable());
+    }
+    let expiry = now + Duration::seconds(EXPORT_TTL_SECONDS);
+    Ok((sample, expiry.to_rfc3339_opts(SecondsFormat::Millis, true)))
 }
 
 fn create_export(tx: &dyn Transaction, user: u64, format: &str) -> Result<Value, ApiError> {
@@ -951,7 +983,9 @@ fn create_export(tx: &dyn Transaction, user: u64, format: &str) -> Result<Value,
             return Err(export_unavailable());
         }
         tx.execute(
-            "UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL WHERE user_id = :user_id AND status != 'expired' AND expires_at <= CURRENT_TIMESTAMP",
+            "UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL WHERE user_id = :user_id
+               AND (status = 'expired' OR expires_at <= SYS_EXTRACT_UTC(SYSTIMESTAMP))
+               AND (status != 'expired' OR artifact_bytes IS NOT NULL OR payload_base64 IS NOT NULL)",
             ub.clone(),
         ).map_err(|_| export_unavailable())?;
         let active = tx.query(
@@ -964,10 +998,7 @@ fn create_export(tx: &dyn Transaction, user: u64, format: &str) -> Result<Value,
         let posts = tx.query(ResourceQuery::Posts.sql(), ub.clone()).map_err(|_| export_unavailable())?;
         let bookmarks = tx.query(ResourceQuery::Bookmarks.sql(), ub).map_err(|_| export_unavailable())?;
         let snapshot = AccountExport::from_rows(&posts, &bookmarks);
-        let now = Utc::now();
-        let exp = now + Duration::seconds(EXPORT_TTL_SECONDS);
-        let created_at = now.to_rfc3339();
-        let expires_at = exp.to_rfc3339();
+        let (created_at, expires_at) = export_times(tx)?;
         let (content_type, payload) = build_payload(user, format, &created_at, &snapshot)?;
         let job_id = Uuid::new_v4().simple().to_string();
         let bytes_len = payload.len() as i64;
@@ -977,8 +1008,12 @@ fn create_export(tx: &dyn Transaction, user: u64, format: &str) -> Result<Value,
         ib.insert("export_format".into(), DbValue::String(format.to_owned()));
         ib.insert("content_type".into(), DbValue::String(content_type.to_owned()));
         ib.insert("artifact_bytes".into(), DbValue::I64(bytes_len));
+        ib.insert("created_at".into(), DbValue::String(created_at.clone()));
+        ib.insert("expires_at".into(), DbValue::String(expires_at.clone()));
         let inserted = tx.execute_clob(
-            "INSERT INTO n_account_export_jobs (job_id, user_id, export_format, status, content_type, artifact_bytes, payload_base64, created_at, expires_at) VALUES (:job_id, :user_id, :export_format, 'ready', :content_type, :artifact_bytes, :payload_base64, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '24' HOUR)",
+            r#"INSERT INTO n_account_export_jobs (job_id, user_id, export_format, status, content_type, artifact_bytes, payload_base64, created_at, expires_at) VALUES (:job_id, :user_id, :export_format, 'ready', :content_type, :artifact_bytes, :payload_base64,
+                TO_TIMESTAMP(:created_at, 'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"'),
+                TO_TIMESTAMP(:expires_at, 'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"'))"#,
             ib,
             "payload_base64",
             &STANDARD.encode(&payload),
@@ -1005,10 +1040,12 @@ fn create_export(tx: &dyn Transaction, user: u64, format: &str) -> Result<Value,
 
 fn expire_export(tx: &dyn Transaction, binds: BindMap) -> Result<(), ApiError> {
     let result = tx.execute(
-        "UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL WHERE job_id = :job_id AND user_id = :user_id",
+        "UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL
+         WHERE job_id = :job_id AND user_id = :user_id
+           AND (status = 'expired' OR expires_at <= SYS_EXTRACT_UTC(SYSTIMESTAMP))",
         binds,
-    ).and_then(|_| tx.commit());
-    if result.is_err() {
+    );
+    if !matches!(result, Ok(1)) || tx.commit().is_err() {
         let _ = tx.rollback();
         return Err(export_unavailable());
     }
@@ -1025,12 +1062,12 @@ fn exec_download_export(
     b.insert("user_id".into(), DbValue::I64(user as i64));
     let row = query_one(
         connection,
-        "SELECT status, content_type, payload_base64, artifact_bytes, CASE WHEN expires_at <= CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS is_expired FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id",
+        "SELECT status, content_type, payload_base64, artifact_bytes, CASE WHEN status = 'expired' OR expires_at <= SYS_EXTRACT_UTC(SYSTIMESTAMP) THEN 1 ELSE 0 END AS is_expired FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id",
         &b,
     )?
     .ok_or_else(|| ApiError::not_found("导出任务不存在"))?;
     let status = row_text(&row, "STATUS");
-    if status == "expired" || row_number(&row, "IS_EXPIRED") == 1 {
+    if export_expired(&row)? {
         expire_export(&OracleTx::new(connection), b)?;
         return Err(ApiError::new(
             axum::http::StatusCode::GONE,
@@ -1070,6 +1107,15 @@ mod export_tests {
 
     impl Transaction for ExportTx {
         fn query(&self, sql: &str, binds: BindMap) -> Result<Vec<DbRow>, DbError> {
+            if sql.contains("AS export_utc") {
+                assert!(binds.is_empty());
+                assert!(sql.contains("SYS_EXTRACT_UTC(SYSTIMESTAMP)"));
+                let mut row = DbRow::new();
+                if self.failure != "clock" {
+                    row.insert("EXPORT_UTC".into(), DbValue::String("2024-02-29T23:59:59.123Z".into()));
+                }
+                return Ok(vec![row]);
+            }
             assert_eq!(binds["user_id"].as_i64(), Some(42));
             if sql.contains("FOR UPDATE") {
                 return Ok(vec![DbRow::new()]);
@@ -1096,9 +1142,24 @@ mod export_tests {
 
         fn execute(&self, sql: &str, binds: BindMap) -> Result<u64, DbError> {
             if sql.starts_with("UPDATE") {
+                assert!(sql.contains("expires_at <= SYS_EXTRACT_UTC(SYSTIMESTAMP)"));
+                if binds.contains_key("job_id") {
+                    assert!(sql.contains("job_id = :job_id AND user_id = :user_id"));
+                    assert!(sql.contains("artifact_bytes = NULL, payload_base64 = NULL"));
+                    assert_eq!(binds["user_id"].as_i64(), Some(42));
+                    return Ok(match self.failure {
+                        "missing" => 0,
+                        "multiple" => 2,
+                        _ => 1,
+                    });
+                }
                 return Ok(0);
             }
             assert!(sql.starts_with("INSERT INTO n_account_export_jobs"));
+            assert!(sql.contains("TO_TIMESTAMP(:created_at"));
+            assert!(sql.contains("TO_TIMESTAMP(:expires_at"));
+            assert_eq!(binds["created_at"].as_str(), Some("2024-02-29T23:59:59.123Z"));
+            assert_eq!(binds["expires_at"].as_str(), Some("2024-03-01T23:59:59.123Z"));
             assert_eq!(binds["user_id"].as_i64(), Some(42));
             let data = STANDARD.decode(binds["payload_base64"].as_str().unwrap()).unwrap();
             assert_eq!(binds["artifact_bytes"].as_i64(), Some(data.len() as i64));
@@ -1121,8 +1182,38 @@ mod export_tests {
     }
 
     #[test]
+    fn export_expiry_requires_a_valid_database_decision() {
+        let mut row = DbRow::new();
+        assert!(export_expired(&row).is_err());
+        row.insert("STATUS".into(), DbValue::String("ready".into()));
+        row.insert("IS_EXPIRED".into(), DbValue::I64(0));
+        assert!(!export_expired(&row).unwrap());
+        row.insert("STATUS".into(), DbValue::String("expired".into()));
+        assert!(export_expired(&row).is_err());
+        row.insert("IS_EXPIRED".into(), DbValue::I64(1));
+        assert!(export_expired(&row).unwrap());
+    }
+
+    #[test]
+    fn export_cleanup_requires_one_owned_row_and_a_commit() {
+        for failure in ["missing", "multiple", "commit", ""] {
+            let tx = ExportTx { failure, ..Default::default() };
+            let mut binds = BindMap::new();
+            binds.insert("job_id".into(), DbValue::String("job1".into()));
+            binds.insert("user_id".into(), DbValue::I64(42));
+            let result = expire_export(&tx, binds);
+            assert_eq!(result.is_ok(), failure.is_empty());
+            assert_eq!(tx.committed.get(), failure.is_empty());
+            assert_eq!(tx.rolled_back.get(), !failure.is_empty());
+            if let Err(error) = result {
+                assert_eq!(error.status().as_u16(), 503);
+            }
+        }
+    }
+
+    #[test]
     fn export_requires_both_queries_one_insert_and_commit() {
-        for failure in ["bookmarks", "busy", "insert", "commit"] {
+        for failure in ["bookmarks", "busy", "insert", "commit", "clock"] {
             let tx = ExportTx { failure, ..Default::default() };
             let error = create_export(&tx, 42, "json").unwrap_err();
             assert_eq!(error.status().as_u16(), if failure == "busy" { 409 } else { 503 });
@@ -1144,6 +1235,8 @@ mod export_tests {
             assert!(tx.committed.get());
             assert!(!tx.rolled_back.get());
             assert_eq!(result["status"], "ready");
+            assert_eq!(result["createdAt"], "2024-02-29T23:59:59.123Z");
+            assert_eq!(result["expiresAt"], "2024-03-01T23:59:59.123Z");
             let bytes = tx.bytes.into_inner();
             match format {
                 "markdown" => {
@@ -1159,6 +1252,7 @@ mod export_tests {
                 }
                 _ => {
                     let data: Value = serde_json::from_slice(&bytes).unwrap();
+                    assert_eq!(data["manifest"]["exportedAt"], result["createdAt"]);
                     assert_eq!(data["manifest"]["postsCount"], 1);
                     assert_eq!(data["profile"]["userId"], 42);
                     assert_eq!(data["posts"][0]["content"], "测试正文");
