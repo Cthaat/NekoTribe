@@ -9,6 +9,8 @@ import 'package:nekotribe/core/config/app_config.dart';
 import 'package:nekotribe/core/network/api_client.dart';
 import 'package:nekotribe/core/network/api_response.dart';
 import 'package:nekotribe/features/ai/data/ai_writing_api.dart';
+import 'package:nekotribe/features/ai/data/b23_ai_reading_api.dart'
+    show kB23AiReadingEnabledDefault;
 import 'package:nekotribe/features/auth/data/auth_api.dart';
 import 'package:nekotribe/features/calls/data/call_api.dart';
 import 'package:nekotribe/features/chat/data/chat_api.dart';
@@ -755,6 +757,155 @@ void main() {
       );
     },
   );
+  test('group document citations only accept the five public fields', () {
+    final source = {
+      'kind': 'group_knowledge_doc',
+      'group_id': 7,
+      'doc_id': 999999999999999,
+      'revision': 1,
+      'version': 'a0' * 32,
+    };
+    final citation = AiKnowledgeCitation.fromJson(source);
+    expect(citation.docId, 999999999999999);
+    expect(citation.groupId, 7);
+    expect(citation.revision, 1);
+    expect(citation.version, source['version']);
+    expect(citation.postId, isNull);
+
+    final invalid = <Map<String, Object?>>[
+      for (final key in source.keys) {...source}..remove(key),
+      for (final key in ['id', 'post_id', 'title', 'content'])
+        {...source, key: null},
+      for (final key in ['group_id', 'doc_id', 'revision'])
+        for (final value in [null, true, '7', 0, -1, 1.5, 1000000000000000])
+          {...source, key: value},
+      for (final value in [null, 0, 'a' * 63, 'A' * 64, 'g' * 64, 'a' * 65])
+        {...source, 'version': value},
+    ];
+    for (final value in invalid) {
+      expect(() => AiKnowledgeCitation.fromJson(value), throwsFormatException);
+    }
+  });
+
+  test('group documents require same-group assistant history', () async {
+    const id = 'group-history';
+    final row = {
+      'conversation_id': id,
+      'message_id': 'reply',
+      'sequence_no': 2,
+      'role': 'assistant',
+      'content': 'answer',
+      'citations': [
+        {
+          'kind': 'group_knowledge_doc',
+          'group_id': 7,
+          'doc_id': 11,
+          'revision': 2,
+          'version': 'a' * 64,
+        },
+      ],
+    };
+    final recorder = _ApiRecorder()..aiMessageHistory = [row];
+    final api = AiWritingApi(_client(recorder), groupDocumentsEnabled: false);
+    final history = await api.listMessages(id, knowledgeGroupId: 7);
+    expect(history.single.citations.single.docId, 11);
+    await expectLater(api.listMessages(id), throwsFormatException);
+    await expectLater(
+      api.listMessages(id, knowledgeGroupId: 8),
+      throwsFormatException,
+    );
+    recorder.aiMessageHistory = [
+      {...row, 'role': 'user'},
+    ];
+    await expectLater(
+      api.listMessages(id, knowledgeGroupId: 7),
+      throwsFormatException,
+    );
+  });
+
+  test('group history confines legacy citations to the same group', () {
+    final post = {
+      'kind': 'group_post',
+      'group_id': 7,
+      'id': 11,
+      'post_id': 11,
+      'version': 'a' * 64,
+    };
+    final row = {
+      'message_id': 'reply',
+      'sequence_no': 2,
+      'role': 'assistant',
+      'content': 'answer',
+      'citations': [post],
+    };
+    expect(AiWritingMessage.fromJson(row).citations.single.id, 11);
+    expect(
+      AiWritingMessage.fromJson(row, knowledgeGroupId: 7).citations.single.id,
+      11,
+    );
+    expect(
+      () => AiWritingMessage.fromJson(row, knowledgeGroupId: 8),
+      throwsFormatException,
+    );
+    expect(
+      () => AiWritingMessage.fromJson({
+        ...row,
+        'role': 'user',
+      }, knowledgeGroupId: 7),
+      throwsFormatException,
+    );
+    expect(
+      () => AiWritingMessage.fromJson({
+        ...row,
+        'citations': [
+          post,
+          {'kind': 'post', 'id': 11, 'version': 'a' * 64},
+        ],
+      }, knowledgeGroupId: 7),
+      throwsFormatException,
+    );
+  });
+
+  for (final enabled in [false, true]) {
+    test('group document capability stays scoped (enabled=$enabled)', () async {
+      const key = 'x-neko-knowledge-capability';
+      final capability = enabled && kB23AiReadingEnabledDefault
+          ? 'group-knowledge-doc-v1'
+          : null;
+      final recorder = _ApiRecorder();
+      final api = AiWritingApi(
+        _client(recorder),
+        groupDocumentsEnabled: enabled,
+      );
+      final id = await api.createKnowledgeConversation(
+        knowledgeScope: AiKnowledgeScope.group,
+        groupId: 7,
+      );
+      await api.appendMessage(id, 'question');
+      await api.listConversations(
+        knowledgeScope: AiKnowledgeScope.group,
+        groupId: 7,
+      );
+      await api.listMessages(id);
+      await api.generate(id);
+      await api.generateKnowledge(id);
+      await api.generateKnowledge(id, onDelta: (_) {});
+      for (final request in recorder.requests) {
+        expect(request.headers.containsKey(key), isFalse);
+      }
+      await api.listMessages(id, knowledgeGroupId: 7, beforeSequence: 51);
+      expect(recorder.requests.last.headers[key], capability);
+      await api.generateKnowledge(id, knowledgeGroupId: 7);
+      expect(recorder.requests.last.headers[key], capability);
+      expect(recorder.requests.last.headers['Accept'], 'application/json');
+      await api.generateKnowledge(id, knowledgeGroupId: 7, onDelta: (_) {});
+      expect(recorder.requests.last.headers[key], capability);
+      expect(recorder.requests.last.headers['Accept'], 'text/event-stream');
+      await api.listMessages(id);
+      expect(recorder.requests.last.headers.containsKey(key), isFalse);
+    });
+  }
+
   test('AI writing uses the shared conversation contract', () async {
     final recorder = _ApiRecorder();
     final api = AiWritingApi(_client(recorder));
@@ -2531,6 +2682,17 @@ class _ApiRecorder implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options);
+    if (options.path.endsWith('/knowledge-generate') &&
+        options.responseType == ResponseType.stream) {
+      final payload = jsonEncode({'code': 200, 'data': knowledgeResult});
+      return ResponseBody.fromString(
+        'event: done\ndata: $payload\n\n',
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['text/event-stream'],
+        },
+      );
+    }
     if (options.path == '/api/v2/calls/ice-servers' &&
         options.method == 'GET') {
       return ResponseBody.fromString(
