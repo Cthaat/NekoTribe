@@ -38,6 +38,7 @@ const b31ThreadComposeOpen = ref(false);
             {{ t('b31.thread.openCompose') }}
           </Button>
         </LiquidGlassSurface>
+        <B31PostThreadDialog v-model:open="b31ThreadComposeOpen" />
       </AccountSessionGate>
       <AccountSessionGate>
         <B31PushAndPrefsPanel />
@@ -48,10 +49,6 @@ const b31ThreadComposeOpen = ref(false);
       <AccountSessionGate>
         <B31AccountExportsPanel />
       </AccountSessionGate>
-      <B31PostThreadDialog
-        v-model:open="b31ThreadComposeOpen"
-        mode="create"
-      />
     </template>
   </div>
 </template>
