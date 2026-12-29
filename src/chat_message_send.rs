@@ -1,3 +1,6 @@
+#[path = "chat/idempotency.rs"]
+pub(crate) mod idempotency;
+
 use crate::{
     auth::{
         readiness,
@@ -22,7 +25,7 @@ use axum::{
     extract::{Path, State},
     http::{header::CACHE_CONTROL, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
-    Json,
+    Extension, Json,
 };
 use serde_json::Value;
 use std::collections::HashSet;
@@ -446,9 +449,66 @@ fn parse(raw: &[u8], candidate: bool) -> Result<Input, ApiError> {
     })
 }
 
+async fn create(
+    state: &NativeState,
+    user: u64,
+    channel: u64,
+    input: Input,
+) -> Result<Value, ApiError> {
+    let thread_requested = input.thread_root.is_some();
+    let outcome = state
+        .repository
+        .send_chat_message(user, channel, input, &state.storage_urls)
+        .await
+        .map_err(|_| {
+            if thread_requested {
+                thread_unavailable()
+            } else {
+                ApiError::server_error("服务器内部错误")
+            }
+        })?;
+    let message = match outcome {
+        Outcome::Created(message) => message,
+        Outcome::PublishForbidden => {
+            return Err(ApiError::forbidden(
+                crate::moderation::publish_policy::message(),
+            ))
+        }
+        Outcome::Forbidden => return Err(ApiError::forbidden("无权访问该聊天频道")),
+        Outcome::CannotSpeak => return Err(ApiError::forbidden("当前群组状态不允许发送消息")),
+        Outcome::Unsupported => return Err(ApiError::bad_request("该频道类型暂不支持文字消息")),
+        Outcome::InvalidReply => return Err(ApiError::bad_request("回复消息不存在")),
+        Outcome::InvalidThreadTarget => return Err(ApiError::not_found("聊天消息不存在")),
+        Outcome::ThreadUnavailable => return Err(thread_unavailable()),
+        Outcome::ReservedForward => return Err(reserved_forward()),
+        Outcome::InvalidMedia => return Err(ApiError::bad_request("附件不存在或无权使用")),
+    };
+    Ok(message)
+}
+
+async fn publish(state: &NativeState, channel: u64, message: Value) -> Value {
+    if let Some(id) = message["message_id"].as_u64() {
+        crate::unread_events::audience_changed(crate::unread_events::Audience::ChannelMessage(
+            channel, id,
+        ));
+    }
+    if let Some(publisher) = &state.notification_publisher {
+        if publisher
+            .publish_chat_message(channel, &message)
+            .await
+            .is_err()
+        {
+            tracing::warn!("chat message delivery unavailable");
+        }
+    }
+    message
+}
+
 pub(crate) async fn send(
     State(state): State<NativeState>,
     Path(raw): Path<String>,
+    Extension(local): Extension<idempotency::Local>,
+    shared: Option<Extension<idempotency::Shared>>,
     headers: HeaderMap,
     body: Body,
 ) -> Response {
@@ -459,51 +519,36 @@ pub(crate) async fn send(
             .await
             .map_err(|_| ApiError::bad_request("请求体格式错误"))?;
         let input = parse(&bytes, candidate_enabled())?;
-        let thread_requested = input.thread_root.is_some();
-        let outcome = state
-            .repository
-            .send_chat_message(user, channel, input, &state.storage_urls)
-            .await
-            .map_err(|_| {
-                if thread_requested {
-                    thread_unavailable()
-                } else {
-                    ApiError::server_error("服务器内部错误")
-                }
-            })?;
-        let message = match outcome {
-            Outcome::Created(message) => message,
-            Outcome::PublishForbidden => {
-                return Err(ApiError::forbidden(
-                    crate::moderation::publish_policy::message(),
-                ))
-            }
-            Outcome::Forbidden => return Err(ApiError::forbidden("无权访问该聊天频道")),
-            Outcome::CannotSpeak => return Err(ApiError::forbidden("当前群组状态不允许发送消息")),
-            Outcome::Unsupported => {
-                return Err(ApiError::bad_request("该频道类型暂不支持文字消息"))
-            }
-            Outcome::InvalidReply => return Err(ApiError::bad_request("回复消息不存在")),
-            Outcome::InvalidThreadTarget => return Err(ApiError::not_found("聊天消息不存在")),
-            Outcome::ThreadUnavailable => return Err(thread_unavailable()),
-            Outcome::ReservedForward => return Err(reserved_forward()),
-            Outcome::InvalidMedia => return Err(ApiError::bad_request("附件不存在或无权使用")),
-        };
-        if let Some(id) = message["message_id"].as_u64() {
-            crate::unread_events::audience_changed(crate::unread_events::Audience::ChannelMessage(
-                channel, id,
-            ));
-        }
-        if let Some(publisher) = &state.notification_publisher {
-            if publisher
-                .publish_chat_message(channel, &message)
+        let message =
+            if let Some(request) = idempotency::Request::parse(&headers, user, channel, &bytes)? {
+                let store = idempotency::Store::open(shared.map(|Extension(s)| s), local).await?;
+                // A lost HTTP response must not cancel a pending Oracle write or its receipt.
+                tokio::spawn(async move {
+                    let write = create(&state, user, channel, input);
+                    match idempotency::once(store, request, write).await? {
+                        idempotency::Receipt::Created(message) => {
+                            Ok(publish(&state, channel, message).await)
+                        }
+                        idempotency::Receipt::Replay(message) => {
+                            let allowed = state
+                                .repository
+                                .can_read_chat_channel(user, channel)
+                                .await
+                                .map_err(|_| idempotency::unavailable())?;
+                            if !allowed {
+                                return Err(ApiError::forbidden("无权访问该聊天频道"));
+                            }
+                            Ok(message)
+                        }
+                    }
+                })
                 .await
-                .is_err()
-            {
-                tracing::warn!("chat message delivery unavailable");
-            }
-        }
-        Ok(Json(V2Response::ok_with_message(
+                .map_err(|_| idempotency::unavailable())??
+            } else {
+                let message = create(&state, user, channel, input).await?;
+                publish(&state, channel, message).await
+            };
+        Ok::<_, ApiError>(Json(V2Response::ok_with_message(
             message,
             "chat message created",
         )))
