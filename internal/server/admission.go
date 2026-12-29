@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"regexp"
@@ -37,6 +38,9 @@ type admissionStore interface {
 }
 
 func (s *RedisOTPSendLimiter) admit(ctx context.Context, key string, tier admissionTier) (admissionResult, error) {
+	if s == nil || s.client == nil {
+		return admissionResult{}, errAdmissionUnavailable
+	}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	values, err := s.client.Eval(ctx, admissionLua, []string{key}, tier.limit, tier.seconds*1000).Int64Slice()
@@ -91,17 +95,23 @@ func rejectAtAdmission(w http.ResponseWriter, r *http.Request, config RefreshCon
 	return applyAdmission(w, r, config, tier, "")
 }
 
-func applyAdmission(w http.ResponseWriter, r *http.Request, config RefreshConfig, tier admissionTier, failClosedPath string) bool {
-	return applyAdmissionToPath(w, r, config, tier, failClosedPath, failClosedPath != "")
+func applyAdmission(w http.ResponseWriter, r *http.Request, config RefreshConfig, tier admissionTier, path string) bool {
+	return applyAdmissionToPath(w, r, config, tier, path, false)
 }
 
+// A route can tighten the default policy, but cannot opt out of auth/AI protection.
 func applyAdmissionToPath(w http.ResponseWriter, r *http.Request, config RefreshConfig, tier admissionTier, path string, failClosed bool) bool {
+	if path == "" {
+		path = r.URL.EscapedPath()
+	}
 	result, err := admissionResult{}, errAdmissionUnavailable
 	if config.Admission != nil {
 		key := "neko:v2:admission:1:" + tier.name + ":" + canonicalClientIP(requestIP(r, config.TrustProxy))
 		result, err = config.Admission.admit(r.Context(), key, tier)
 	}
 	if err != nil {
+		failClosed = failClosed || tier.name == "auth" || tier.name == "ai"
+		recordAdmissionFailure(r.Context(), tier, failClosed)
 		if failClosed {
 			respondV2HTTPErrorPath(w, r, path, 503, 50301, "服务暂不可用，请稍后重试。")
 		}
@@ -115,11 +125,21 @@ func applyAdmissionToPath(w http.ResponseWriter, r *http.Request, config Refresh
 		return false
 	}
 	w.Header().Set("Retry-After", delay)
-	if path == "" {
-		path = r.URL.EscapedPath()
-	}
 	respondV2HTTPErrorPath(w, r, path, 429, 42901, "请求过于频繁，请稍后重试")
 	return true
+}
+
+func recordAdmissionFailure(ctx context.Context, tier admissionTier, failClosed bool) {
+	request := requestTelemetryFrom(ctx)
+	logger := telemetryLogger
+	if request.telemetry != nil {
+		request.telemetry.recordCache("degraded")
+		logger = request.telemetry.logger
+	}
+	// Neither the Redis error nor its key is safe to log.
+	logger.LogAttrs(ctx, slog.LevelWarn, "admission.redis_unavailable",
+		slog.String("event", "admission.redis_unavailable"), slog.String("tier", tier.name),
+		slog.Bool("fail_closed", failClosed), slog.String("request_id", request.id))
 }
 
 var errAdmissionUnavailable = errors.New("admission unavailable")

@@ -41,7 +41,7 @@ var observabilityPolicy = func() telemetryPolicy {
 }()
 
 var requestIDPattern = regexp.MustCompile(observabilityPolicy.RequestIDPattern)
-var telemetryLogger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
+var telemetryLogger = slog.New(traceLogHandler{slog.NewJSONHandler(os.Stderr, nil)})
 
 type requestTelemetryKey struct{}
 
@@ -74,8 +74,9 @@ type observedHTTP struct {
 
 func (h observedHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
-	id := correlationID(r.Header)
-	w.Header().Set(observabilityPolicy.RequestIDHeader, id)
+	setSecurityHeaders(w, r)
+	r = withRequestTrace(w, r)
+	id := r.Header.Get(observabilityPolicy.RequestIDHeader)
 	ctx := context.WithValue(r.Context(), requestTelemetryKey{}, requestTelemetry{id, h.telemetry})
 	path := r.URL.EscapedPath()
 	logPath := safeLogPath(path)
