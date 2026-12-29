@@ -32,7 +32,11 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'_, Vec<u64>> {
         Box::pin(async { Err(SessionStoreError) })
     }
-    fn unread_summary(&self, _viewer: u64, _accounts: String) -> StoreFuture<'_, Option<serde_json::Value>> {
+    fn unread_summary(
+        &self,
+        _viewer: u64,
+        _accounts: String,
+    ) -> StoreFuture<'_, Option<serde_json::Value>> {
         Box::pin(async { Err(SessionStoreError) })
     }
 
@@ -1368,9 +1372,18 @@ pub(crate) fn build_native_router_with_admission(
             get(crate::media::private_read::read).head(crate::media::private_read::read),
         )
         .merge(if crate::media::preview::enabled() {
-            Router::new().route("/api/v2/media/uploads/init",post(crate::media::direct_upload::init))
-                .route("/api/v2/media/uploads/{upload_id}/complete",post(crate::media::complete::complete))
-        }else{Router::new()})
+            Router::new()
+                .route(
+                    "/api/v2/media/uploads/init",
+                    post(crate::media::direct_upload::init),
+                )
+                .route(
+                    "/api/v2/media/uploads/{upload_id}/complete",
+                    post(crate::media::complete::complete),
+                )
+        } else {
+            Router::new()
+        })
         .route("/api/v2/media", post(crate::media::upload::upload))
         .route(
             crate::media::upload::PRIVATE_UPLOAD_ROUTE,
@@ -1577,7 +1590,11 @@ pub(crate) fn build_native_router_with_admission(
         )
         .route(
             "/api/v2/chat/channels/{channel_id}/messages",
-            get(crate::chat_message_history::list).post(crate::chat_message_send::send),
+            get(crate::chat_message_history::list)
+                .post(crate::chat_message_send::send)
+                .layer(axum::Extension(
+                    crate::chat_message_send::idempotency::Local::default(),
+                )),
         )
         .route(
             "/api/v2/chat/messages/{message_id}",
@@ -2274,7 +2291,10 @@ pub(crate) async fn cors_middleware(
         .strip_prefix("/storage/")
         .is_some_and(|key| !key.is_empty());
     let media_read = private_media || public_storage;
-    let route = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str);
+    let route = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map(MatchedPath::as_str);
     let allowed_methods = if media_read {
         "GET,HEAD,OPTIONS"
     } else {
@@ -2301,6 +2321,10 @@ pub(crate) async fn cors_middleware(
             let name = name.trim().to_ascii_lowercase();
             allowed &= ALLOWED_HEADERS.split(',').any(|v| v == name)
                 || (media_read && name == "range")
+                || (route == Some("/api/v2/chat/channels/{channel_id}/messages")
+                    && name == "idempotency-key"
+                    && h.get("access-control-request-method")
+                        .is_some_and(|m| m == "POST"))
                 || crate::ai::conversation_http::document_capability_header(route, &name);
             if !requested.contains(&name) {
                 requested.push(name)

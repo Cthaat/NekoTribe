@@ -75,7 +75,9 @@ pub async fn prepare_router(
         .await
         .map_err(|_| SessionStoreError)??;
     crate::webrtc::durable::preflight(&pool).await?;
-    let cleanup = config.native.as_ref()
+    let cleanup = config
+        .native
+        .as_ref()
         .filter(|_| crate::media::preview::enabled())
         .map(|n| (n.local_storage.clone(), n.storage_urls.clone()));
     let hints_enabled = crate::unread_summary::enabled();
@@ -144,6 +146,7 @@ fn native_router(
     let redis =
         redis::Client::open(config.redis.connection_url()).map_err(|_| SessionStoreError)?;
     let admission = crate::middleware::rate_limit::Admission::new(redis.clone())?;
+    let chat_receipts = crate::chat_message_send::idempotency::Shared(redis.clone());
     let translation = crate::ai::translation::Runtime::from_env(pool.clone(), redis.clone());
     let summary = crate::ai::post_summary::Runtime::from_env(pool.clone());
     let digest = crate::ai::channel_digest::Runtime::from_env(pool.clone());
@@ -156,14 +159,21 @@ fn native_router(
         options.cors.clone(),
     )?;
     let readiness = super::readiness::native_route(pool.clone(), redis.clone());
-    let mut storage=options.local_storage.clone();
-    if let Some(s3)=&mut storage.s3 {s3.bind(pool.clone());}
+    let mut storage = options.local_storage.clone();
+    if let Some(s3) = &mut storage.s3 {
+        s3.bind(pool.clone());
+    }
     let realtime = Arc::new(
         crate::local_presence::LocalPresenceEvents::new(Some(source), Some(publisher))
             .map_err(|_| SessionStoreError)?,
     );
     if start_background {
-        crate::webrtc::durable::start(redis, pool.clone(), realtime.clone(), config.inprocess_sweepers);
+        crate::webrtc::durable::start(
+            redis,
+            pool.clone(),
+            realtime.clone(),
+            config.inprocess_sweepers,
+        );
     }
     let router = sessions::build_native_router_with_admission(
         codec,
@@ -184,13 +194,12 @@ fn native_router(
         options.cors.clone(),
         sessions::cors_middleware,
     )))
-    .merge(
-        crate::storage::local_http::router(storage.clone()).layer(
-            axum_middleware::from_fn_with_state(options.cors.clone(), sessions::cors_middleware),
-        ),
-    )
+    .merge(crate::storage::local_http::router(storage.clone()).layer(
+        axum_middleware::from_fn_with_state(options.cors.clone(), sessions::cors_middleware),
+    ))
     .layer(axum::Extension(pool.clone()))
     .layer(axum::Extension(storage))
+    .layer(axum::Extension(chat_receipts))
     .layer(axum::Extension(crate::auth::otp_send_limit::OtpSendLimit(
         otp_limiter.clone(),
     )))
