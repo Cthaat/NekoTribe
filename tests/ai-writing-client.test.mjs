@@ -616,7 +616,7 @@ test('AI shortening prefills only, keeps current edits and respects session clos
 });
 
 test('embedded hand-off preserves attachments and tags on cancel, conflict and confirmation', async () => {
-  const page = readFileSync(new URL('../app/components/TweetComposer.vue',import.meta.url),'utf8');
+  const page = readFileSync(new URL('../app/composables/useComposerDraft.ts',import.meta.url),'utf8');
   const start = page.indexOf('function openWritingAssistant()');
   const end = page.indexOf('watch(writingOpen',start);
   assert.ok(start >= 0 && end > start);
