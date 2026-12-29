@@ -190,7 +190,13 @@ async fn native_router_scrape_authorization_and_exclusion() {
 
 #[tokio::test]
 async fn native_router_correlates_preflight_errors_and_well_formed_headers() {
-    let app = build(Some("test-scrape-secret"));
+    let app = build(Some("test-scrape-secret")).layer(axum::Extension(
+        crate::middleware::rate_limit::Reservation {
+            admitted: true,
+            remaining: 9,
+            ttl: 60_000,
+        },
+    ));
     let callback = call(
         &app,
         Method::GET,
@@ -203,12 +209,14 @@ async fn native_router_correlates_preflight_errors_and_well_formed_headers() {
     .await;
     assert_eq!(callback.status(), StatusCode::BAD_REQUEST);
     assert_eq!(callback.headers()["x-request-id"], "trace:Client-4.5");
+    assert!(callback.headers().contains_key("traceparent"));
     assert_eq!(callback.headers()["referrer-policy"], "no-referrer");
     let exposed = callback.headers()["access-control-expose-headers"]
         .to_str()
         .unwrap();
     for header in [
         "x-request-id",
+        "traceparent",
         "Retry-After",
         "RateLimit-Limit",
         "RateLimit-Remaining",
@@ -223,13 +231,19 @@ async fn native_router_correlates_preflight_errors_and_well_formed_headers() {
         &[
             ("origin", "https://browser.example.test"),
             ("access-control-request-method", "GET"),
-            ("access-control-request-headers", "x-request-id"),
+            ("access-control-request-headers", "x-request-id,traceparent"),
             ("x-request-id", "before:main"),
         ],
     )
     .await;
     assert_eq!(preflight.status(), StatusCode::NO_CONTENT);
     assert_eq!(preflight.headers()["x-request-id"], "before:main");
+    assert_eq!(
+        preflight.headers()["access-control-allow-headers"],
+        "x-request-id,traceparent"
+    );
+    assert!(preflight.headers().contains_key("traceparent"));
+    assert_eq!(preflight.headers()["cache-control"], "private, no-store");
     let (duplicate, invalid) = tokio::join!(
         call(
             &app,
@@ -273,7 +287,7 @@ async fn native_router_correlates_preflight_errors_and_well_formed_headers() {
 }
 
 #[tokio::test]
-async fn failed_redis_cache_read_reports_degraded_without_connecting() {
+async fn failed_redis_cache_and_admission_report_degraded_without_connecting() {
     let read = |output: &str| -> u64 {
         output
             .lines()
@@ -292,4 +306,12 @@ async fn failed_redis_cache_read_reports_degraded_without_connecting() {
     let after = metrics().render();
     assert!(read(&after) > before);
     assert!(!after.contains("sensitive-cache-key"));
+    let app = Router::new()
+        .route("/api/v2/posts", get(|| async { StatusCode::ACCEPTED }))
+        .route_layer(axum::middleware::from_fn(
+            crate::middleware::rate_limit::admit,
+        ));
+    let response = call(&app, Method::GET, "/api/v2/posts", &[]).await;
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    assert!(read(&metrics().render()) > read(&after));
 }
