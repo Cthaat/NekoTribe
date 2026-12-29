@@ -24,12 +24,18 @@ func (f *unreadCacheFixture) readUnreadSummary(context.Context, int64, string) (
 	return unreadSummary{Notifications: f.readCount, domain: sql.NullString{String: "fixture", Valid: true}}, nil
 }
 
-func (f *unreadCacheFixture) unreadStartSCN(context.Context) (int64, string, error) {
-	return f.epoch, "fixture", nil
+func (f *unreadCacheFixture) unreadStartSCN(context.Context) (unreadStamp, error) {
+	return unreadStamp{f.epoch, "fixture", "views"}, nil
 }
 
-func (f *unreadCacheFixture) unreadStillCurrent(_ context.Context, scn int64, _ unreadSummary) (bool, error) {
-	return f.valid && scn == f.epoch, f.proofErr
+func (f *unreadCacheFixture) unreadStillCurrent(_ context.Context, stamp unreadStamp, _ unreadSummary) (unreadProofResult, error) {
+	if !f.valid || f.proofErr != nil {
+		return unreadUnverified, f.proofErr
+	}
+	if stamp.scn != f.epoch {
+		return unreadChanged, nil
+	}
+	return unreadCurrent, nil
 }
 
 func TestUnreadCacheRequiresCurrentProof(t *testing.T) {
@@ -60,8 +66,11 @@ func TestUnreadCacheRequiresCurrentProof(t *testing.T) {
 }
 
 func TestUnreadCacheProofUsesCurrentViews(t *testing.T) {
-	for _, predicate := range []string{unreadDirectCountSQL + "=:dm", unreadInvitationsSQL,
-		"inv.pending=:pending", "inv.next_expiry=b.expiry", "v.data_domain=:domain"} {
+	for _, predicate := range []string{"v.data_domain=:domain", "d.fingerprint=:fingerprint",
+		"v_user_profile_public WHERE 1=0", "v_group_invite_details WHERE 1=0", "FROM all_policies",
+		"p.text_length=LENGTHB(p.text_vc)", "i.text_length=LENGTHB(i.text_vc)",
+		"u.is_active=1 AND u.status='active'", "SYS_EXTRACT_UTC(v.sampled)>=b.origin",
+		"<b.origin+INTERVAL '5' SECOND", "CAST(v.sampled AS TIMESTAMP(9))<=b.expiry"} {
 		if !strings.Contains(unreadProofSQL, predicate) {
 			t.Fatal("cache proof missing authoritative predicate", predicate)
 		}
