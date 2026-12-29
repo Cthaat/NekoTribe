@@ -1,0 +1,40 @@
+{
+  "id": "GROUP-POST-BOOKMARKS",
+  "cases": [
+    {
+      "id": "add-twice",
+      "input": "同一成员对可见群帖连续 POST 两次",
+      "expected": "均为 200 且 is_bookmarked 为 true，列表仅一条"
+    },
+    {
+      "id": "remove",
+      "input": "DELETE 本人已收藏的可见目标",
+      "expected": "200 且 is_bookmarked 为 false，其他用户记录不变"
+    },
+    {
+      "id": "wrong-group",
+      "input": "帖子不属于路径指定的群",
+      "expected": "40401，不写入"
+    },
+    {
+      "id": "visibility-loss",
+      "input": "先收藏私密群帖，再退出或被作者屏蔽",
+      "expected": "本人分页和总数均排除该条"
+    },
+    {
+      "id": "bad-id",
+      "input": "post_id 为 01",
+      "expected": "40001"
+    },
+    {
+      "id": "id-boundary",
+      "input": "已授权可见夹具的 post_id 为 1000000000000000",
+      "expected": "待对齐，Nuxt 的 15 位限制与 Go、Rust 安全整数范围不同"
+    },
+    {
+      "id": "unready",
+      "input": "收藏结构缺失",
+      "expected": "50301，禁止确认收藏成功"
+    }
+  ]
+}

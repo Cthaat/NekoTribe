@@ -1,0 +1,25 @@
+{
+  "id": "P62-BILLING-SANDBOX",
+  "cases": [
+    {
+      "id": "off",
+      "input": "未开启沙箱时读取状态",
+      "expected": "501，保留已有 BYOK 和用量视图"
+    },
+    {
+      "id": "event",
+      "input": "并发提交同一有效签名事件",
+      "expected": "只应用一次，不产生真实扣费"
+    },
+    {
+      "id": "stale",
+      "input": "签名时间偏差超过 300 秒",
+      "expected": "拒绝回调，订阅不变"
+    },
+    {
+      "id": "expiry",
+      "input": "取消续费并越过周期结束时间",
+      "expected": "配额回落 Free，换号后不显示上一账号发票"
+    }
+  ]
+}
