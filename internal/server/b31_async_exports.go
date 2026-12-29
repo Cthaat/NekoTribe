@@ -15,38 +15,64 @@ import (
 const b31ExportTTL = 24 * time.Hour
 
 type b31ExportJob struct {
-	ID            string `json:"id"`
-	UserID        int64  `json:"userId"`
-	Format        string `json:"format"`
-	Status        string `json:"status"`
-	CreatedAt     string `json:"createdAt"`
-	ExpiresAt     string `json:"expiresAt"`
-	ArtifactBytes *int   `json:"artifactBytes"`
+	ID            string  `json:"id"`
+	UserID        int64   `json:"userId"`
+	Format        string  `json:"format"`
+	Status        string  `json:"status"`
+	CreatedAt     string  `json:"createdAt"`
+	ExpiresAt     string  `json:"expiresAt"`
+	ArtifactBytes *int    `json:"artifactBytes"`
+	ErrorCode     *string `json:"errorCode"`
+	FailedAt      *string `json:"failedAt"`
 	expiresAtTime time.Time
 	payload       []byte
 	contentType   string
 }
 
-func b31BuildExportPayload(userID int64, format, createdAt string) ([]byte, string) {
-	manifest := map[string]interface{}{"userId": userID, "format": format, "exportedAt": createdAt, "version": "b31-export-v1"}
-	profile := map[string]interface{}{"userId": userID}
+func b31BuildExportPayload(userID int64, format, createdAt string, snapshot accountExport) ([]byte, string, error) {
+	if snapshot.Posts == nil || snapshot.Bookmarks == nil {
+		return nil, "", fmt.Errorf("incomplete account snapshot")
+	}
+	manifest := map[string]interface{}{
+		"userId": userID, "format": format, "exportedAt": createdAt, "version": "b31-export-v1",
+		"postsCount": len(snapshot.Posts), "bookmarksCount": len(snapshot.Bookmarks),
+	}
+	profile := map[string]int64{"userId": userID}
 	switch format {
 	case "json":
-		raw, _ := json.MarshalIndent(map[string]interface{}{"manifest": manifest, "profile": profile, "posts": []interface{}{}}, "", "  ")
-		return raw, "application/json; charset=utf-8"
+		raw, err := json.MarshalIndent(map[string]interface{}{
+			"manifest": manifest, "profile": profile, "posts": snapshot.Posts, "bookmarks": snapshot.Bookmarks,
+		}, "", "  ")
+		return raw, "application/json; charset=utf-8", err
 	case "markdown":
-		return []byte(fmt.Sprintf("# NekoTribe Export\n\n- User ID: %d\n- Exported At: %s\n", userID, createdAt)), "text/markdown; charset=utf-8"
-	default:
+		header := fmt.Sprintf("# NekoTribe Export\n\n- User ID: %d\n- Exported At: %s\n- Posts: %d\n- Bookmarks: %d\n\n",
+			userID, createdAt, len(snapshot.Posts), len(snapshot.Bookmarks))
+		body := snapshot.markdownBody()
+		return []byte(header + body), "text/markdown; charset=utf-8", nil
+	case "zip":
 		var buf bytes.Buffer
 		zw := zip.NewWriter(&buf)
-		mBytes, _ := json.MarshalIndent(manifest, "", "  ")
-		pBytes, _ := json.MarshalIndent(profile, "", "  ")
-		for name, content := range map[string][]byte{"manifest.json": mBytes, "profile.json": pBytes, "posts.json": []byte("[]\n")} {
-			f, _ := zw.Create(name)
-			_, _ = f.Write(content)
+		for _, entry := range []struct {
+			name string
+			data interface{}
+		}{
+			{"manifest.json", manifest}, {"profile.json", profile},
+			{"posts.json", snapshot.Posts}, {"bookmarks.json", snapshot.Bookmarks},
+		} {
+			f, err := zw.Create(entry.name)
+			if err != nil {
+				return nil, "", err
+			}
+			if err := json.NewEncoder(f).Encode(entry.data); err != nil {
+				return nil, "", err
+			}
 		}
-		_ = zw.Close()
-		return buf.Bytes(), "application/zip"
+		if err := zw.Close(); err != nil {
+			return nil, "", err
+		}
+		return buf.Bytes(), "application/zip", nil
+	default:
+		return nil, "", fmt.Errorf("unsupported account export format")
 	}
 }
 
@@ -55,10 +81,31 @@ func (s *b31SocialState) expireExportIfNeeded(job *b31ExportJob, now time.Time) 
 		job.Status = "expired"
 		job.payload = nil
 		job.ArtifactBytes = nil
+		job.ErrorCode, job.FailedAt = nil, nil
 	}
 }
 
-func (s *b31SocialState) createExportJob(userID int64, format string, deferReady bool, now time.Time) (*b31ExportJob, int, string) {
+// Caller holds s.mu. Compare expiry times because each job has the same TTL.
+func (s *b31SocialState) latestExport(user int64, now time.Time) *b31ExportJob {
+	var latest *b31ExportJob
+	active := func(j *b31ExportJob) bool { return j.Status == "pending" || j.Status == "running" }
+	for _, j := range s.exports {
+		if j.UserID != user || !now.Before(j.expiresAtTime) || (!active(j) && j.Status != "ready" && j.Status != "failed") {
+			continue
+		}
+		if latest == nil || active(j) && !active(latest) {
+			latest = j
+			continue
+		}
+		newer := j.expiresAtTime.After(latest.expiresAtTime) || j.expiresAtTime.Equal(latest.expiresAtTime) && j.ID > latest.ID
+		if active(j) == active(latest) && newer {
+			latest = j
+		}
+	}
+	return latest
+}
+
+func (s *b31SocialState) createExportJob(userID int64, format string, deferReady bool, now time.Time, snapshot accountExport) (*b31ExportJob, int, string) {
 	if format != "json" && format != "markdown" && format != "zip" {
 		return nil, 42201, "导出格式仅支持 json、markdown 或 zip"
 	}
@@ -86,7 +133,10 @@ func (s *b31SocialState) createExportJob(userID int64, format string, deferReady
 		contentType:   "application/octet-stream",
 	}
 	if !deferReady {
-		payload, ct := b31BuildExportPayload(userID, format, createdAt)
+		payload, ct, err := b31BuildExportPayload(userID, format, createdAt, snapshot)
+		if err != nil {
+			return nil, 50301, "导出服务暂不可用"
+		}
 		n := len(payload)
 		job.Status = "ready"
 		job.payload = payload
@@ -116,7 +166,25 @@ func (s *b31SocialState) handleExportsRoute(w http.ResponseWriter, r *http.Reque
 			return true
 		}
 		format, _ := body["format"].(string)
-		job, code, msg := s.createExportJob(user, format, false, time.Now().UTC())
+		if format != "json" && format != "markdown" && format != "zip" {
+			respond(w, 422, 42201, "导出格式仅支持 json、markdown 或 zip", nil)
+			return true
+		}
+		store, ok := repository.(accountResourceStore)
+		if !ok {
+			respond(w, 503, 50301, "导出服务暂不可用", nil)
+			return true
+		}
+		snapshot, err := store.AccountExport(r.Context(), user)
+		if err != nil {
+			respond(w, 503, 50301, "导出服务暂不可用", nil)
+			return true
+		}
+		job, code, msg := s.createExportJob(user, format, false, time.Now().UTC(), snapshot)
+		if code == 50301 {
+			respond(w, 503, code, msg, nil)
+			return true
+		}
 		if code == 40901 {
 			respond(w, 409, code, msg, nil)
 			return true
@@ -169,14 +237,22 @@ func (s *b31SocialState) handleExportsRoute(w http.ResponseWriter, r *http.Reque
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		job, exists := s.exports[id]
-		if !exists || job.UserID != user {
+		job := s.exports[id]
+		if id == "latest" {
+			job = s.latestExport(user, time.Now().UTC())
+		}
+		if job == nil || job.UserID != user {
 			respond(w, 404, 40401, "导出任务不存在", nil)
 			return true
 		}
 		s.expireExportIfNeeded(job, time.Now().UTC())
 		copyJob := *job
 		copyJob.payload = nil
+		if copyJob.Status != "failed" {
+			copyJob.ErrorCode, copyJob.FailedAt = nil, nil
+		} else if copyJob.ErrorCode != nil && *copyJob.ErrorCode != exportFailedCode {
+			copyJob.ErrorCode = nil
+		}
 		respond(w, 200, 200, "success", copyJob)
 		return true
 	}

@@ -5,6 +5,7 @@ go 1.26.9
 require github.com/golang-jwt/jwt/v5 v5.4.0
 
 require (
+	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/coder/websocket v1.8.16
 	github.com/gabriel-vasile/mimetype v1.4.16
 	github.com/go-webauthn/webauthn v0.18.2

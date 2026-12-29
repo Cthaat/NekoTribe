@@ -14,7 +14,7 @@ import (
 
 const (
 	postRevisionsCatalogSHA        = "70c02725476b667e0e8232cbf5966fc40c4657442ddde5486ddef2e433f3e3ad"
-	postRevisionsCatalogUnifiedSHA = "38e279269231852eb5a60bedfab93442551f435adbfa9c7dd1130341bf47ff6d"
+	postRevisionsCatalogUnifiedSHA = "e3ade0577f78b3fa6fcc5c6d034e0ea51209852d56fd1c2ea586f673df33cc98"
 )
 
 var errPostRevisionsUnavailable = errors.New("post revisions unavailable")

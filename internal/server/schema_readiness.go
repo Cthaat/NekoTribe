@@ -14,6 +14,8 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/contracts"
 )
 
+const unifiedMigrationCount = 127
+
 type schemaColumn struct {
 	Name          string  `json:"name"`
 	Type          string  `json:"type"`
@@ -27,30 +29,35 @@ type schemaConstraint struct {
 	Type              string   `json:"type"`
 	Columns           []string `json:"columns"`
 	Expression        string   `json:"expression"`
+	LegacyExpression  string   `json:"legacyExpression"`
 	ReferencedTable   string   `json:"referencedTable"`
 	ReferencedColumns []string `json:"referencedColumns"`
 	DeleteRule        string   `json:"deleteRule"`
 }
 type schemaStep struct {
-	ID               string             `json:"id"`
-	Kind             string             `json:"kind"`
-	Name             string             `json:"name"`
-	Table            string             `json:"table"`
-	Columns          json.RawMessage    `json:"columns"`
-	Constraints      []schemaConstraint `json:"constraints"`
-	RequiresRecorded bool               `json:"requiresRecorded"`
-	MaxValue         int64              `json:"maxValue"`
-	Directions       []string           `json:"directions"`
+	ID                 string             `json:"id"`
+	Kind               string             `json:"kind"`
+	Name               string             `json:"name"`
+	Table              string             `json:"table"`
+	Columns            json.RawMessage    `json:"columns"`
+	Constraints        []schemaConstraint `json:"constraints"`
+	PreviousExpression string             `json:"previousExpression"`
+	RequiresRecorded   bool               `json:"requiresRecorded"`
+	MaxValue           int64              `json:"maxValue"`
+	Directions         []string           `json:"directions"`
+	Unique             bool               `json:"-"`
+}
+type schemaFeature struct {
+	ID    string       `json:"id"`
+	Steps []schemaStep `json:"steps"`
 }
 type schemaCatalog struct {
 	ID                 string            `json:"id"`
 	Revision           int               `json:"revision"`
 	Ledger             schemaStep        `json:"ledger"`
 	MigrationChecksums map[string]string `json:"migrationChecksums"`
-	Feature            struct {
-		ID    string       `json:"id"`
-		Steps []schemaStep `json:"steps"`
-	} `json:"feature"`
+	Feature            schemaFeature     `json:"feature"`
+	RelatedFeatures    []schemaFeature   `json:"relatedFeatures,omitempty"`
 }
 type schemaRow map[string]any
 type schemaQueryer interface {
@@ -311,7 +318,7 @@ FROM XMLTABLE('/ROWSET/ROW' PASSING DBMS_XMLGEN.GETXMLTYPE(
 		return errSessionStore
 	}
 	for _, column := range expected {
-		column.UseDataLength = step.RequiresRecorded
+		column.UseDataLength = step.RequiresRecorded || step.ID == "p4-d3-push-device-col-v1"
 		found := false
 		for _, row := range rows {
 			if schemaText(row["COLUMN_NAME"]) == column.Name {
@@ -348,7 +355,7 @@ FROM XMLTABLE('/ROWSET/ROW' PASSING DBMS_XMLGEN.GETXMLTYPE(
 			if schemaText(got["CONSTRAINT_TYPE"]) != want.Type || schemaText(got["STATUS"]) != "ENABLED" || schemaText(got["VALIDATED"]) != "VALIDATED" {
 				continue
 			}
-			if step.RequiresRecorded && schemaText(got["CONSTRAINT_NAME"]) != want.Name {
+			if (step.RequiresRecorded || want.LegacyExpression != "") && schemaText(got["CONSTRAINT_NAME"]) != want.Name {
 				continue
 			}
 			if want.Type == "C" {
@@ -384,10 +391,9 @@ func schemaOwnerMatches(ctx context.Context, q schemaQueryer) bool {
 	return err == nil && len(owner) == 1 && schemaText(owner[0]["USER_NAME"]) != "" && schemaText(owner[0]["USER_NAME"]) == schemaText(owner[0]["SCHEMA_NAME"])
 }
 
-func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaCatalog, feature string) error {
-	outboxOnly := feature == "media-delete-outbox"
-	if outboxOnly {
-		feature = "media-multipart"
+func schemaCatalogMatches(catalog schemaCatalog, feature string) bool {
+	if feature == "b31-persistence" {
+		return validB31Catalog(catalog)
 	}
 	valid := feature == "two-factor" && catalog.ID == "AUTH-2FA-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 9 || feature == "media" && catalog.ID == "MEDIA-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1 || feature == "user-settings" && catalog.ID == "USER-SETTINGS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 5 || feature == "ai-conversations" && catalog.ID == "AI-CONVERSATION-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 6 || feature == "ai-skills" && catalog.ID == "AI-SKILL-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1
 	valid = valid || feature == "ai-user-provider" && catalog.ID == "AI-USER-PROVIDER-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1
@@ -403,14 +409,29 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 	valid = valid || feature == "post-revisions" && catalog.ID == "POST-REVISIONS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
 	valid = valid || feature == "chat-threads" && catalog.ID == "CHAT-THREADS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 2
 	valid = valid || feature == "call-history" && catalog.ID == "CALL-HISTORY-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 6
+	valid = valid || feature == "ui-preferences" && catalog.ID == "UI-PREFERENCES-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1
+	valid = valid || feature == "group-post-bookmarks" && catalog.ID == "GROUP-POST-BOOKMARKS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
+	valid = valid || feature == "user-feedback" && catalog.ID == "USER-FEEDBACK-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
 	revision := 1
-	if feature == "media-multipart" {
+	if feature == "media-multipart" || feature == "call-history" {
 		revision = 2
 	}
 	if feature == "ai-conversations" {
 		revision = 4
 	}
-	if !valid || catalog.Revision != revision || catalog.Feature.ID != feature || len(catalog.MigrationChecksums) == 0 {
+	return valid && catalog.Revision == revision && catalog.Feature.ID == feature && len(catalog.MigrationChecksums) > 0
+}
+
+func usesInlineIndexDirections(feature string) bool {
+	return feature == "b31-persistence" || feature == "group-post-bookmarks" || feature == "user-feedback"
+}
+
+func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaCatalog, feature string) error {
+	outboxOnly := feature == "media-delete-outbox"
+	if outboxOnly {
+		feature = "media-multipart"
+	}
+	if !schemaCatalogMatches(catalog, feature) {
 		return errSessionStore
 	}
 	if !schemaOwnerMatches(ctx, q) {
@@ -426,8 +447,26 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 	} else if validateLegacySchemaLedger(ctx, q, catalog) != nil {
 		return errSessionStore
 	}
-	for _, step := range catalog.Feature.Steps {
+	steps := catalog.Feature.Steps
+	if feature == "b31-persistence" {
+		var err error
+		steps, err = b31ReadinessSteps(steps)
+		if err != nil {
+			return err
+		}
+		for _, related := range catalog.RelatedFeatures {
+			steps = append(steps, related.Steps...)
+		}
+	}
+	for _, step := range steps {
 		if outboxOnly && step.Table != "N_MEDIA_DELETE_OUTBOX" && step.Table != "N_MEDIA_ASSETS" {
+			continue
+		}
+		if usesInlineIndexDirections(feature) && step.Kind == "index" {
+			index, err := inlineDirectionalIndex(step)
+			if err != nil || checkB23KnowledgeIndex(ctx, q, index) != nil {
+				return errSessionStore
+			}
 			continue
 		}
 		if checkLegacySchemaStep(ctx, q, step) != nil {

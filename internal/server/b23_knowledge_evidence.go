@@ -86,11 +86,11 @@ FROM n_group_knowledge_docs d
 JOIN n_groups g ON g.group_id=d.group_id AND g.is_active=1 AND g.is_deleted=0
 JOIN n_group_members gm ON gm.group_id=d.group_id AND gm.user_id=:viewer_id AND gm.status='active'
 JOIN n_users u ON u.user_id=gm.user_id AND u.is_active=1 AND u.status='active'
-WHERE d.group_id=:group_id`
+WHERE d.group_id=:group_id AND DBMS_LOB.GETLENGTH(d.content) BETWEEN 1 AND 65536`
 
-func readKnowledgeDocuments(ctx context.Context, q knowledgeQueryer, viewer, group int64, match string, binds ...any) ([]knowledgeSource, error) {
+func readKnowledgeDocuments(ctx context.Context, q knowledgeQueryer, viewer, group int64, statement string, binds ...any) ([]knowledgeSource, error) {
 	args := append([]any{sql.Named("viewer_id", viewer), sql.Named("group_id", group)}, binds...)
-	rows, err := q.QueryContext(ctx, knowledgeDocumentRead+match, args...)
+	rows, err := q.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return nil, errSessionStore
 	}

@@ -46,6 +46,9 @@ func requireMetricLines(t *testing.T, text string, lines ...string) {
 func TestObservabilityHTTPHeadersScrapeAndPool(t *testing.T) {
 	db := sql.OpenDB(testConnector{state: &driverState{}})
 	defer db.Close()
+	// A scrape now borrows a connection for queue depths while conn is in use.
+	// Keep the post-release idle count deterministic.
+	db.SetMaxIdleConns(1)
 	conn, err := db.Conn(context.Background())
 	if err != nil {
 		t.Fatal(err)

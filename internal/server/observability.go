@@ -41,7 +41,7 @@ var observabilityPolicy = func() telemetryPolicy {
 }()
 
 var requestIDPattern = regexp.MustCompile(observabilityPolicy.RequestIDPattern)
-var telemetryLogger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
+var telemetryLogger = slog.New(traceLogHandler{slog.NewJSONHandler(os.Stderr, nil)})
 
 type requestTelemetryKey struct{}
 
@@ -74,8 +74,9 @@ type observedHTTP struct {
 
 func (h observedHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
-	id := correlationID(r.Header)
-	w.Header().Set(observabilityPolicy.RequestIDHeader, id)
+	setSecurityHeaders(w, r)
+	r = withRequestTrace(w, r)
+	id := r.Header.Get(observabilityPolicy.RequestIDHeader)
 	ctx := context.WithValue(r.Context(), requestTelemetryKey{}, requestTelemetry{id, h.telemetry})
 	path := r.URL.EscapedPath()
 	logPath := safeLogPath(path)
@@ -179,7 +180,17 @@ func (t *telemetry) scrape(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", observabilityPolicy.ContentType)
-	_, _ = io.WriteString(w, t.renderMetrics())
+	// Snapshot pool utilization before the scrape itself borrows connections.
+	metrics := t.renderMetrics()
+	push := t.push
+	if push == nil {
+		// The API can observe the shared queue, but its counters are process-local.
+		push = &PushDeliveryWorker{Enabled: t.oracle != nil, Store: OraclePushDeliveryStore{DB: t.oracle}}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	pushMetrics, _ := push.RenderMetrics(ctx)
+	_, _ = io.WriteString(w, metrics+maintenanceMetrics(r.Context(), t.oracle)+pushMetrics)
 }
 
 // Templates are from the contract, and never include request values.
@@ -257,6 +268,7 @@ type telemetry struct {
 	knowledgeDocs  bool
 	logger         *slog.Logger
 	oracle         *sql.DB
+	push           *PushDeliveryWorker
 	scrapeToken    [sha256.Size]byte
 	metricsEnabled bool
 	metrics        telemetryMetrics

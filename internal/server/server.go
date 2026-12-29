@@ -622,8 +622,8 @@ func (p CorsPolicy) allows(origin string) bool {
 }
 func preflight(w http.ResponseWriter, r *http.Request, p CorsPolicy) bool {
 	w.Header().Add("Vary", "Origin, Access-Control-Request-Method, Access-Control-Request-Headers")
-	methods, headersAllowed := allowedMethods, allowedHeaders
-	exposedHeaders := "content-length,content-type,Retry-After," + observabilityPolicy.RequestIDHeader
+	methods, headersAllowed := allowedMethods, allowedHeaders+","+traceparentHeader
+	exposedHeaders := "content-length,content-type,Retry-After," + observabilityPolicy.RequestIDHeader + "," + traceparentHeader
 	path := r.URL.EscapedPath()
 	if strings.HasPrefix(path, "/api/v2/") {
 		exposedHeaders += ",RateLimit-Limit,RateLimit-Remaining,RateLimit-Reset"

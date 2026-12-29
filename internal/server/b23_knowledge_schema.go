@@ -223,11 +223,15 @@ CASE WHEN r_owner=USER THEN 1 ELSE 0 END AS local_reference FROM user_constraint
 }
 
 func checkB23KnowledgeIndex(ctx context.Context, q schemaQueryer, step schemaStep) error {
+	uniqueness := "NONUNIQUE"
+	if step.Unique {
+		uniqueness = "UNIQUE"
+	}
 	name := sql.Named("name", step.Name)
 	rows, err := schemaRows(ctx, q, `SELECT table_name,uniqueness,status,visibility,index_type,funcidx_status FROM user_indexes
 WHERE index_name=:name AND table_owner=USER`, name)
 	if err != nil || len(rows) != 1 || schemaText(rows[0]["TABLE_NAME"]) != step.Table ||
-		schemaText(rows[0]["UNIQUENESS"]) != "NONUNIQUE" || schemaText(rows[0]["STATUS"]) != "VALID" ||
+		schemaText(rows[0]["UNIQUENESS"]) != uniqueness || schemaText(rows[0]["STATUS"]) != "VALID" ||
 		schemaText(rows[0]["VISIBILITY"]) != "VISIBLE" || schemaText(rows[0]["FUNCIDX_STATUS"]) == "DISABLED" {
 		return errSessionStore
 	}

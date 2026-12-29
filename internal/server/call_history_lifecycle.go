@@ -13,22 +13,37 @@ import (
 // covers the isolated Redis persistence/slot, drained legacy writers, clock
 // bounds and the non-reusable Oracle conversation ID domain.
 func (h *LocalPresenceEvents) ConfigureCallHistory(ctx context.Context, repo OracleSessions, cfg RefreshConfig) error {
-	if !cfg.callHistory.record {
+	return h.configureCallRecorder(cfg.callHistory, func() error {
+		if repo.DB == nil {
+			return errSessionStore
+		}
+		tx, err := repo.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		return readyB22Catalog(ctx, tx, cfg.callHistory.catalog, "call-history")
+	})
+}
+
+func (h *LocalPresenceEvents) configureCallRecorder(cfg callHistoryConfig, checkSchema func() error) error {
+	// Preflight may run again before startup. Never reuse a prior authorization.
+	h.callHistory = nil
+	if !cfg.record {
 		return nil
 	}
-	if cfg.callHistory.recordingBasis != "verified-r2-isolated-no-reuse" || h.publisher == nil {
-		return errors.New("call recording authority is not verified")
+	if cfg.recordingBasis != "verified-r2-isolated-no-reuse" || h.publisher == nil {
+		if cfg.recordExplicit {
+			return errors.New("call recording authority is not verified")
+		}
+		log.Print("call history recording disabled: unverified source or missing publisher")
+		return nil
 	}
 	client, ok := h.publisher.client.(webRTCRedisClient)
 	if !ok {
 		return errors.New("call recording state unavailable")
 	}
-	tx, err := repo.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return errors.New("call recording schema unavailable")
-	}
-	defer tx.Rollback()
-	if readyB22Catalog(ctx, tx, cfg.callHistory.catalog, "call-history") != nil {
+	if checkSchema() != nil {
 		return errors.New("call recording schema unavailable")
 	}
 	h.callHistory = &durableWebRTCStore{client: client}
@@ -42,7 +57,7 @@ func callDeadlineEvent(call webRTCCall) string {
 	return webRTCHangup
 }
 
-func (h *LocalPresenceEvents) RunCallHistory(ctx context.Context, repo OracleSessions, cfg RefreshConfig) {
+func (h *LocalPresenceEvents) RunCallHistory(ctx context.Context, repo OracleSessions, cfg RefreshConfig, sweep bool) {
 	store := h.callHistory
 	var workers sync.WaitGroup
 	if store != nil {
@@ -86,7 +101,7 @@ func (h *LocalPresenceEvents) RunCallHistory(ctx context.Context, repo OracleSes
 			})
 		}()
 	}
-	if cfg.callHistory.read || store != nil {
+	if sweep && (cfg.callHistory.read || store != nil) {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()

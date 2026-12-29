@@ -1,0 +1,15 @@
+{
+  "id": "D5-TRACE-CONTEXT",
+  "cases": [
+    {
+      "id": "parent",
+      "input": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+      "expected": "沿用 trace ID 和 01 标志，更换 span ID，日志与 AI 审计共享 trace_id"
+    },
+    {
+      "id": "invalid",
+      "input": "全零 trace ID 和带换行的请求 ID，处理过程报错",
+      "expected": "错误响应返回新标识，日志和响应不回显非法值"
+    }
+  ]
+}

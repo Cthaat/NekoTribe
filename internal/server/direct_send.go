@@ -78,7 +78,7 @@ func checkDirectRecipient(ctx context.Context, query notificationQueryer, sender
 }
 
 func (s OracleSessions) SendDirectMessage(ctx context.Context, actor, conversation int64, content string, storage StorageURLPolicy) (directSendResult, error) {
-	return sendDirectMessageOn(ctx, s.DB, actor, conversation, chatSendInput{content: content}, storage)
+	return s.sendAndQueueDirect(ctx, s.DB, actor, conversation, chatSendInput{content: content}, storage)
 }
 
 func (s OracleSessions) SendDirectMessageWithExtras(ctx context.Context, actor, conversation int64, input chatSendInput, storage StorageURLPolicy) (directSendResult, error) {
@@ -87,7 +87,15 @@ func (s OracleSessions) SendDirectMessageWithExtras(ctx context.Context, actor, 
 		return directSendResult{}, err
 	}
 	defer conn.Close()
-	return sendDirectMessageOn(ctx, conn, actor, conversation, input, storage)
+	return s.sendAndQueueDirect(ctx, conn, actor, conversation, input, storage)
+}
+
+func (s OracleSessions) sendAndQueueDirect(ctx context.Context, connection directTxBeginner, actor, conversation int64, input chatSendInput, storage StorageURLPolicy) (directSendResult, error) {
+	result, err := sendDirectMessageOn(ctx, connection, actor, conversation, input, storage)
+	if err == nil {
+		s.queueCommittedPush(result.target, "direct_message", result.notice)
+	}
+	return result, err
 }
 
 func sendDirectMessageOn(ctx context.Context, connection directTxBeginner, actor, conversation int64, input chatSendInput, storage StorageURLPolicy) (directSendResult, error) {

@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -37,16 +39,30 @@ type admissionStore interface {
 }
 
 func (s *RedisOTPSendLimiter) admit(ctx context.Context, key string, tier admissionTier) (admissionResult, error) {
+	if s == nil || s.client == nil {
+		return admissionResult{}, errAdmissionUnavailable
+	}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	values, err := s.client.Eval(ctx, admissionLua, []string{key}, tier.limit, tier.seconds*1000).Int64Slice()
+	values, err := s.client.Eval(ctx, admissionLua, []string{key}, tier.limit, tier.seconds*1000).Slice()
 	if err != nil {
 		return admissionResult{}, err
 	}
-	if len(values) != 3 || (values[0] != 0 && values[0] != 1) || values[1] < 0 || values[1] >= tier.limit || values[2] < 0 {
-		return admissionResult{}, errors.New("invalid admission reply")
+	return parseAdmissionReply(values, tier)
+}
+
+func parseAdmissionReply(values []interface{}, tier admissionTier) (admissionResult, error) {
+	if len(values) != 3 {
+		return admissionResult{}, errAdmissionUnavailable
 	}
-	return admissionResult{values[0] == 1, values[1], values[2]}, nil
+	allowed, okAllowed := values[0].(int64)
+	left, okLeft := values[1].(int64)
+	ttl, okTTL := values[2].(int64)
+	if !okAllowed || !okLeft || !okTTL || (allowed != 0 && allowed != 1) ||
+		left < 0 || left >= tier.limit || (allowed == 0 && left != 0) || ttl < 0 || ttl > tier.seconds*1000 {
+		return admissionResult{}, errAdmissionUnavailable
+	}
+	return admissionResult{allowed == 1, left, ttl}, nil
 }
 
 var generationRoute = regexp.MustCompile(`^ai/conversations/[^/]+/(generate|knowledge-generate|group-generate|moderation-generate)$`)
@@ -81,28 +97,49 @@ func canonicalClientIP(raw string) string {
 }
 
 func rejectAtAdmission(w http.ResponseWriter, r *http.Request, config RefreshConfig, path string) bool {
-	tier := classifyAdmission(r.Method, strings.TrimRight(path, "/"))
-	if config.LocalStorage.mediaDraft && r.Method == "POST" && path == "media/uploads/init" {
-		tier = classifyAdmission("POST", "media")
+	path = strings.TrimRight(path, "/")
+	tier := classifyAdmission(r.Method, path)
+	if r.Method == http.MethodPost {
+		fullPath := "/api/v2/" + path
+		_, summary := postSummarySegment(fullPath)
+		_, digest := channelDigestSegment(fullPath)
+		_, complete := completeUploadID(fullPath)
+		switch {
+		case config.aiTranslation != nil && fullPath == aiTranslationPath,
+			config.postSummaryEnabled && summary, config.channelDigestEnabled && digest:
+			tier = aiAdmissionTier
+		case config.LocalStorage.mediaDraft && (path == "media/uploads/init" || complete):
+			tier = classifyAdmission("POST", "media")
+		}
 	}
-	if _, ok := completeUploadID("/api/v2/" + path); ok && config.LocalStorage.mediaDraft && r.Method == "POST" {
-		tier = classifyAdmission("POST", "media")
-	}
-	return applyAdmission(w, r, config, tier, "")
+	return applyAdmissionToPath(w, r, config, tier, "", false)
 }
 
-func applyAdmission(w http.ResponseWriter, r *http.Request, config RefreshConfig, tier admissionTier, failClosedPath string) bool {
-	return applyAdmissionToPath(w, r, config, tier, failClosedPath, failClosedPath != "")
+// Dedicated AI operations require admission even on standalone handlers.
+func applyAdmission(w http.ResponseWriter, r *http.Request, config RefreshConfig, tier admissionTier, path string) bool {
+	return applyAdmissionToPath(w, r, config, tier, path, true)
 }
 
+// A route can tighten the default policy, but cannot opt out of auth/AI protection.
 func applyAdmissionToPath(w http.ResponseWriter, r *http.Request, config RefreshConfig, tier admissionTier, path string, failClosed bool) bool {
+	// cmd/server always installs a store. A nil interface means general
+	// admission was never configured, unlike a typed nil or a failed store.
+	if config.Admission == nil && !failClosed {
+		return false
+	}
+	if path == "" {
+		path = r.URL.EscapedPath()
+	}
 	result, err := admissionResult{}, errAdmissionUnavailable
 	if config.Admission != nil {
 		key := "neko:v2:admission:1:" + tier.name + ":" + canonicalClientIP(requestIP(r, config.TrustProxy))
 		result, err = config.Admission.admit(r.Context(), key, tier)
 	}
 	if err != nil {
+		failClosed = failClosed || tier.name == "auth" || tier.name == "ai"
+		recordAdmissionFailure(r.Context(), tier, failClosed)
 		if failClosed {
+			w.Header().Set("Retry-After", "1")
 			respondV2HTTPErrorPath(w, r, path, 503, 50301, "服务暂不可用，请稍后重试。")
 		}
 		return failClosed
@@ -115,11 +152,30 @@ func applyAdmissionToPath(w http.ResponseWriter, r *http.Request, config Refresh
 		return false
 	}
 	w.Header().Set("Retry-After", delay)
-	if path == "" {
-		path = r.URL.EscapedPath()
-	}
 	respondV2HTTPErrorPath(w, r, path, 429, 42901, "请求过于频繁，请稍后重试")
 	return true
+}
+
+var admissionRedisFailures = map[string]*atomic.Uint64{
+	"auth": {}, "ai": {}, "transfer": {}, "write": {}, "read": {},
+}
+
+func recordAdmissionFailure(ctx context.Context, tier admissionTier, failClosed bool) {
+	request := requestTelemetryFrom(ctx)
+	logger := telemetryLogger
+	if request.telemetry != nil {
+		request.telemetry.recordCache("degraded")
+		logger = request.telemetry.logger
+	}
+	action := "fail-open"
+	if failClosed {
+		action = "fail-closed"
+	}
+	// Keep request identifiers and Redis details out of the policy warning.
+	count := admissionRedisFailures[tier.name].Add(1)
+	logger.LogAttrs(context.Background(), slog.LevelWarn, "redis:unavailable",
+		slog.String("event", "redis:unavailable"), slog.String("tier", tier.name),
+		slog.String("action", action), slog.Uint64("count", count))
 }
 
 var errAdmissionUnavailable = errors.New("admission unavailable")

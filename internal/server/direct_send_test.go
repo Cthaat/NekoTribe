@@ -136,6 +136,7 @@ type directSendConnector struct {
 	state          driverState
 	failAt, writes int
 	accountMuted   bool
+	prefMode       string
 }
 
 type directSendConn struct {
@@ -169,6 +170,19 @@ func (c *directSendConn) QueryContext(_ context.Context, query string, _ []drive
 		at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 		values = []driver.Value{int64(11), int64(7), int64(42), "hello", int64(0), at, at, nil, nil,
 			"author", nil, nil, nil, nil, nil, int64(0), int64(0), int64(0), int64(0), int64(0), "self"}
+	case b31ReadNotifPrefsSQL:
+		direct, quiet := int64(1), int64(0)
+		switch c.fixture.prefMode {
+		case "error":
+			return nil, errors.New("preference read failed")
+		case "disabled":
+			direct = 0
+		case "quiet":
+			quiet = 1
+		case "":
+			return &alertRows{done: true, values: make([]driver.Value, 13)}, nil
+		}
+		values = []driver.Value{int64(9), int64(1), int64(1), int64(1), int64(1), direct, int64(1), int64(1), quiet, "00:00", "00:00", "UTC", nil}
 	case notificationDeliverySQL:
 		values = []driver.Value{int64(1), int64(1)}
 	case `SELECT seq_notification_id.NEXTVAL FROM dual`:
@@ -185,6 +199,20 @@ func (c *directSendConn) ExecContext(_ context.Context, _ string, _ []driver.Nam
 		return nil, errors.New("synthetic write failure")
 	}
 	return driver.RowsAffected(1), nil
+}
+
+func TestDirectAlertPreferencesPreserveTransaction(t *testing.T) {
+	for _, mode := range []string{"", "enabled", "disabled", "quiet", "error"} {
+		f := &directSendConnector{prefMode: mode}
+		db := sql.OpenDB(f)
+		result, err := (OracleSessions{DB: db}).SendDirectMessage(context.Background(), 42, 7, "hello", StorageURLPolicy{})
+		db.Close()
+		want := mode == "" || mode == "enabled"
+		if err != nil || f.state.commits != 1 || f.writes != 4 || result.message.ID != 11 ||
+			result.notice == nil || result.notice.ID != 12 || result.notice.PushEnabled != want {
+			t.Errorf("mode %q: result=%+v err=%v", mode, result, err)
+		}
+	}
 }
 
 func TestDirectSendTransactionRollsBackEachFailedWrite(t *testing.T) {

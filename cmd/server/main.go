@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -17,6 +18,9 @@ import (
 )
 
 func main() {
+	if pushWorkerCommand() {
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--check-config" {
 		if len(os.Args) != 2 {
 			fmt.Fprintln(os.Stderr, "usage: nekotribe-go --check-config")
@@ -32,6 +36,26 @@ func main() {
 		}
 		fmt.Println("go backend configuration valid (offline)")
 		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "push-check" {
+		if len(os.Args) != 3 || os.Args[2] != "--send" {
+			fmt.Fprintln(os.Stderr, "usage: nekotribe-go push-check --send")
+			os.Exit(2)
+		}
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		err := server.RunPushCheck(ctx, os.Stdin, os.Stdout)
+		cancel()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "push check incomplete")
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && (os.Args[1] == "export-worker" || os.Args[1] == "maintenance-worker") {
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		code := workerCommand(ctx, os.Args[1:], os.Stdout, os.Stderr, server.RunMaintenanceWorker, server.RunExportWorker)
+		cancel()
+		os.Exit(code)
 	}
 	if len(os.Args) > 1 && os.Args[1] == "skills" {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -158,38 +182,35 @@ func run() (err error) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	ctx = config.Refresh.WithSchemaCatalog(ctx)
-	callHistoryDone := make(chan struct{})
-	go func() { defer close(callHistoryDone); localPresence.RunCallHistory(ctx, repo, config.Refresh) }()
-	sweeperDone := make(chan struct{})
-	draftSweeperDone := make(chan struct{})
-	revisionsSweeperDone := make(chan struct{})
-	multipartSweepDone := make(chan struct{})
-	mediaDeleteSweepDone := make(chan struct{})
-	go func() {
-		defer close(revisionsSweeperDone)
-		repo.RunPostRevisionSweep(ctx, config.Refresh)
-	}()
-	go func() { defer close(mediaDeleteSweepDone); repo.RunMediaDeleteSweep(ctx, config.Refresh) }()
-	go func() { defer close(multipartSweepDone); repo.RunMultipartSweep(ctx, config.Refresh) }()
-	go func() {
-		defer close(sweeperDone)
-		repo.RunBanExpiry(ctx)
-	}()
-	go func() {
-		defer close(draftSweeperDone)
-		repo.RunPostDraftSweep(ctx, config.Refresh)
-	}()
+	var workers sync.WaitGroup
+	sweep := inProcessSweepers()
+	// Redis call deadlines and terminal recording remain live without Oracle retention scans.
+	workers.Go(func() { localPresence.RunCallHistory(ctx, repo, config.Refresh, sweep) })
+	startSweepers(&workers, sweep,
+		func() { repo.RunPostRevisionSweep(ctx, config.Refresh) },
+		func() { repo.RunMediaDeleteSweep(ctx, config.Refresh) },
+		func() { repo.RunMultipartSweep(ctx, config.Refresh) },
+		func() { repo.RunBanExpiry(ctx) },
+		func() { repo.RunPostDraftSweep(ctx, config.Refresh) },
+	)
 	defer func() {
 		stop()
-		<-sweeperDone
-		<-draftSweeperDone
-		<-callHistoryDone
-		<-revisionsSweeperDone
-		<-multipartSweepDone
-		<-mediaDeleteSweepDone
+		workers.Wait()
 	}()
 	handler := server.NewHandlerWithConfig(codec, repo, config.Cors, config.Refresh)
 	handler = server.WithReadiness(handler, config.Cors, db.PingContext, redisEvents.Ping)
 	fmt.Println("nekotribe go native session service listening")
 	return server.Serve(ctx, server.NewHTTPServer(listener.Addr().String(), handler), listener)
+}
+
+func inProcessSweepers() bool {
+	return os.Getenv("NEKO_INPROCESS_SWEEPERS") != "0"
+}
+
+func startSweepers(workers *sync.WaitGroup, enabled bool, tasks ...func()) {
+	if enabled {
+		for _, task := range tasks {
+			workers.Go(task)
+		}
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/netip"
@@ -33,14 +34,40 @@ var (
 )
 
 type b31PushSubscription struct {
-	ID        string `json:"id"`
-	UserID    int64  `json:"userId"`
-	Endpoint  string `json:"endpoint"`
-	UserAgent string `json:"userAgent"`
-	CreatedAt string `json:"createdAt"`
-	UpdatedAt string `json:"updatedAt"`
-	p256dh    string
-	auth      string
+	ID             string `json:"id"`
+	UserID         int64  `json:"userId"`
+	Platform       string `json:"platform"`
+	HasDeviceToken bool   `json:"hasDeviceToken,omitempty"`
+	Endpoint       string `json:"endpoint"`
+	UserAgent      string `json:"userAgent"`
+	CreatedAt      string `json:"createdAt"`
+	UpdatedAt      string `json:"updatedAt"`
+	p256dh         string
+	auth           string
+	deviceToken    string
+}
+
+// Keep the canonical endpoint for renewal and delivery, but never serialize
+// the path or query (which may contain a bearer token).
+func (s b31PushSubscription) MarshalJSON() ([]byte, error) {
+	type public b31PushSubscription
+	var hash *string
+	s.HasDeviceToken = s.Platform != "web_push"
+	endpoint := s.Endpoint
+	s.Endpoint = ""
+	if !s.HasDeviceToken {
+		if u, err := url.Parse(endpoint); err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil {
+			s.Endpoint = "https://" + strings.ToLower(strings.TrimSuffix(u.Host, ":443"))
+			digest := bytesDigest([]byte(endpoint))
+			hash = &digest
+		}
+	} else {
+		s.UserAgent = ""
+	}
+	return json.Marshal(struct {
+		public
+		EndpointHash *string `json:"endpointHash"`
+	}{public(s), hash})
 }
 
 type b31NotificationPrefs struct {
@@ -130,7 +157,31 @@ func validatePushEndpointGo(raw string) (string, error) {
 			return "", errors.New("Push endpoint 主机名格式错误")
 		}
 	}
-	parsed.Fragment = ""
+	// Keep opaque tokens and their case. Match browser serialization of
+	// default ports, trailing DNS dots, empty paths and dot segments.
+	parsed.Scheme, parsed.Host, parsed.Fragment = "https", host, ""
+	segments := strings.Split(parsed.EscapedPath(), "/")
+	path := make([]string, 0, len(segments))
+	for i, part := range segments[1:] {
+		switch strings.ReplaceAll(strings.ToLower(part), "%2e", ".") {
+		case "..":
+			if len(path) != 0 {
+				path = path[:len(path)-1]
+			}
+		case ".":
+		default:
+			path = append(path, part)
+			continue
+		}
+		if i == len(segments)-2 {
+			path = append(path, "")
+		}
+	}
+	parsed.RawPath = "/" + strings.Join(path, "/")
+	parsed.Path, err = url.PathUnescape(parsed.RawPath)
+	if err != nil || len(parsed.String()) > b31MaxPushEndpointBytes {
+		return "", errors.New("Push endpoint 无效或过长")
+	}
 	return parsed.String(), nil
 }
 
@@ -166,7 +217,7 @@ func parseHhMmMinutesGo(raw string) (int, error) {
 }
 
 func isValidIANATZGo(tz string) bool {
-	if tz == "" || len(tz) > 64 {
+	if tz == "" || tz == "Local" || len(tz) > 64 {
 		return false
 	}
 	if _, err := time.LoadLocation(tz); err != nil {
@@ -202,6 +253,43 @@ func isInQuietHoursGo(instant time.Time, prefs b31NotificationPrefs) (bool, erro
 	return nowMin >= start || nowMin < end, nil
 }
 
+func communityChannel(kind string, prefs b31NotificationPrefs) (enabled, community bool) {
+	switch kind {
+	case "mention":
+		return prefs.Mentions, true
+	case "comment", "reply":
+		return prefs.Replies, true
+	case "like":
+		return prefs.Likes, true
+	case "follow":
+		return prefs.Follows, true
+	case "direct_message":
+		return prefs.DirectMessages, true
+	case "group_invite", "group_post", "group_comment":
+		return prefs.GroupEvents, true
+	case "retweet":
+		return true, true
+	}
+	return true, false
+}
+
+func isCommunityAlert(kind string) bool {
+	_, community := communityChannel(kind, b31NotificationPrefs{})
+	return community
+}
+
+func allowsCommunityAlert(kind string, prefs b31NotificationPrefs, now time.Time) bool {
+	enabled, community := communityChannel(kind, prefs)
+	if !community {
+		return true
+	}
+	if !enabled || !prefs.PushEnabled || (prefs.QuietHoursEnabled && !isValidIANATZGo(prefs.Timezone)) {
+		return false
+	}
+	quiet, err := isInQuietHoursGo(now, prefs)
+	return err == nil && !quiet
+}
+
 func defaultNotificationPrefsGo(userID int64) b31NotificationPrefs {
 	return b31NotificationPrefs{
 		UserID:         userID,
@@ -232,21 +320,64 @@ func (rt *b31Runtime) listPushSubscriptions(userID int64) []b31PushSubscription 
 	return out
 }
 
-func (rt *b31Runtime) upsertPushSubscription(userID int64, body map[string]interface{}, ua string) (*b31PushSubscription, int, string) {
-	epRaw, _ := body["endpoint"].(string)
-	endpoint, err := validatePushEndpointGo(epRaw)
-	if err != nil {
-		return nil, 42201, err.Error()
+func parsePushRegistration(body map[string]interface{}, ua string) (b31PushSubscription, error) {
+	sub := b31PushSubscription{Platform: "web_push"}
+	if raw, present := body["platform"]; present {
+		sub.Platform, _ = raw.(string)
 	}
-	p256dh, authKey, err := validatePushKeysGo(body["keys"])
+	_, hasToken := body["deviceToken"]
+	switch sub.Platform {
+	case "apns", "fcm":
+		token, _ := body["deviceToken"].(string)
+		_, hasKeys := body["keys"]
+		_, hasEndpoint := body["endpoint"]
+		if hasKeys || hasEndpoint || !validPushDeviceToken(sub.Platform, token) {
+			return sub, errors.New("设备推送参数无效")
+		}
+		if sub.Platform == "apns" {
+			token = strings.ToLower(token)
+		}
+		// Native registrations have no public endpoint or user-supplied
+		// display text. Never reflect a bearer token via the user agent.
+		sub.deviceToken, sub.HasDeviceToken = token, true
+		return sub, nil
+	case "web_push":
+		if hasToken {
+			return sub, errors.New("Web Push 不接受设备令牌")
+		}
+	default:
+		return sub, errors.New("不支持的推送平台")
+	}
+	epRaw, _ := body["endpoint"].(string)
+	var err error
+	sub.Endpoint, err = validatePushEndpointGo(epRaw)
 	if err != nil {
-		return nil, 42201, err.Error()
+		return sub, err
+	}
+	sub.p256dh, sub.auth, err = validatePushKeysGo(body["keys"])
+	if err != nil {
+		return sub, err
 	}
 	if customUA, ok := body["userAgent"].(string); ok && customUA != "" {
 		ua = customUA
 	}
+	ua = strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(ua))
 	if len(ua) > 256 {
 		ua = ua[:256]
+	}
+	sub.UserAgent = ua
+	return sub, nil
+}
+
+func validPushDeviceToken(platform, token string) bool {
+	return platform == "apns" && pushAPNsToken.MatchString(token) ||
+		platform == "fcm" && len(token) <= 4000 && pushPath.MatchString(token)
+}
+
+func (rt *b31Runtime) upsertPushSubscription(userID int64, body map[string]interface{}, ua string) (*b31PushSubscription, int, string) {
+	sub, err := parsePushRegistration(body, ua)
+	if err != nil {
+		return nil, 42201, err.Error()
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 
@@ -254,36 +385,31 @@ func (rt *b31Runtime) upsertPushSubscription(userID int64, body map[string]inter
 	defer rt.mu.Unlock()
 	count := 0
 	for _, existing := range rt.subs {
-		if existing.UserID != userID {
+		if existing.UserID == userID {
+			count++
+		}
+		if sub.HasDeviceToken && existing.deviceToken != sub.deviceToken ||
+			!sub.HasDeviceToken && existing.Endpoint != sub.Endpoint {
 			continue
 		}
-		count++
-		if existing.Endpoint == endpoint {
-			existing.p256dh = p256dh
-			existing.auth = authKey
-			if ua != "" {
-				existing.UserAgent = ua
-			}
-			existing.UpdatedAt = now
-			copyVal := *existing
-			return &copyVal, 0, ""
+		if existing.UserID != userID || existing.Platform != sub.Platform {
+			return nil, 42201, "请先解除原订阅，再重新登记"
 		}
+		existing.p256dh, existing.auth = sub.p256dh, sub.auth
+		if sub.UserAgent != "" {
+			existing.UserAgent = sub.UserAgent
+		}
+		existing.UpdatedAt = now
+		copyVal := *existing
+		return &copyVal, 0, ""
 	}
 	if count >= b31MaxPushSubscriptionsPerUser {
 		return nil, 42201, "单个用户最多绑定 10 个 Push 订阅"
 	}
-	created := &b31PushSubscription{
-		ID:        b31NewID(),
-		UserID:    userID,
-		Endpoint:  endpoint,
-		UserAgent: ua,
-		CreatedAt: now,
-		UpdatedAt: now,
-		p256dh:    p256dh,
-		auth:      authKey,
-	}
-	rt.subs[created.ID] = created
-	copyVal := *created
+	sub.ID, sub.UserID = b31NewID(), userID
+	sub.CreatedAt, sub.UpdatedAt = now, now
+	rt.subs[sub.ID] = &sub
+	copyVal := sub
 	return &copyVal, 0, ""
 }
 
