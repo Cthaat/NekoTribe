@@ -32,8 +32,8 @@ type unreadSummaryReader interface {
 	readUnreadSummary(context.Context, int64, string) (unreadSummary, error)
 }
 
-// Keep the viewer, view-dependent counts and expiry predicates identical in
-// cold reads and cache proofs. Each statement reads a single Oracle snapshot.
+// Cold reads and cache proofs must agree on the active viewer and database
+// domain. The cold snapshot also supplies the exact invitation expiry bound.
 const unreadDataDomain = `CASE WHEN SYS_CONTEXT('USERENV','DB_UNIQUE_NAME') IS NOT NULL
  AND SYS_CONTEXT('USERENV','CON_ID') IS NOT NULL AND SYS_CONTEXT('USERENV','CURRENT_SCHEMA') IS NOT NULL
  AND SYS_CONTEXT('USERENV','SESSION_USER') IS NOT NULL THEN JSON_ARRAY(
