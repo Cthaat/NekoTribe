@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 
 import '../../../core/network/api_client.dart';
@@ -62,29 +63,56 @@ class B31PushSubscription {
     required this.createdAt,
     required this.updatedAt,
     this.platform = PushPlatform.webPush,
+    this.endpointHash,
+    this.hasDeviceToken,
   });
+
+  static final _idPattern = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
+  static final _hashPattern = RegExp(r'^[0-9a-f]{64}$');
 
   final PushPlatform platform;
   final String id;
   final int userId;
   final String endpoint;
+  final String? endpointHash;
+  final bool? hasDeviceToken;
   final String userAgent;
   final String createdAt;
   final String updatedAt;
 
   factory B31PushSubscription.fromJson(Map<String, dynamic> json) {
     final platform = switch (json['platform']) {
-      null || 'web_push' => PushPlatform.webPush,
+      null when !json.containsKey('platform') => PushPlatform.webPush,
+      'web_push' => PushPlatform.webPush,
       'fcm' => PushPlatform.fcm,
       'apns' => PushPlatform.apns,
       _ => throw const FormatException('Unknown push platform'),
     };
+    final id = json['id'];
+    final userId = json['userId'];
+    if (id is! String || !_idPattern.hasMatch(id) || userId is! int || userId <= 0) {
+      throw const FormatException('Invalid push subscription identity');
+    }
+    final web = platform == PushPlatform.webPush;
+    final hash = json['endpointHash'];
+    if (hash != null && (hash is! String || !_hashPattern.hasMatch(hash))) {
+      throw const FormatException('Invalid push endpoint hash');
+    }
+    if (!web && (hash != null || json['hasDeviceToken'] != true)) {
+      throw const FormatException('Invalid native push receipt');
+    }
+    // Older servers may return a full URL. Never retain a path or query.
+    final origin = web
+        ? Uri.parse(B31ClientApi.validatePushEndpoint(toStr(json['endpoint']))).origin
+        : '';
     return B31PushSubscription(
       platform: platform,
-      id: toStr(json['id']),
-      userId: toInt(json['userId']) ?? 0,
-      endpoint: platform == PushPlatform.webPush ? toStr(json['endpoint']) : '',
-      userAgent: platform == PushPlatform.webPush ? toStr(json['userAgent']) : '',
+      id: id,
+      userId: userId,
+      endpoint: origin,
+      endpointHash: hash as String?,
+      hasDeviceToken: web ? null : true,
+      userAgent: web ? toStr(json['userAgent']) : '',
       createdAt: toStr(json['createdAt']),
       updatedAt: toStr(json['updatedAt']),
     );
@@ -509,7 +537,14 @@ class B31ClientApi {
         RegExp(r'^\d+$').hasMatch(labels.last)) {
       throw ArgumentError('IP literal forbidden', 'endpoint');
     }
-    return uri.removeFragment().toString();
+    final normalized = uri
+        .replace(host: host, path: uri.path.isEmpty ? '/' : uri.path)
+        .removeFragment()
+        .toString();
+    if (utf8.encode(normalized).length > b31MaxPushEndpointBytes) {
+      throw ArgumentError('Invalid push endpoint length', 'endpoint');
+    }
+    return normalized;
   }
 
   static ({String p256dh, String auth}) validatePushKeys({
@@ -633,7 +668,15 @@ class B31ClientApi {
         if (userAgent != null && userAgent.trim().isNotEmpty)
           'userAgent': userAgent.trim(),
       },
-      decode: (data) => B31PushSubscription.fromJson(toMap(data)),
+      decode: (data) {
+        final receipt = B31PushSubscription.fromJson(toMap(data));
+        final expectedHash = sha256.convert(utf8.encode(validEndpoint)).toString();
+        if (receipt.platform != PushPlatform.webPush ||
+            receipt.endpointHash != expectedHash) {
+          throw const FormatException('Unexpected web push registration');
+        }
+        return receipt;
+      },
     );
   }
 
@@ -646,20 +689,22 @@ class B31ClientApi {
     final valid = switch (platform) {
       PushPlatform.webPush => false,
       PushPlatform.apns => RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(deviceToken),
-      PushPlatform.fcm => deviceToken.length <= 4096 &&
-          RegExp(r'^[A-Za-z0-9_:-]+$').hasMatch(deviceToken),
+      PushPlatform.fcm => RegExp(r'^[A-Za-z0-9_:-]{1,4000}$').hasMatch(deviceToken),
     };
     if (!valid) {
       throw const FormatException('Invalid device token');
     }
     final data = await _client.requestPushBinding(
       accessToken: accessToken,
-      registration: {'platform': platform.wire, 'deviceToken': deviceToken},
+      registration: {
+        'platform': platform.wire,
+        'deviceToken': platform == PushPlatform.apns
+            ? deviceToken.toLowerCase()
+            : deviceToken,
+      },
     );
     final receipt = B31PushSubscription.fromJson(toMap(data));
-    if (receipt.platform != platform ||
-        receipt.userId != userId ||
-        !RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(receipt.id)) {
+    if (receipt.platform != platform || receipt.userId != userId) {
       throw const FormatException('Unexpected push registration');
     }
     return receipt;
@@ -687,13 +732,14 @@ class B31ClientApi {
     String id, {
     CancelToken? cancelToken,
   }) async {
-    final trimmed = id.trim();
-    if (trimmed.isEmpty) throw ArgumentError.value(id, 'id', 'Missing id');
+    if (!B31PushSubscription._idPattern.hasMatch(id)) {
+      throw ArgumentError('Invalid push subscription id', 'id');
+    }
     final confirmed = await _client.requestData<bool>(
-      '/api/v2/push/subscriptions/${Uri.encodeComponent(trimmed)}',
+      '/api/v2/push/subscriptions/$id',
       method: 'DELETE',
       cancelToken: cancelToken,
-      decode: (data) => confirmsPushDeletion(data, trimmed),
+      decode: (data) => confirmsPushDeletion(data, id),
     );
     if (!confirmed) throw const FormatException('Invalid deletion receipt');
   }

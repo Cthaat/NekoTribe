@@ -60,7 +60,7 @@ class _Tokens implements NativePushTokenProvider {
   @override
   Future<String> getToken() async {
     if (delayed != null) return delayed!.future;
-    return platform == PushPlatform.apns ? 'ab' * 32 : 'private-device-token';
+    return platform == PushPlatform.apns ? 'Ab' * 32 : 'private-device-token';
   }
 
   @override
@@ -102,9 +102,12 @@ class _Harness {
               'id': id,
               'userId': owner,
               'platform': options.data['platform'],
-              'endpoint': 'https://private.invalid/secret',
-              'deviceToken': 'private-device-token',
-              'userAgent': 'private-agent',
+              'endpoint': '',
+              'endpointHash': null,
+              'hasDeviceToken': true,
+              'userAgent': '',
+              'createdAt': '2026-02-01T00:00:00Z',
+              'updatedAt': '2026-02-01T00:00:00Z',
             };
           } else if (path.startsWith('/api/v2/push/subscriptions/') &&
               method == 'DELETE') {
@@ -130,7 +133,7 @@ class _Harness {
   final store = _Store();
   final tokens = _Tokens();
   final requests = <RequestOptions>[];
-  final subscriptions = <Map<String, Object>>[];
+  final subscriptions = <Map<String, Object?>>[];
   late final ApiClient client;
   bool push = true;
   int count = 0;
@@ -171,6 +174,124 @@ void main() {
     expect(h.posts, isEmpty);
     expect(h.client.nativePush, isNull);
     expect(find.byKey(const Key('b31-native-status')), findsNothing);
+  });
+
+  test(
+    'FCM preserves case at 1 and 4000 bytes, invalid tokens never post',
+    () async {
+      final h = _Harness(enabled: false, initialUser: 1);
+      final api = B31ClientApi(h.client);
+      Future<B31PushSubscription> register(
+        PushPlatform platform,
+        String token,
+      ) => api.registerNativePush(
+        platform: platform,
+        deviceToken: token,
+        accessToken: 'access-1',
+        userId: 1,
+      );
+      for (final token in ['X', 'a:B_-' * 800]) {
+        final row = await register(PushPlatform.fcm, token);
+        expect(h.posts.last.data, {'platform': 'fcm', 'deviceToken': token});
+        expect(row.hasDeviceToken, isTrue);
+        expect(row.endpointHash, isNull);
+        expect(row.endpoint, isEmpty);
+      }
+      for (final token in ['', 'a' * 4001, 'a/b', 'token\n', '通知']) {
+        await expectLater(
+          register(PushPlatform.fcm, token),
+          throwsFormatException,
+        );
+      }
+      for (final token in ['a' * 63, 'a' * 65, 'g' * 64]) {
+        await expectLater(
+          register(PushPlatform.apns, token),
+          throwsFormatException,
+        );
+      }
+      await expectLater(
+        register(PushPlatform.webPush, 'abc'),
+        throwsFormatException,
+      );
+      expect(h.posts, hasLength(2));
+    },
+  );
+
+  test(
+    'GET keeps same-origin registrations distinct and DELETE uses only the id',
+    () async {
+      final h = _Harness(enabled: false, initialUser: 1);
+      final api = B31ClientApi(h.client);
+      const origin = 'https://push.example.com';
+      for (final suffix in ['a', 'b']) {
+        h.subscriptions.add({
+          'id': 'web-$suffix',
+          'userId': 1,
+          'platform': 'web_push',
+          'endpoint': origin,
+          'endpointHash': suffix * 64,
+          'userAgent': 'browser',
+        });
+      }
+      h.subscriptions.add({
+        'id': 'mobile',
+        'userId': 1,
+        'platform': 'apns',
+        'endpoint': '',
+        'endpointHash': null,
+        'hasDeviceToken': true,
+        'userAgent': '',
+      });
+      final rows = await api.listPushSubscriptions();
+      expect(rows.map((r) => r.endpoint), [origin, origin, '']);
+      expect(rows.map((r) => r.endpointHash), ['a' * 64, 'b' * 64, null]);
+      expect(rows.map((r) => r.hasDeviceToken), [null, null, true]);
+      await api.deletePushSubscription(rows[1].id);
+      await expectLater(
+        api.deletePushSubscription(' web-b '),
+        throwsArgumentError,
+      );
+      expect(h.deletes.single.path, '/api/v2/push/subscriptions/web-b');
+      expect(h.deletes.single.data, isNull);
+    },
+  );
+
+  test('push receipts reject invalid metadata and discard private fields', () {
+    const web = {
+      'id': 'sub-1',
+      'userId': 1,
+      'platform': 'web_push',
+      'endpoint': 'https://push.example.com/private?secret=value',
+    };
+    final native = {
+      ...web,
+      'platform': 'fcm',
+      'hasDeviceToken': true,
+      'userAgent': 'private-agent',
+      'keys': {'auth': 'private'},
+      'deviceToken': 'private-device-token',
+    };
+    expect(
+      B31PushSubscription.fromJson(web).endpoint,
+      'https://push.example.com',
+    );
+    final receipt = B31PushSubscription.fromJson(native);
+    expect(receipt.endpoint, isEmpty);
+    expect(receipt.userAgent, isEmpty);
+    expect(receipt.endpointHash, isNull);
+    for (final invalid in [
+      {...web, 'endpointHash': 'a' * 63},
+      {...web, 'endpointHash': 'A' * 64},
+      {...web, 'endpointHash': 42},
+      {...native, 'endpointHash': 'a' * 64},
+      {...native, 'hasDeviceToken': false},
+      {...native, 'hasDeviceToken': null},
+    ]) {
+      expect(
+        () => B31PushSubscription.fromJson(invalid),
+        throwsFormatException,
+      );
+    }
   });
 
   testWidgets('login, rotation, account switch and logout keep ownership', (
@@ -331,8 +452,9 @@ void main() {
     final toggle = find.byKey(const Key('b31-pref-pushEnabled'));
     await tester.tap(toggle);
     await tester.pumpAndSettle();
-    expect(h.posts.single.data['platform'], 'apns');
-    expect(h.posts.single.data['deviceToken'], 'ab' * 32);
+    expect(h.posts.single.data, {'platform': 'apns', 'deviceToken': 'ab' * 32});
+    expect(h.controller.binding?.hasDeviceToken, isTrue);
+    expect(h.controller.binding?.endpointHash, isNull);
     expect(
       find.text('Push notifications are enabled on this device.'),
       findsOneWidget,
