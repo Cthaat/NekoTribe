@@ -5,6 +5,7 @@ import '../../../shared/i18n/app_localizations.dart';
 import '../../../shared/theme/tokens.dart';
 import '../../../shared/widgets/glass/liquid_glass_bars.dart';
 import '../../../shared/widgets/safe_back_button.dart';
+import 'billing_sandbox_panel.dart';
 import 'pro_live_usage_ledger.dart';
 
 class BillingScreen extends StatelessWidget {
@@ -47,6 +48,7 @@ class BillingScreen extends StatelessWidget {
                   title: l10n.t('account.resources.title'),
                   heroHeading: true,
                 ),
+                if (billingSandboxEnabled) const BillingSandboxPanel(),
                 const SizedBox(height: 32),
                 Container(
                   decoration: BoxDecoration(

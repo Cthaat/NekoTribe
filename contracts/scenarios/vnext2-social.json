@@ -1,0 +1,25 @@
+{
+  "id": "P62-VNEXT2-SOCIAL",
+  "cases": [
+    {
+      "id": "revoked",
+      "input": "排队等待写锁期间关闭开关",
+      "expected": "40401，不提交写入"
+    },
+    {
+      "id": "cover",
+      "input": "本人替换已绑定封面",
+      "expected": "新媒体绑定一次，旧绑定释放一次"
+    },
+    {
+      "id": "expiry",
+      "input": "当前时间等于状态到期时间",
+      "expected": "不展示该状态"
+    },
+    {
+      "id": "visibility",
+      "input": "访问不可见普通帖的回应",
+      "expected": "与帖子不存在时表现一致"
+    }
+  ]
+}

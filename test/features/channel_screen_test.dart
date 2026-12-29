@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nekotribe/core/auth/token_store.dart';
@@ -18,7 +19,9 @@ import 'package:nekotribe/features/media/data/media_api.dart';
 import 'package:nekotribe/features/posts/domain/post_models.dart';
 import 'package:nekotribe/features/realtime/data/realtime_service.dart';
 import 'package:nekotribe/features/users/domain/user_models.dart';
+import 'package:nekotribe/shared/i18n/app_localizations.dart';
 import 'package:nekotribe/shared/providers/providers.dart';
+import 'package:nekotribe/shared/widgets/app_avatar.dart';
 
 import '../support/media_preview_flight.dart';
 
@@ -110,6 +113,39 @@ void main() {
     await tester.pumpWidget(_testApp(chatApi: api, mediaApi: _FakeMediaApi()));
     await tester.pumpAndSettle();
     await checkMediaFlight(tester);
+  });
+
+  testWidgets('public image is a labelled button with keyboard activation', (
+    tester,
+  ) async {
+    final photo = _asset(fileName: 'chat.png', mediaType: 'image');
+    final api = _FakeChatApi(
+      initialMessages: [
+        _message(messageId: 42, content: 'photo', media: [photo]),
+      ],
+    );
+    await tester.pumpWidget(_testApp(chatApi: api, mediaApi: _FakeMediaApi()));
+    await tester.pumpAndSettle();
+
+    final image = find.byType(AppMediaImage);
+    await tester.ensureVisible(image);
+    await tester.pumpAndSettle();
+    final context = tester.element(image);
+    final title = AppLocalizations.of(context).t('media.lightbox_title');
+    final button = find.bySemanticsLabel('$title chat.png');
+    expect(
+      tester.getSemantics(button),
+      isSemantics(isButton: true, isFocusable: true, hasTapAction: true),
+    );
+    final focus = Focus.of(context);
+    focus.requestFocus();
+    await tester.pump();
+    expect(focus.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.close), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('failed read acknowledgement keeps loaded history visible', (

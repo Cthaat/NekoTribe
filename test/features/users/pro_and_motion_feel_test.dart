@@ -78,6 +78,33 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('appearance preserves mode, glass, font and compact preferences under reduced motion', (tester) async {
+    tester.view.physicalSize = const Size(800, 1500);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_wrapApp(child: const AppearanceScreen(), reduced: true));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(tester.element(find.byType(AppearanceScreen)));
+    for (final label in ['柔和克制', '深色', '舒适大字', '缩小界面控件的间距。']) {
+      final option = find.text(label).last;
+      await tester.scrollUntilVisible(option, 180, scrollable: find.byType(Scrollable).first);
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+    }
+    final preference = container.read(themeProvider);
+    expect(preference.mode, ThemeMode.dark);
+    expect(preference.glassIntensity, LiquidGlassIntensity.subtle);
+    expect(preference.fontSize, AppFontSize.large);
+    expect(preference.compactMode, isTrue);
+    final restored = ThemeController();
+    addTearDown(restored.dispose);
+    await restored.loaded;
+    expect(restored.state.fontSize, AppFontSize.large);
+    expect(restored.state.mode, ThemeMode.dark);
+    expect(restored.state.compactMode, isTrue);
+    expect(restored.state.glassIntensity, LiquidGlassIntensity.subtle);
+  });
+
   test('MotionFeelTheme exposes distinct spring & timing curves across crisp/silky/springy', () async {
     final controller = ThemeController();
     await controller.loaded;
