@@ -1617,6 +1617,10 @@
         "sha256": "8db0de5ced423c205ef4d15f2877a90becfcae7bd8149459c033879f7dfa7b07"
       },
       {
+        "path": "server/middleware/00-trace-context.ts",
+        "sha256": "e0a3ada34345500c1a09d702982b3e305fab646eaa7b5e740854b976602b8c28"
+      },
+      {
         "path": "server/middleware/01-v2-admission.ts",
         "sha256": "2ebc10f8ac0fff4f9853aea632d87c247393f96e2ed7fc028f7dfc825e9e7f8e"
       },
@@ -1626,7 +1630,7 @@
       },
       {
         "path": "server/middleware/rate-limit.ts",
-        "sha256": "4b39af299847d194c3994343a060b80899d68af195279312ddda84b57f001d30"
+        "sha256": "441aab4a4b655d6734beb813dbd9a4a0fae7e4f78e300d3465c1d698a5add232"
       },
       {
         "path": "server/models/v2.ts",
@@ -1646,15 +1650,15 @@
       },
       {
         "path": "server/plugins/03-log.ts",
-        "sha256": "5b6139ce238662314e58ee9ed3d18d08e6fd6e7e23eec96c8f5e77d1ea5eb9ab"
+        "sha256": "6d625edd908a6c8749cd6413520d766004ff039b055c88b62ae60801c467786b"
       },
       {
         "path": "server/plugins/04-global-hooks.ts",
-        "sha256": "a6e58824a58332062929735af6440a088b98b5ddfdbd8faff6eef236bbf8ab6e"
+        "sha256": "026a23f98e7fa33c3729a8ab90324146fe81247580be3e00a2d8e34d02e615a8"
       },
       {
         "path": "server/plugins/05-security-headers.ts",
-        "sha256": "7a444c5dac3b21caa31fb4ce5d086d8a76ed9fdfc2f1e4d792e53449e764b9fb"
+        "sha256": "43d003009adc6e6151b9a2326eca511aeae48651beef666797ab851e2f62e888"
       },
       {
         "path": "server/routes/_ws.ts",
@@ -1838,7 +1842,7 @@
       },
       {
         "path": "server/services/ai/run-audit.ts",
-        "sha256": "c45ca967033574b1f80a8f61e21239ebe482675b6713ee0d924fb06770a948e1"
+        "sha256": "9d23e86aaaa988386cc0f1de82ebc64a1e0694051d63cc1b445a2660cc92c9ca"
       },
       {
         "path": "server/services/ai/sentiment-flow.ts",
@@ -2429,6 +2433,10 @@
         "sha256": "8d89bd81b2c0fd0c60a7dae6ae11209b6606426532c4fad0de9e4d34655113bd"
       },
       {
+        "path": "server/utils/csp.ts",
+        "sha256": "0af856f37fcfbd277a15a525b22c5fe2d5264480cfd498ac404cc77a453b7e66"
+      },
+      {
         "path": "server/utils/global-search-context.ts",
         "sha256": "8ae9965f3da13933bd125a49a4aeb7944d8d139fd170dbf6908e28ee4c6a8265"
       },
@@ -2438,7 +2446,7 @@
       },
       {
         "path": "server/utils/logging.ts",
-        "sha256": "38220957899cd7396f3d884cbd312dfbde17bd9ad2d586c791aa07608645c1b3"
+        "sha256": "d75e724d2a661736304f791414ccbd714aae628a4a2a3fc4a64a87bfe6ca617b"
       },
       {
         "path": "server/utils/login-region.ts",
@@ -2503,6 +2511,10 @@
       {
         "path": "server/utils/statementsStore.ts",
         "sha256": "730c1450fdc0dd3bccb28e9f104f04f60505e4bc2da7ffd827462b593e80309c"
+      },
+      {
+        "path": "server/utils/trace-context.ts",
+        "sha256": "9420dfe5e9f222a441629429fb120b14db7ba8b8a8eb1c56790d8d63a6938985"
       },
       {
         "path": "server/utils/translation-draft.ts",
@@ -21980,6 +21992,192 @@
         "state": "not-required",
         "reason": "Index events are internal to document persistence and preserve existing document HTTP responses."
       }
+    },
+    {
+      "id": "D4-GATEWAY-CSP",
+      "revision": 1,
+      "review": "unreviewed",
+      "operations": [],
+      "scenarios": [],
+      "sharedDependencies": [],
+      "sourceFiles": [
+        "server/plugins/05-security-headers.ts",
+        "server/utils/csp.ts"
+      ],
+      "implementations": {
+        "nuxt": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Verify gateway routes, upload limits and the Nuxt document policy with each API backend."
+          ],
+          "evidence": [],
+          "sourceFiles": [
+            "server/plugins/05-security-headers.ts",
+            "server/utils/csp.ts",
+            "nginx/gateway.conf.template",
+            "nginx/nginx.conf",
+            "nginx/nginx.compose.conf",
+            "tests/security-headers-csp.test.mjs",
+            "tests/nginx-gateway-config.test.mjs"
+          ]
+        },
+        "rust": {
+          "state": "in-progress",
+          "targetRevision": 1,
+          "tasks": [
+            "Verify gateway routes, upload limits and the Nuxt document policy with each API backend."
+          ],
+          "evidence": []
+        },
+        "go": {
+          "state": "in-progress",
+          "targetRevision": 1,
+          "tasks": [
+            "Verify gateway routes, upload limits and the Nuxt document policy with each API backend."
+          ],
+          "evidence": []
+        }
+      },
+      "clientScope": {
+        "state": "not-required",
+        "reason": "The gateway and Nuxt response headers enforce the policy without client changes."
+      }
+    },
+    {
+      "id": "D4-ADMISSION",
+      "revision": 1,
+      "review": "unreviewed",
+      "operations": [],
+      "scenarios": [],
+      "sharedDependencies": [
+        "specifications/requirements/rate-limit-policy-v1.json"
+      ],
+      "sourceFiles": [
+        "server/middleware/rate-limit.ts"
+      ],
+      "implementations": {
+        "nuxt": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Apply the five shared admission tiers and their Redis outage policy independently of OTP and AI reservations."
+          ],
+          "evidence": [],
+          "sourceFiles": [
+            "server/middleware/rate-limit.ts",
+            "tests/rate-limit-policy-alignment.test.mjs"
+          ]
+        },
+        "rust": {
+          "state": "in-progress",
+          "targetRevision": 1,
+          "tasks": [
+            "Apply the five shared admission tiers and their Redis outage policy independently of OTP and AI reservations."
+          ],
+          "evidence": []
+        },
+        "go": {
+          "state": "in-progress",
+          "targetRevision": 1,
+          "tasks": [
+            "Apply the five shared admission tiers and their Redis outage policy independently of OTP and AI reservations."
+          ],
+          "evidence": []
+        }
+      },
+      "clientScope": {
+        "state": "not-required",
+        "reason": "The tier selector runs on the server. B0.1 owns client handling of Retry-After."
+      }
+    },
+    {
+      "id": "D5-TRACE-CONTEXT",
+      "revision": 1,
+      "review": "unreviewed",
+      "operations": [],
+      "scenarios": [],
+      "sharedDependencies": [
+        "specifications/requirements/observability.json"
+      ],
+      "sourceFiles": [
+        "server/middleware/00-trace-context.ts",
+        "server/plugins/03-log.ts",
+        "server/plugins/04-global-hooks.ts",
+        "server/services/ai/run-audit.ts",
+        "server/utils/logging.ts",
+        "server/utils/trace-context.ts"
+      ],
+      "implementations": {
+        "nuxt": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Propagate validated trace context through HTTP, error logs and AI run audits."
+          ],
+          "evidence": [],
+          "sourceFiles": [
+            "server/middleware/00-trace-context.ts",
+            "server/plugins/03-log.ts",
+            "server/plugins/04-global-hooks.ts",
+            "server/services/ai/run-audit.ts",
+            "server/utils/logging.ts",
+            "server/utils/trace-context.ts",
+            "docs/observability/trace-vectors.json",
+            "tests/trace-context.test.mjs",
+            "tests/trace-middleware.test.mjs",
+            "tests/observability-rules.test.mjs"
+          ]
+        },
+        "rust": {
+          "state": "in-progress",
+          "targetRevision": 1,
+          "tasks": [
+            "Propagate validated trace context through HTTP, error logs and AI run audits."
+          ],
+          "evidence": []
+        },
+        "go": {
+          "state": "in-progress",
+          "targetRevision": 1,
+          "tasks": [
+            "Propagate validated trace context through HTTP, error logs and AI run audits."
+          ],
+          "evidence": []
+        }
+      },
+      "clientScope": {
+        "state": "required",
+        "reason": "Clients capture a safe request reference for support without logging the response body."
+      },
+      "clients": {
+        "nuxtWeb": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Capture the validated X-Request-Id on API responses."
+          ],
+          "sourceFiles": [
+            "app/composables/useApi.ts",
+            "app/utils/apiHeaders.ts"
+          ],
+          "evidence": [],
+          "testFiles": [
+            "tests/rate-limit-policy-alignment.test.mjs",
+            "tests/api-accept-headers.test.mjs"
+          ]
+        },
+        "flutter": {
+          "state": "in-progress",
+          "targetRevision": 1,
+          "tasks": [
+            "Capture the validated X-Request-Id on API responses."
+          ],
+          "sourceFiles": [],
+          "evidence": [],
+          "testFiles": []
+        }
+      }
     }
   ],
   "sourceAudits": [
@@ -23919,6 +24117,15 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-middleware-00-trace-context.ts",
+      "source": "server/middleware/00-trace-context.ts",
+      "disposition": "feature",
+      "featureIds": [
+        "D5-TRACE-CONTEXT"
+      ],
+      "reason": "Propagate validated trace context through HTTP, error logs and AI run audits."
+    },
+    {
       "id": "SOURCE-server-middleware-01-v2-admission.ts",
       "source": "server/middleware/01-v2-admission.ts",
       "disposition": "unreviewed",
@@ -23937,9 +24144,10 @@
       "source": "server/middleware/rate-limit.ts",
       "disposition": "feature",
       "featureIds": [
-        "B0.1-RATE-LIMIT-LOGIN-ALERT"
+        "B0.1-RATE-LIMIT-LOGIN-ALERT",
+        "D4-ADMISSION"
       ],
-      "reason": "B0.1 covers the common admission or post-login alert boundary."
+      "reason": "Apply the five shared admission tiers and their Redis outage policy independently of OTP and AI reservations."
     },
     {
       "id": "SOURCE-server-models-v2.ts",
@@ -23974,23 +24182,29 @@
     {
       "id": "SOURCE-server-plugins-03-log.ts",
       "source": "server/plugins/03-log.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
+      "disposition": "feature",
+      "featureIds": [
+        "D5-TRACE-CONTEXT"
+      ],
+      "reason": "Propagate validated trace context through HTTP, error logs and AI run audits."
     },
     {
       "id": "SOURCE-server-plugins-04-global-hooks.ts",
       "source": "server/plugins/04-global-hooks.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
+      "disposition": "feature",
+      "featureIds": [
+        "D5-TRACE-CONTEXT"
+      ],
+      "reason": "Propagate validated trace context through HTTP, error logs and AI run audits."
     },
     {
       "id": "SOURCE-server-plugins-05-security-headers.ts",
       "source": "server/plugins/05-security-headers.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
+      "disposition": "feature",
+      "featureIds": [
+        "D4-GATEWAY-CSP"
+      ],
+      "reason": "Verify gateway routes, upload limits and the Nuxt document policy with each API backend."
     },
     {
       "id": "SOURCE-server-routes-_ws.ts",
@@ -24279,9 +24493,11 @@
     {
       "id": "SOURCE-server-services-ai-run-audit.ts",
       "source": "server/services/ai/run-audit.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
+      "disposition": "feature",
+      "featureIds": [
+        "D5-TRACE-CONTEXT"
+      ],
+      "reason": "Propagate validated trace context through HTTP, error logs and AI run audits."
     },
     {
       "id": "SOURCE-server-services-ai-sentiment-flow.ts",
@@ -25297,6 +25513,15 @@
       "reason": ""
     },
     {
+      "id": "SOURCE-server-utils-csp.ts",
+      "source": "server/utils/csp.ts",
+      "disposition": "feature",
+      "featureIds": [
+        "D4-GATEWAY-CSP"
+      ],
+      "reason": "Verify gateway routes, upload limits and the Nuxt document policy with each API backend."
+    },
+    {
       "id": "SOURCE-server-utils-global-search-context.ts",
       "source": "server/utils/global-search-context.ts",
       "disposition": "unreviewed",
@@ -25313,9 +25538,11 @@
     {
       "id": "SOURCE-server-utils-logging.ts",
       "source": "server/utils/logging.ts",
-      "disposition": "unreviewed",
-      "featureIds": [],
-      "reason": ""
+      "disposition": "feature",
+      "featureIds": [
+        "D5-TRACE-CONTEXT"
+      ],
+      "reason": "Propagate validated trace context through HTTP, error logs and AI run audits."
     },
     {
       "id": "SOURCE-server-utils-login-region.ts",
@@ -25432,6 +25659,15 @@
       "disposition": "unreviewed",
       "featureIds": [],
       "reason": ""
+    },
+    {
+      "id": "SOURCE-server-utils-trace-context.ts",
+      "source": "server/utils/trace-context.ts",
+      "disposition": "feature",
+      "featureIds": [
+        "D5-TRACE-CONTEXT"
+      ],
+      "reason": "Propagate validated trace context through HTTP, error logs and AI run audits."
     },
     {
       "id": "SOURCE-server-utils-translation-draft.ts",
@@ -30249,6 +30485,16 @@
         "go": "contracts/requirements/b31-persistence-schema-catalog.json",
         "rust": "contracts/requirements/b31-persistence-schema-catalog.json",
         "flutter": "contracts/requirements/b31-persistence-schema-catalog.json"
+      }
+    },
+    {
+      "source": {
+        "path": "specifications/requirements/rate-limit-policy-v1.json",
+        "sha256": "c292b629320e8850ee2c4ab096ea2db8754f0e949dfec0962efaa4e9895aeffb"
+      },
+      "copies": {
+        "go": "contracts/requirements/rate-limit-policy-v1.json",
+        "rust": "contracts/requirements/rate-limit-policy-v1.json"
       }
     }
   ],

@@ -90,12 +90,12 @@ groups:
 
       - alert: NekoIndexDeadLetters
         expr: |
-          sum by (backend) (increase(knowledge_index_outbox_dead_total{job="nekotribe"}[10m])) > 0
+          max by (backend) (knowledge_index_outbox_dead_total{job="nekotribe"}) > 0
         for: 1m
         labels:
           severity: critical
         annotations:
-          summary: '{{ $labels.backend }} · 索引新增死信，核查版本与权限后重放'
+          summary: '{{ $labels.backend }} · 索引存在未处理死信，核查版本与权限后重放'
 
       - alert: NekoIndexSyncLag
         expr: |
@@ -126,18 +126,18 @@ groups:
 
       - alert: NekoPushGoneSpike
         expr: |
-          sum by (backend) (increase(push_delivery_dead_total{job="nekotribe",reason="410"}[10m])) >= 10
+          sum by (backend) (increase(push_delivery_gone_cleaned_total{job="nekotribe"}[10m])) >= 10
         for: 1m
         labels:
           severity: warning
         annotations:
-          summary: '{{ $labels.backend }} · 十分钟内至少十次 HTTP 410，核对失效订阅清理'
+          summary: '{{ $labels.backend }} · 十分钟内清理至少十个失效订阅，核对推送服务响应'
 
       - alert: NekoWorkerHeartbeatLost
         expr: |
-          (time() - worker_heartbeat_timestamp_seconds{job="nekotribe"} > 120)
-            or (up{job="nekotribe",workers="enabled"} unless on (backend, instance) worker_heartbeat_timestamp_seconds{job="nekotribe"})
-            or (present_over_time(worker_heartbeat_timestamp_seconds{job="nekotribe"}[1h]) unless worker_heartbeat_timestamp_seconds{job="nekotribe"})
+          (time() - worker_heartbeat_timestamp_seconds{job="nekotribe",workers="enabled"} > 120)
+            or (up{job="nekotribe",workers="enabled"} unless on (backend, instance) worker_heartbeat_timestamp_seconds{job="nekotribe",workers="enabled"})
+            or (present_over_time(worker_heartbeat_timestamp_seconds{job="nekotribe",workers="enabled"}[1h]) unless worker_heartbeat_timestamp_seconds{job="nekotribe",workers="enabled"})
         for: 2m
         labels:
           severity: critical

@@ -429,8 +429,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "time() - worker_heartbeat_timestamp_seconds{backend=~\"$backend\",job=\"nekotribe\"}",
-          "legendFormat": "{{backend}} {{instance}} {{worker}}"
+          "expr": "time() - worker_heartbeat_timestamp_seconds{backend=~\"$backend\",job=\"nekotribe\",workers=\"enabled\"}",
+          "legendFormat": "{{backend}} {{instance}}"
         }
       ]
     },
@@ -462,13 +462,8 @@
         },
         {
           "refId": "B",
-          "expr": "sum by (backend) (increase(knowledge_index_outbox_dead_total{backend=~\"$backend\",job=\"nekotribe\"}[10m]))",
-          "legendFormat": "{{backend}} 索引"
-        },
-        {
-          "refId": "C",
-          "expr": "sum by (backend, reason) (increase(push_delivery_dead_total{backend=~\"$backend\",job=\"nekotribe\"}[10m]))",
-          "legendFormat": "{{backend}} 推送 {{reason}}"
+          "expr": "sum by (backend) (increase(push_delivery_dead_total{backend=~\"$backend\",job=\"nekotribe\"}[10m]))",
+          "legendFormat": "{{backend}} 推送"
         }
       ]
     },
@@ -497,6 +492,87 @@
           "refId": "A",
           "expr": "sum by (backend, operation) (rate(nekotribe_ai_quota_rejections_total{backend=~\"$backend\",job=\"nekotribe\"}[5m]))",
           "legendFormat": "{{backend}} {{operation}}"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "索引 · 当前积压及死信",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 64
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (backend) (knowledge_index_outbox_backlog{backend=~\"$backend\",job=\"nekotribe\"})",
+          "legendFormat": "{{backend}} 积压"
+        },
+        {
+          "refId": "B",
+          "expr": "max by (backend) (knowledge_index_outbox_dead_total{backend=~\"$backend\",job=\"nekotribe\"})",
+          "legendFormat": "{{backend}} 死信"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "推送与分片清理 · 10 分钟增量",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 64
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (backend) (increase(push_delivery_sent_total{backend=~\"$backend\",job=\"nekotribe\"}[10m]))",
+          "legendFormat": "{{backend}} 推送成功"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (backend) (increase(push_delivery_retried_total{backend=~\"$backend\",job=\"nekotribe\"}[10m]))",
+          "legendFormat": "{{backend}} 推送重试"
+        },
+        {
+          "refId": "C",
+          "expr": "sum by (backend, reason) (increase(push_delivery_dropped_total{backend=~\"$backend\",job=\"nekotribe\"}[10m]))",
+          "legendFormat": "{{backend}} 推送丢弃 {{reason}}"
+        },
+        {
+          "refId": "D",
+          "expr": "sum by (backend) (increase(push_delivery_gone_cleaned_total{backend=~\"$backend\",job=\"nekotribe\"}[10m]))",
+          "legendFormat": "{{backend}} 失效订阅清理"
+        },
+        {
+          "refId": "E",
+          "expr": "sum by (backend) (increase(multipart_expired_cleaned_total{backend=~\"$backend\",job=\"nekotribe\"}[10m]))",
+          "legendFormat": "{{backend}} 过期分片清理"
         }
       ]
     }

@@ -11,13 +11,19 @@ const dashboard = JSON.parse(read('grafana-dashboard.json'));
 const backends = ['nuxt', 'go', 'rust'];
 const native = Object.entries(contract.metricFamilies).map(([name, { type }]) =>
   type === 'histogram' ? name + '_bucket' : name);
-const planned = [
-  'export_jobs_failed_total', 'export_jobs_pending',
-  'knowledge_index_outbox_dead_total', 'knowledge_index_sync_lag_ms',
-  'push_delivery_outbox_backlog', 'push_delivery_dead_total',
+const workers = [
+  'export_jobs_failed_total', 'export_jobs_pending', 'multipart_expired_cleaned_total',
+  'knowledge_index_outbox_dead_total', 'knowledge_index_sync_lag_ms', 'knowledge_index_outbox_backlog',
+  'push_delivery_outbox_backlog', 'push_delivery_dead_total', 'push_delivery_gone_cleaned_total',
+  'push_delivery_sent_total', 'push_delivery_retried_total', 'push_delivery_dropped_total',
   'worker_heartbeat_timestamp_seconds', 'media_delete_outbox_backlog',
 ];
-const expected = new Set([...native, ...planned, 'up', 'probe_success']);
+const expected = new Set([...native, ...workers, 'up', 'probe_success']);
+
+test('operator guide lists the exact metric names used by the dashboard and rules', () => {
+  const guide = read('README.md');
+  for (const name of expected) assert.ok(guide.includes('`' + name + '`'), name);
+});
 
 // Enforce the subset used here: every vector is explicitly scoped to a job.
 // Reject unrecognised bare identifiers too, including metrics without selectors.
@@ -25,6 +31,8 @@ function metrics(expr, panel = false) {
   const names = new Set();
   const rest = expr.replace(/([\w:]+)\{([^{}]+)\}/g, (_, name, labels) => {
     assert.ok(expected.has(name), 'unknown metric ' + name);
+    if (name === 'worker_heartbeat_timestamp_seconds') assert.ok(labels.includes('workers="enabled"'));
+    if (name === 'push_delivery_dead_total') assert.ok(!labels.includes('reason'));
     assert.match(labels, /(?:^|,)job=~?"nekotribe(?:-ready(?:\|nekotribe-redis)?|-redis)?"/);
     if (panel) assert.ok(labels.includes('backend=~"$backend"'), expr);
     names.add(name);
@@ -85,7 +93,7 @@ test('alert coverage includes failure ratios, saturation, all outboxes and missi
     IndexSyncLag: ['knowledge_index_sync_lag_ms'],
     PushBacklog: ['push_delivery_outbox_backlog'],
     PushDeadLetters: ['push_delivery_dead_total'],
-    PushGoneSpike: ['push_delivery_dead_total'],
+    PushGoneSpike: ['push_delivery_gone_cleaned_total'],
     WorkerHeartbeatLost: ['worker_heartbeat_timestamp_seconds', 'up'],
     MediaDeleteBacklog: ['media_delete_outbox_backlog'],
   };
@@ -108,7 +116,8 @@ test('alert coverage includes failure ratios, saturation, all outboxes and missi
   assert.match(expr('OraclePoolSaturated'), /state="idle"[\s\S]*state="in_use"/);
   assert.match(expr('RedisUnavailable'), /result="degraded"/);
   assert.match(expr('AiFailureHigh'), /result="failure"/);
-  assert.match(expr('PushGoneSpike'), /reason="410"/);
+  assert.match(expr('PushGoneSpike'), /increase\(push_delivery_gone_cleaned_total.*>= 10/);
+  assert.match(expr('IndexDeadLetters'), /max by \(backend\) \(knowledge_index_outbox_dead_total/);
   assert.match(expr('WorkerHeartbeatLost'), /time\(\) - worker_heartbeat_timestamp_seconds[\s\S]*unless/);
 });
 
