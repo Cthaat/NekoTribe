@@ -14,7 +14,7 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/contracts"
 )
 
-const unifiedMigrationCount = 117
+const unifiedMigrationCount = 127
 
 type schemaColumn struct {
 	Name          string  `json:"name"`
@@ -47,15 +47,17 @@ type schemaStep struct {
 	Directions         []string           `json:"directions"`
 	Unique             bool               `json:"-"`
 }
+type schemaFeature struct {
+	ID    string       `json:"id"`
+	Steps []schemaStep `json:"steps"`
+}
 type schemaCatalog struct {
 	ID                 string            `json:"id"`
 	Revision           int               `json:"revision"`
 	Ledger             schemaStep        `json:"ledger"`
 	MigrationChecksums map[string]string `json:"migrationChecksums"`
-	Feature            struct {
-		ID    string       `json:"id"`
-		Steps []schemaStep `json:"steps"`
-	} `json:"feature"`
+	Feature            schemaFeature     `json:"feature"`
+	RelatedFeatures    []schemaFeature   `json:"relatedFeatures,omitempty"`
 }
 type schemaRow map[string]any
 type schemaQueryer interface {
@@ -316,7 +318,7 @@ FROM XMLTABLE('/ROWSET/ROW' PASSING DBMS_XMLGEN.GETXMLTYPE(
 		return errSessionStore
 	}
 	for _, column := range expected {
-		column.UseDataLength = step.RequiresRecorded
+		column.UseDataLength = step.RequiresRecorded || step.ID == "p4-d3-push-device-col-v1"
 		found := false
 		for _, row := range rows {
 			if schemaText(row["COLUMN_NAME"]) == column.Name {
@@ -451,6 +453,9 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 		steps, err = b31ReadinessSteps(steps)
 		if err != nil {
 			return err
+		}
+		for _, related := range catalog.RelatedFeatures {
+			steps = append(steps, related.Steps...)
 		}
 	}
 	for _, step := range steps {

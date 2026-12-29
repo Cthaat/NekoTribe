@@ -26,7 +26,7 @@ func TestMaintenanceWorkerPlan(t *testing.T) {
 	names, err := maintenanceTasks("export, media-delete,multipart-reconcile,call-history,ban-expiry,post-drafts")
 	cfg := RefreshConfig{LocalStorage: LocalStorageConfig{mediaDraft: true, provider: "s3", s3: &s3Storage{}, storeID: "media-eu.1"}, callHistory: callHistoryConfig{read: true}}
 	repo := OracleSessions{}
-	plan, planErr := repo.maintenancePlan(names, cfg, true, io.Discard)
+	plan, planErr := repo.maintenancePlan(names, cfg, true, io.Discard, nil)
 	if err != nil || planErr != nil || len(plan) != 6 {
 		t.Fatalf("six-task plan: %v %v", err, planErr)
 	}
@@ -47,7 +47,7 @@ func TestMaintenanceWorkerPlan(t *testing.T) {
 		t.Fatalf("once: %v, %v", order, err)
 	}
 	t.Setenv("NEKO_B31_EXPORT_QUEUE", "0")
-	if _, err := repo.maintenancePlan(names, cfg, true, io.Discard); err == nil {
+	if _, err := repo.maintenancePlan(names, cfg, true, io.Discard, nil); err == nil {
 		t.Fatal("export queue feature gate bypassed")
 	}
 	if err := RunExportWorker(t.Context(), true, io.Discard); err == nil {
@@ -100,8 +100,29 @@ func TestMediaDeleteLeaseFencing(t *testing.T) {
 	}
 }
 
+func TestMaintenanceWorkerPush(t *testing.T) {
+	t.Setenv("NEKO_PUSH_WORKER", "0")
+	if !errors.Is(RunPushWorker(t.Context(), true), errConfig) {
+		t.Fatal("standalone push must require explicit opt-in")
+	}
+	names, err := maintenanceTasks("push")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newPushFixture(t, http.StatusCreated, nil)
+	plan, err := (OracleSessions{}).maintenancePlan(names, RefreshConfig{}, true, io.Discard, f.worker)
+	if err != nil || runMaintenance(t.Context(), plan, true) != nil || f.hits.Load() != 1 {
+		t.Fatal("push iteration did not deliver exactly once")
+	}
+	tele := newTelemetry(testMetricsToken)
+	tele.push = f.worker
+	w := testScrape(workerHandler(tele), "Bearer "+testMetricsToken)
+	requireMetricLines(t, w.Body.String(), "push_delivery_sent_total 1", "push_delivery_outbox_backlog 0")
+}
+
 func TestMaintenanceWorkerMetrics(t *testing.T) {
-	db := sql.OpenDB(testConnector{&driverState{queryRows: map[string]driver.Value{pendingExportsSQL: int64(3), deleteBacklogSQL: int64(7)}}})
+	db := sql.OpenDB(testConnector{&driverState{queryRows: map[string]driver.Value{pendingExportsSQL: int64(3), deleteBacklogSQL: int64(7),
+		"SELECT COUNT(*) FROM n_push_delivery_outbox WHERE status IN ('pending','claimed')": int64(9)}}})
 	defer db.Close()
 	tele := newTelemetry(testMetricsToken)
 	tele.oracle = db
@@ -137,6 +158,9 @@ func TestMaintenanceWorkerMetrics(t *testing.T) {
 			t.Fatalf("scrape: %d", w.Code)
 		}
 		requireMetricLines(t, w.Body.String(), "export_jobs_pending 3", "media_delete_outbox_backlog 7",
+			"push_delivery_outbox_backlog 9", "push_delivery_sent_total 0", "push_delivery_retried_total 0",
+			"push_delivery_gone_cleaned_total 0", "push_delivery_dead_total 0", `push_delivery_dropped_total{reason="unconfigured"} 0`,
+			`push_delivery_dropped_total{reason="other"} 0`,
 			fmt.Sprintf("export_jobs_failed_total %d", maintenanceStats.failed.Load()),
 			fmt.Sprintf("multipart_expired_cleaned_total %d", maintenanceStats.cleaned.Load()),
 			fmt.Sprintf("worker_heartbeat_timestamp_seconds %d", maintenanceStats.heartbeat.Load()))

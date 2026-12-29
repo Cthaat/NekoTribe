@@ -874,15 +874,49 @@ func b31OraclePatchNotifPrefs(w http.ResponseWriter, r *http.Request, codec *aut
 	return true
 }
 
+// Project only public fields. Native rows never expose the storage marker,
+// device token, browser keys or user agent in either POST or GET responses.
+const pushPublicSQL = `SELECT subscription_id, user_id, NVL(platform,'web_push'),
+ CASE WHEN NVL(platform,'web_push')='web_push' THEN endpoint END,
+ CASE WHEN NVL(platform,'web_push')='web_push' THEN user_agent END,
+ created_at, updated_at FROM n_push_subscriptions`
+
+const pushLegacySQL = `SELECT subscription_id, user_id, 'web_push', endpoint, user_agent, created_at, updated_at FROM n_push_subscriptions`
+
+func scanPushRegistration(row notificationScanner) (b31PushSubscription, error) {
+	var sub b31PushSubscription
+	var endpoint, ua sql.NullString
+	var createdAt, updatedAt sql.NullTime
+	if err := row.Scan(&sub.ID, &sub.UserID, &sub.Platform, &endpoint, &ua, &createdAt, &updatedAt); err != nil {
+		return sub, err
+	}
+	switch sub.Platform {
+	case "web_push":
+		sub.Endpoint, sub.UserAgent = endpoint.String, ua.String
+	case "fcm", "apns":
+		sub.HasDeviceToken = true
+	default:
+		return sub, errSessionStore
+	}
+	if ts := profileDate(createdAt); ts != nil {
+		sub.CreatedAt = *ts
+	}
+	if ts := profileDate(updatedAt); ts != nil {
+		sub.UpdatedAt = *ts
+	}
+	return sub, nil
+}
+
 func b31OracleListPushSubs(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repository SessionRepository, conn *sql.Conn) bool {
 	user, ok := interactionActor(w, r, codec, repository)
 	if !ok {
 		return true
 	}
-	rows, err := conn.QueryContext(r.Context(),
-		`SELECT subscription_id, user_id, endpoint, user_agent, created_at, updated_at FROM n_push_subscriptions WHERE user_id = :user_id ORDER BY created_at ASC`,
-		sql.Named("user_id", user),
-	)
+	const list = ` WHERE user_id = :user_id ORDER BY created_at ASC`
+	rows, err := conn.QueryContext(r.Context(), pushPublicSQL+list, sql.Named("user_id", user))
+	if oracleErrorCode(err, "ORA-00904") {
+		rows, err = conn.QueryContext(r.Context(), pushLegacySQL+list, sql.Named("user_id", user))
+	}
 	if err != nil {
 		respond(w, 500, 50001, "服务器内部错误", nil)
 		return true
@@ -890,23 +924,16 @@ func b31OracleListPushSubs(w http.ResponseWriter, r *http.Request, codec *auth.T
 	defer rows.Close()
 	out := make([]b31PushSubscription, 0)
 	for rows.Next() {
-		var sub b31PushSubscription
-		var ua sql.NullString
-		var createdAt, updatedAt sql.NullTime
-		if err := rows.Scan(&sub.ID, &sub.UserID, &sub.Endpoint, &ua, &createdAt, &updatedAt); err != nil {
+		sub, err := scanPushRegistration(rows)
+		if err != nil || sub.UserID != user {
 			respond(w, 500, 50001, "服务器内部错误", nil)
 			return true
 		}
-		if ua.Valid {
-			sub.UserAgent = ua.String
-		}
-		if ts := profileDate(createdAt); ts != nil {
-			sub.CreatedAt = *ts
-		}
-		if ts := profileDate(updatedAt); ts != nil {
-			sub.UpdatedAt = *ts
-		}
 		out = append(out, sub)
+	}
+	if rows.Err() != nil {
+		respond(w, 500, 50001, "服务器内部错误", nil)
+		return true
 	}
 	respond(w, 200, 200, "success", out)
 	return true
@@ -929,6 +956,37 @@ func beginPushWrite(ctx context.Context, conn *sql.Conn, user int64) (*sql.Tx, e
 	return tx, nil
 }
 
+func insertPushRegistration(ctx context.Context, tx *sql.Tx, id string, user int64, sub b31PushSubscription) (sql.Result, error) {
+	if sub.HasDeviceToken {
+		// B31's catalog requires three non-null browser fields and a globally
+		// unique endpoint. Use a non-routable marker unrelated to the token.
+		// A unique index on device_token arbitrates simultaneous owner claims.
+		return tx.ExecContext(ctx, `INSERT /*+ IGNORE_ROW_ON_DUPKEY_INDEX(n_push_subscriptions (device_token)) */ INTO n_push_subscriptions
+		 (subscription_id,user_id,platform,device_token,endpoint,p256dh,auth_secret)
+		 VALUES (:subscription_id,:user_id,:platform,:device_token,:marker,'-','-')`,
+			sql.Named("subscription_id", id), sql.Named("user_id", user), sql.Named("platform", sub.Platform),
+			sql.Named("device_token", sub.deviceToken), sql.Named("marker", "native:"+id))
+	}
+	// Pre-D3 schemas and migrated rows both default to web_push.
+	return tx.ExecContext(ctx,
+		`INSERT /*+ IGNORE_ROW_ON_DUPKEY_INDEX(n_push_subscriptions, uq_push_endpoint) */ INTO n_push_subscriptions (subscription_id, user_id, endpoint, p256dh, auth_secret, user_agent)
+		 VALUES (:subscription_id, :user_id, :endpoint, :p256dh, :auth_secret, :user_agent)`,
+		sql.Named("subscription_id", id), sql.Named("user_id", user), sql.Named("endpoint", sub.Endpoint),
+		sql.Named("p256dh", sub.p256dh), sql.Named("auth_secret", sub.auth), sql.Named("user_agent", sub.UserAgent))
+}
+
+func renewPushRegistration(ctx context.Context, tx *sql.Tx, id string, user int64, sub b31PushSubscription) (sql.Result, error) {
+	if sub.HasDeviceToken {
+		return tx.ExecContext(ctx, `UPDATE n_push_subscriptions SET updated_at=CURRENT_TIMESTAMP
+		 WHERE subscription_id=:subscription_id AND user_id=:user_id AND platform=:platform AND device_token=:device_token`,
+			sql.Named("subscription_id", id), sql.Named("user_id", user), sql.Named("platform", sub.Platform), sql.Named("device_token", sub.deviceToken))
+	}
+	return tx.ExecContext(ctx,
+		`UPDATE n_push_subscriptions SET p256dh = :p256dh, auth_secret = :auth_secret, user_agent = COALESCE(:user_agent, user_agent), updated_at = CURRENT_TIMESTAMP WHERE subscription_id = :subscription_id AND user_id = :user_id`,
+		sql.Named("p256dh", sub.p256dh), sql.Named("auth_secret", sub.auth), sql.Named("user_agent", sub.UserAgent),
+		sql.Named("subscription_id", id), sql.Named("user_id", user))
+}
+
 func b31OracleUpsertPushSub(w http.ResponseWriter, r *http.Request, codec *auth.TokenManager, repository SessionRepository, conn *sql.Conn) bool {
 	user, ok := interactionActor(w, r, codec, repository)
 	if !ok {
@@ -939,24 +997,10 @@ func b31OracleUpsertPushSub(w http.ResponseWriter, r *http.Request, codec *auth.
 		respond(w, 422, 42201, "请求体必须是 JSON 对象", nil)
 		return true
 	}
-	epRaw, _ := body["endpoint"].(string)
-	endpoint, err := validatePushEndpointGo(epRaw)
+	sub, err := parsePushRegistration(body, r.Header.Get("User-Agent"))
 	if err != nil {
 		respond(w, 422, 42201, err.Error(), nil)
 		return true
-	}
-	p256dh, authKey, err := validatePushKeysGo(body["keys"])
-	if err != nil {
-		respond(w, 422, 42201, err.Error(), nil)
-		return true
-	}
-	ua, _ := body["userAgent"].(string)
-	if ua == "" {
-		ua = r.Header.Get("User-Agent")
-	}
-	ua = strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(ua))
-	if len(ua) > 256 {
-		ua = ua[:256]
 	}
 
 	tx, err := beginPushWrite(r.Context(), conn, user)
@@ -967,13 +1011,15 @@ func b31OracleUpsertPushSub(w http.ResponseWriter, r *http.Request, codec *auth.
 	defer tx.Rollback()
 
 	var subID string
-	var uaParam any
-	if ua != "" {
-		uaParam = ua
+	if sub.HasDeviceToken {
+		err = tx.QueryRowContext(r.Context(), `SELECT subscription_id FROM n_push_subscriptions
+		 WHERE user_id = :user_id AND platform = :platform AND device_token = :device_token`,
+			sql.Named("user_id", user), sql.Named("platform", sub.Platform), sql.Named("device_token", sub.deviceToken)).Scan(&subID)
+	} else {
+		err = tx.QueryRowContext(r.Context(), `SELECT subscription_id FROM n_push_subscriptions WHERE user_id = :user_id AND endpoint = :endpoint`,
+			sql.Named("user_id", user), sql.Named("endpoint", sub.Endpoint),
+		).Scan(&subID)
 	}
-	err = tx.QueryRowContext(r.Context(), `SELECT subscription_id FROM n_push_subscriptions WHERE user_id = :user_id AND endpoint = :endpoint`,
-		sql.Named("user_id", user), sql.Named("endpoint", endpoint),
-	).Scan(&subID)
 	if errors.Is(err, sql.ErrNoRows) {
 		var cnt int
 		if err := tx.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM n_push_subscriptions WHERE user_id = :user_id`, sql.Named("user_id", user)).Scan(&cnt); err != nil {
@@ -985,12 +1031,11 @@ func b31OracleUpsertPushSub(w http.ResponseWriter, r *http.Request, codec *auth.
 			return true
 		}
 		subID = b31NewID()
-		result, err := tx.ExecContext(r.Context(),
-			`INSERT /*+ IGNORE_ROW_ON_DUPKEY_INDEX(n_push_subscriptions, uq_push_endpoint) */ INTO n_push_subscriptions (subscription_id, user_id, endpoint, p256dh, auth_secret, user_agent)
-			 VALUES (:subscription_id, :user_id, :endpoint, :p256dh, :auth_secret, :user_agent)`,
-			sql.Named("subscription_id", subID), sql.Named("user_id", user), sql.Named("endpoint", endpoint),
-			sql.Named("p256dh", p256dh), sql.Named("auth_secret", authKey), sql.Named("user_agent", uaParam),
-		)
+		result, err := insertPushRegistration(r.Context(), tx, subID, user, sub)
+		if oracleErrorCode(err, "ORA-00001") {
+			respond(w, 422, 42201, "请先解除原订阅，再重新登记", nil)
+			return true
+		}
 		if err != nil {
 			respond(w, 500, 50001, "服务器内部错误", nil)
 			return true
@@ -1005,10 +1050,7 @@ func b31OracleUpsertPushSub(w http.ResponseWriter, r *http.Request, codec *auth.
 			return true
 		}
 	} else if err == nil {
-		result, err := tx.ExecContext(r.Context(),
-			`UPDATE n_push_subscriptions SET p256dh = :p256dh, auth_secret = :auth_secret, user_agent = COALESCE(:user_agent, user_agent), updated_at = CURRENT_TIMESTAMP WHERE subscription_id = :subscription_id AND user_id = :user_id`,
-			sql.Named("p256dh", p256dh), sql.Named("auth_secret", authKey), sql.Named("user_agent", uaParam), sql.Named("subscription_id", subID), sql.Named("user_id", user),
-		)
+		result, err := renewPushRegistration(r.Context(), tx, subID, user, sub)
 		if err != nil {
 			respond(w, 500, 50001, "服务器内部错误", nil)
 			return true
@@ -1022,24 +1064,18 @@ func b31OracleUpsertPushSub(w http.ResponseWriter, r *http.Request, codec *auth.
 		return true
 	}
 
-	var saved b31PushSubscription
-	var rawUA sql.NullString
-	var createdAt, updatedAt sql.NullTime
-	if err := tx.QueryRowContext(r.Context(),
-		`SELECT subscription_id, user_id, endpoint, user_agent, created_at, updated_at FROM n_push_subscriptions WHERE subscription_id = :subscription_id AND user_id = :user_id`,
-		sql.Named("subscription_id", subID), sql.Named("user_id", user),
-	).Scan(&saved.ID, &saved.UserID, &saved.Endpoint, &rawUA, &createdAt, &updatedAt); err != nil || tx.Commit() != nil {
+	const byID = ` WHERE subscription_id = :subscription_id AND user_id = :user_id`
+	read := func(query string) (b31PushSubscription, error) {
+		return scanPushRegistration(tx.QueryRowContext(r.Context(), query+byID,
+			sql.Named("subscription_id", subID), sql.Named("user_id", user)))
+	}
+	saved, err := read(pushPublicSQL)
+	if !sub.HasDeviceToken && oracleErrorCode(err, "ORA-00904") {
+		saved, err = read(pushLegacySQL)
+	}
+	if err != nil || saved.UserID != user || saved.ID != subID || saved.Platform != sub.Platform || tx.Commit() != nil {
 		respond(w, 500, 50001, "服务器内部错误", nil)
 		return true
-	}
-	if rawUA.Valid {
-		saved.UserAgent = rawUA.String
-	}
-	if ts := profileDate(createdAt); ts != nil {
-		saved.CreatedAt = *ts
-	}
-	if ts := profileDate(updatedAt); ts != nil {
-		saved.UpdatedAt = *ts
 	}
 	respond(w, 200, 200, "success", saved)
 	return true

@@ -7,9 +7,28 @@ import (
 )
 
 func validB31Catalog(catalog schemaCatalog) bool {
-	return catalog.ID == "B31-PERSISTENCE-SCHEMA-CATALOG" && catalog.Feature.ID == "b31-persistence" &&
-		catalog.Revision == 3 && len(catalog.Feature.Steps) == 18 &&
-		len(catalog.MigrationChecksums) == unifiedMigrationCount
+	if catalog.ID != "B31-PERSISTENCE-SCHEMA-CATALOG" || catalog.Feature.ID != "b31-persistence" ||
+		catalog.Revision != 4 || len(catalog.Feature.Steps) != 18 || len(catalog.MigrationChecksums) != unifiedMigrationCount ||
+		len(catalog.RelatedFeatures) != 2 {
+		return false
+	}
+	knowledge, push := catalog.RelatedFeatures[0], catalog.RelatedFeatures[1]
+	if knowledge.ID != "knowledge-index-outbox" || len(knowledge.Steps) != 3 ||
+		push.ID != "push-delivery" || len(push.Steps) != 7 {
+		return false
+	}
+	for _, feature := range catalog.RelatedFeatures {
+		for _, step := range feature.Steps {
+			if catalog.MigrationChecksums[step.ID] == "" {
+				return false
+			}
+		}
+	}
+	platform, token := push.Steps[0], push.Steps[1]
+	return platform.ID == "p4-d3-push-platform-v1" && platform.Kind == "column" &&
+		len(platform.Constraints) == 1 && platform.Constraints[0].Type == "C" &&
+		normalizeSchemaExpression(platform.Constraints[0].Expression) == normalizeSchemaExpression("platform IN ('web_push','fcm','apns')") &&
+		token.ID == "p4-d3-push-device-col-v1" && token.Kind == "column"
 }
 
 // The ledger keeps the original CREATE TABLE and all four ALTERs. Check the
@@ -77,8 +96,8 @@ func inlineDirectionalIndex(step schemaStep) (schemaStep, error) {
 	if err != nil {
 		return schemaStep{}, err
 	}
-	if step.Name == "UQ_PUSH_ENDPOINT" {
-		if step.Table != "N_PUSH_SUBSCRIPTIONS" || len(keys) != 1 || keys[0] != "ENDPOINT" || step.Directions[0] != "ASC" {
+	if step.Name == "UQ_PUSH_ENDPOINT" || step.Name == "UQ_PUSH_DEVICE_TOKEN" {
+		if step.Table != "N_PUSH_SUBSCRIPTIONS" || len(keys) != 1 || keys[0] != strings.TrimPrefix(step.Name, "UQ_PUSH_") || step.Directions[0] != "ASC" {
 			return schemaStep{}, errSessionStore
 		}
 		step.Unique = true
