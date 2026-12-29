@@ -49,6 +49,12 @@ const UPDATE_CONTENT: &str = r#"UPDATE n_group_knowledge_docs
     WHERE group_id=:group_id AND doc_id=:doc_id AND revision=:revision"#;
 const DELETE: &str = "DELETE FROM n_group_knowledge_docs WHERE group_id=:group_id
     AND doc_id=:doc_id AND revision=:revision";
+const ENQUEUE: &str = "INSERT INTO n_knowledge_index_outbox
+    (event_id,group_id,doc_id,revision,op,version_digest,status,attempt_count,
+     next_attempt_at,lease_until,last_error_code,created_at,updated_at)
+    VALUES (:event_id,:group_id,:doc_id,:revision,:op,:version_digest,'pending',0,
+      SYS_EXTRACT_UTC(SYSTIMESTAMP),NULL,NULL,
+      SYS_EXTRACT_UTC(SYSTIMESTAMP),SYS_EXTRACT_UTC(SYSTIMESTAMP))";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -76,6 +82,8 @@ fn present_text<'de, D: serde::Deserializer<'de>>(
 #[derive(Serialize)]
 struct Deleted {
     doc_id: i64,
+    #[serde(skip)]
+    revision: i64,
 }
 
 #[derive(Serialize)]
@@ -184,13 +192,67 @@ fn patch_in(
     Ok(MutationResult::Changed(store::read_detail(db, group, doc)?))
 }
 
-fn delete_in(tx: &OracleTx<'_>, group: i64, doc: i64, revision: i64) -> Result<MutationResult> {
+fn delete_in(tx: &impl Transaction, group: i64, doc: i64, revision: i64) -> Result<MutationResult> {
     let mut binds = store::doc_binds(group, doc);
     binds.insert("revision".into(), DbValue::I64(revision));
-    if tx.execute(DELETE, binds)?.rows_affected != 1 {
+    if tx.execute(DELETE, binds)? != 1 {
         return Err(Failure::Unavailable);
     }
-    Ok(MutationResult::Deleted(Deleted { doc_id: doc }))
+    Ok(MutationResult::Deleted(Deleted {
+        doc_id: doc,
+        revision,
+    }))
+}
+
+fn enqueue(tx: &impl Transaction, group: i64, result: &MutationResult) -> Result<()> {
+    let (doc, revision, op, digest) = match result {
+        MutationResult::Changed(detail) => {
+            // The transaction read back the complete row, including unchanged PATCH fields.
+            let (doc, revision, digest) = detail.index_version();
+            (doc, revision, "upsert", DbValue::String(digest))
+        }
+        MutationResult::Deleted(row) => (row.doc_id, row.revision, "delete", DbValue::Null),
+    };
+    let mut binds = store::doc_binds(group, doc);
+    binds.extend([
+        (
+            "event_id".into(),
+            DbValue::String(uuid::Uuid::new_v4().to_string()),
+        ),
+        ("revision".into(), DbValue::I64(revision)),
+        ("op".into(), DbValue::String(op.into())),
+        ("version_digest".into(), digest),
+    ]);
+    if tx.execute(ENQUEUE, binds)? != 1 {
+        return Err(Failure::Unavailable);
+    }
+    Ok(())
+}
+
+fn finish(
+    tx: &impl Transaction,
+    group: i64,
+    result: Result<MutationResult>,
+    recheck: impl FnOnce() -> Result<()>,
+) -> std::result::Result<Result<MutationResult>, crate::db::oracle::DbError> {
+    let result = result.and_then(|data| {
+        enqueue(tx, group, &data)?;
+        recheck()?;
+        Ok(data)
+    });
+    match result {
+        Ok(data) => {
+            if let Err(error) = tx.commit() {
+                let _ = tx.rollback();
+                return Err(error);
+            }
+            Ok(Ok(data))
+        }
+        Err(error) => {
+            tx.rollback()?;
+            Ok(Err(error))
+        }
+    }
 }
 
 async fn write(
@@ -224,29 +286,104 @@ async fn write(
             } else {
                 store::require_session(db, &session)?;
             }
-            let data = match mutation {
+            match mutation {
                 Mutation::Create(input) => create_in(db, &tx, group, input),
                 Mutation::Patch { doc, patch } => patch_in(db, &tx, group, doc, patch),
                 Mutation::Delete { doc, revision } => delete_in(&tx, group, doc, revision),
-            }?;
-            store::require_session(db, &session)?;
-            Ok(data)
+            }
         })();
-        match result {
-            Ok(data) => {
-                if let Err(error) = tx.commit() {
-                    let _ = tx.rollback();
-                    return Err(error);
-                }
-                Ok(Ok(data))
-            }
-            Err(error) => {
-                tx.rollback()?;
-                Ok(Err(error))
-            }
-        }
+        finish(&tx, group, result, || store::require_session(db, &session))
     })
     .await?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::{oracle::DbError, row::DbRow};
+    use std::cell::RefCell;
+
+    #[derive(Default)]
+    struct Tx {
+        calls: RefCell<Vec<String>>,
+        event: RefCell<Option<BindMap>>,
+        rows: u64,
+    }
+
+    impl Transaction for Tx {
+        fn query(&self, _: &str, _: BindMap) -> std::result::Result<Vec<DbRow>, DbError> {
+            unreachable!()
+        }
+        fn execute(&self, sql: &str, binds: BindMap) -> std::result::Result<u64, DbError> {
+            self.calls.borrow_mut().push(sql.into());
+            if sql == ENQUEUE {
+                self.event.replace(Some(binds));
+                return Ok(self.rows);
+            }
+            assert_eq!(sql, DELETE);
+            Ok(1)
+        }
+        fn commit(&self) -> std::result::Result<(), DbError> {
+            self.calls.borrow_mut().push("commit".into());
+            Ok(())
+        }
+        fn rollback(&self) -> std::result::Result<(), DbError> {
+            self.calls.borrow_mut().push("rollback".into());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn create_and_patch_enqueue_the_read_back_version() {
+        for revision in [1, 2] {
+            let tx = Tx {
+                rows: 1,
+                ..Tx::default()
+            };
+            let changed = MutationResult::Changed(Detail::for_index_test(revision));
+            assert!(finish(&tx, 1, Ok(changed), || Ok(())).unwrap().is_ok());
+            assert_eq!(tx.calls.into_inner(), [ENQUEUE, "commit"]);
+            let event = tx.event.into_inner().unwrap();
+            assert_eq!(event["op"].as_str(), Some("upsert"));
+            assert_eq!(event["revision"], DbValue::I64(revision));
+            let digest = crate::ai::knowledge_document::version(1, 2, revision, "hello", "world");
+            assert_eq!(event["version_digest"], DbValue::String(digest));
+        }
+    }
+
+    #[test]
+    fn delete_and_outbox_have_one_commit_or_rollback() {
+        for (rows, valid) in [(1, true), (0, true), (2, true), (1, false)] {
+            let tx = Tx {
+                rows,
+                ..Tx::default()
+            };
+            let result = finish(&tx, 42, delete_in(&tx, 42, 123, 7), || {
+                if valid {
+                    Ok(())
+                } else {
+                    Err(Failure::Session)
+                }
+            })
+            .unwrap();
+            let committed = rows == 1 && valid;
+            assert_eq!(result.is_ok(), committed);
+            let end = if committed { "commit" } else { "rollback" };
+            assert_eq!(tx.calls.into_inner(), [DELETE, ENQUEUE, end]);
+            let event = tx.event.into_inner().unwrap();
+            assert_eq!(event["op"].as_str(), Some("delete"));
+            assert_eq!(event["revision"], DbValue::I64(7));
+            assert_eq!(event["version_digest"], DbValue::Null);
+        }
+    }
+
+    #[test]
+    fn conflicting_mutation_does_not_enqueue() {
+        let tx = Tx::default();
+        let result = finish(&tx, 42, Err(Failure::Conflict), || unreachable!()).unwrap();
+        assert!(matches!(result, Err(Failure::Conflict)));
+        assert_eq!(tx.calls.into_inner(), ["rollback"]);
+    }
 }
 
 async fn body<T: DeserializeOwned>(request: Request<Body>) -> std::result::Result<T, ApiError> {
