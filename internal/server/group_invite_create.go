@@ -164,6 +164,7 @@ func (s OracleSessions) CreateGroupInvite(ctx context.Context, viewer, group int
 	}
 	if in.Target != nil {
 		unreadCommitted(ctx, *in.Target)
+		s.queueCommittedPush(*in.Target, "group_invite", out.notice)
 	}
 	return out, nil
 }
