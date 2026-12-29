@@ -553,10 +553,7 @@ void main() {
       'b31.exports.status.failed',
       'b31.exports.again',
       'b31.exports.failed_at',
-      'b31.exports.failure.timeout',
-      'b31.exports.failure.generation',
-      'b31.exports.failure.storage',
-      'b31.exports.failure.generic',
+      'b31.exports.failure',
       'b31.exports.download',
       'b31.exports.conflict',
       'b31.exports.expired',
@@ -827,7 +824,7 @@ void main() {
     'userId': 1,
     'format': 'zip',
     'status': 'failed',
-    'errorCode': 'export_timeout',
+    'errorCode': 'EXPORT_FAILED',
     'failedAt': '2026-02-01T00:15:00Z',
     'createdAt': '2026-02-01T00:00:00Z',
     'expiresAt': '2026-02-02T00:00:00Z',
@@ -836,16 +833,40 @@ void main() {
   test('decodes failed export metadata and accepts missing or null fields', () {
     final job = B31ExportJob.fromJson(failedExport);
     expect(job.status, 'failed');
-    expect(job.errorCode, 'export_timeout');
+    expect(job.errorCode, 'EXPORT_FAILED');
     expect(job.failedAt, DateTime.utc(2026, 2, 1, 0, 15));
     expect(job.artifactBytes, isNull);
     for (final json in [
-      {'status': 'pending'},
+      {'status': 'failed'},
+      {...failedExport, 'status': 'pending'},
+      {...failedExport, 'status': 'expired'},
       {...failedExport, 'errorCode': null, 'failedAt': null},
     ]) {
       final parsed = B31ExportJob.fromJson(json);
       expect(parsed.errorCode, isNull);
       expect(parsed.failedAt, isNull);
+    }
+  });
+
+  test('only accepts the public failure code and valid UTC timestamps', () {
+    for (final code in ['export_failed', 'EXPORT_FAILED ', 'UNKNOWN', '', 42]) {
+      final job = B31ExportJob.fromJson({
+        ...failedExport,
+        'errorCode': code,
+        'failedAt': '2026-02-01T00:15:00.123456789Z',
+      });
+      expect(job.errorCode, isNull);
+      expect(job.failedAt, DateTime.utc(2026, 2, 1, 0, 15, 0, 123, 456));
+    }
+    for (final value in [
+      '2026-02-30T00:15:00Z',
+      '2026-02-01T00:15:00',
+      '2026-02-01T00:15:00+08:00',
+      '2026-02-01T00:15:00.1234567890Z',
+    ]) {
+      final job = B31ExportJob.fromJson({...failedExport, 'failedAt': value});
+      expect(job.failedAt, isNull);
+      expect(job.errorCode, 'EXPORT_FAILED');
     }
   });
 
@@ -876,10 +897,13 @@ void main() {
     ));
     await openExport(tester, B31ClientApi(client), _SaveTarget(), store: store);
     await tapExport(tester, 'recover');
-    expect(find.text('ZIP · Failed'), findsOneWidget);
-    expect(find.text('The export timed out. Try again later.'), findsOneWidget);
+    expect(find.text('ZIP · Export failed'), findsOneWidget);
+    expect(
+      find.text("We couldn't create your archive. You can start a new export now."),
+      findsOneWidget,
+    );
     expect(find.textContaining('Failed at '), findsOneWidget);
-    expect(find.textContaining('export_timeout'), findsNothing);
+    expect(find.textContaining('EXPORT_FAILED'), findsNothing);
     expect(find.text(failedExport['expiresAt'] as String), findsNothing);
     expect(find.byKey(const Key('b31-export-download')), findsNothing);
 
@@ -904,18 +928,20 @@ void main() {
     final api = _FakeB31Api()..currentExport = recoveredJob();
     await openExport(tester, api, _SaveTarget(), locale: const Locale('zh'));
     await tapExport(tester, 'recover');
-    api.currentExport = B31ExportJob.fromJson({
-      ...failedExport,
-      'errorCode': 'internal: /private/archive',
-      'failedAt': 'internal: bad date',
-    });
-    await tapExport(tester, 'refresh');
-    expect(find.text('ZIP · 导出失败'), findsOneWidget);
-    expect(find.text('未能完成导出，请重新导出。'), findsOneWidget);
-    expect(find.text('重新导出'), findsOneWidget);
-    expect(find.textContaining('internal'), findsNothing);
-    expect(find.textContaining('失败时间'), findsNothing);
-    expect(find.byKey(const Key('b31-export-download')), findsNothing);
+    for (final code in ['internal: /private/archive', '', null]) {
+      api.currentExport = B31ExportJob.fromJson({
+        ...failedExport,
+        'errorCode': code,
+        'failedAt': 'internal: bad date',
+      });
+      await tapExport(tester, 'refresh');
+      expect(find.text('ZIP · 导出失败'), findsOneWidget);
+      expect(find.text('导出文件生成失败，可立即重新导出。'), findsOneWidget);
+      expect(find.text('重新导出'), findsOneWidget);
+      expect(find.textContaining('internal'), findsNothing);
+      expect(find.textContaining('失败时间'), findsNothing);
+      expect(find.byKey(const Key('b31-export-download')), findsNothing);
+    }
   });
 
   testWidgets('account change clears failed exports and ignores late failures', (
@@ -935,7 +961,7 @@ void main() {
     expect(find.text('Export again'), findsNothing);
     api.delayStatus!.complete();
     await tester.pumpAndSettle();
-    expect(find.text('ZIP · Failed'), findsNothing);
+    expect(find.text('ZIP · Export failed'), findsNothing);
     expect(find.textContaining('Failed at '), findsNothing);
     expect(find.text('Export again'), findsNothing);
     expect(find.byKey(const Key('b31-export-refresh')), findsNothing);

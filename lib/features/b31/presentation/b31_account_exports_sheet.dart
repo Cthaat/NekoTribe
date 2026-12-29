@@ -56,13 +56,6 @@ class _B31AccountExportsSheetState
           : job.artifactBytes == null);
   String? _bannerText;
 
-  String _failureKey(String? code) => switch (code?.toLowerCase()) {
-    'export_timeout' => 'b31.exports.failure.timeout',
-    'export_generation_failed' => 'b31.exports.failure.generation',
-    'export_storage_failed' => 'b31.exports.failure.storage',
-    _ => 'b31.exports.failure.generic',
-  };
-
   String _failureTime(DateTime timestamp) {
     final local = timestamp.toLocal();
     final material = MaterialLocalizations.of(context);
@@ -340,7 +333,7 @@ class _B31AccountExportsSheetState
                     const SizedBox(height: 4),
                     if (failed) ...[
                       Text(
-                        l10n.t(_failureKey(_job!.errorCode)),
+                        l10n.t('b31.exports.failure'),
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: scheme.error,
                         ),

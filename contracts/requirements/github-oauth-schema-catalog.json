@@ -5,11 +5,11 @@
   "sources": [
     {
       "path": "server/database/schema-definition.mjs",
-      "sha256": "81b5d6c73c783bb75396d0db8b923a5d66c721b8aaab111d21ff5782aebba917"
+      "sha256": "2eabe21ea35165745cc8861857aab1fa6662d5a70f2ac274a17c0ca28862cd9b"
     },
     {
       "path": "server/database/schema.mjs",
-      "sha256": "1a144124275974f6edc248aa1d3d05b1ef2d27223207eb2ff612a0d8ad609c4a"
+      "sha256": "87796880c4dd2958417570521afc9ee92c3ff25724eca4d7701f27989c41fa89"
     }
   ],
   "ledger": {
@@ -161,7 +161,11 @@
     "w4-b31-push-subscriptions-user-idx-v1": "236ba8a5c977b1113d9de1fde97bf3cdd5707744c207b9c9be3c9517465898b0",
     "w4-b31-account-export-jobs-table-v1": "905992b6790fd82412fef347890ce90574df6f86443cedd364c93c4ba07b24b4",
     "w4-b31-account-export-jobs-user-idx-v1": "22b7ee8ea2d6b1f32f26abd5968dc47ccdbc2a706d176b94f094e26cb8b41d17",
-    "a08-push-endpoint-unique-v1": "940f7bef1c88fcfd5d9f58b782744f4df5e4bb860b778f83fa23ad36e818e36c"
+    "a08-push-endpoint-unique-v1": "940f7bef1c88fcfd5d9f58b782744f4df5e4bb860b778f83fa23ad36e818e36c",
+    "p4-d1-export-attempt-count-v1": "b31476236287675e0d7ffe146c9f1cddcd6c8d87ff19604fe0c90d0b582474ae",
+    "p4-d1-export-last-error-code-v1": "13afe3965f05e57bddb26c43f95f3ea7a667c6b1dd631c536a3437120b2eac19",
+    "p4-d1-export-failed-at-v1": "9f631e279fed5784e50450db083cdac118bcb4ede98b9adfe9d2b3b3113a8f26",
+    "p4-d1-export-status-failed-v1": "2d90733bc8a0c6e2072a5a7c0bfd0d3a76b2f1cefde356a45402bacd514e1066"
   },
   "feature": {
     "id": "github-oauth",

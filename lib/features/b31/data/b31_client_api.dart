@@ -362,7 +362,23 @@ class B31ExportJob {
   final String? errorCode;
   final DateTime? failedAt;
 
+  static final _utcTimestamp = RegExp(
+    r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$',
+  );
+
+  static DateTime? _parseFailedAt(Object? value) {
+    if (value is! String || !_utcTimestamp.hasMatch(value)) return null;
+    final date = DateTime.tryParse(value);
+    // DateTime.tryParse normalizes out-of-range components such as February 30.
+    if (date == null ||
+        !date.toIso8601String().startsWith(value.substring(0, 19))) {
+      return null;
+    }
+    return date;
+  }
+
   factory B31ExportJob.fromJson(Map<String, dynamic> json) {
+    final failed = json['status'] == 'failed';
     return B31ExportJob(
       id: toStr(json['id']),
       userId: toInt(json['userId']) ?? 0,
@@ -371,8 +387,10 @@ class B31ExportJob {
       createdAt: toStr(json['createdAt']),
       expiresAt: toStr(json['expiresAt']),
       artifactBytes: toInt(json['artifactBytes']),
-      errorCode: toStrOrNull(json['errorCode']),
-      failedAt: toDateTime(json['failedAt']),
+      errorCode: failed && json['errorCode'] == 'EXPORT_FAILED'
+          ? 'EXPORT_FAILED'
+          : null,
+      failedAt: failed ? _parseFailedAt(json['failedAt']) : null,
     );
   }
 }
