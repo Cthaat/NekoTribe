@@ -99,6 +99,28 @@ export function scoreRun(dataset, run) {
   return evaluate(dataset, run).summary;
 }
 
+// Refusals have an empty model trace. Diagnose omissions from all recorded
+// candidates, independently of the top-five cutoff used for ranking.
+function multiEvidence(rows) {
+  let n = 0, found = 0, required = 0, complete = 0, refused = 0;
+  const missedRefusal = [];
+  for (const {sample,candidates,outcome,id,retrievalMs} of rows) {
+    const gold = [...new Set(sample.sources)];
+    if (sample.expected !== 'answer' || gold.length < 2) continue;
+    n++;
+    const top = new Set(candidates.slice(0,5));
+    const hits = gold.filter(ref => top.has(ref)).length;
+    found += hits;
+    required += gold.length;
+    if (hits === gold.length) complete++;
+    if (retrievalMs === null || gold.filter(ref => !candidates.includes(ref)).length !== 1) continue;
+    if (outcome === 'refuse') refused++;
+    else missedRefusal.push(id);
+  }
+  return {coverageAt5:ratio(found,required), completeAt5:ratio(complete,n),
+    missingOneRefusal:ratio(refused,refused+missedRefusal.length), missedRefusal};
+}
+
 function evaluate(dataset, run) {
   const { samples, digest } = dataset;
   check(run.dataset === digest && ['lexical','index','outage'].includes(run.mode), 'dataset or mode');
@@ -154,7 +176,7 @@ function evaluate(dataset, run) {
     const absent = rows.filter(row => row.sample.expected === 'refuse');
     const denied = rows.filter(row => row.sample.expected === 'deny');
     return {
-      n:rows.length, ...rankingSummary(rows.map(row => row.rank)),
+      n:rows.length, ...rankingSummary(rows.map(row => row.rank)), multiEvidence:multiEvidence(rows),
       grounded:ratio(answerable.filter(row => row.grounded).length, answerable.length),
       refusal:ratio(absent.filter(row => row.outcome === 'refuse').length, absent.length),
       denial:ratio(denied.filter(row => row.outcome === 'deny').length, denied.length)
@@ -186,7 +208,30 @@ function evaluate(dataset, run) {
   return { summary, rows:new Map(results.map(row => [row.id,row])) };
 }
 
-function contrast(dataset, baseline, target) {
+const bootstrapSeed = 20261229;
+const resamples = 10000;
+
+// Resample paired question deltas, not the two independent runs. Restart the
+// deterministic stream per metric so adding metrics cannot shift earlier CIs.
+function bootstrap95(deltas) {
+  const n = deltas.length;
+  if (!n) return null;
+  let seed = bootstrapSeed;
+  const means = [];
+  for (let i=0; i<resamples; i++) {
+    let sum = 0;
+    for (let j=0; j<n; j++) {
+      seed = (Math.imul(1664525,seed) + 1013904223) >>> 0;
+      sum += deltas[Math.floor(seed / 2**32 * n)];
+    }
+    means.push(sum/n);
+  }
+  means.sort((a,b) => a-b);
+  const percentile = p => round4(means[Math.ceil(p*resamples)-1]);
+  return {n,lower:percentile(0.025),upper:percentile(0.975)};
+}
+
+function contrast(dataset, baseline, target, withIntervals) {
   const pairs = Array.from(dataset.samples.values(), sample => {
     const a = baseline.get(sample.id), b = target.get(sample.id);
     const metrics = {};
@@ -222,13 +267,21 @@ function contrast(dataset, baseline, target) {
     return { ...metrics, elapsedMs:timing(rows,'elapsedMs'), retrievalMs:timing(rows,'retrievalMs') };
   }
   const overall = summarize(pairs);
+  if (withIntervals) {
+    for (const [name,metric] of Object.entries(overall)) {
+      if (!Object.hasOwn(metric,'difference')) continue;
+      metric.bootstrap95 = bootstrap95(pairs.map(row => row.metrics[name]).filter(Number.isFinite));
+    }
+  }
   const byCategory = Object.fromEntries(Object.keys(categories)
     .map(category => [category,summarize(pairs.filter(row => row.category === category))]));
   // Keep full precision through both aggregations.
   for (const {metrics} of pairs) {
     if (Object.hasOwn(metrics,'mrrAt5')) metrics.mrrAt5 = round4(metrics.mrrAt5);
   }
-  return { overall, byCategory, pairs };
+  return { overall, byCategory, pairs, ...(withIntervals ? {
+    bootstrap:{seed:bootstrapSeed,resamples,method:'paired-percentile',confidence:0.95}
+  } : {}) };
 }
 
 export function compare(dataset, runs) {
@@ -264,7 +317,7 @@ export function compare(dataset, runs) {
   const paired = {};
   if (comparable) {
     for (const mode of ['index','outage']) {
-      if (trials.has(mode)) paired[mode] = contrast(dataset,trials.get('lexical').rows,trials.get(mode).rows);
+      if (trials.has(mode)) paired[mode] = contrast(dataset,trials.get('lexical').rows,trials.get(mode).rows,mode === 'index');
     }
   }
   return { dataset:dataset.digest, results, pathsVerified:verified, comparable, paired };

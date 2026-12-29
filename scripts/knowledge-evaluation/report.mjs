@@ -92,6 +92,14 @@ function render(frozen, report, runs) {
         ...Object.keys(metrics).map(key => key === 'mrrAt5' ? mrr(group[key]) : ratio(group[key]))].join(' | ')+' |');
     }
   }
+  output.push('','## 多证据覆盖与拒答','',
+    '只统计至少需要两个不同来源版本的题目。前五位按来源去重计分，缺一项按全部已记录候选判定。横线表示无适用观测。','',
+    '| 条件 | 前五证据覆盖率 | 前五覆盖全部证据的题目占比 | 候选缺一项时拒答率 | 未拒答题号 |',
+    '| --- | --- | --- | --- | --- |');
+  for (const {mode,overall:{multiEvidence:m}} of report.results) {
+    output.push('| '+[mode,ratio(m.coverageAt5),ratio(m.completeAt5),ratio(m.missingOneRefusal),
+      list(m.missedRefusal)].join(' | ')+' |');
+  }
   output.push('','## 引用、路径与耗时','','耗时栏依次为样本量、中位数、P95，单位毫秒。横线表示无适用样本。索引命中路径只表示有候选通过版本核验。','',
     '| 条件 | 引用正确 | 无引用回答 | 回退 | 检索 | 端到端 |',
     '| --- | --- | ---: | ---: | --- | --- |');
@@ -121,6 +129,14 @@ function render(frozen, report, runs) {
   }
   for (const [mode,{overall}] of Object.entries(report.paired)) {
     output.push('',mode+' 检索耗时差 '+timing(overall.retrievalMs)+'，端到端耗时差 '+timing(overall.elapsedMs)+'。');
+  }
+  const {bootstrap,overall} = report.paired.index;
+  output.push('','## index 减 lexical 的配对 Bootstrap 95% 置信区间','',
+    `按适用题号有放回抽样 ${bootstrap.resamples} 次，种子 ${bootstrap.seed}。取平均差的 2.5% 与 97.5% 分位数。各项使用原始比率或排名分值，仅反映题目抽样波动。`,'',
+    '| 指标 | 配对数 | 下界 | 上界 |','| --- | ---: | ---: | ---: |');
+  for (const [key,name] of Object.entries(metrics)) {
+    const ci = overall[key].bootstrap95;
+    output.push('| '+[name,ci?.n ?? 0,mrr(ci?.lower ?? null),mrr(ci?.upper ?? null)].join(' | ')+' |');
   }
   output.push('','## 资料变更后重读','','按依赖该版本的旧回答计数，同一回答可关联多份资料。隐藏总数包含之前已失效的回答。零覆盖不证明该项通过。','',
     '| 条件 | 阶段 | 本阶段退役版本覆盖 | 隐藏总数 | 有效对照 | 缺少证据 |',

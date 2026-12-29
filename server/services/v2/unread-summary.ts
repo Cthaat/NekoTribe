@@ -1,4 +1,5 @@
 import type { Connection } from 'oracledb';
+import { singleBackendCacheEnabled } from '../../utils/cache-mode';
 import { v2One } from '../../utils/v2';
 import { unreadModerators } from './unread-policy';
 
@@ -40,11 +41,20 @@ function count(value: unknown): number {
   return value;
 }
 
+// Process totals only. Never label a series with an account, key or policy.
+const stages = { bypass: 0, lookup: 0, hit: 0, aggregate: 0 };
+export const unreadSummaryStages = () => ({ ...stages });
+
 export async function sampleUnreadSummary(db: Connection, viewer: number) {
   const admins = await unreadModerators();
-  const fresh = () => v2One(db, sql, {viewer, admins});
-  const row = process.env.NEKO_UNREAD_VERIFIED_CACHE === '1'
-    ? await (await import('./unread-cache')).reuseVerifiedRow(db, viewer, admins, fresh)
+  const cache = singleBackendCacheEnabled && process.env.NEKO_UNREAD_VERIFIED_CACHE === '1';
+  stages[cache ? 'lookup' : 'bypass']++;
+  const fresh = () => {
+    stages.aggregate++;
+    return v2One(db, sql, {viewer, admins});
+  };
+  const row = cache
+    ? await (await import('./unread-cache')).reuseVerifiedRow(db, viewer, admins, fresh, () => stages.hit++)
     : await fresh();
   if (!row) return null;
   if (typeof row.UPDATED_AT !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(row.UPDATED_AT))

@@ -1,0 +1,35 @@
+{
+  "id": "UI-PREFERENCES",
+  "cases": [
+    {
+      "id": "unauthenticated",
+      "input": "无会话 GET",
+      "expected": "40101，不建立偏好行"
+    },
+    {
+      "id": "first-read",
+      "input": "有效账号首次 GET，尚无偏好行",
+      "expected": "200，返回本人默认偏好"
+    },
+    {
+      "id": "patch",
+      "input": "原主题 dark，仅 PATCH motion_feel 为 springy",
+      "expected": "200，跨后端重新读取仍为 dark 和 springy"
+    },
+    {
+      "id": "invalid",
+      "input": "同次提交合法主题与非法 glass_intensity",
+      "expected": "40001，两字段均不变"
+    },
+    {
+      "id": "account-switch",
+      "input": "账号 A 的 GET 在切到 B 后返回",
+      "expected": "两客户端都不得覆盖 B 的主题或回写 A 的值"
+    },
+    {
+      "id": "schema",
+      "input": "缺少所需偏好结构",
+      "expected": "50301，不返回伪造的已保存结果"
+    }
+  ]
+}
