@@ -92,15 +92,21 @@ func rejectAtAdmission(w http.ResponseWriter, r *http.Request, config RefreshCon
 	if _, ok := completeUploadID("/api/v2/" + path); ok && config.LocalStorage.mediaDraft && r.Method == "POST" {
 		tier = classifyAdmission("POST", "media")
 	}
-	return applyAdmission(w, r, config, tier, "")
+	return applyAdmissionToPath(w, r, config, tier, "", false)
 }
 
+// Dedicated AI operations require admission even on standalone handlers.
 func applyAdmission(w http.ResponseWriter, r *http.Request, config RefreshConfig, tier admissionTier, path string) bool {
-	return applyAdmissionToPath(w, r, config, tier, path, false)
+	return applyAdmissionToPath(w, r, config, tier, path, true)
 }
 
 // A route can tighten the default policy, but cannot opt out of auth/AI protection.
 func applyAdmissionToPath(w http.ResponseWriter, r *http.Request, config RefreshConfig, tier admissionTier, path string, failClosed bool) bool {
+	// cmd/server always installs a store. A nil interface means general
+	// admission was never configured, unlike a typed nil or a failed store.
+	if config.Admission == nil && !failClosed {
+		return false
+	}
 	if path == "" {
 		path = r.URL.EscapedPath()
 	}

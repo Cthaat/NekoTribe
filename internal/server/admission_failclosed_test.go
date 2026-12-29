@@ -96,8 +96,24 @@ func TestAdmissionRedisFailure(t *testing.T) {
 	}
 }
 
-func TestAdmissionMissingOrUninitializedStore(t *testing.T) {
-	for _, store := range []admissionStore{nil, (*RedisOTPSendLimiter)(nil), &RedisOTPSendLimiter{}} {
+func TestAdmissionUnconfiguredHandler(t *testing.T) {
+	for _, tc := range admissionCases {
+		r := httptest.NewRequest(tc.method, "/api/v2/"+tc.path, nil)
+		w := httptest.NewRecorder()
+		if rejectAtAdmission(w, r, RefreshConfig{}, tc.path) || w.Header().Get("RateLimit-Limit") != "" {
+			t.Fatalf("unexpected general admission for %s", tc.path)
+		}
+	}
+	r := httptest.NewRequest("POST", aiTranslationPath, nil)
+	w := httptest.NewRecorder()
+	if !applyAdmission(w, r, RefreshConfig{}, aiAdmissionTier, aiTranslationPath) {
+		t.Fatal("dedicated AI admission must require a store")
+	}
+	requireAdmissionError(t, w, 503, 50301)
+}
+
+func TestAdmissionUninitializedStore(t *testing.T) {
+	for _, store := range []admissionStore{(*RedisOTPSendLimiter)(nil), &RedisOTPSendLimiter{}} {
 		for _, path := range []string{"auth/otp", "ai/media/describe", "users/me/ai-provider/test"} {
 			r := httptest.NewRequest("POST", "/api/v2/"+path, nil)
 			w := httptest.NewRecorder()
