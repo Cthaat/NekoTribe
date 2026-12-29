@@ -1,5 +1,7 @@
 # NekoTribe AI 智能社区与全栈工程 · 毕设及简历项目完善计划
 
+**[dev-p4 最终交接与独立验收任务书](14-dev-p4-final-handoff.md)** · 四端 M6 固定快照、CI 账本、迁移与配置、五阶段验收及回执
+
 **主计划** · [附录一 · 代码审查](01-code-review.md) · [附录二 · 功能对照](02-feature-matrix.md) · [附录三 · 毕设与简历](03-thesis-and-resume.md)
 
 **[R10 任务书与答辩范围冻结表](06-task-progress-R10.md)** · [通知交付](04-notification-delivery.md) · [群问答演示](05-knowledge-resume-demo.md) · [实验手册](experiment/README.md)

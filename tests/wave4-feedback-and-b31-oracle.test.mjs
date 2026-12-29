@@ -253,8 +253,13 @@ test('Wave 5 parity upgrades: glass intensity UI, tweet edit, mutual-following, 
 
   const nuxtProfile = readFileSync(resolve(nuxtRoot, 'app/pages/user/[id]/profile.vue'), 'utf8');
   assert.match(nuxtProfile, /v2ListMutualFollowing/);
-  const flutterProfile = readFileSync(resolve(repoRoot, 'flutter/lib/features/users/presentation/profile_screen.dart'), 'utf8');
-  assert.match(flutterProfile, /getMutualFollowing/);
+  const profileDir = resolve(repoRoot, 'flutter/lib/features/users/presentation');
+  const flutterProfile = readFileSync(resolve(profileDir, 'profile_screen.dart'), 'utf8');
+  const controller = readFileSync(resolve(profileDir, 'profile_controller.dart'), 'utf8');
+  assert.match(flutterProfile, /part\s+'profile_controller\.dart';/);
+  assert.match(flutterProfile, /class\s+_ProfileScreenState\s+extends\s+_ProfileController\b/);
+  assert.match(controller, /part of\s+'profile_screen\.dart';/);
+  assert.match(controller, /\.read\(usersApiProvider\)\s*\.getMutualFollowing\(user\.userId\b/);
 
   const swPush = readFileSync(resolve(nuxtRoot, 'public/sw-push.js'), 'utf8');
   assert.match(swPush, /addEventListener\('push'/);
