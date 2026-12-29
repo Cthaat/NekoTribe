@@ -1,11 +1,115 @@
 package server
 
 import (
+	"database/sql"
 	"encoding/json"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Cthaat/NekoTribe/backend-go/contracts"
 )
+
+func TestD1UnifiedSchemaCatalogs(t *testing.T) {
+	paths, err := filepath.Glob("../../contracts/requirements/*-schema-catalog.json")
+	if err != nil || len(paths) != 23 {
+		t.Fatalf("catalogs = %d, %v", len(paths), err)
+	}
+	var authority schemaCatalog
+	if err := json.Unmarshal(contracts.B31PersistenceSchemaCatalog, &authority); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		t.Run(filepath.Base(path), func(t *testing.T) {
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var cat schemaCatalog
+			if err := json.Unmarshal(raw, &cat); err != nil {
+				t.Fatal(err)
+			}
+			if len(cat.MigrationChecksums) != 117 || !maps.Equal(cat.MigrationChecksums, authority.MigrationChecksums) {
+				t.Fatal("inconsistent D1 migration checksums")
+			}
+			// Search history has its own dictionary validator.
+			if cat.Feature.ID == "global-search" {
+				if cat.Revision != 1 || len(cat.Feature.Steps) != 3 || cat.Feature.Steps[0].Table != historyTableStep.Table {
+					t.Fatal("invalid search catalog")
+				}
+			} else if !schemaCatalogMatches(cat, cat.Feature.ID) {
+				t.Fatalf("unrecognized feature %s", cat.Feature.ID)
+			}
+		})
+	}
+}
+
+func TestB31ReadinessAfterExportMigration(t *testing.T) {
+	var cat schemaCatalog
+	if err := json.Unmarshal(contracts.B31PersistenceSchemaCatalog, &cat); err != nil {
+		t.Fatal(err)
+	}
+	if !validB31Catalog(cat) {
+		t.Fatal("expected revision 3 with 18 steps")
+	}
+	// Build dictionary rows independently of the readiness code, starting with
+	// the original 14 steps and applying D1's physical changes below.
+	base := cat
+	base.Feature.Steps = base.Feature.Steps[:14]
+	raw, err := json.Marshal(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := postFeatureSchemaFixture(t, raw)
+	for name, item := range f.snapshot["indexes"].(map[string]any) {
+		index := item.(map[string]any)
+		index["INDEX_TYPE"], index["VISIBILITY"] = "NORMAL", "VISIBLE"
+		if name == "UQ_PUSH_ENDPOINT" {
+			index["UNIQUENESS"] = "UNIQUE"
+		}
+		for i, v := range index["columns"].([]any) {
+			col := v.(map[string]any)
+			column, direction, _ := strings.Cut(col["COLUMN_NAME"].(string), " ")
+			col["COLUMN_NAME"], col["DESCEND"], col["COLUMN_POSITION"] = column, direction, float64(i+1)
+		}
+	}
+	table := f.snapshot["tables"].(map[string]any)["N_ACCOUNT_EXPORT_JOBS"].(map[string]any)
+	attempt := map[string]any{"COLUMN_NAME": "ATTEMPT_COUNT", "DATA_TYPE": "NUMBER", "DATA_PRECISION": float64(10), "DATA_SCALE": float64(0), "NULLABLE": "N", "DATA_DEFAULT": "0"}
+	code := map[string]any{"COLUMN_NAME": "LAST_ERROR_CODE", "DATA_TYPE": "VARCHAR2", "CHAR_LENGTH": float64(64), "NULLABLE": "Y"}
+	failedAt := map[string]any{"COLUMN_NAME": "FAILED_AT", "DATA_TYPE": "TIMESTAMP(6)", "NULLABLE": "Y"}
+	table["columns"] = append(table["columns"].([]any), attempt, code, failedAt)
+	status := table["constraints"].([]any)[3].(map[string]any)
+	old := status["SEARCH_CONDITION_VC"]
+	status["CONSTRAINT_NAME"] = "CK_EXPORT_JOBS_STATUS"
+	status["SEARCH_CONDITION_VC"] = "STATUS IN ('failed','pending','running','ready','expired')"
+	db := sql.OpenDB(f)
+	defer db.Close()
+	check := func() error { return validateFeatureSchema(t.Context(), db, cat, "b31-persistence") }
+	if check() != nil {
+		t.Fatal("valid D1 schema rejected")
+	}
+	for _, tc := range []struct {
+		row     map[string]any
+		field   string
+		invalid any
+	}{
+		{attempt, "DATA_DEFAULT", "1"}, {attempt, "NULLABLE", "Y"}, {code, "CHAR_LENGTH", float64(63)},
+		{failedAt, "DATA_TYPE", "DATE"}, {status, "SEARCH_CONDITION_VC", old},
+		{status, "CONSTRAINT_NAME", "OTHER"}, {status, "VALIDATED", "NOT VALIDATED"}, {status, "STATUS", "DISABLED"},
+	} {
+		previous := tc.row[tc.field]
+		tc.row[tc.field] = tc.invalid
+		if check() == nil {
+			t.Errorf("accepted %s = %v", tc.field, tc.invalid)
+		}
+		tc.row[tc.field] = previous
+	}
+	if check() != nil || cat.Feature.Steps[11].Constraints[3].Expression != old {
+		t.Fatal("catalog mutated during validation")
+	}
+}
 
 func TestB31CatalogDirectionalIndexes(t *testing.T) {
 	var catalog schemaCatalog

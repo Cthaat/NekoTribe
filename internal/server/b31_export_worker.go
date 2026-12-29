@@ -29,21 +29,7 @@ func exportMaxAttempts() int {
 	return limit
 }
 
-const (
-	exportSnapshotError = "EXPORT_SNAPSHOT_ERROR"
-	exportBuildError    = "EXPORT_BUILD_ERROR"
-	exportStorageError  = "EXPORT_STORAGE_ERROR"
-	exportInactive      = "ACCOUNT_INACTIVE"
-)
-
-// Only expose defined codes, even when the row was written by another runtime.
-func exportErrorCode(code string) *string {
-	switch code {
-	case exportSnapshotError, exportBuildError, exportStorageError, exportInactive:
-		return &code
-	}
-	return nil
-}
+const exportFailedCode = "EXPORT_FAILED"
 
 // Caller already holds the user lock and has checked for another active job.
 func enqueueAccountExport(ctx context.Context, tx *sql.Tx, user int64, format string) (*b31ExportJob, error) {
@@ -89,11 +75,13 @@ const claimExport = `SELECT user_id, export_format, TO_CHAR(created_at, ` + b31E
 	FOR UPDATE SKIP LOCKED`
 
 // The claim is held until the attempt and its resulting state commit together.
-func recordExportFailure(ctx context.Context, tx *sql.Tx, job, owner sql.NamedArg, attempts int, code string) (string, error) {
+func recordExportFailure(ctx context.Context, tx *sql.Tx, job, owner sql.NamedArg, attempts int) (string, error) {
 	state := "pending"
+	var code sql.NullString
 	limit := exportMaxAttempts()
 	if attempts+1 >= limit {
 		state = "failed"
+		code = sql.NullString{String: exportFailedCode, Valid: true}
 	}
 	err := exportWrite(ctx, tx, `UPDATE n_account_export_jobs
 		SET attempt_count = attempt_count + 1, last_error_code = :error_code, status = :new_status,
@@ -112,7 +100,7 @@ func recordExportFailure(ctx context.Context, tx *sql.Tx, job, owner sql.NamedAr
 	if state == "failed" {
 		maintenanceStats.failed.Add(1)
 	}
-	return state, errors.New(code)
+	return state, errors.New(exportFailedCode)
 }
 
 // The row lock is the lease. Running is transaction-local, so a lost process
@@ -139,7 +127,7 @@ func processExport(ctx context.Context, conn *sql.Conn, id string) (string, erro
 	}
 	owner := sql.Named("user_id", user)
 	if due == 1 {
-		err = exportWrite(ctx, tx, `UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL
+		err = exportWrite(ctx, tx, `UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL, last_error_code = NULL, failed_at = NULL
 			WHERE job_id = :job_id AND user_id = :user_id AND expires_at <= SYS_EXTRACT_UTC(SYSTIMESTAMP)`, job, owner)
 		if err != nil {
 			return "", err
@@ -149,28 +137,22 @@ func processExport(ctx context.Context, conn *sql.Conn, id string) (string, erro
 	// Reserve time for recording a failed attempt if snapshot collection times out.
 	work, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	fail := func(code string) (string, error) {
-		return recordExportFailure(ctx, tx, job, owner, attempts, code)
+	fail := func() (string, error) {
+		return recordExportFailure(ctx, tx, job, owner, attempts)
 	}
-	result, err := tx.ExecContext(work, `UPDATE n_account_export_jobs j SET status = 'running'
+	err = exportWrite(work, tx, `UPDATE n_account_export_jobs j SET status = 'running'
 		WHERE job_id = :job_id AND user_id = :user_id AND status = 'pending'
 		AND EXISTS (SELECT 1 FROM n_users u WHERE u.user_id = j.user_id AND u.is_active = 1 AND u.status = 'active')`, job, owner)
 	if err != nil {
-		return fail(exportStorageError)
-	}
-	if n, err := result.RowsAffected(); err != nil || n != 1 {
-		if err == nil && n == 0 {
-			return fail(exportInactive)
-		}
-		return fail(exportStorageError)
+		return fail()
 	}
 	snapshot, err := readAccountExport(work, tx, user)
 	if err != nil {
-		return fail(exportSnapshotError)
+		return fail()
 	}
 	payload, mime, err := b31BuildExportPayload(user, format, created, snapshot)
 	if err != nil {
-		return fail(exportBuildError)
+		return fail()
 	}
 	err = exportWrite(work, tx, `UPDATE n_account_export_jobs
 		SET status = 'ready', last_error_code = NULL, failed_at = NULL,
@@ -180,7 +162,7 @@ func processExport(ctx context.Context, conn *sql.Conn, id string) (string, erro
 		sql.Named("content_type", mime), sql.Named("artifact_bytes", len(payload)),
 		sql.Named("payload_base64", base64.StdEncoding.EncodeToString(payload)), job, owner)
 	if err != nil {
-		return fail(exportStorageError)
+		return fail()
 	}
 	return "ready", tx.Commit()
 }

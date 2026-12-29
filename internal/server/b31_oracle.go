@@ -1105,7 +1105,7 @@ func b31ExpireExport(ctx context.Context, conn *sql.Conn, user int64, id string)
 	}
 	defer tx.Rollback()
 	result, err := tx.ExecContext(ctx,
-		`UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL
+		`UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL, last_error_code = NULL, failed_at = NULL
 		 WHERE job_id = :job_id AND user_id = :user_id AND `+b31ExportExpired,
 		sql.Named("job_id", id), sql.Named("user_id", user))
 	if err != nil {
@@ -1145,7 +1145,7 @@ func b31OracleCreateExport(w http.ResponseWriter, r *http.Request, codec *auth.T
 		return true
 	}
 	_, err = tx.ExecContext(r.Context(),
-		`UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL WHERE user_id = :user_id AND `+b31ExportExpired+`
+		`UPDATE n_account_export_jobs SET status = 'expired', artifact_bytes = NULL, payload_base64 = NULL, last_error_code = NULL, failed_at = NULL WHERE user_id = :user_id AND `+b31ExportExpired+`
 		 AND (status != 'expired' OR artifact_bytes IS NOT NULL OR payload_base64 IS NOT NULL)`,
 		sql.Named("user_id", user),
 	)
@@ -1260,7 +1260,9 @@ func b31OracleGetExport(w http.ResponseWriter, r *http.Request, codec *auth.Toke
 		job.Status = "expired"
 		job.ArtifactBytes = nil
 	} else if job.Status == "failed" {
-		job.ErrorCode = exportErrorCode(code.String)
+		if code.String == exportFailedCode {
+			job.ErrorCode = &code.String
+		}
 		if failedAt.Valid {
 			job.FailedAt = &failedAt.String
 		}

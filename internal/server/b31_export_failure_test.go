@@ -18,13 +18,17 @@ func TestB31ExportRetryLimit(t *testing.T) {
 		}
 	}
 	t.Setenv("NEKO_B31_EXPORT_MAX_ATTEMPTS", "2")
-	for failure, code := range map[string]string{"snapshot": exportSnapshotError, "running": exportInactive, "build": exportBuildError, "ready": exportStorageError} {
+	for _, failure := range []string{"snapshot", "running", "build", "ready"} {
 		conn, f := exportWorkerFixture(t, failure)
 		before := maintenanceStats.failed.Load()
 		for i, want := range []string{"pending", "failed", "skipped"} {
 			status, err := processExport(t.Context(), conn, "q1-test")
+			code := "EXPORT_FAILED"
+			if i == 0 {
+				code = ""
+			}
 			if status != want || f.attempts != int64(min(i+1, 2)) || f.commits != min(i+1, 2) || f.body != "" ||
-				f.code != code || (i < 2 && (err == nil || err.Error() != code)) || (i == 2 && err != nil) ||
+				f.code != code || (i < 2 && (err == nil || err.Error() != "EXPORT_FAILED")) || (i == 2 && err != nil) ||
 				maintenanceStats.failed.Load() != before+uint64(min(i, 1)) {
 				t.Fatalf("%s attempt %d: %s, %v, %d writes, code %s", failure, i, status, err, f.commits, f.code)
 			}
@@ -45,7 +49,7 @@ func TestB31ExportFailureRequiresCommit(t *testing.T) {
 		}
 		before := maintenanceStats.failed.Load()
 		f.job = "q1-test"
-		state, err := recordExportFailure(t.Context(), tx, sql.Named("job_id", f.job), sql.Named("user_id", 42), 0, exportSnapshotError)
+		state, err := recordExportFailure(t.Context(), tx, sql.Named("job_id", f.job), sql.Named("user_id", 42), 0)
 		_ = tx.Rollback()
 		if state != "" || err == nil || before != maintenanceStats.failed.Load() || failure == "failed" && f.rollbacks != 1 || failure == "commit" && f.commits != 1 {
 			t.Fatalf("uncommitted terminal state for %s", failure)
@@ -105,7 +109,7 @@ func TestB31ExportFailedHTTP(t *testing.T) {
 	codec, tokens := fixture(t)
 	repo := &accountResourceFixture{store()}
 	conn, f := exportWorkerFixture(t, "")
-	f.code = exportSnapshotError
+	f.state, f.code = "failed", "EXPORT_FAILED"
 	request := func(method, id string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "/api/v2/account/exports/"+id, strings.NewReader(`{"format":"json"}`))
 		r.Header.Set("Authorization", "Bearer "+tokens["access-hs256"])
@@ -123,14 +127,22 @@ func TestB31ExportFailedHTTP(t *testing.T) {
 	for _, id := range []string{"latest", "q1-test"} {
 		w := request("GET", id)
 		if w.Code != 200 || !strings.Contains(w.Body.String(), `"status":"failed"`) ||
-			!strings.Contains(w.Body.String(), `"errorCode":"EXPORT_SNAPSHOT_ERROR"`) ||
+			!strings.Contains(w.Body.String(), `"errorCode":"EXPORT_FAILED"`) ||
 			!strings.Contains(w.Body.String(), `"failedAt":"`+queueStamp+`"`) {
 			t.Fatalf("%s: %d %s", id, w.Code, w.Body.String())
 		}
 	}
-	f.code = "ORA-00942 SELECT private"
-	if w := request("GET", "latest"); w.Code != 200 || strings.Contains(w.Body.String(), "ORA-") || !strings.Contains(w.Body.String(), `"errorCode":null`) {
-		t.Fatalf("leaked unsafe code: %s", w.Body.String())
+	for _, code := range []string{"", "export_failed", " EXPORT_FAILED", "EXPORT_SNAPSHOT_ERROR", "ACCOUNT_INACTIVE", "ORA-00942 SELECT private"} {
+		f.code = code
+		if w := request("GET", "latest"); w.Code != 200 || strings.Contains(w.Body.String(), "ORA-") || !strings.Contains(w.Body.String(), `"errorCode":null`) {
+			t.Fatalf("leaked unsafe code: %s", w.Body.String())
+		}
+	}
+	for _, state := range []string{"pending", "running", "ready", "expired"} {
+		f.state, f.code = state, "EXPORT_FAILED"
+		if w := request("GET", "q1-test"); w.Code != 200 || !strings.Contains(w.Body.String(), `"errorCode":null`) || !strings.Contains(w.Body.String(), `"failedAt":null`) {
+			t.Fatalf("unexpected failure fields: %s", w.Body.String())
+		}
 	}
 	if w := request("GET", "q1-test/download"); w.Code != 409 || !strings.Contains(w.Body.String(), "40901") {
 		t.Fatalf("download: %d %s", w.Code, w.Body.String())

@@ -14,6 +14,8 @@ import (
 	"github.com/Cthaat/NekoTribe/backend-go/contracts"
 )
 
+const unifiedMigrationCount = 117
+
 type schemaColumn struct {
 	Name          string  `json:"name"`
 	Type          string  `json:"type"`
@@ -27,21 +29,23 @@ type schemaConstraint struct {
 	Type              string   `json:"type"`
 	Columns           []string `json:"columns"`
 	Expression        string   `json:"expression"`
+	LegacyExpression  string   `json:"legacyExpression"`
 	ReferencedTable   string   `json:"referencedTable"`
 	ReferencedColumns []string `json:"referencedColumns"`
 	DeleteRule        string   `json:"deleteRule"`
 }
 type schemaStep struct {
-	ID               string             `json:"id"`
-	Kind             string             `json:"kind"`
-	Name             string             `json:"name"`
-	Table            string             `json:"table"`
-	Columns          json.RawMessage    `json:"columns"`
-	Constraints      []schemaConstraint `json:"constraints"`
-	RequiresRecorded bool               `json:"requiresRecorded"`
-	MaxValue         int64              `json:"maxValue"`
-	Directions       []string           `json:"directions"`
-	Unique           bool               `json:"-"`
+	ID                 string             `json:"id"`
+	Kind               string             `json:"kind"`
+	Name               string             `json:"name"`
+	Table              string             `json:"table"`
+	Columns            json.RawMessage    `json:"columns"`
+	Constraints        []schemaConstraint `json:"constraints"`
+	PreviousExpression string             `json:"previousExpression"`
+	RequiresRecorded   bool               `json:"requiresRecorded"`
+	MaxValue           int64              `json:"maxValue"`
+	Directions         []string           `json:"directions"`
+	Unique             bool               `json:"-"`
 }
 type schemaCatalog struct {
 	ID                 string            `json:"id"`
@@ -349,7 +353,7 @@ FROM XMLTABLE('/ROWSET/ROW' PASSING DBMS_XMLGEN.GETXMLTYPE(
 			if schemaText(got["CONSTRAINT_TYPE"]) != want.Type || schemaText(got["STATUS"]) != "ENABLED" || schemaText(got["VALIDATED"]) != "VALIDATED" {
 				continue
 			}
-			if step.RequiresRecorded && schemaText(got["CONSTRAINT_NAME"]) != want.Name {
+			if (step.RequiresRecorded || want.LegacyExpression != "") && schemaText(got["CONSTRAINT_NAME"]) != want.Name {
 				continue
 			}
 			if want.Type == "C" {
@@ -386,8 +390,10 @@ func schemaOwnerMatches(ctx context.Context, q schemaQueryer) bool {
 }
 
 func schemaCatalogMatches(catalog schemaCatalog, feature string) bool {
+	if feature == "b31-persistence" {
+		return validB31Catalog(catalog)
+	}
 	valid := feature == "two-factor" && catalog.ID == "AUTH-2FA-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 9 || feature == "media" && catalog.ID == "MEDIA-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1 || feature == "user-settings" && catalog.ID == "USER-SETTINGS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 5 || feature == "ai-conversations" && catalog.ID == "AI-CONVERSATION-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 6 || feature == "ai-skills" && catalog.ID == "AI-SKILL-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1
-	valid = valid || feature == "b31-persistence" && validB31Catalog(catalog)
 	valid = valid || feature == "ai-user-provider" && catalog.ID == "AI-USER-PROVIDER-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 1
 	valid = valid || feature == "direct-message-extras" && catalog.ID == "DIRECT-MESSAGE-EXTRAS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
 	valid = valid || feature == "post-polls" && catalog.ID == "POST-POLLS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 5
@@ -405,7 +411,7 @@ func schemaCatalogMatches(catalog schemaCatalog, feature string) bool {
 	valid = valid || feature == "group-post-bookmarks" && catalog.ID == "GROUP-POST-BOOKMARKS-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
 	valid = valid || feature == "user-feedback" && catalog.ID == "USER-FEEDBACK-SCHEMA-CATALOG" && len(catalog.Feature.Steps) == 3
 	revision := 1
-	if feature == "media-multipart" || feature == "b31-persistence" || feature == "call-history" {
+	if feature == "media-multipart" || feature == "call-history" {
 		revision = 2
 	}
 	if feature == "ai-conversations" {
@@ -439,7 +445,15 @@ func validateFeatureSchema(ctx context.Context, q schemaQueryer, catalog schemaC
 	} else if validateLegacySchemaLedger(ctx, q, catalog) != nil {
 		return errSessionStore
 	}
-	for _, step := range catalog.Feature.Steps {
+	steps := catalog.Feature.Steps
+	if feature == "b31-persistence" {
+		var err error
+		steps, err = b31ReadinessSteps(steps)
+		if err != nil {
+			return err
+		}
+	}
+	for _, step := range steps {
 		if outboxOnly && step.Table != "N_MEDIA_DELETE_OUTBOX" && step.Table != "N_MEDIA_ASSETS" {
 			continue
 		}

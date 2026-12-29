@@ -192,13 +192,15 @@ func (c *schemaFixtureConn) QueryContext(_ context.Context, query string, args [
 		if x := c.snapshot["indexes"].(map[string]any)[value("name")]; x != nil {
 			objects = append(objects, x)
 		}
-		return rows([]string{"INDEX_NAME", "TABLE_NAME", "UNIQUENESS", "STATUS"}, objects), nil
-	case strings.Contains(upper, "FROM USER_IND_COLUMNS"):
+		return rows([]string{"INDEX_NAME", "TABLE_NAME", "UNIQUENESS", "STATUS", "VISIBILITY", "INDEX_TYPE", "FUNCIDX_STATUS"}, objects), nil
+	case strings.Contains(upper, "FROM ALL_IND_EXPRESSIONS"):
+		return rows([]string{"COLUMN_POSITION", "COLUMN_EXPRESSION"}, nil), nil
+	case strings.Contains(upper, "FROM USER_IND_COLUMNS"), strings.Contains(upper, "FROM ALL_IND_COLUMNS"):
 		objects := []any{}
 		if x := c.snapshot["indexes"].(map[string]any)[value("name")]; x != nil {
 			objects = x.(map[string]any)["columns"].([]any)
 		}
-		return rows([]string{"COLUMN_NAME", "DESCEND"}, objects), nil
+		return rows([]string{"COLUMN_NAME", "DESCEND", "COLUMN_POSITION"}, objects), nil
 	case strings.Contains(upper, "FROM N_SCHEMA_MIGRATIONS"):
 		records := c.snapshot["records"].([]any)
 		if strings.Contains(upper, "STEP_ID LIKE") {

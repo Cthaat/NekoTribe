@@ -87,7 +87,7 @@ func (c *queueConn) QueryContext(_ context.Context, q string, args []driver.Name
 	case q == latestAccountExportSQL:
 		return &queueRows{1, [][]driver.Value{{"q1-test"}}}, nil
 	case strings.Contains(q, "SELECT job_id, user_id, export_format, status, artifact_bytes") && strings.Contains(q, "TO_CHAR(failed_at"):
-		return &queueRows{10, [][]driver.Value{{"q1-test", int64(42), "json", "failed", nil, queueStamp, queueStamp, f.code, queueStamp, int64(0)}}}, nil
+		return &queueRows{10, [][]driver.Value{{"q1-test", int64(42), "json", f.state, nil, queueStamp, queueStamp, f.code, queueStamp, int64(0)}}}, nil
 	case strings.Contains(q, "SELECT status, content_type, payload_base64"):
 		return &queueRows{5, [][]driver.Value{{"failed", nil, nil, nil, int64(0)}}}, nil
 	case strings.Contains(q, "SELECT user_id FROM n_users WHERE user_id = :user_id FOR UPDATE"):
@@ -130,7 +130,11 @@ func (c *queueConn) ExecContext(_ context.Context, q string, args []driver.Named
 			return nil, errors.New("invalid failure update")
 		}
 		f.attempts++
-		f.state, f.code, f.body = args[1].Value.(string), args[0].Value.(string), ""
+		f.state, f.body = args[1].Value.(string), ""
+		f.code, _ = args[0].Value.(string)
+		if f.state != "failed" && args[0].Value != nil {
+			return nil, errors.New("non-terminal error code must be null")
+		}
 		stage = f.state
 	case strings.Contains(q, "SET status = 'ready'") && strings.Contains(q, "expires_at > SYS_EXTRACT_UTC"):
 		stage = "ready"

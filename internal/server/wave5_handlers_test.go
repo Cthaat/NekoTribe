@@ -109,7 +109,7 @@ func TestWave5EmbeddedSchemaCatalogs(t *testing.T) {
 		{"ui-preferences", contracts.UIPreferencesSchemaCatalog, "ui-preferences", 1},
 		{"group-post-bookmarks", contracts.GroupPostBookmarksSchemaCatalog, "group-post-bookmarks", 3},
 		{"user-feedback", contracts.UserFeedbackSchemaCatalog, "user-feedback", 3},
-		{"b31-persistence", contracts.B31PersistenceSchemaCatalog, "b31-persistence", 14},
+		{"b31-persistence", contracts.B31PersistenceSchemaCatalog, "b31-persistence", 18},
 	}
 	for _, tc := range cases {
 		var cat schemaCatalog

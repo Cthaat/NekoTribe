@@ -248,6 +248,11 @@ func (s *b31SocialState) handleExportsRoute(w http.ResponseWriter, r *http.Reque
 		s.expireExportIfNeeded(job, time.Now().UTC())
 		copyJob := *job
 		copyJob.payload = nil
+		if copyJob.Status != "failed" {
+			copyJob.ErrorCode, copyJob.FailedAt = nil, nil
+		} else if copyJob.ErrorCode != nil && *copyJob.ErrorCode != exportFailedCode {
+			copyJob.ErrorCode = nil
+		}
 		respond(w, 200, 200, "success", copyJob)
 		return true
 	}
