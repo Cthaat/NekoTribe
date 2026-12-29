@@ -12,6 +12,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use url::Url;
 use uuid::Uuid;
 
@@ -30,22 +31,160 @@ const BLOCKED_SUFFIXES: &[&str] = &["localhost", "local", "internal", "home.arpa
 pub struct PushSubscriptionRecord {
     pub id: String,
     pub user_id: u64,
+    pub platform: String,
     pub endpoint: String,
+    pub endpoint_hash: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub has_device_token: Option<bool>,
     pub user_agent: String,
     pub created_at: String,
     pub updated_at: String,
-    #[serde(skip)]
-    p256dh: String,
-    #[serde(skip)]
-    auth: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PushSubscriptionInput {
-    pub endpoint: String,
+impl PushSubscriptionRecord {
+    pub(super) fn public(
+        id: String,
+        user_id: u64,
+        platform: &str,
+        endpoint: &str,
+        user_agent: String,
+        created_at: String,
+        updated_at: String,
+    ) -> Result<Self, ApiError> {
+        let (origin, endpoint_hash, has_device_token, user_agent) = match platform {
+            "web_push" => {
+                let url = Url::parse(endpoint).map_err(|_| super::unavailable())?;
+                if url.scheme() != "https" || url.host_str().is_none() {
+                    return Err(super::unavailable());
+                }
+                (
+                    url.origin().ascii_serialization(),
+                    Some(hex::encode(Sha256::digest(endpoint.as_bytes()))),
+                    None,
+                    user_agent,
+                )
+            }
+            "fcm" | "apns" => (String::new(), None, Some(true), String::new()),
+            _ => return Err(super::unavailable()),
+        };
+        Ok(Self {
+            id,
+            user_id,
+            platform: platform.into(),
+            endpoint: origin,
+            endpoint_hash,
+            has_device_token,
+            user_agent,
+            created_at,
+            updated_at,
+        })
+    }
+}
+
+// Keep missing fields distinct from explicit nulls, including on mixed-platform requests.
+#[derive(Clone, Deserialize)]
+#[serde(transparent)]
+pub struct PushSubscriptionInput(Value);
+
+impl std::fmt::Debug for PushSubscriptionInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PushSubscriptionInput([redacted])")
+    }
+}
+
+pub(super) struct PushTarget {
+    pub platform: &'static str,
+    pub endpoint: Option<String>,
+    pub device_token: Option<String>,
     pub keys: PushKeysInput,
-    pub user_agent: Option<String>,
+    pub user_agent: String,
+}
+
+pub(super) fn valid_device_token(platform: &str, token: &str) -> bool {
+    match platform {
+        "fcm" => {
+            (1..=4000).contains(&token.len())
+                && token
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_:-".contains(&b))
+        }
+        "apns" => token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()),
+        _ => false,
+    }
+}
+
+impl PushSubscriptionInput {
+    pub(super) fn validate(self, fallback: &str) -> Result<PushTarget, ApiError> {
+        let invalid = || ApiError::unprocessable("推送平台或设备令牌无效");
+        let body = self.0.as_object().ok_or_else(invalid)?;
+        let platform = match body.get("platform") {
+            None => "web_push",
+            Some(value) => value.as_str().ok_or_else(invalid)?,
+        };
+        if platform == "web_push" {
+            if body.contains_key("deviceToken") {
+                return Err(ApiError::unprocessable("Web Push 不接受设备令牌"));
+            }
+            let endpoint = validate_push_endpoint(
+                body.get("endpoint")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+            )?;
+            let raw_keys = body
+                .get("keys")
+                .filter(|v| v.is_object())
+                .ok_or_else(invalid)?;
+            let keys = PushKeysInput::deserialize(raw_keys)
+                .map_err(|_| ApiError::unprocessable("Push keys 缺失"))?;
+            validate_push_keys(&keys)?;
+            let ua = match body.get("userAgent") {
+                None | Some(Value::Null) => fallback,
+                Some(value) => value.as_str().unwrap_or_default(),
+            };
+            return Ok(PushTarget {
+                platform: "web_push",
+                endpoint: Some(endpoint),
+                device_token: None,
+                keys,
+                user_agent: ua
+                    .replace(['\r', '\n'], " ")
+                    .trim()
+                    .chars()
+                    .take(256)
+                    .collect(),
+            });
+        }
+        let token = body
+            .get("deviceToken")
+            .and_then(Value::as_str)
+            .ok_or_else(invalid)?;
+        if body.contains_key("endpoint")
+            || body.contains_key("keys")
+            || !valid_device_token(platform, token)
+        {
+            return Err(invalid());
+        }
+        let (platform, token) = if platform == "apns" {
+            ("apns", token.to_ascii_lowercase())
+        } else {
+            ("fcm", token.to_owned())
+        };
+        Ok(PushTarget {
+            platform,
+            endpoint: None,
+            device_token: Some(token),
+            user_agent: String::new(),
+            keys: PushKeysInput {
+                p256dh: "-".into(),
+                auth: "-".into(),
+            },
+        })
+    }
+}
+
+struct StoredSubscription {
+    target: PushTarget,
+    record: PushSubscriptionRecord,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -110,7 +249,7 @@ impl NotificationPrefs {
 
 #[derive(Default)]
 pub struct PushPrefsStore {
-    subs: HashMap<String, PushSubscriptionRecord>,
+    subs: HashMap<String, StoredSubscription>,
     prefs: HashMap<u64, NotificationPrefs>,
 }
 
@@ -173,7 +312,9 @@ pub fn validate_push_endpoint(raw: &str) -> Result<String, ApiError> {
     if !host.split('.').all(is_valid_dns_label) {
         return Err(err("Push endpoint 主机名格式错误"));
     }
-    parsed.set_host(Some(&host)).map_err(|_| err("Push endpoint 主机名格式错误"))?;
+    parsed
+        .set_host(Some(&host))
+        .map_err(|_| err("Push endpoint 主机名格式错误"))?;
     parsed.set_fragment(None);
     if parsed.as_str().len() > MAX_PUSH_ENDPOINT_BYTES {
         return Err(err("Push endpoint 过长"));
@@ -209,7 +350,8 @@ pub fn validate_push_keys(keys: &PushKeysInput) -> Result<(), ApiError> {
 
 pub fn parse_hh_mm_minutes(raw: &str) -> Result<u32, ApiError> {
     let bytes = raw.as_bytes();
-    if bytes.len() != 5 || bytes[2] != b':'
+    if bytes.len() != 5
+        || bytes[2] != b':'
         || !bytes[..2].iter().chain(&bytes[3..]).all(u8::is_ascii_digit)
     {
         return Err(ApiError::unprocessable("时间格式必须为 HH:MM"));
@@ -230,7 +372,9 @@ pub fn resolve_iana_timezone(tz: &str) -> Option<jiff::tz::TimeZone> {
     if tz.is_empty() || tz.len() > 64 || tz == "Local" {
         return None;
     }
-    jiff::tz::TimeZone::get(tz).ok().filter(|zone| !zone.is_unknown())
+    jiff::tz::TimeZone::get(tz)
+        .ok()
+        .filter(|zone| !zone.is_unknown())
 }
 
 pub fn is_in_quiet_hours(
@@ -263,6 +407,7 @@ impl PushPrefsStore {
         let mut items: Vec<_> = self
             .subs
             .values()
+            .map(|s| &s.record)
             .filter(|s| s.user_id == user_id)
             .cloned()
             .collect();
@@ -276,56 +421,60 @@ impl PushPrefsStore {
         input: PushSubscriptionInput,
         ua_header: &str,
     ) -> Result<PushSubscriptionRecord, ApiError> {
-        let endpoint = validate_push_endpoint(&input.endpoint)?;
-        validate_push_keys(&input.keys)?;
-        let ua = input
-            .user_agent
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| ua_header.to_owned())
-            .chars()
-            .take(256)
-            .collect::<String>();
+        let mut target = input.validate(ua_header)?;
         let now = Utc::now().to_rfc3339();
-
-        if let Some(existing) = self
-            .subs
-            .values_mut()
-            .find(|s| s.endpoint == endpoint)
-        {
-            if existing.user_id != user_id {
+        if let Some(existing) = self.subs.values_mut().find(|s| {
+            if target.device_token.is_some() {
+                s.target.device_token == target.device_token
+            } else {
+                s.target.endpoint == target.endpoint
+            }
+        }) {
+            if existing.record.user_id != user_id || existing.target.platform != target.platform {
                 return Err(ApiError::unprocessable("请先解除原订阅，再重新登记"));
             }
-            existing.p256dh = input.keys.p256dh;
-            existing.auth = input.keys.auth;
-            if !ua.is_empty() {
-                existing.user_agent = ua;
+            if target.user_agent.is_empty() {
+                target.user_agent.clone_from(&existing.record.user_agent);
             }
-            existing.updated_at = now;
-            return Ok(existing.clone());
+            existing.record.user_agent.clone_from(&target.user_agent);
+            existing.record.updated_at = now;
+            existing.target = target;
+            return Ok(existing.record.clone());
         }
-
-        let count = self.subs.values().filter(|s| s.user_id == user_id).count();
-        if count >= MAX_PUSH_SUBSCRIPTIONS_PER_USER {
+        if self
+            .subs
+            .values()
+            .filter(|s| s.record.user_id == user_id)
+            .count()
+            >= MAX_PUSH_SUBSCRIPTIONS_PER_USER
+        {
             return Err(ApiError::unprocessable("单个用户最多绑定 10 个 Push 订阅"));
         }
-
         let id = Uuid::new_v4().simple().to_string();
-        let rec = PushSubscriptionRecord {
-            id: id.clone(),
+        let record = PushSubscriptionRecord::public(
+            id.clone(),
             user_id,
-            endpoint,
-            user_agent: ua,
-            created_at: now.clone(),
-            updated_at: now,
-            p256dh: input.keys.p256dh,
-            auth: input.keys.auth,
-        };
-        self.subs.insert(id, rec.clone());
-        Ok(rec)
+            target.platform,
+            target.endpoint.as_deref().unwrap_or_default(),
+            target.user_agent.clone(),
+            now.clone(),
+            now,
+        )?;
+        self.subs.insert(
+            id,
+            StoredSubscription {
+                target,
+                record: record.clone(),
+            },
+        );
+        Ok(record)
     }
 
     pub fn remove_sub(&mut self, user_id: u64, id: &str) -> Result<Value, ApiError> {
-        let owned = self.subs.get(id).is_some_and(|s| s.user_id == user_id);
+        let owned = self
+            .subs
+            .get(id)
+            .is_some_and(|s| s.record.user_id == user_id);
         if !owned {
             return Err(ApiError::not_found("Push 订阅不存在"));
         }
@@ -422,11 +571,15 @@ async fn upsert_push(
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default()
         .to_owned();
-    execute_json(&state, B31OracleOp::UpsertPushSub {
-        user,
-        input,
-        fallback_ua: ua,
-    }).await
+    execute_json(
+        &state,
+        B31OracleOp::UpsertPushSub {
+            user,
+            input,
+            fallback_ua: ua,
+        },
+    )
+    .await
 }
 
 async fn delete_push(
@@ -435,10 +588,7 @@ async fn delete_push(
     Path(id): Path<String>,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
-    execute_json(&state, B31OracleOp::DeletePushSub {
-        user,
-        id,
-    }).await
+    execute_json(&state, B31OracleOp::DeletePushSub { user, id }).await
 }
 
 async fn get_prefs(
@@ -455,10 +605,7 @@ async fn patch_prefs(
     Json(patch): Json<NotificationPrefsPatch>,
 ) -> Result<Json<V2Response<Value>>, ApiError> {
     let user = interaction_actor(&state, &headers).await?;
-    execute_json(&state, B31OracleOp::PatchNotifPrefs {
-        user,
-        patch,
-    }).await
+    execute_json(&state, B31OracleOp::PatchNotifPrefs { user, patch }).await
 }
 
 #[cfg(test)]
@@ -506,63 +653,169 @@ mod tests {
         );
     }
 
+    fn web(endpoint: &str) -> PushSubscriptionInput {
+        let keys = valid_keys();
+        PushSubscriptionInput(
+            json!({"endpoint": endpoint, "keys": {"p256dh": keys.p256dh, "auth": keys.auth}}),
+        )
+    }
+
     #[test]
     fn endpoint_ownership_survives_aliases_and_changes_only_after_removal() {
         let mut store = PushPrefsStore::default();
-        let input = |endpoint: &str| PushSubscriptionInput {
-            endpoint: endpoint.into(),
-            keys: valid_keys(),
-            user_agent: None,
-        };
-        let first = store.upsert_sub(7, input("https://PUSH.example.org.:443/tmp/%2e%2e/Device?a=B#ignore"), "original").unwrap();
-        assert_eq!(first.endpoint, "https://push.example.org/Device?a=B");
-        assert_eq!(store.upsert_sub(8, input(&first.endpoint), "other").unwrap_err().status(),
-            axum::http::StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(store.subs.len(), 1);
-        assert_eq!(store.subs[&first.id].user_agent, "original");
-        assert_eq!(store.upsert_sub(7, input(&first.endpoint), "owner").unwrap().id, first.id);
+        let canonical = "https://push.example.org/Device?a=B";
+        let first = store
+            .upsert_sub(
+                7,
+                web("https://PUSH.example.org.:443/tmp/%2e%2e/Device?a=B#ignore"),
+                "original",
+            )
+            .unwrap();
+        assert_eq!(first.endpoint, "https://push.example.org");
+        assert_eq!(
+            first.endpoint_hash.as_deref(),
+            Some("d48c41cd25af2db1e201eef7011a4e6fc99225806d3811c4af3e6c393fdddcf5")
+        );
+        assert_eq!(
+            store
+                .upsert_sub(8, web(canonical), "other")
+                .unwrap_err()
+                .body()
+                .code,
+            42201
+        );
+        let list = serde_json::to_value(store.list_subs(7)).unwrap();
+        assert_eq!(list[0]["platform"], "web_push");
+        assert_eq!(list[0]["userAgent"], "original");
+        assert!(list[0].get("hasDeviceToken").is_none());
+        for secret in [
+            "Device?",
+            "p256dh",
+            "auth",
+            "deviceToken",
+            &valid_keys().auth,
+        ] {
+            assert!(!list.to_string().contains(secret));
+        }
+        assert_eq!(
+            store.upsert_sub(7, web(canonical), "owner").unwrap().id,
+            first.id
+        );
         store.remove_sub(7, &first.id).unwrap();
-        assert_ne!(store.upsert_sub(8, input(&first.endpoint), "new").unwrap().id, first.id);
+        assert_ne!(
+            store.upsert_sub(8, web(canonical), "new").unwrap().id,
+            first.id
+        );
+    }
+
+    #[test]
+    fn mobile_validation_rejects_mixed_targets_and_invalid_tokens() {
+        assert!(valid_device_token("fcm", "x"));
+        assert!(valid_device_token("fcm", &"Aa_:-09z".repeat(500)));
+        for raw in ["", "a b", "x\n", "a.b", "令牌", &"x".repeat(4001)] {
+            assert!(!valid_device_token("fcm", raw));
+        }
+        for raw in ["a".repeat(63), "a".repeat(65), "g".repeat(64)] {
+            assert!(!valid_device_token("apns", &raw));
+        }
+        for body in [
+            json!({"platform":"fcm","deviceToken":"token","keys":null}),
+            json!({"platform":"apns","deviceToken":"A".repeat(64),"endpoint":null}),
+            json!({"platform":"fcm","deviceToken":123}),
+            json!({"platform":"apns","deviceToken":"x"}),
+            json!({"platform":"unknown","deviceToken":"token"}),
+            json!({"platform":null}),
+            json!({"platform":"web_push","deviceToken":null}),
+        ] {
+            assert_eq!(
+                PushSubscriptionInput(body)
+                    .validate("")
+                    .err()
+                    .unwrap()
+                    .body()
+                    .code,
+                42201
+            );
+        }
+    }
+
+    #[test]
+    fn native_owner_platform_and_quota_are_global_across_targets() {
+        let mut store = PushPrefsStore::default();
+        let mobile = |platform: &str, token: &str| {
+            PushSubscriptionInput(json!({
+                "platform":platform, "deviceToken":token, "userAgent":token
+            }))
+        };
+        let token = "AB".repeat(32);
+        let lower = token.to_ascii_lowercase();
+        let first = store.upsert_sub(1, mobile("apns", &token), &token).unwrap();
+        let public = serde_json::to_value(&first).unwrap();
+        assert_eq!(public["platform"], "apns");
+        assert_eq!(public["hasDeviceToken"], true);
+        assert_eq!(public["endpoint"], "");
+        assert_eq!(public["endpointHash"], Value::Null);
+        assert_eq!(public["userAgent"], "");
+        assert!(!public.to_string().contains(&token));
+        assert!(!public.to_string().contains(&lower));
+        assert_eq!(
+            store
+                .upsert_sub(2, mobile("apns", &lower), "")
+                .unwrap_err()
+                .body()
+                .code,
+            42201
+        );
+        assert_eq!(
+            store
+                .upsert_sub(1, mobile("fcm", &lower), "")
+                .unwrap_err()
+                .body()
+                .code,
+            42201
+        );
+        for i in 1..10 {
+            store
+                .upsert_sub(1, mobile("fcm", &format!("fcm:device-{i}")), "")
+                .unwrap();
+        }
+        assert_eq!(
+            store.upsert_sub(1, mobile("apns", &lower), "").unwrap().id,
+            first.id
+        );
+        assert_eq!(
+            store
+                .upsert_sub(1, web("https://push.example.org/new"), "")
+                .unwrap_err()
+                .body()
+                .code,
+            42201
+        );
+        let list = serde_json::to_string(&store.list_subs(1)).unwrap();
+        assert!(!list.contains("fcm:device"));
+        assert!(!list.contains("deviceToken"));
+        store.remove_sub(1, &first.id).unwrap();
+        assert!(store.upsert_sub(2, mobile("apns", &lower), "").is_ok());
     }
 
     #[test]
     fn quota_upsert_owner_delete_and_quiet_hours() {
         let mut store = PushPrefsStore::default();
         let first = store
-            .upsert_sub(
-                1,
-                PushSubscriptionInput {
-                    endpoint: "https://fcm.googleapis.com/fcm/send/ep-0".into(),
-                    keys: valid_keys(),
-                    user_agent: None,
-                },
-                "",
-            )
+            .upsert_sub(1, web("https://fcm.googleapis.com/fcm/send/ep-0"), "")
             .unwrap();
         for i in 1..10 {
             store
                 .upsert_sub(
                     1,
-                    PushSubscriptionInput {
-                        endpoint: format!("https://fcm.googleapis.com/fcm/send/ep-{i}"),
-                        keys: valid_keys(),
-                        user_agent: None,
-                    },
+                    web(&format!("https://fcm.googleapis.com/fcm/send/ep-{i}")),
                     "",
                 )
                 .unwrap();
         }
         assert_eq!(
             store
-                .upsert_sub(
-                    1,
-                    PushSubscriptionInput {
-                        endpoint: "https://fcm.googleapis.com/fcm/send/ep-10".into(),
-                        keys: valid_keys(),
-                        user_agent: None,
-                    },
-                    ""
-                )
+                .upsert_sub(1, web("https://fcm.googleapis.com/fcm/send/ep-10"), "")
                 .unwrap_err()
                 .status(),
             axum::http::StatusCode::UNPROCESSABLE_ENTITY
