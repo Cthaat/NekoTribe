@@ -2,8 +2,9 @@ use crate::{
     auth::{
         login::{js_trim, request_body, scalar},
         otp_attempt_limit::{require_otp_attempt, OtpAttemptLimit},
-        otp_send_limit::OtpSendLimit,
+        otp_send_limit::{reserve_send, OtpSendLimit},
         sessions::NativeState,
+        sms_provider::{self, Provider},
     },
     httpx::{errors::ApiError, response::V2Response},
 };
@@ -207,6 +208,36 @@ pub(crate) fn required(body: &Value, key: &str) -> Result<String, ApiError> {
 fn server_error() -> ApiError {
     ApiError::server_error("服务器内部错误")
 }
+
+fn throttled(retry: u64) -> Response {
+    let mut response = ApiError::new(
+        StatusCode::TOO_MANY_REQUESTS,
+        42901,
+        "验证码发送过于频繁，请稍后重试",
+    )
+    .into_response();
+    response
+        .headers_mut()
+        .insert(RETRY_AFTER, HeaderValue::from(retry));
+    response
+}
+
+fn sms_error() -> ApiError {
+    ApiError::new(StatusCode::SERVICE_UNAVAILABLE, 50301, "短信服务暂不可用")
+}
+
+fn sms_config(
+    account: &str,
+    get: impl Fn(&str) -> Option<String>,
+) -> Result<(Provider, String), ApiError> {
+    let provider = Provider::from_lookup(get)
+        .map_err(|_| sms_error())?
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_IMPLEMENTED, 50101, "短信验证码暂不可用"))?;
+    let phone = sms_provider::destination(account)
+        .ok_or_else(|| ApiError::bad_request("手机号格式错误"))?;
+    Ok((provider, phone))
+}
+
 pub(crate) async fn create_otp(
     State(state): State<NativeState>,
     limiter: Option<Extension<OtpSendLimit>>,
@@ -229,16 +260,14 @@ pub(crate) async fn create_otp(
     if channel != "email" && channel != "sms" {
         return Err(ApiError::bad_request("channel 参数错误"));
     }
-    if channel == "sms" {
-        return Err(ApiError::new(
-            axum::http::StatusCode::NOT_IMPLEMENTED,
-            50101,
-            "短信验证码暂不可用",
-        ));
-    }
-    if kind != "password_reset" {
-        crate::auth::input::require_new_email(&account)?;
-    }
+    let sms = if channel == "sms" {
+        Some(sms_config(&account, |name| std::env::var(name).ok())?)
+    } else {
+        if kind != "password_reset" {
+            crate::auth::input::require_new_email(&account)?;
+        }
+        None
+    };
     let unavailable = || {
         ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -247,26 +276,15 @@ pub(crate) async fn create_otp(
         )
     };
     let Extension(limiter) = limiter.ok_or_else(unavailable)?;
-    let retry = limiter
-        .0
-        .reserve(&account)
+    // Keep the supplied account for otp_lookup; charge the normalized phone.
+    let destination = sms
+        .as_ref()
+        .map_or(account.as_str(), |(_, phone)| phone.as_str());
+    let retry = reserve_send(limiter.0.as_ref(), destination, sms.is_some())
         .await
         .map_err(|_| unavailable())?;
-    if retry > 3600 {
-        return Err(unavailable());
-    }
     if retry > 0 {
-        let mut response = ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            42901,
-            "验证码发送过于频繁，请稍后重试",
-        )
-        .into_response();
-        response.headers_mut().insert(
-            RETRY_AFTER,
-            HeaderValue::from_str(&retry.to_string()).map_err(|_| unavailable())?,
-        );
-        return Ok(response);
+        return Ok(throttled(retry));
     }
     let code = random_code()?;
     let id = random_id()?;
@@ -296,11 +314,21 @@ pub(crate) async fn create_otp(
         .otp_insert(&event)
         .await
         .map_err(|_| server_error())?;
-    state
-        .otp_mailer
-        .send(&account, &code)
-        .await
-        .map_err(|_| server_error())?;
+    if let Some((provider, phone)) = sms {
+        if let Err(failure) = provider.send(&phone, &code).await {
+            tracing::warn!(destination = %sms_provider::mask(&phone), "SMS delivery failed");
+            return match failure {
+                sms_provider::Failure::Throttled => Ok(throttled(60)),
+                sms_provider::Failure::Unavailable => Err(sms_error()),
+            };
+        }
+    } else {
+        state
+            .otp_mailer
+            .send(&account, &code)
+            .await
+            .map_err(|_| server_error())?;
+    }
     Ok(Json(V2Response::ok(
         json!({"account":account,"verification_id":id,"expires_at":expires}),
     ))
@@ -351,6 +379,35 @@ pub(crate) async fn verify_otp(
         json!({"account":account,"verified":true,"verified_at":at}),
     ))
     .into_response())
+}
+
+#[cfg(test)]
+mod sms_tests {
+    use super::*;
+
+    #[test]
+    fn disabled_precedes_phone_validation_and_incomplete_config_fails_closed() {
+        for value in [None, Some(""), Some("disabled")] {
+            let error = sms_config("bad", |_| value.map(str::to_owned))
+                .err()
+                .unwrap();
+            assert_eq!(error.status(), StatusCode::NOT_IMPLEMENTED);
+            assert_eq!(error.body().code, 50101);
+        }
+        let missing = sms_config("bad", |key| {
+            (key == "NEKO_SMS_PROVIDER").then(|| "aliyun".into())
+        });
+        assert_eq!(missing.err().unwrap().body().code, 50301);
+        assert_eq!(
+            sms_config("bad", |_| Some("mock".into()))
+                .err()
+                .unwrap()
+                .body()
+                .code,
+            40001
+        );
+        assert_eq!(throttled(86400).headers()[RETRY_AFTER], "86400");
+    }
 }
 
 #[cfg(test)]
