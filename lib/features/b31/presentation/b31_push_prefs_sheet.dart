@@ -11,6 +11,7 @@ import '../../../shared/theme/tokens.dart';
 import '../../../shared/widgets/glass/liquid_glass_overlays.dart';
 import '../../../shared/widgets/ui/surface_card.dart';
 import '../data/b31_client_api.dart';
+import '../data/native_push.dart';
 
 Future<void> showB31PushAndPrefsSheet({required BuildContext context}) {
   return showLiquidGlassBottomSheet<void>(
@@ -39,6 +40,8 @@ class _B31PushAndPrefsSheetState extends ConsumerState<B31PushAndPrefsSheet> {
   bool _loading = true;
   bool _saving = false;
   bool _unavailable = false;
+  NativePushController? _native;
+  String? _boundId;
   String? _errorText;
   bool get _active => mounted && !_session.isCancelled;
 
@@ -50,8 +53,24 @@ class _B31PushAndPrefsSheetState extends ConsumerState<B31PushAndPrefsSheet> {
     if (store.isSessionChanging) {
       _session.cancel();
     } else {
+      _native = ref.read(b31ClientApiProvider).nativePush;
+      _boundId = _native?.binding?.id;
+      _native?.addListener(_onNativeChange);
       unawaited(_load());
     }
+  }
+
+  void _onNativeChange() {
+    if (!_active) return;
+    final current = _native?.binding;
+    setState(() {
+      _subs = [
+        for (final sub in _subs)
+          if (sub.id != _boundId && sub.id != current?.id) sub,
+        if (current != null && current.userId == _prefs?.userId) current,
+      ];
+      _boundId = current?.id;
+    });
   }
 
   void _expire() {
@@ -69,6 +88,7 @@ class _B31PushAndPrefsSheetState extends ConsumerState<B31PushAndPrefsSheet> {
   @override
   void dispose() {
     _stopListening();
+    _native?.removeListener(_onNativeChange);
     _session.cancel();
     _quietStartController.dispose();
     _quietEndController.dispose();
@@ -93,6 +113,12 @@ class _B31PushAndPrefsSheetState extends ConsumerState<B31PushAndPrefsSheet> {
         _prefs = prefs;
         _subs = subs;
       });
+      if (_native != null) {
+        _onNativeChange();
+        if (_native!.value == NativePushStatus.idle || !prefs.pushEnabled) {
+          _native!.applyPreferences(prefs);
+        }
+      }
     } catch (e) {
       if (!_active) return;
       final l10n = AppLocalizations.of(context);
@@ -122,6 +148,7 @@ class _B31PushAndPrefsSheetState extends ConsumerState<B31PushAndPrefsSheet> {
         throw StateError('Unexpected preferences owner');
       }
       setState(() => _prefs = updated);
+      if (patch.containsKey('pushEnabled')) _native?.applyPreferences(updated);
     } catch (_) {
       if (!_active) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -140,6 +167,7 @@ class _B31PushAndPrefsSheetState extends ConsumerState<B31PushAndPrefsSheet> {
           .read(b31ClientApiProvider)
           .deletePushSubscription(id, cancelToken: _session);
       if (!_active) return;
+      _native?.removed(id);
       setState(() => _subs = _subs.where((s) => s.id != id).toList());
     } catch (_) {
       if (!_active) return;
@@ -155,6 +183,9 @@ class _B31PushAndPrefsSheetState extends ConsumerState<B31PushAndPrefsSheet> {
   }
 
   String _providerName(B31PushSubscription sub, AppLocalizations l10n) {
+    if (sub.platform != PushPlatform.webPush) {
+      return l10n.t('b31.push.native.${sub.platform.wire}');
+    }
     final uri = Uri.tryParse(sub.endpoint);
     if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
       return l10n.t('b31.push.unknown_provider');
@@ -227,6 +258,14 @@ class _B31PushAndPrefsSheetState extends ConsumerState<B31PushAndPrefsSheet> {
                             key: const Key('b31-pref-pushEnabled'),
                             dense: true,
                             title: Text(l10n.t('b31.push.channel_push')),
+                            subtitle: _native == null ||
+                                    !_prefs!.pushEnabled ||
+                                    _native!.value == NativePushStatus.idle
+                                ? null
+                                : Text(
+                                    l10n.t('b31.push.native.${_native!.value.name}'),
+                                    key: const Key('b31-native-status'),
+                                  ),
                             value: _prefs!.pushEnabled,
                             onChanged: _saving
                                 ? null
@@ -352,7 +391,9 @@ class _B31PushAndPrefsSheetState extends ConsumerState<B31PushAndPrefsSheet> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                                subtitle: Text(sub.createdAt),
+                                subtitle: sub.platform == PushPlatform.webPush
+                                    ? Text(sub.createdAt)
+                                    : null,
                                 trailing: IconButton(
                                   key: Key('b31-push-remove-${sub.id}'),
                                   tooltip: l10n.t('b31.push.remove'),
