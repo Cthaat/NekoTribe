@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -43,14 +44,25 @@ func (s *RedisOTPSendLimiter) admit(ctx context.Context, key string, tier admiss
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	values, err := s.client.Eval(ctx, admissionLua, []string{key}, tier.limit, tier.seconds*1000).Int64Slice()
+	values, err := s.client.Eval(ctx, admissionLua, []string{key}, tier.limit, tier.seconds*1000).Slice()
 	if err != nil {
 		return admissionResult{}, err
 	}
-	if len(values) != 3 || (values[0] != 0 && values[0] != 1) || values[1] < 0 || values[1] >= tier.limit || values[2] < 0 {
-		return admissionResult{}, errors.New("invalid admission reply")
+	return parseAdmissionReply(values, tier)
+}
+
+func parseAdmissionReply(values []interface{}, tier admissionTier) (admissionResult, error) {
+	if len(values) != 3 {
+		return admissionResult{}, errAdmissionUnavailable
 	}
-	return admissionResult{values[0] == 1, values[1], values[2]}, nil
+	allowed, okAllowed := values[0].(int64)
+	left, okLeft := values[1].(int64)
+	ttl, okTTL := values[2].(int64)
+	if !okAllowed || !okLeft || !okTTL || (allowed != 0 && allowed != 1) ||
+		left < 0 || left >= tier.limit || (allowed == 0 && left != 0) || ttl < 0 || ttl > tier.seconds*1000 {
+		return admissionResult{}, errAdmissionUnavailable
+	}
+	return admissionResult{allowed == 1, left, ttl}, nil
 }
 
 var generationRoute = regexp.MustCompile(`^ai/conversations/[^/]+/(generate|knowledge-generate|group-generate|moderation-generate)$`)
@@ -85,12 +97,20 @@ func canonicalClientIP(raw string) string {
 }
 
 func rejectAtAdmission(w http.ResponseWriter, r *http.Request, config RefreshConfig, path string) bool {
-	tier := classifyAdmission(r.Method, strings.TrimRight(path, "/"))
-	if config.LocalStorage.mediaDraft && r.Method == "POST" && path == "media/uploads/init" {
-		tier = classifyAdmission("POST", "media")
-	}
-	if _, ok := completeUploadID("/api/v2/" + path); ok && config.LocalStorage.mediaDraft && r.Method == "POST" {
-		tier = classifyAdmission("POST", "media")
+	path = strings.TrimRight(path, "/")
+	tier := classifyAdmission(r.Method, path)
+	if r.Method == http.MethodPost {
+		fullPath := "/api/v2/" + path
+		_, summary := postSummarySegment(fullPath)
+		_, digest := channelDigestSegment(fullPath)
+		_, complete := completeUploadID(fullPath)
+		switch {
+		case config.aiTranslation != nil && fullPath == aiTranslationPath,
+			config.postSummaryEnabled && summary, config.channelDigestEnabled && digest:
+			tier = aiAdmissionTier
+		case config.LocalStorage.mediaDraft && (path == "media/uploads/init" || complete):
+			tier = classifyAdmission("POST", "media")
+		}
 	}
 	return applyAdmissionToPath(w, r, config, tier, "", false)
 }
@@ -119,6 +139,7 @@ func applyAdmissionToPath(w http.ResponseWriter, r *http.Request, config Refresh
 		failClosed = failClosed || tier.name == "auth" || tier.name == "ai"
 		recordAdmissionFailure(r.Context(), tier, failClosed)
 		if failClosed {
+			w.Header().Set("Retry-After", "1")
 			respondV2HTTPErrorPath(w, r, path, 503, 50301, "服务暂不可用，请稍后重试。")
 		}
 		return failClosed
@@ -135,6 +156,10 @@ func applyAdmissionToPath(w http.ResponseWriter, r *http.Request, config Refresh
 	return true
 }
 
+var admissionRedisFailures = map[string]*atomic.Uint64{
+	"auth": {}, "ai": {}, "transfer": {}, "write": {}, "read": {},
+}
+
 func recordAdmissionFailure(ctx context.Context, tier admissionTier, failClosed bool) {
 	request := requestTelemetryFrom(ctx)
 	logger := telemetryLogger
@@ -142,10 +167,15 @@ func recordAdmissionFailure(ctx context.Context, tier admissionTier, failClosed 
 		request.telemetry.recordCache("degraded")
 		logger = request.telemetry.logger
 	}
-	// Neither the Redis error nor its key is safe to log.
-	logger.LogAttrs(ctx, slog.LevelWarn, "admission.redis_unavailable",
-		slog.String("event", "admission.redis_unavailable"), slog.String("tier", tier.name),
-		slog.Bool("fail_closed", failClosed), slog.String("request_id", request.id))
+	action := "fail-open"
+	if failClosed {
+		action = "fail-closed"
+	}
+	// Keep request identifiers and Redis details out of the policy warning.
+	count := admissionRedisFailures[tier.name].Add(1)
+	logger.LogAttrs(context.Background(), slog.LevelWarn, "redis:unavailable",
+		slog.String("event", "redis:unavailable"), slog.String("tier", tier.name),
+		slog.String("action", action), slog.Uint64("count", count))
 }
 
 var errAdmissionUnavailable = errors.New("admission unavailable")

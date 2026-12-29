@@ -76,19 +76,21 @@ func TestAdmissionRedisFailure(t *testing.T) {
 			r.Header.Set("Authorization", "Bearer token-marker")
 			w := httptest.NewRecorder()
 			app.ServeHTTP(w, r)
+			retry, action := "", "fail-open"
 			if tc.closed {
+				retry, action = "1", "fail-closed"
 				requireAdmissionError(t, w, 503, 50301)
 			} else if w.Code != http.StatusNoContent {
 				t.Fatal("request did not reach handler")
 			}
-			if store.calls != 1 || store.tier != tc.tier || w.Header().Get("RateLimit-Limit") != "" || w.Header().Get("Retry-After") != "" {
+			if store.calls != 1 || store.tier != tc.tier || w.Header().Get("RateLimit-Limit") != "" || w.Header().Get("Retry-After") != retry {
 				t.Fatal("unexpected bucket or quota headers during outage")
 			}
 			scrape := testScrape(app, "Bearer "+testMetricsToken)
 			requireMetricLines(t, scrape.Body.String(), `nekotribe_redis_operations_total{result="degraded"} 1`)
 			log := logs.String()
-			if !strings.Contains(log, `"level":"WARN"`) || !strings.Contains(log, `"event":"admission.redis_unavailable"`) ||
-				!strings.Contains(log, `"tier":"`+tc.tier.name+`"`) || !strings.Contains(log, `"fail_closed":`+strconv.FormatBool(tc.closed)) ||
+			if !strings.Contains(log, `"level":"WARN"`) || !strings.Contains(log, `"event":"redis:unavailable"`) ||
+				!strings.Contains(log, `"tier":"`+tc.tier.name+`"`) || !strings.Contains(log, `"action":"`+action+`"`) ||
 				strings.Contains(log, "marker") || strings.Contains(log, store.key) || strings.Contains(w.Body.String(), "marker") {
 				t.Fatal("missing or unsafe outage diagnostics")
 			}
