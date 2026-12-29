@@ -1,16 +1,29 @@
 import { createError, defineEventHandler, getRequestURL, setResponseHeader } from 'h3';
 import type { H3Event } from 'h3';
 import type Redis from 'ioredis';
+import policy from '../../specifications/requirements/rate-limit-policy-v1.json';
 import { getClientIp } from '../utils/client-ip';
 import { logWarn } from '../utils/logging';
 import { v2ServiceUnavailable } from '../errors/v2-service-unavailable';
 import { b23RequestTemplate } from '../utils/translation-draft';
 import { sendB23Error } from '../utils/b23-http';
 
-const policies = {
-  auth: [10, 60], ai: [10, 60], transfer: [10, 60], write: [40, 10], read: [100, 10]
-} as const;
+const policies = policy.tiers;
 type Tier = keyof typeof policies;
+const redisFailures: Record<Tier, number> = { auth: 0, ai: 0, transfer: 0, write: 0, read: 0 };
+
+export function rateLimitRedisFailures(): Readonly<Record<Tier, number>> {
+  return { ...redisFailures };
+}
+
+function unavailable(event: H3Event, tier: Tier): void {
+  const action = policies[tier].redisUnavailable;
+  logWarn('rate-limit', { event: 'redis:unavailable', tier, action, count: ++redisFailures[tier] });
+  if (action === 'fail-closed') {
+    setResponseHeader(event, 'Retry-After', policy.redisFailure.failClosed.retryAfterSeconds);
+    v2ServiceUnavailable();
+  }
+}
 
 function tierFor(method: string, path: string): Tier {
   if (path.startsWith('/auth/')) {
@@ -41,26 +54,24 @@ if tonumber(used) >= tonumber(ARGV[1]) then return {0, 0, ttl} end
 return {1, tonumber(ARGV[1]) - redis.call('INCR', KEYS[1]), ttl}
 `;
 
-async function admit(event: H3Event, tier: Tier, v2: boolean, requireStorage = false) {
+async function admit(event: H3Event, tier: Tier, v2: boolean, quotaClientOnly = false) {
   const context = event.context as {aiQuotaRedis?: Redis; redis?: Redis};
-  const client = context.aiQuotaRedis ?? (requireStorage ? undefined : context.redis);
-  if (!client) {
-    if (requireStorage) v2ServiceUnavailable();
-    return;
-  }
   const ip = getClientIp(event);
-  const [limit, seconds] = policies[tier];
-  const key = v2 ? `neko:v2:admission:1:${tier}:${ip}` : `rate_limit:window:1:${ip}`;
+  const { limit, windowSeconds: seconds } = policies[tier];
+  const key = v2 ? `${policy.window.keyPrefix}:${tier}:${ip}` : `rate_limit:window:1:${ip}`;
   let result: unknown;
   try {
+    const client = context.aiQuotaRedis ?? (quotaClientOnly ? undefined : context.redis);
+    if (!client && !v2) return;
+    if (!client || (client.status !== undefined && client.status !== 'ready')) throw Error();
     result = await client.eval(fixedWindow, 1, key, limit, seconds * 1000);
-    if (!Array.isArray(result) || result.length !== 3 || !result.every(Number.isSafeInteger) ||
+    if (!Array.isArray(result) || result.length !== 3 || !Array.from(result).every(Number.isSafeInteger) ||
         ![0, 1].includes(result[0]) || result[1] < 0 || result[2] < 0) throw Error();
-    if (requireStorage && (result[1] >= limit || result[2] > seconds * 1000 ||
-        (result[0] === 0 && result[1] !== 0))) throw Error();
+    if (result[1] >= limit || result[2] > seconds * 1000 ||
+        (result[0] === 0 && result[1] !== 0)) throw Error();
   } catch {
+    if (v2) return unavailable(event, tier);
     logWarn('rate-limit', { event: 'redis:unavailable' });
-    if (requireStorage) v2ServiceUnavailable();
     return;
   }
   const [allowed, remaining, ttl] = result as [number, number, number];
@@ -75,7 +86,7 @@ async function admit(event: H3Event, tier: Tier, v2: boolean, requireStorage = f
   if (v2) setResponseHeader(event, 'Retry-After', reset);
   throw createError({
     statusCode: 429, message,
-    data: v2 ? { code: 42901, message, data: null, meta: null }
+    data: v2 ? { code: policy.rejection.code, message, data: null, meta: null }
       : { success: false, message, code: 429, timestamp: new Date().toISOString() }
   });
 }

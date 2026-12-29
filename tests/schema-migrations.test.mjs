@@ -13,9 +13,14 @@ const ddl = calls => calls.filter(c => /^(CREATE|ALTER|DROP)\b/.test(c.sql));
 test('default plan does not read dotenv, load a driver or connect', async () => {
   let loaded = false; const output = [];
   const plan = await migrateDatabase({ root: '\0invalid-directory', env: { ORACLE_PASSWORD: 'do-not-print' }, loadDriver: () => { loaded = true; throw Error('connected'); }, output: s => output.push(s) });
-  assert.equal(loaded, false); assert.equal(plan.length, 30); assert(!output.join('').includes('do-not-print'));
+  assert.equal(loaded, false); assert.equal(plan.length, 32); assert(!output.join('').includes('do-not-print'));
   const steps = plan.flatMap(f => f.steps);
-  assert.equal(steps.length, 117);
+  assert.equal(steps.length, 127);
+  assert.equal(steps[121].id, 'p4-d3-push-device-col-v1');
+  // Catalog IDs appear beside 64-hex digests in every shared copy.
+  for (const { id } of steps.slice(117)) assert.doesNotMatch(id, /token|secret|key|password/i);
+  assert.equal(createHash('sha256').update(JSON.stringify(steps.slice(0, 117))).digest('hex'),
+    'edabacbdcf66b71b9aa035bf348a03b0f0d3166d18afd4ff2b00777faf906c07');
   // dev-p4-m0 (33438fe6), including ordered IDs, names, kinds and digests of the original DDL.
   assert.equal(createHash('sha256').update(JSON.stringify(steps.slice(0, 113))).digest('hex'),
     'd8e8f77248b2d00348363604f9f48f842949abdc99cfdc9be6f3b4acf2e76ae6');
@@ -44,6 +49,8 @@ test('the baseline prepares feedback and media access scope through explicit ide
     ['chat-threads', 'missing'],
     ...Array.from({length:3}, () => ['b31-persistence', 'missing']),
     ['b31-persistence', 'repair'],
+    ...Array.from({length:3}, () => ['knowledge-index-outbox', 'missing']),
+    ...Array.from({length:7}, () => ['push-delivery', 'missing']),
   ]);
   assert(db.state.calls.every(c => /^SELECT\b/.test(c.sql)));
   await applySchema(db);
@@ -71,6 +78,12 @@ test('the baseline prepares feedback and media access scope through explicit ide
     'ALTER TABLE N_ACCOUNT_EXPORT_JOBS ADD CONSTRAINT NT13_7ACA3D158CD7F027C5D1 CHECK',
     'ALTER TABLE N_ACCOUNT_EXPORT_JOBS DROP CONSTRAINT CK_EXPORT_JOBS_STATUS',
     'ALTER TABLE N_ACCOUNT_EXPORT_JOBS RENAME CONSTRAINT NT13_7ACA3D158CD7F027C5D1 TO CK_EXPORT_JOBS_STATUS',
+    'CREATE TABLE n_knowledge_index_outbox', 'CREATE INDEX ix_kio_due ON n_knowledge_index_outbox',
+    'CREATE INDEX ix_kio_lease ON n_knowledge_index_outbox',
+    'ALTER TABLE n_push_subscriptions ADD', 'ALTER TABLE n_push_subscriptions ADD',
+    'CREATE UNIQUE INDEX uq_push_device_token ON n_push_subscriptions',
+    'CREATE TABLE n_push_delivery_outbox', 'CREATE INDEX ix_pdo_due ON n_push_delivery_outbox',
+    'CREATE INDEX ix_pdo_lease ON n_push_delivery_outbox', 'CREATE INDEX ix_pdo_expiry ON n_push_delivery_outbox',
   ]);
   assert((await checkSchema(db, 'recommendation-feedback')).every(item => item.status === 'ready' && item.recorded));
   assert((await checkSchema(db, 'ai-moderation-feedback')).every(item => item.status === 'ready' && item.recorded));
@@ -109,7 +122,8 @@ test('the baseline prepares feedback and media access scope through explicit ide
   assert(!db.state.calls.slice(before).some(c => /^(INSERT|MERGE|UPDATE|DELETE)\b/.test(c.sql)));
   const baseline = readFileSync(new URL('../data/neko_tribe-oracle-v2.sql', import.meta.url), 'utf8');
   for (const f of schemaFeatures) for (const s of f.steps) {
-    if (['ai-conversations', 'post-polls', 'post-drafts', 'passkey-auth', 'github-oauth'].includes(f.id)) continue;
+    if (['ai-conversations', 'post-polls', 'post-drafts', 'passkey-auth', 'github-oauth',
+      'knowledge-index-outbox', 'push-delivery'].includes(f.id)) continue;
     if (s.kind === 'index') assert(baseline.toUpperCase().includes(s.sql.toUpperCase().split(' ON ')[0]), s.name);
     if (s.kind === 'sequence') assert(baseline.toUpperCase().includes(`CREATE ${s.kind.toUpperCase()} ${s.name}`), s.name);
     if (s.kind === 'seed') assert(baseline.includes(`VALUES ('${s.setting.key}', '${s.setting.value}', '${s.setting.value_type}'`));
@@ -376,6 +390,24 @@ test('dotenv argument parsing rejects unknown, missing and duplicate options bef
   await migrateDatabase({ args: ['--dotenv', 'missing-file', '--plan'], root: '\0invalid', env: unreadable, loadDriver, output: () => {} });
   assert.equal(loaded, false);
   await assert.rejects(migrateDatabase({ args: ['--check', '--dotenv', 'missing-file'], root: '\0invalid', env: unreadable, loadDriver, output: () => {} }), /does not exist/);
+});
+
+test('D2/D3 validate both dispatch indexes, nullable web tokens and unique delivery identity', async () => {
+  const db = schemaFixture();
+  await applySchema(db);
+  for (const name of ['knowledge-index-outbox', 'push-delivery']) {
+    assert.ok((await checkSchema(db, name)).every(step => step.status === 'ready' && step.recorded));
+  }
+  const subscriptions = db.state.tables.get('N_PUSH_SUBSCRIPTIONS');
+  assert.equal(subscriptions.columns.find(c => c.COLUMN_NAME === 'DEVICE_TOKEN').NULLABLE, 'Y');
+  assert.equal(subscriptions.columns.find(c => c.COLUMN_NAME === 'PLATFORM').DATA_DEFAULT, "'web_push'");
+  const delivery = db.state.tables.get('N_PUSH_DELIVERY_OUTBOX');
+  assert.deepEqual(delivery.constraints.find(c => c.CONSTRAINT_TYPE === 'U').columns,
+    ['NOTIFICATION_ID', 'USER_ID', 'SUBSCRIPTION_ID']);
+  db.state.indexes.get('UQ_PUSH_DEVICE_TOKEN').UNIQUENESS = 'NONUNIQUE';
+  db.state.indexes.get('IX_KIO_LEASE').columns[1].COLUMN_NAME = 'NEXT_ATTEMPT_AT';
+  await assert.rejects(assertSchemaReady(db, 'push-delivery'));
+  await assert.rejects(assertSchemaReady(db, 'knowledge-index-outbox'));
 });
 
 test('push endpoint ownership requires a unique single-column index and a clean upgrade', async () => {

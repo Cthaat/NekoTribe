@@ -35,6 +35,16 @@ for (const required of [
 }
 
 const job = openapi.components.schemas.ExportJob;
+const subscription = openapi.components.schemas.PushSubscription;
+assert.deepEqual(subscription.properties.platform.enum, ['web_push', 'fcm', 'apns']);
+assert.equal(subscription.additionalProperties, false);
+for (const sensitive of ['deviceToken', 'keys', 'p256dh', 'auth', 'authSecret']) {
+  assert(!Object.hasOwn(subscription.properties, sensitive));
+}
+const registration = openapi.components.schemas.PushRegistration.oneOf;
+assert.equal(registration[0].properties.platform.default, 'web_push');
+assert.equal(registration[1].oneOf[0].properties.deviceToken.pattern, '^[A-Za-z0-9_:-]{1,4000}$');
+assert.equal(registration[1].oneOf[1].properties.deviceToken.pattern, '^[a-fA-F0-9]{64}$');
 assert.deepEqual(job.properties.status.enum, ['pending', 'running', 'ready', 'expired', 'failed']);
 assert.deepEqual(job.properties.errorCode.enum, ['EXPORT_FAILED', null]);
 for (const key of ['errorCode', 'failedAt']) {

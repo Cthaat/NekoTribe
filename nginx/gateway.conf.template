@@ -1,3 +1,4 @@
+# Authoritative gateway (nginx.conf and nginx.compose.conf are checked projections).
 # One public origin: switch API backend without changing clients or cookies.
 map $http_upgrade $neko_connection_upgrade {
     default upgrade;
@@ -21,7 +22,18 @@ server {
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Neko-Knowledge-Capabilities $http_x_neko_knowledge_capabilities;
+    proxy_set_header traceparent $http_traceparent;
+    proxy_set_header X-Request-Id $http_x_request_id;
 
+    proxy_set_header Connection "";
+    proxy_pass_header X-Neko-Knowledge-Capabilities;
+
+    location /api/v2/ai/ {
+        proxy_buffering off;
+        proxy_pass ${API_BACKEND_UPSTREAM};
+    }
+    # Presigned parts go directly to storage. Init/complete use the 64m API limit.
     location ~ ^/api/v2/media(/private)?$ {
         # 500 MiB of files, up to 20 MiB of fields, plus multipart framing.
         client_max_body_size 528m;
@@ -36,6 +48,7 @@ server {
     location /api/ {
         proxy_pass ${API_BACKEND_UPSTREAM};
     }
+    # A location with proxy_set_header must repeat all inherited request headers.
     location /storage/ {
         limit_except GET OPTIONS { deny all; }
         proxy_pass ${MEDIA_BACKEND_UPSTREAM};
@@ -43,6 +56,9 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Neko-Knowledge-Capabilities $http_x_neko_knowledge_capabilities;
+        proxy_set_header traceparent $http_traceparent;
+        proxy_set_header X-Request-Id $http_x_request_id;
         proxy_set_header Authorization "";
         proxy_set_header Cookie "";
     }
@@ -60,12 +76,27 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Neko-Knowledge-Capabilities $http_x_neko_knowledge_capabilities;
+        proxy_set_header traceparent $http_traceparent;
+        proxy_set_header X-Request-Id $http_x_request_id;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $neko_connection_upgrade;
         proxy_read_timeout 300s;
         proxy_send_timeout 300s;
     }
     location / {
+        # Nuxt dev HMR also negotiates an upgrade through the UI upstream.
+        proxy_set_header Host $neko_public_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Neko-Knowledge-Capabilities $http_x_neko_knowledge_capabilities;
+        proxy_set_header traceparent $http_traceparent;
+        proxy_set_header X-Request-Id $http_x_request_id;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $neko_connection_upgrade;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
         proxy_pass ${UI_NUXT_UPSTREAM};
     }
 }

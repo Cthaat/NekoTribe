@@ -1,5 +1,16 @@
 import type { B31PushSubscriptionRecord } from '@/utils/b31-client';
 
+export async function browserEndpointHash(endpoint: string): Promise<string> {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint));
+  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export function matchesBrowserEndpoint(row: B31PushSubscriptionRecord, endpoint: string, hash: string): boolean {
+  if (!endpoint || (row.platform && row.platform !== 'web_push')) return false;
+  // Older servers returned the full endpoint. Never match on origin alone.
+  return row.endpointHash ? row.endpointHash === hash : row.endpoint === endpoint;
+}
+
 export function watchPushSession(
   queue: {
     readonly revision: number;
@@ -125,7 +136,9 @@ export async function saveBrowserSubscription(
   signal.throwIfAborted();
   const existing = await manager.getSubscription();
   signal.throwIfAborted();
-  if (existing && !records.some(item => item.userId === owner && item.endpoint === existing.endpoint)) {
+  const existingHash = existing ? await browserEndpointHash(existing.endpoint) : '';
+  signal.throwIfAborted();
+  if (existing && !records.some(item => item.userId === owner && matchesBrowserEndpoint(item, existing.endpoint, existingHash))) {
     throw new Error('B31_UNLINKED_DEVICE');
   }
   const subscription = existing ?? await manager.subscribe({ userVisibleOnly: true, applicationServerKey });
@@ -138,13 +151,15 @@ export async function saveBrowserSubscription(
     keys: { p256dh: keys.p256dh, auth: keys.auth }
   });
   signal.throwIfAborted();
-  if (saved.endpoint !== subscription.endpoint || saved.userId !== owner || !saved.id) {
+  const hash = existingHash || await browserEndpointHash(subscription.endpoint);
+  signal.throwIfAborted();
+  if (!matchesBrowserEndpoint(saved, subscription.endpoint, hash) || saved.userId !== owner || !saved.id) {
     throw new Error('B31_SUBSCRIPTION_MISMATCH');
   }
   const current = await manager.getSubscription();
   signal.throwIfAborted();
   const liveKeys = current?.toJSON().keys;
-  if (!current || current.endpoint !== saved.endpoint || !browserKeyMatches(current, applicationServerKey) ||
+  if (!current || current.endpoint !== subscription.endpoint || !browserKeyMatches(current, applicationServerKey) ||
       liveKeys?.p256dh !== keys.p256dh || liveKeys.auth !== keys.auth) {
     throw new Error('B31_DEVICE_CHANGED');
   }

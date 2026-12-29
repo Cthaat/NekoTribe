@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { documentVersion } from '../../../scripts/knowledge-index/group-doc-contract.mjs';
 import { defineEventHandler, getHeader, getRequestURL, getRouterParam, isError, setResponseHeader, type H3Event } from 'h3';
 import oracledb from 'oracledb';
 import { requireGroupKnowledgeDocsSchema } from '~/server/database/readiness';
@@ -146,6 +148,26 @@ async function requireOwner(connection: oracledb.Connection, groupId: number, cl
   if (audience.OWNER_ID !== claims.userId || audience.ROLE !== 'owner' || audience.STATUS !== 'active') v2Forbidden();
 }
 
+async function enqueueDocument(
+  connection: oracledb.Connection, doc: Awaited<ReturnType<typeof readDocument>>, op: 'upsert' | 'delete'
+) {
+  const { group_id, doc_id, revision, title, content } = doc;
+  const result = await connection.execute(`INSERT INTO n_knowledge_index_outbox
+    (event_id, group_id, doc_id, revision, op, version_digest)
+    VALUES (:event_id, :group_id, :doc_id, :revision, :operation, :version_digest)`, {
+    event_id: randomUUID().replaceAll('-', ''), group_id, doc_id, revision, operation: op,
+    version_digest: documentVersion(group_id, doc_id, revision, title, content)
+  }, opts);
+  if (result.rowsAffected !== 1) v2ServiceUnavailable();
+}
+
+async function savedDocument(connection: oracledb.Connection, locate: Locator) {
+  // Hash the stored snapshot, including unchanged fields of a partial PATCH.
+  const doc = await readDocument(connection, locate, v2ServiceUnavailable);
+  await enqueueDocument(connection, doc, 'upsert');
+  return v2Ok(doc);
+}
+
 async function createDoc(
   connection: oracledb.Connection, groupId: number, changes: Awaited<ReturnType<typeof parseWrite>>
 ) {
@@ -161,7 +183,7 @@ async function createDoc(
     VALUES (:group_id,:doc_id,:title,:content,1,TO_TIMESTAMP(:stamp,'${utcFormat}'),TO_TIMESTAMP(:stamp,'${utcFormat}'))`,
     { ...locator, title, content: { type: oracledb.CLOB, val: content }, stamp: row.STAMP }, opts);
   if (result.rowsAffected !== 1) v2ServiceUnavailable();
-  return v2Ok(await readDocument(connection, locator, v2ServiceUnavailable));
+  return savedDocument(connection, locator);
 }
 
 async function lockRevision(
@@ -190,12 +212,14 @@ async function updateDoc(connection: oracledb.Connection, locate: Locator, revis
     { ...locate, revision, ...(title === null ? {} : { title }),
       ...(content === null ? {} : { content: { type: oracledb.CLOB, val: content } }) }, opts);
   if (result.rowsAffected !== 1) v2ServiceUnavailable();
-  return v2Ok(await readDocument(connection, locate, v2ServiceUnavailable));
+  return savedDocument(connection, locate);
 }
 
 async function removeDoc(connection: oracledb.Connection, locate: Locator, revision: number) {
+  const doc = await readDocument(connection, locate, v2ServiceUnavailable);
   const result = await connection.execute('DELETE ' + byId + ' AND revision=:revision', { ...locate, revision }, opts);
   if (result.rowsAffected !== 1) v2ServiceUnavailable();
+  await enqueueDocument(connection, doc, 'delete');
   return v2Ok({ doc_id: locate.doc_id });
 }
 

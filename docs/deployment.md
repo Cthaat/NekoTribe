@@ -451,7 +451,7 @@ docker compose -f docker-compose.knowledge-index.yml --profile index-update run 
 
 图片描述使用声明 `vision` 的写作模型。审核模型具备 `vision` 时，审核建议可纳入已授权的公开图片。模型通过现有 OpenAI-compatible 或 Ollama 地址接收图片。图片从该后端配置的本地或 S3 兼容存储读取。[图文 AI 契约](../specifications/requirements/ai-vision.md)
 
-三个后端使用同名的 `AI_SENTIMENTFLOW_ENABLED` 和 `AI_SENTIMENTFLOW_URL`。设置 `AI_SENTIMENTFLOW_ENABLED=1` 后，将 URL 指向可达的内部预测地址，例如 `http://sentimentflow:8000/predict/`。按部署情况提供该服务的 `AI_SENTIMENTFLOW_TOKEN`。独立服务可继续通过原部署入口运行，常规应用启动保持插件关闭。代理不可达、超时或熔断时，群草稿与审核队列自动恢复为基础功能。[只读协同契约](../specifications/requirements/ai-sentiment.md)
+三个后端使用同名的 `AI_SENTIMENTFLOW_ENABLED` 和 `AI_SENTIMENTFLOW_URL`。设置 `AI_SENTIMENTFLOW_ENABLED=1` 后，将 URL 指向可达的内部预测地址，例如 `http://sentimentflow:8846/api/predict/`。按部署情况提供该服务的 `AI_SENTIMENTFLOW_TOKEN`。独立服务可继续通过原部署入口运行，常规应用启动保持插件关闭。代理不可达、超时或熔断时，群草稿与审核队列自动恢复为基础功能。[只读协同契约](../specifications/requirements/ai-sentiment.md)
 
 #### 个人 AI 服务连接
 
@@ -491,11 +491,40 @@ docker compose --env-file .env -p nekotribe-gateway -f docker-compose.gateway.ym
 
 用同一个 `--env-file` 启动 Nuxt Compose 和网关。让 `NUXT_API_SERVER_BASE` 保持未定义，并设置 `API_BACKEND_UPSTREAM` 为两个容器都能访问的地址，例如 `http://host.docker.internal:30006`（Go）或 `http://host.docker.internal:30003`（Rust）。切换后端后使用各自原来的 Compose 命令运行 `up -d`，使 Nuxt app 和 gateway 一并重新创建并读取新地址。Nuxt 进程直接在宿主机运行时，在其启动环境里设置对应的 `NUXT_API_SERVER_BASE`。
 
-`POST /api/v2/media` 由网关流式转发到 API 上游，请求体上限为 528 MiB，为 500 MiB 文件、文本字段和 multipart 封装留出空间。业务文件限制由各后端执行。Go 在鉴权和媒体类型检查通过后，为上传设置 15 分钟读取时限，另留 6 分钟响应宽限。独立 TLS 入口或额外反代也需允许该请求体大小。[Nginx 请求体大小](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_max_body_size) · [Nginx 上传转发](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_request_buffering)
+### 网关路由与请求体上限
+
+[网关模板](../nginx/gateway.conf.template)是路由依据。`nginx.conf` 和 `nginx.compose.conf` 的对应规则由 [网关测试](../tests/nginx-gateway-config.test.mjs)核对。除表中特例外，请求体上限为 64 MiB。
+
+| 路径 | 上游变量 | 请求体上限 | 转发行为 |
+| --- | --- | --- | --- |
+| `/api/v2/ai/` 前缀 | `API_BACKEND_UPSTREAM` | 64 MiB | 关闭响应缓冲，支持 SSE |
+| `/api/v2/media`、`/api/v2/media/private` 精确路径 | `API_BACKEND_UPSTREAM` | 528 MiB | 关闭请求缓冲，读取上游超时 360 秒 |
+| `/api/v2/media/{id}/content` | `API_BACKEND_UPSTREAM` | 64 MiB | 关闭响应缓冲，下载大小不受请求体上限约束 |
+| 其余 `/api/`、`/upload/`、`/uploads/` | `API_BACKEND_UPSTREAM` | 64 MiB | 含分片初始化和完成，预签名分片直传存储 |
+| `/storage/` | `MEDIA_BACKEND_UPSTREAM` | 64 MiB | 仅 GET、HEAD、OPTIONS，移除 Authorization 和 Cookie |
+| `/_ws` 精确路径 | `WS_BACKEND_UPSTREAM` | 64 MiB | WebSocket 升级，读写超时 300 秒 |
+| 其余路径 | `UI_NUXT_UPSTREAM` | 64 MiB | Nuxt 页面和开发 HMR，支持升级，读写超时 300 秒 |
+
+528 MiB 为 500 MiB 文件、最多 20 MiB 文本字段和 multipart 封装留出空间。业务文件限制由各后端执行。Go 在鉴权和媒体类型检查通过后，为上传设置 15 分钟读取时限，另留 6 分钟响应宽限。独立 TLS 入口或额外反代也需允许该请求体大小。[Nginx 请求体大小](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_max_body_size) · [Nginx 上传转发](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_request_buffering)
 
 网关自身提供 HTTP。公网 HTTPS 应配置独立 TLS 终结层，并在各后端设置 `COOKIE_SECURE=true` 及相同的公共 `BASE_URL`，例如 `https://neko.example`。`/_ws` 握手用该地址校验 HTTPS 同源请求。若使用跨来源直连，仍须配置 `CORS_ALLOWED_ORIGINS`。[两前端的运行地址](../doc/runtime-addresses.md)
 
-Nginx 模板替换三个上游环境变量并保留 Nginx 自身变量。WebSocket 显式传递 Upgrade/Connection 并增加超时。访问日志和 WebSocket 路由错误日志关闭，避免记录查询 token。[官方模板入口](https://github.com/nginx/docker-nginx/blob/master/entrypoint/20-envsubst-on-templates.sh) [WebSocket 代理文档](https://nginx.org/en/docs/http/websocket.html)
+Nginx 模板仅替换表中的四个上游环境变量，保留 Nginx 自身变量。各路由传递公共 Host、转发地址和协议、`X-Neko-Knowledge-Capabilities`、`traceparent` 及 `X-Request-Id`。WebSocket 显式传递 Upgrade/Connection。访问日志和 WebSocket 路由错误日志关闭，避免记录查询 token。[官方模板入口](https://github.com/nginx/docker-nginx/blob/master/entrypoint/20-envsubst-on-templates.sh) [WebSocket 代理文档](https://nginx.org/en/docs/http/websocket.html)
+
+### Nuxt 内容安全策略
+
+在 Nuxt 服务进程注入下列环境变量并重启。先在报告模式检查登录、聊天、主题、媒体预览及外部 API 请求，确认无意外拦截后切换强制模式。遇到异常可切回 `report-only`。
+
+| 变量 | 默认行为 | 可选设置 |
+| --- | --- | --- |
+| `NUXT_CSP_MODE` | 未设、`report-only` 或未知值均发 Content-Security-Policy-Report-Only | `enforce` 发 Content-Security-Policy，`off` 停止附加通用 CSP，保留路由已有策略 |
+| `NUXT_CSP_CONNECT_ORIGINS` | 同源和 ws、wss | 逗号分隔的 HTTP(S)、WS(S) 源，用于 connect-src |
+| `NUXT_CSP_MEDIA_ORIGINS` | 图片允许同源、data、blob，音视频允许同源、blob | 逗号分隔的 HTTP(S) 源，同时用于 img-src 和 media-src |
+| `NUXT_CSP_REPORT_URI` | 无上报地址 | 填写单斜杠开头的站内路径或 HTTPS 地址。须另备接收端，避免在地址中携带凭据 |
+
+源列表只能填写协议、主机和可选端口，非法项忽略。脚本限同源及 [Nuxt 启动片段的逐响应摘要](../server/utils/csp.ts)，样式保留内联支持。GitHub 回调已有的严格策略继续有效。
+
+[五档限流规格](../specifications/requirements/rate-limit-policy-v1.json)统一三套 API 的入口行为。Redis 不可用时认证和 AI 档返回 HTTP 503、业务码 50301 和 `Retry-After: 1`，传输、写、读档继续执行后续校验。正常超额返回 HTTP 429 和业务码 42901。排查时按[可观测性说明](observability/README.md)关联请求 ID。
 
 vNext 六组验收在同一隔离 HTTPS 公共入口依次切换根页面及业务上游。页面选择 Nuxt Web 或 Flutter Web，业务上游分别选择 Nuxt、Go、Rust。切换 API 时同步核对 `/api/v2/`、`/_ws` 与 `/storage/` 的指向。Flutter vNext 便携包以 `/` 构建，按组合独立托管其 `site/`。同一站点若需同时托管两端，Flutter 需要单独构建子路径版本并配置对应 SPA 回退。状态及六组记录表见 [隔离验收清单](../../docs/deployment/ACCEPTANCE-VNEXT-20261122.md#公共-https-入口与六组客户端)。
 

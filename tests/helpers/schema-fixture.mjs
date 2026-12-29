@@ -57,6 +57,7 @@ export function schemaFixture({ baseline = false } = {}) {
   const sqlBaseline = baseline ? readFileSync(new URL('../../data/neko_tribe-oracle-v2.sql', import.meta.url), 'utf8') : '';
   const all = schemaFeatures.flatMap(f => f.steps);
   for (const raw of all) {
+    if (baseline && /^p4-d[23]-/.test(raw.id)) continue;
     if (baseline && (raw.id.startsWith('t22-post-poll') || raw.id.startsWith('t23-post-draft') ||
       raw.id === 't24-profile-pinned-post' || raw.id === 't25-post-markdown' || raw.id.startsWith('t26-webauthn-') ||
       raw.id.startsWith('t27-github-oauth-'))) continue;

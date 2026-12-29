@@ -1,0 +1,580 @@
+{
+  "uid": "nekotribe-backends",
+  "title": "NekoTribe · 后端与异步任务",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "prometheus",
+        "type": "datasource",
+        "query": "prometheus",
+        "label": "Prometheus"
+      },
+      {
+        "name": "backend",
+        "label": "Backend",
+        "type": "custom",
+        "query": "nuxt,go,rust",
+        "multi": true,
+        "includeAll": true,
+        "allValue": "nuxt|go|rust",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "可用性 · 探测及抓取",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "probe_success{backend=~\"$backend\",job=~\"nekotribe-ready|nekotribe-redis\"}",
+          "legendFormat": "{{backend}} {{job}} {{instance}}"
+        },
+        {
+          "refId": "B",
+          "expr": "up{backend=~\"$backend\",job=\"nekotribe\"}",
+          "legendFormat": "{{backend}} metrics {{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "HTTP 吞吐",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (backend) (rate(nekotribe_http_requests_total{backend=~\"$backend\",job=\"nekotribe\"}[5m]))",
+          "legendFormat": "{{backend}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "HTTP 5xx 占比",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum by (backend) (rate(nekotribe_http_requests_total{backend=~\"$backend\",job=\"nekotribe\",status=~\"5..\"}[5m])) or 0 * sum by (backend) (rate(nekotribe_http_requests_total{backend=~\"$backend\",job=\"nekotribe\"}[5m]))) / sum by (backend) (rate(nekotribe_http_requests_total{backend=~\"$backend\",job=\"nekotribe\"}[5m]))",
+          "legendFormat": "{{backend}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "HTTP P95 · 响应头",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (backend, le) (rate(nekotribe_http_request_duration_seconds_bucket{backend=~\"$backend\",job=\"nekotribe\"}[5m])))",
+          "legendFormat": "{{backend}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Oracle · 连接池",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "nekotribe_oracle_pool_connections{backend=~\"$backend\",job=\"nekotribe\"}",
+          "legendFormat": "{{backend}} {{instance}} {{state}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Redis · 读取速率",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (backend, result) (rate(nekotribe_redis_operations_total{backend=~\"$backend\",job=\"nekotribe\"}[5m]))",
+          "legendFormat": "{{backend}} {{result}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "WebSocket · 本地计数之和",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (backend) (nekotribe_websocket_connections{backend=~\"$backend\",job=\"nekotribe\"})",
+          "legendFormat": "{{backend}} connections"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (backend) (nekotribe_websocket_channels{backend=~\"$backend\",job=\"nekotribe\"})",
+          "legendFormat": "{{backend}} channels"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "AI · 非配额失败比例",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clamp_min(sum by (backend, operation) (rate(nekotribe_ai_requests_total{backend=~\"$backend\",job=\"nekotribe\",result=\"failure\"}[10m])) - sum by (backend, operation) (rate(nekotribe_ai_quota_rejections_total{backend=~\"$backend\",job=\"nekotribe\"}[10m])), 0) / sum by (backend, operation) (rate(nekotribe_ai_requests_total{backend=~\"$backend\",job=\"nekotribe\",result!=\"cancelled\"}[10m]))",
+          "legendFormat": "{{backend}} {{operation}}"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "AI · P95",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 32
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (backend, operation, le) (rate(nekotribe_ai_request_duration_seconds_bucket{backend=~\"$backend\",job=\"nekotribe\"}[5m])))",
+          "legendFormat": "{{backend}} {{operation}}"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "导出 · 待处理",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 32
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (backend) (export_jobs_pending{backend=~\"$backend\",job=\"nekotribe\"})",
+          "legendFormat": "{{backend}}"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "索引 · 同步延迟",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 40
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (backend) (knowledge_index_sync_lag_ms{backend=~\"$backend\",job=\"nekotribe\"})",
+          "legendFormat": "{{backend}}"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "推送 · 待处理",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 40
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (backend) (push_delivery_outbox_backlog{backend=~\"$backend\",job=\"nekotribe\"})",
+          "legendFormat": "{{backend}}"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "媒体删除 · 待处理",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 48
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (backend) (media_delete_outbox_backlog{backend=~\"$backend\",job=\"nekotribe\"})",
+          "legendFormat": "{{backend}}"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Worker · 距上次心跳",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 48
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "time() - worker_heartbeat_timestamp_seconds{backend=~\"$backend\",job=\"nekotribe\",workers=\"enabled\"}",
+          "legendFormat": "{{backend}} {{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "永久失败与死信 · 10 分钟增量",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 56
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (backend) (increase(export_jobs_failed_total{backend=~\"$backend\",job=\"nekotribe\"}[10m]))",
+          "legendFormat": "{{backend}} 导出"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (backend) (increase(push_delivery_dead_total{backend=~\"$backend\",job=\"nekotribe\"}[10m]))",
+          "legendFormat": "{{backend}} 推送"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "AI · 配额拒绝速率",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 56
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (backend, operation) (rate(nekotribe_ai_quota_rejections_total{backend=~\"$backend\",job=\"nekotribe\"}[5m]))",
+          "legendFormat": "{{backend}} {{operation}}"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "索引 · 当前积压及死信",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 64
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (backend) (knowledge_index_outbox_backlog{backend=~\"$backend\",job=\"nekotribe\"})",
+          "legendFormat": "{{backend}} 积压"
+        },
+        {
+          "refId": "B",
+          "expr": "max by (backend) (knowledge_index_outbox_dead_total{backend=~\"$backend\",job=\"nekotribe\"})",
+          "legendFormat": "{{backend}} 死信"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "推送与分片清理 · 10 分钟增量",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 64
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (backend) (increase(push_delivery_sent_total{backend=~\"$backend\",job=\"nekotribe\"}[10m]))",
+          "legendFormat": "{{backend}} 推送成功"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (backend) (increase(push_delivery_retried_total{backend=~\"$backend\",job=\"nekotribe\"}[10m]))",
+          "legendFormat": "{{backend}} 推送重试"
+        },
+        {
+          "refId": "C",
+          "expr": "sum by (backend, reason) (increase(push_delivery_dropped_total{backend=~\"$backend\",job=\"nekotribe\"}[10m]))",
+          "legendFormat": "{{backend}} 推送丢弃 {{reason}}"
+        },
+        {
+          "refId": "D",
+          "expr": "sum by (backend) (increase(push_delivery_gone_cleaned_total{backend=~\"$backend\",job=\"nekotribe\"}[10m]))",
+          "legendFormat": "{{backend}} 失效订阅清理"
+        },
+        {
+          "refId": "E",
+          "expr": "sum by (backend) (increase(multipart_expired_cleaned_total{backend=~\"$backend\",job=\"nekotribe\"}[10m]))",
+          "legendFormat": "{{backend}} 过期分片清理"
+        }
+      ]
+    }
+  ]
+}

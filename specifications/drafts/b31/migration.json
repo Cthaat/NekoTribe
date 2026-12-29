@@ -1,7 +1,7 @@
 {
   "id": "B3-1-DRAFT-MIGRATION",
   "state": "draft-only",
-  "note": "Historical draft only. Do not execute these steps. The live export table is N_ACCOUNT_EXPORT_JOBS in server/database/schema-definition.mjs. See specifications/requirements/b31-persistence-schema-catalog.json revision 3 for the D1 additions at steps 114-117.",
+  "note": "Historical draft only. Do not execute these steps. See server/database/schema-definition.mjs and specifications/requirements/b31-persistence-schema-catalog.json revision 4 for D1-D3 steps 114-127.",
   "featureId": "b31-push-lists-exports",
   "steps": [
     {

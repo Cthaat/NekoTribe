@@ -15,7 +15,8 @@ const v2 = `
   export const v2Execute=(db,sql,args)=>db.write(sql,args);
 `;
 const stubs = {
-  h3: `export const setResponseHeader=(e,k,v)=>e.headers[k]=v, isError=e=>Number.isInteger(e?.statusCode),
+  h3: `export const defineEventHandler=handler=>handler,
+    setResponseHeader=(e,k,v)=>e.headers[k]=v, isError=e=>Number.isInteger(e?.statusCode),
     createError=e=>Object.assign(new Error(e.message ?? e.statusMessage),e);`,
   '~/server/storage': `export const getStorageProvider=()=>globalThis.__visionFixture.storage;`,
   '~/server/utils/logging': `export const logInfo=()=>{}; export const getRequestLogContext=()=>null;`,

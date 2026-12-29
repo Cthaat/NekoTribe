@@ -1,6 +1,6 @@
-# B3.1 Web Push 订阅、通知偏好与免打扰、帖子串联、自定义列表与异步数据导出契约（Draft）
+# B3.1 多平台推送订阅、通知偏好与免打扰、帖子串联、自定义列表与异步数据导出契约（Draft）
 
-> R10 基线为 250 个操作与 113 步迁移。D1 在原迁移后追加 114–117，见 [B3.1 结构目录](../../requirements/b31-persistence-schema-catalog.json)。导出接口见[本模块 OpenAPI](openapi.json)。本目录 migration.json 只保留历史草案，不用于部署。
+> R10 基线为 250 个操作与 113 步迁移。D1 追加 114–117，D2/D3 追加 118–127。[B3.1 结构目录](../../requirements/b31-persistence-schema-catalog.json) revision 4 保留原 feature 的 18 步，relatedFeatures 分别列出 knowledge-index-outbox 的 3 步和 push-delivery 的 7 步。订阅和导出见[本模块 OpenAPI](openapi.json)。本目录 migration.json 只保留历史草案，不用于部署。
 > 三端 B3.1 路由默认开启。分别设置 `NUXT_B31_ENABLE=0`、`GO_B31_ENABLE=0`、`RUST_B31_ENABLE=0` 关闭对应服务的入口。未设置或值不等于字符串 `0` 均开启。
 > 导出队列和 Go 浏览器单次验证独立控制，`NEKO_B31_EXPORT_QUEUE`、`NEKO_B31_PUSH_CHECK` 保持未设置或 `0`，仅在专门授权的隔离验收中按需设为 `1`。短信、Pro 支付、正式推送投递保持关闭，不随路由开启。
 
@@ -16,12 +16,25 @@
   - `41001`：资源已过期（导出包超过 24 小时下载 TTL 并触发产物清理）
   - `42201`：请求参数、配额、SSRF 安全策略、密文密钥格式或双向拉黑规则校验失败
 
-## 2. 模块一：Web Push 订阅与推送偏好
+## 2. 模块一：多平台订阅与推送偏好
 
 ### 2.1 Push 订阅端点
-- `GET /api/v2/push/subscriptions`：列出当前用户的活跃 Push 订阅（隐藏完整私钥字段，返回 `id`, `endpoint`, `userAgent`, `createdAt`）。
+- `GET /api/v2/push/subscriptions` 返回当前账号的订阅数组。POST 返回单条相同结构的记录。两者均使用成功封套，禁止返回密钥、原生令牌、Web 地址路径及查询参数。
+
+| JSON 字段 | 类型 | 语义 |
+| --- | --- | --- |
+| id / userId | string / integer | 订阅 ID 和所有者 |
+| platform | string | web_push / fcm / apns |
+| endpoint | string | Web 只返回规范化 URL 的 origin，原生为空串 |
+| endpointHash | string 或 null | Web 对完整规范化 endpoint 的 UTF-8 字节计算 SHA-256 小写十六进制，原生为 null。浏览器按摘要匹配本地订阅，不能只比较 origin |
+| hasDeviceToken | boolean，可省略 | 原生为 true，Web 省略 |
+| userAgent | string | 原生始终为空串，Web 无值时为空串 |
+| createdAt / updatedAt | string | 创建及最近登记时间 |
+
 - `POST /api/v2/push/subscriptions`：注册或幂等更新订阅：
-  - `endpoint`：
+  - `platform` 缺省为 `web_push`。Web 只接受 endpoint、keys 和可选 userAgent，拒绝 deviceToken。原生只使用 platform 和 deviceToken，忽略 userAgent，拒绝 endpoint 或 keys。无效输入一律 `42201`。
+  - `fcm` 的 deviceToken 必须匹配 `^[A-Za-z0-9_:-]{1,4000}$`，保留大小写。参照 Oracle STANDARD 上限，超长拒绝，不截断。`apns` 只接受 64 位十六进制，转小写后保存。
+  - Web `endpoint`：
     - 必填，UTF-8 长度 `1..=2048` 字节，禁止控制字符、空白字符或反斜杠 `\`。
     - 协议必须严格为 `https:`（拒绝 `http:`, `javascript:`, `data:` 等）。
     - 禁止内嵌认证凭据（`username` / `password` 或权威段含 `@`）。
@@ -30,8 +43,23 @@
     - 主机名必须为合规公网域名（含至少一个 `.`，禁止 `localhost` 以及 `.localhost` / `.local` / `.internal` / `.home.arpa` / `.onion` 等内网保留后缀）。
   - `keys.p256dh`：无填充 URL-safe Base64（严格 87 字符），解码后必须为 **65 字节** 且首字节为 `0x04`（未压缩 P-256 公钥点）。
   - `keys.auth`：无填充 URL-safe Base64（严格 22 字符），解码后必须为 **16 字节** 认证密钥。
-  - 配额与幂等性：单用户最多 **10** 个活跃订阅；相同 `(user_id, endpoint)` 执行幂等更新并刷新密钥与 `updatedAt`；超出 10 个新 endpoint 时返回 `42201`。
+  - 先锁账号行。三平台合计最多 **10** 条。相同 Web 地址或同平台同令牌可在满额时续订并刷新 updatedAt。新增超额、跨账号抢占、不同平台抢占同一令牌均返回 `42201`，不披露原所有者。解除后可重新登记。
 - `DELETE /api/v2/push/subscriptions/{id}`：仅允许订阅所有者删除；不存在或属于其他用户统一返回 `40401`。
+
+#### D3 订阅存储和投递
+
+- 步骤 121–123 保留原表的非空字段和端点唯一性。platform 为 VARCHAR2(16)，默认 web_push，限制为上述三值。device_token 为 VARCHAR2(4000 BYTE)，单列唯一索引 uq_push_device_token 允许多条 Web 记录以 NULL 共存。原生记录 endpoint 为 `native:<subscription_id>`，p256dh、auth_secret 均为单个 `-`，user_agent 为 NULL。
+- 只有显式设置 `NEKO_PUSH_ENQUEUE=1` 且 B3.1 入口开启才写投递表。入队不触发网络推送。候选类型为 mention、like、reply、comment、follow、direct_message、group_invite、group_post、group_comment、retweet。检查账号推送开关、类型设置、n_user_notif_prefs 渠道及免打扰。偏好缺行用默认值，读取异常时不入队。
+- 步骤 124–127 新建 n_push_delivery_outbox 及到期、租约、过期索引。delivery_id 由 RAWTOHEX(SYS_GUID()) 默认生成。Nuxt 在通知 INSERT 成功后、同一提交前执行单条 INSERT SELECT，只写标识和调度信息。按 (notification_id,user_id,subscription_id) 唯一冲突跳过，出箱语句错误不回滚主通知，外层事务回滚时两者均不可见。
+- 初始 pending，尝试次数 0，过期时间为入队 UTC 加 1 天。Go push-worker 以三列键、attempt_count 和有效租约限定处理权。可重试时回 pending，终态为 sent / dropped / dead。投递表不对订阅建外键，删除订阅不会被阻塞。发送前必须复查订阅归属、通知和可见性，已解绑的目标标记 dropped。worker 修改调度状态时同步更新 updated_at。
+
+#### D2 群文档索引事件
+
+步骤 118–120 新建 n_knowledge_index_outbox 和待处理、租约索引。创建与修订在写回后读取完整快照，删除在版本锁下读取删除前快照。三者与事件共用事务，写入事件失败整笔回滚。事件存储 event_id、group_id、doc_id、revision、op、version_digest 和调度字段，不存标题、正文或向量。创建和修订为 upsert，删除为 delete，沿用删除前 revision。表不引用可删除的文档行。
+
+两种操作均调用 `scripts/knowledge-index/group-doc-contract.mjs` 中的 `documentVersion(groupId, docId, revision, title, content)`。按顺序对 `neko-group-knowledge-doc-v1`、三个无前导零十进制 ID/版本字符串、原始标题和正文分别编码为 UTF-8，每段前写 4 字节大端无符号字节长度，再对拼接结果计算 SHA-256 小写 hex。不得裁剪、改换行或做 Unicode 归一化。
+
+两个出箱均用 UTC TIMESTAMP，next_attempt_at、created_at、updated_at 默认 SYS_EXTRACT_UTC(SYSTIMESTAMP)。知识消费者仅在授权范围内运行，按 pending 到期或 claimed 租约过期领取。以 event_id、attempt_count 和精确租约时间限定结算，状态为 pending / claimed / done / dead。不要在数据库事务中调用外部索引服务。
 
 ### 2.2 通知偏好与免打扰（Quiet Hours）
 - `GET /api/v2/notifications/preferences`：返回当前用户的通知偏好，未初始化时返回默认值（全部通知渠道默认 `true`，`quietHoursEnabled: false`, `quietStart: "22:00"`, `quietEnd: "07:00"`, `timezone: "UTC"`）。

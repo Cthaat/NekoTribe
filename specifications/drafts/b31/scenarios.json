@@ -58,6 +58,10 @@
   ],
   "invariants": [
     { "id": "push-max-10", "rule": "11th unique valid subscription returns code 42201" },
+    { "id": "push-mobile", "rule": "deviceToken unique globally, APNs lowercase, FCM 1-4000 ASCII, mixed credentials or ownership conflicts return 42201" },
+    { "id": "push-private", "rule": "GET and POST omit credentials, native token and full Web Push URL, match browsers by endpointHash" },
+    { "id": "push-delivery", "rule": "one eligible row per notification, owner and subscription, duplicate or unavailable outbox preserves inbox" },
+    { "id": "knowledge-outbox", "rule": "create, patch and delete commit with their matching snapshot digest or roll back together" },
     { "id": "push-delete-owner-only", "rule": "non-owner DELETE returns 40401" },
     { "id": "thread-max-25", "rule": "0 or 26 items in POST /api/v2/posts/threads returns 42201" },
     { "id": "list-max-20", "rule": "21st list returns 42201" },

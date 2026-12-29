@@ -104,14 +104,43 @@ test('a canonical push endpoint has one owner until explicit removal', () => {
   const store = b31.createPushSubscriptionStore();
   const input = { endpoint: 'https://PUSH.example.org.:443/Device?a=B#ignore', keys: VALID_KEYS };
   const first = store.upsert(7, input);
-  assert.equal(first.endpoint, 'https://push.example.org/Device?a=B');
-  assert.throws(() => store.upsert(8, { ...input, endpoint: first.endpoint, userAgent: 'other' }),
+  assert.equal(first.endpoint, 'https://push.example.org');
+  assert.match(first.endpointHash, /^[a-f0-9]{64}$/);
+  const normalized = 'https://push.example.org/Device?a=B';
+  assert.throws(() => store.upsert(8, { ...input, endpoint: normalized, userAgent: 'other' }),
     err => err?.data?.code === 42201);
   assert.deepEqual(store.list(7), [first]);
   assert.deepEqual(store.list(8), []);
-  assert.equal(store.upsert(7, { ...input, endpoint: first.endpoint }).id, first.id);
+  assert.equal(store.upsert(7, { ...input, endpoint: normalized }).id, first.id);
   store.remove(7, first.id);
   assert.notEqual(store.upsert(8, input).id, first.id);
+});
+
+test('native tokens share the browser quota, reject mixed credentials and never appear in receipts', () => {
+  const store = b31.createPushSubscriptionStore();
+  const invalid = err => err.data?.code === 42201;
+  const apns = { platform: 'apns', deviceToken: 'AB'.repeat(32) };
+  const fcm = { platform: 'fcm', deviceToken: 'a:B_-'.repeat(800) };
+  for (const input of [{ ...apns, keys: VALID_KEYS }, { ...fcm, endpoint: 'https://example.com' },
+    { ...fcm, deviceToken: fcm.deviceToken + 'z' }, { ...apns, deviceToken: 'g'.repeat(64) },
+    { ...fcm, deviceToken: 'a/b' }, { ...fcm, platform: null }, { ...fcm, platform: 'web_push' }]) {
+    assert.throws(() => store.upsert(4, input), invalid);
+  }
+  const first = store.upsert(4, { ...apns, userAgent: apns.deviceToken });
+  assert.equal(store.upsert(4, { ...apns, deviceToken: apns.deviceToken.toLowerCase() }).id, first.id);
+  assert.equal(store.upsert(4, fcm).hasDeviceToken, true);
+  assert.throws(() => store.upsert(5, fcm), invalid);
+  for (const row of store.list(4)) {
+    assert.equal(row.endpoint, '');
+    assert.equal(row.userAgent, '');
+    assert.equal(row.endpointHash, null);
+    assert.ok(!('deviceToken' in row || 'p256dh' in row || 'auth' in row));
+  }
+  for (let i = 0; i < 8; i++) store.upsert(4, { endpoint: 'https://push.example.com/' + i, keys: VALID_KEYS });
+  assert.throws(() => store.upsert(4, { ...fcm, deviceToken: 'another' }), invalid);
+  assert.equal(store.upsert(4, apns).id, first.id);
+  store.remove(4, first.id);
+  assert.notEqual(store.upsert(5, apns).id, first.id);
 });
 
 test('Notification preferences validate IANA timezone and overnight quiet hours', () => {

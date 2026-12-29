@@ -1,4 +1,6 @@
 import { allowsCommunityAlert, isCommunityAlert } from '../b31/notification-preferences';
+import { b31DraftEnabled } from '~/server/utils/b31-draft';
+import { logWarn } from '~/server/utils/logging';
 import { hintUser } from './unread-hints';
 import type { H3Event } from 'h3';
 import type oracledb from 'oracledb';
@@ -94,8 +96,10 @@ async function v2NotificationDelivery(
 
   const canStore = v2Boolean(row.TYPE_ENABLED ?? 1);
   const canPush = canStore && v2Boolean(row.PUSH_NOTIFICATION_ENABLED ?? 1);
-  if (!canPush || !isCommunityAlert(type)) return { canStore, canPush };
+  return { canStore, canPush };
+}
 
+async function communityPushAllowed(connection: oracledb.Connection, userId: number, type: string) {
   try {
     const prefs = await v2One(
       connection,
@@ -104,13 +108,31 @@ async function v2NotificationDelivery(
          FROM n_user_notif_prefs WHERE user_id = :user_id`,
       { user_id: userId }
     );
-    return {
-      canStore,
-      canPush: !prefs || (Number(prefs.USER_ID) === userId && allowsCommunityAlert(type, prefs))
-    };
+    return !prefs || (Number(prefs.USER_ID) === userId && allowsCommunityAlert(type, prefs));
   } catch {
     // A missing table or corrupt window must not break inbox writes or bypass a mute.
-    return { canStore, canPush: false };
+    return false;
+  }
+}
+
+async function enqueueCommunityPush(connection: oracledb.Connection, notificationId: number, userId: number) {
+  try {
+    // One statement gives Oracle statement-level rollback. The caller owns the
+    // transaction, including when the inbox write is part of a direct message.
+    await v2Execute(connection, `INSERT /*+ IGNORE_ROW_ON_DUPKEY_INDEX(n_push_delivery_outbox, uq_push_delivery_target) */
+      INTO n_push_delivery_outbox (notification_id, user_id, subscription_id, expires_at)
+      SELECT n.notification_id, s.user_id, s.subscription_id, SYS_EXTRACT_UTC(SYSTIMESTAMP) + INTERVAL '1' DAY
+      FROM n_notifications n
+      JOIN n_users u ON u.user_id=n.user_id AND u.is_active=1 AND u.status='active'
+      JOIN n_push_subscriptions s ON s.user_id=n.user_id
+      LEFT JOIN n_user_settings us ON us.user_id = s.user_id
+      LEFT JOIN n_notification_preferences np ON np.user_id=n.user_id AND np.notification_type=n.type
+      WHERE n.notification_id=:notification_id AND n.user_id=:user_id AND n.deleted_at IS NULL AND n.is_read=0
+        AND NVL(us.push_notification_enabled, 1) = 1 AND NVL(np.is_enabled, 1) = 1
+        AND s.platform IN ('web_push','fcm','apns')`, { notification_id: notificationId, user_id: userId }, false);
+  } catch {
+    // A delivery failure must not roll back the inbox or suppress its WS event.
+    logWarn('notification:push-outbox-unavailable', {});
   }
 }
 
@@ -176,7 +198,8 @@ export async function v2PublishNotificationEvent(
       userId,
       notificationType
     );
-    if (!delivery.canPush) return;
+    if (!delivery.canPush || (isCommunityAlert(notificationType) &&
+        !await communityPushAllowed(connection, userId, notificationType))) return;
   }
 
   const message: WSMessage = {
@@ -243,7 +266,9 @@ export async function v2StoreNotification(
     connection,
     'seq_notification_id'
   );
-  await v2Execute(
+  const community = delivery.canPush && isCommunityAlert(input.type);
+  const enqueue = community && process.env.NEKO_PUSH_ENQUEUE === '1' && b31DraftEnabled();
+  const inserted = await v2Execute(
     connection,
     `
     INSERT INTO n_notifications (
@@ -284,8 +309,14 @@ export async function v2StoreNotification(
         ? JSON.stringify(input.metadata)
         : null
     },
-    autoCommit
+    autoCommit && !enqueue
   );
+  if (inserted !== 1) throw new Error('Notification insert failed');
+  if (community) {
+    delivery.canPush = await communityPushAllowed(connection, input.userId, input.type);
+    if (delivery.canPush && enqueue) await enqueueCommunityPush(connection, notificationId, input.userId);
+    if (autoCommit && enqueue) await connection.commit();
+  }
   if (autoCommit) hintUser(input.userId);
 
   const notification = await v2MapNotificationById(
