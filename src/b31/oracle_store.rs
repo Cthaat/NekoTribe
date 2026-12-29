@@ -9,7 +9,7 @@ use crate::{
         session_repository::{row_number, row_text},
     },
     b31::{
-        async_exports::{build_payload, export_unavailable, EXPORT_TTL_SECONDS},
+        async_exports::{build_payload, export_unavailable, ExportJobSummary, ExportStatus, EXPORT_TTL_SECONDS},
         lists_threads::{MAX_LISTS_PER_USER, MAX_MEMBERS_PER_LIST, MAX_THREAD_POSTS},
         push_prefs::{
             parse_hh_mm_minutes, resolve_iana_timezone, validate_push_endpoint,
@@ -233,21 +233,12 @@ fn map_push_sub(row: &DbRow) -> Value {
     })
 }
 
-fn map_export_job(row: &DbRow) -> Value {
-    let bytes = match row.get("ARTIFACT_BYTES") {
-        Some(DbValue::I64(n)) => Value::from(*n),
-        Some(DbValue::F64(f)) => Value::from(*f as i64),
-        _ => Value::Null,
-    };
-    json!({
-        "id": row_text(row, "JOB_ID"),
-        "userId": row_number(row, "USER_ID"),
-        "format": row_text(row, "EXPORT_FORMAT"),
-        "status": row_text(row, "STATUS"),
-        "createdAt": ts_str(row, "CREATED_AT"),
-        "expiresAt": ts_str(row, "EXPIRES_AT"),
-        "artifactBytes": bytes,
-    })
+fn export_error_code(code: &str) -> Option<String> {
+    // Reject the whole value, never truncate an internal diagnostic into a public code.
+    (code.len() <= 64
+        && code.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+        .then(|| code.to_owned())
 }
 
 fn query_one(connection: &oracle::Connection, sql: &str, binds: &BindMap) -> Result<Option<DbRow>, ApiError> {
@@ -309,7 +300,7 @@ pub(crate) fn execute(
 
     match op {
         B31OracleOp::DownloadExport { user, job_id } => {
-            Ok(B31OracleOutcome::Binary(exec_download_export(connection, user, &job_id)))
+            Ok(B31OracleOutcome::Binary(exec_download_export(&OracleTx::new(connection), user, &job_id)))
         }
         other => Ok(B31OracleOutcome::Json(exec_json(connection, other))),
     }
@@ -916,45 +907,64 @@ fn exec_json(connection: &oracle::Connection, op: B31OracleOp) -> Result<Value, 
             create_export(&OracleTx::new(connection), user, &format, queued)
         }
         B31OracleOp::GetExport { user, job_id } => {
-            let mut b = BindMap::new();
-            b.insert("user_id".into(), DbValue::I64(user as i64));
-            let id = if job_id == "latest" {
-                let latest = query_one(
-                    connection,
-                    "SELECT job_id FROM n_account_export_jobs
-                     WHERE user_id = :user_id AND status IN ('pending','running','ready')
-                       AND expires_at > SYS_EXTRACT_UTC(SYSTIMESTAMP)
-                     ORDER BY CASE WHEN status IN ('pending','running') THEN 0 ELSE 1 END, created_at DESC, job_id DESC
-                     FETCH FIRST 1 ROW ONLY",
-                    &b,
-                )?.ok_or_else(|| ApiError::not_found("导出任务不存在"))?;
-                row_text(&latest, "JOB_ID")
-            } else {
-                job_id
-            };
-            b.insert("job_id".into(), DbValue::String(id));
-            let row = query_one(
-                connection,
-                r#"SELECT job_id, user_id, export_format, status, artifact_bytes,
-                          TO_CHAR(created_at, 'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"') AS created_at,
-                          TO_CHAR(expires_at, 'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"') AS expires_at,
-                          CASE WHEN status = 'expired' OR expires_at <= SYS_EXTRACT_UTC(SYSTIMESTAMP)
-                               THEN 1 ELSE 0 END AS is_expired
-                     FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id"#,
-                &b,
-            )?
-            .ok_or_else(|| ApiError::not_found("导出任务不存在"))?;
-            if export_expired(&row)? {
-                expire_export(&OracleTx::new(connection), b)?;
-                let mut val = map_export_job(&row);
-                val["status"] = Value::String("expired".into());
-                val["artifactBytes"] = Value::Null;
-                return Ok(val);
-            }
-            Ok(map_export_job(&row))
+            get_export(&OracleTx::new(connection), user, &job_id)
         }
         B31OracleOp::DownloadExport { .. } => unreachable!(),
     }
+}
+
+fn get_export(tx: &dyn Transaction, user: u64, job_id: &str) -> Result<Value, ApiError> {
+    let mut binds = BindMap::new();
+    binds.insert("user_id".into(), DbValue::I64(user as i64));
+    // Select the winner and its metadata in one Oracle snapshot.
+    let filter = if job_id == "latest" {
+        "AND status IN ('pending','running','ready','failed')
+         AND expires_at > SYS_EXTRACT_UTC(SYSTIMESTAMP)
+         ORDER BY CASE WHEN status IN ('pending','running') THEN 0 ELSE 1 END, j.created_at DESC, j.job_id DESC
+         FETCH FIRST 1 ROW ONLY"
+    } else {
+        binds.insert("job_id".into(), DbValue::String(job_id.to_owned()));
+        "AND job_id = :job_id"
+    };
+    let sql = format!(
+        r#"SELECT job_id, export_format, status, artifact_bytes, last_error_code,
+                  TO_CHAR(failed_at, 'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"') AS failed_at,
+                  TO_CHAR(created_at, 'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"') AS created_at,
+                  TO_CHAR(expires_at, 'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"') AS expires_at,
+                  CASE WHEN status = 'expired' OR expires_at <= SYS_EXTRACT_UTC(SYSTIMESTAMP)
+                       THEN 1 ELSE 0 END AS is_expired
+           FROM n_account_export_jobs j WHERE user_id = :user_id {filter}"#
+    );
+    let row = tx.query(&sql, binds.clone()).map_err(|_| export_unavailable())?
+        .into_iter().next().ok_or_else(|| ApiError::not_found("导出任务不存在"))?;
+    let status = if export_expired(&row)? {
+        expire_export(tx, binds)?;
+        ExportStatus::Expired
+    } else {
+        ExportStatus::from_db(&row_text(&row, "STATUS"))?
+    };
+    let (error_code, failed_at) = if status == ExportStatus::Failed {
+        (
+            row.get("LAST_ERROR_CODE").and_then(DbValue::as_str).and_then(export_error_code),
+            row.get("FAILED_AT").and_then(DbValue::as_str).map(str::to_owned),
+        )
+    } else {
+        (None, None)
+    };
+    let artifact_bytes = row.get("ARTIFACT_BYTES").and_then(DbValue::as_i64)
+        .filter(|_| status == ExportStatus::Ready)
+        .and_then(|bytes| usize::try_from(bytes).ok());
+    Ok(json!(ExportJobSummary {
+        id: row_text(&row, "JOB_ID"),
+        user_id: user,
+        format: row_text(&row, "EXPORT_FORMAT"),
+        status,
+        created_at: ts_str(&row, "CREATED_AT"),
+        expires_at: ts_str(&row, "EXPIRES_AT"),
+        artifact_bytes,
+        error_code,
+        failed_at,
+    }))
 }
 
 fn export_expired(row: &DbRow) -> Result<bool, ApiError> {
@@ -1028,9 +1038,9 @@ fn create_export(tx: &dyn Transaction, user: u64, format: &str, queued: bool) ->
                 return Err(export_unavailable());
             }
             tx.commit().map_err(|_| export_unavailable())?;
-            return Ok(json!({
-                "id": job_id, "userId": user, "format": format, "status": "pending",
-                "createdAt": created_at, "expiresAt": expires_at, "artifactBytes": null
+            return Ok(json!(ExportJobSummary {
+                id: job_id, user_id: user, format: format.to_owned(), status: ExportStatus::Pending,
+                created_at, expires_at, artifact_bytes: None, error_code: None, failed_at: None,
             }));
         }
         let posts = tx.query(ResourceQuery::Posts.sql(), ub.clone()).map_err(|_| export_unavailable())?;
@@ -1060,14 +1070,9 @@ fn create_export(tx: &dyn Transaction, user: u64, format: &str, queued: bool) ->
             return Err(export_unavailable());
         }
         tx.commit().map_err(|_| export_unavailable())?;
-        Ok(json!({
-            "id": job_id,
-            "userId": user,
-            "format": format,
-            "status": "ready",
-            "createdAt": created_at,
-            "expiresAt": expires_at,
-            "artifactBytes": bytes_len,
+        Ok(json!(ExportJobSummary {
+            id: job_id, user_id: user, format: format.to_owned(), status: ExportStatus::Ready,
+            created_at, expires_at, artifact_bytes: Some(payload.len()), error_code: None, failed_at: None,
         }))
     })();
     if result.is_err() {
@@ -1091,32 +1096,30 @@ fn expire_export(tx: &dyn Transaction, binds: BindMap) -> Result<(), ApiError> {
 }
 
 fn exec_download_export(
-    connection: &oracle::Connection,
+    tx: &dyn Transaction,
     user: u64,
     job_id: &str,
 ) -> Result<(String, Vec<u8>), ApiError> {
     let mut b = BindMap::new();
     b.insert("job_id".into(), DbValue::String(job_id.to_owned()));
     b.insert("user_id".into(), DbValue::I64(user as i64));
-    let row = query_one(
-        connection,
+    let row = tx.query(
         "SELECT status, content_type, payload_base64, artifact_bytes, CASE WHEN status = 'expired' OR expires_at <= SYS_EXTRACT_UTC(SYSTIMESTAMP) THEN 1 ELSE 0 END AS is_expired FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id",
-        &b,
-    )?
+        b.clone(),
+    ).map_err(|_| export_unavailable())?.into_iter().next()
     .ok_or_else(|| ApiError::not_found("导出任务不存在"))?;
-    let status = row_text(&row, "STATUS");
     if export_expired(&row)? {
-        expire_export(&OracleTx::new(connection), b)?;
+        expire_export(tx, b)?;
         return Err(ApiError::new(
             axum::http::StatusCode::GONE,
             41001,
             "导出链接已过期并清理",
         ));
     }
-    let b64 = row_text(&row, "PAYLOAD_BASE64");
-    if status != "ready" {
+    if ExportStatus::from_db(&row_text(&row, "STATUS"))? != ExportStatus::Ready {
         return Err(ApiError::conflict("导出任务尚未就绪"));
     }
+    let b64 = row_text(&row, "PAYLOAD_BASE64");
     let payload = STANDARD
         .decode(b64.as_bytes())
         .map_err(|_| export_unavailable())?;
@@ -1138,6 +1141,7 @@ mod export_tests {
     #[derive(Default)]
     struct ExportTx {
         failure: &'static str,
+        jobs: Vec<DbRow>,
         committed: Cell<bool>,
         rolled_back: Cell<bool>,
         bytes: RefCell<Vec<u8>>,
@@ -1154,12 +1158,41 @@ mod export_tests {
                 }
                 return Ok(vec![row]);
             }
+            if sql.contains("AS is_expired") {
+                assert!(sql.contains("user_id = :user_id"));
+                assert!(sql.contains("expires_at <= SYS_EXTRACT_UTC(SYSTIMESTAMP)"));
+                if sql.contains("AS created_at") {
+                    assert!(sql.contains("last_error_code"));
+                    assert!(sql.contains(r#"TO_CHAR(failed_at, 'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"') AS failed_at"#));
+                }
+                let mut owned = self.jobs.iter().filter(|row| row["USER_ID"] == binds["user_id"]);
+                let selected = if let Some(id) = binds.get("job_id") {
+                    assert!(sql.contains("job_id = :job_id"));
+                    owned.find(|row| &row["JOB_ID"] == id)
+                } else {
+                    assert!(sql.contains("status IN ('pending','running','ready','failed')"));
+                    assert!(sql.contains("expires_at > SYS_EXTRACT_UTC(SYSTIMESTAMP)"));
+                    assert!(sql.contains("ORDER BY CASE WHEN status IN ('pending','running') THEN 0 ELSE 1 END, j.created_at DESC, j.job_id DESC"));
+                    assert!(sql.ends_with("FETCH FIRST 1 ROW ONLY"));
+                    owned.filter(|row| !export_expired(row).unwrap()).max_by_key(|row| (
+                        matches!(row_text(row, "STATUS").as_str(), "pending" | "running"),
+                        row_text(row, "CREATED_AT"),
+                        row_text(row, "JOB_ID"),
+                    ))
+                };
+                return Ok(selected.cloned().into_iter().collect());
+            }
             assert_eq!(binds["user_id"].as_i64(), Some(42));
             if sql.contains("FOR UPDATE") {
                 return Ok(vec![DbRow::new()]);
             }
-            if sql.contains("pending") {
-                return Ok(if self.failure == "busy" { vec![DbRow::new()] } else { vec![] });
+            if sql.starts_with("SELECT job_id FROM n_account_export_jobs") {
+                assert!(sql.contains("WHERE user_id = :user_id AND status IN ('pending','running') FETCH FIRST 1 ROWS ONLY"));
+                let busy = self.jobs.iter().any(|row| {
+                    row["USER_ID"] == binds["user_id"]
+                        && matches!(row_text(row, "STATUS").as_str(), "pending" | "running")
+                });
+                return Ok(if busy || self.failure == "busy" { vec![DbRow::new()] } else { vec![] });
             }
             let post = sql == ResourceQuery::Posts.sql();
             assert!(post || sql == ResourceQuery::Bookmarks.sql());
@@ -1221,6 +1254,97 @@ mod export_tests {
         fn rollback(&self) -> Result<(), DbError> {
             self.rolled_back.set(true);
             Ok(())
+        }
+    }
+
+    fn stored_job(id: &str, status: &str, day: u8) -> DbRow {
+        DbRow::from([
+            ("JOB_ID".into(), DbValue::String(id.into())),
+            ("USER_ID".into(), DbValue::I64(42)),
+            ("EXPORT_FORMAT".into(), DbValue::String("json".into())),
+            ("STATUS".into(), DbValue::String(status.into())),
+            ("CREATED_AT".into(), DbValue::String(format!("2024-02-{day:02}T00:00:00.000Z"))),
+            ("EXPIRES_AT".into(), DbValue::String("2024-03-01T00:00:00.000Z".into())),
+            ("IS_EXPIRED".into(), DbValue::I64(i64::from(status == "expired"))),
+            ("LAST_ERROR_CODE".into(), DbValue::String("EXPORT_FAILED".into())),
+            ("FAILED_AT".into(), DbValue::String("2024-02-29T01:02:03.456Z".into())),
+        ])
+    }
+
+    #[test]
+    fn failed_status_and_latest_serialize_public_metadata() {
+        let mut elapsed = stored_job("elapsed", "failed", 29);
+        elapsed.insert("IS_EXPIRED".into(), DbValue::I64(1));
+        let mut tx = ExportTx {
+            jobs: vec![
+                stored_job("z", "ready", 26),
+                stored_job("b", "failed", 27),
+                stored_job("a", "ready", 27),
+                stored_job("expired", "expired", 28),
+                elapsed,
+            ],
+            ..Default::default()
+        };
+        let job = get_export(&tx, 42, "b").unwrap();
+        assert_eq!(job, json!({
+            "id": "b", "userId": 42, "format": "json", "status": "failed",
+            "createdAt": "2024-02-27T00:00:00.000Z", "expiresAt": "2024-03-01T00:00:00.000Z",
+            "artifactBytes": null, "errorCode": "EXPORT_FAILED", "failedAt": "2024-02-29T01:02:03.456Z"
+        }));
+        assert_eq!(get_export(&tx, 42, "latest").unwrap(), job);
+        assert_eq!(get_export(&tx, 7, "latest").unwrap_err().body().code, 40401);
+        tx.jobs.push(stored_job("active", "running", 25));
+        let active = get_export(&tx, 42, "latest").unwrap();
+        assert_eq!(active["id"], "active");
+        assert_eq!(active.get("errorCode"), Some(&Value::Null));
+        assert_eq!(active.get("failedAt"), Some(&Value::Null));
+    }
+
+    #[test]
+    fn export_rejects_diagnostics_and_overlong_codes() {
+        let limit = "A".repeat(64);
+        assert_eq!(export_error_code(&limit).as_deref(), Some(limit.as_str()));
+        for raw in ["", "ORA-00942: table missing", "SELECT * FROM users", "panic\nat src", "失败", &"A".repeat(65)] {
+            let mut row = stored_job("job", "failed", 28);
+            row.insert("LAST_ERROR_CODE".into(), DbValue::String(raw.into()));
+            row.insert("FAILED_AT".into(), DbValue::Null);
+            let tx = ExportTx { jobs: vec![row], ..Default::default() };
+            let job = get_export(&tx, 42, "job").unwrap();
+            assert_eq!(job.get("errorCode"), Some(&Value::Null));
+            assert_eq!(job.get("failedAt"), Some(&Value::Null));
+        }
+    }
+
+    #[test]
+    fn download_checks_owner_before_expiry_and_conflict() {
+        for status in ["pending", "running", "failed", "expired"] {
+            let tx = ExportTx { jobs: vec![stored_job("job", status, 28)], ..Default::default() };
+            assert_eq!(exec_download_export(&tx, 7, "job").unwrap_err().body().code, 40401);
+            let err = exec_download_export(&tx, 42, "job").unwrap_err();
+            assert_eq!(err.body().code, if status == "expired" { 41001 } else { 40901 });
+        }
+        let mut elapsed = stored_job("job", "failed", 28);
+        elapsed.insert("IS_EXPIRED".into(), DbValue::I64(1));
+        let tx = ExportTx { jobs: vec![elapsed], ..Default::default() };
+        assert_eq!(exec_download_export(&tx, 42, "job").unwrap_err().body().code, 41001);
+        assert!(tx.committed.get());
+    }
+
+    #[test]
+    fn only_active_jobs_block_another_export() {
+        for status in ["failed", "ready", "expired", "pending", "running"] {
+            let tx = ExportTx { jobs: vec![stored_job("old", status, 28)], ..Default::default() };
+            let result = create_export(&tx, 42, "json", true);
+            if matches!(status, "pending" | "running") {
+                assert_eq!(result.unwrap_err().body().code, 40901);
+                assert!(tx.rolled_back.get() && !tx.committed.get());
+            } else {
+                let new = result.unwrap();
+                assert_eq!(new["status"], "pending");
+                assert_eq!(new.get("errorCode"), Some(&Value::Null));
+                assert_eq!(new.get("failedAt"), Some(&Value::Null));
+                assert!(tx.committed.get());
+            }
         }
     }
 
@@ -1295,6 +1419,8 @@ mod export_tests {
             assert!(tx.committed.get());
             assert!(!tx.rolled_back.get());
             assert_eq!(result["status"], "ready");
+            assert_eq!(result.get("errorCode"), Some(&Value::Null));
+            assert_eq!(result.get("failedAt"), Some(&Value::Null));
             assert_eq!(result["createdAt"], "2024-02-29T23:59:59.123Z");
             assert_eq!(result["expiresAt"], "2024-03-01T23:59:59.123Z");
             let bytes = tx.bytes.into_inner();

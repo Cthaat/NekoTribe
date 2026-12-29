@@ -11,9 +11,7 @@ use axum::{
 };
 #[cfg(test)]
 use chrono::{DateTime, Duration, Utc};
-use serde::Deserialize;
-#[cfg(test)]
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 #[cfg(test)]
 use uuid::Uuid;
@@ -30,17 +28,41 @@ use crate::{
 
 pub const EXPORT_TTL_SECONDS: i64 = 86400;
 
-#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExportStatus {
+    Pending,
+    Running,
+    Ready,
+    Failed,
+    Expired,
+}
+
+impl ExportStatus {
+    pub(crate) fn from_db(status: &str) -> Result<Self, ApiError> {
+        match status {
+            "pending" => Ok(Self::Pending),
+            "running" => Ok(Self::Running),
+            "ready" => Ok(Self::Ready),
+            "failed" => Ok(Self::Failed),
+            "expired" => Ok(Self::Expired),
+            _ => Err(export_unavailable()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportJobSummary {
     pub id: String,
     pub user_id: u64,
     pub format: String,
-    pub status: String,
+    pub status: ExportStatus,
     pub created_at: String,
     pub expires_at: String,
     pub artifact_bytes: Option<usize>,
+    pub error_code: Option<String>,
+    pub failed_at: Option<String>,
 }
 
 #[cfg(test)]
@@ -120,9 +142,11 @@ pub(crate) fn build_payload(
 #[cfg(test)]
 impl ExportStore {
     fn expire_if_needed(job: &mut StoredExportJob, now: DateTime<Utc>) {
-        if now >= job.expires_at_dt || job.summary.status == "expired" {
-            job.summary.status = "expired".into();
+        if now >= job.expires_at_dt || job.summary.status == ExportStatus::Expired {
+            job.summary.status = ExportStatus::Expired;
             job.summary.artifact_bytes = None;
+            job.summary.error_code = None;
+            job.summary.failed_at = None;
             job.payload = None;
         }
     }
@@ -144,7 +168,7 @@ impl ExportStore {
                 continue;
             }
             Self::expire_if_needed(existing, now);
-            if matches!(existing.summary.status.as_str(), "pending" | "running") {
+            if matches!(existing.summary.status, ExportStatus::Pending | ExportStatus::Running) {
                 return Err(ApiError::conflict("已有进行中的导出任务"));
             }
         }
@@ -152,21 +176,23 @@ impl ExportStore {
         let exp = now + Duration::seconds(EXPORT_TTL_SECONDS);
         let id = Uuid::new_v4().simple().to_string();
         let (status, payload, content_type, bytes) = if defer_ready {
-            ("pending", None, "application/octet-stream", None)
+            (ExportStatus::Pending, None, "application/octet-stream", None)
         } else {
             let (ct, bytes_vec) = build_payload(user_id, format, &created_at, &AccountExport::from_rows(&[], &[]))?;
             let len = bytes_vec.len();
-            ("ready", Some(bytes_vec), ct, Some(len))
+            (ExportStatus::Ready, Some(bytes_vec), ct, Some(len))
         };
         let job = StoredExportJob {
             summary: ExportJobSummary {
                 id: id.clone(),
                 user_id,
                 format: format.into(),
-                status: status.into(),
+                status,
                 created_at,
                 expires_at: exp.to_rfc3339(),
                 artifact_bytes: bytes,
+                error_code: None,
+                failed_at: None,
             },
             expires_at_dt: exp,
             payload,
@@ -204,14 +230,14 @@ impl ExportStore {
             .filter(|j| j.summary.user_id == user_id)
             .ok_or_else(|| ApiError::not_found("导出任务不存在"))?;
         Self::expire_if_needed(job, now);
-        if job.summary.status == "expired" {
+        if job.summary.status == ExportStatus::Expired {
             return Err(ApiError::new(
                 StatusCode::GONE,
                 41001,
                 "导出链接已过期并清理",
             ));
         }
-        if job.summary.status != "ready" {
+        if job.summary.status != ExportStatus::Ready {
             return Err(ApiError::conflict("导出任务尚未就绪"));
         }
         Ok((job.content_type, job.payload.clone().unwrap_or_default()))
@@ -325,7 +351,7 @@ mod tests {
             StatusCode::GONE
         );
         let st = store.get_status(2, &ready.id, exp).unwrap();
-        assert_eq!(st.status, "expired");
+        assert_eq!(st.status, ExportStatus::Expired);
         assert!(st.artifact_bytes.is_none());
     }
 }

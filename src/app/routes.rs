@@ -80,7 +80,11 @@ pub async fn prepare_router(
         .map(|n| (n.local_storage.clone(), n.storage_urls.clone()));
     let hints_enabled = crate::unread_summary::enabled();
     let revisions_enabled = crate::posts::post_revisions::enabled();
+    let inprocess_sweepers = config.inprocess_sweepers;
     let (router, realtime) = native_router(config, repository.clone(), pool.clone(), true)?;
+    if !inprocess_sweepers {
+        return Ok((router, None));
+    }
     let sweep = tokio::spawn(async move {
         let work = async move {
             tokio::join!(
@@ -159,7 +163,7 @@ fn native_router(
             .map_err(|_| SessionStoreError)?,
     );
     if start_background {
-        crate::webrtc::durable::start(redis, pool.clone(), realtime.clone());
+        crate::webrtc::durable::start(redis, pool.clone(), realtime.clone(), config.inprocess_sweepers);
     }
     let router = sessions::build_native_router_with_realtime_and_publisher(
         codec,

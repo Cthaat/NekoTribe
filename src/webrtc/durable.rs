@@ -400,19 +400,28 @@ pub(crate) fn start(
     client: redis::Client,
     pool: OraclePool,
     publisher: Arc<dyn NotificationPublisher>,
+    inprocess_sweepers: bool,
 ) {
-    if !enabled() && std::env::var("NEKOTRIBE_B22_CALL_HISTORY").as_deref() == Ok("0") {
+    let calls_enabled = enabled();
+    if !calls_enabled
+        && (!inprocess_sweepers || std::env::var("NEKOTRIBE_B22_CALL_HISTORY").as_deref() == Ok("0"))
+    {
         return;
     }
     let Some(catalog) = history::load_catalog().map(Arc::new) else {
         return;
     };
     tokio::spawn(async move {
-        if enabled() {
+        // Redis call deadlines and terminal delivery are independent of Oracle retention.
+        if calls_enabled {
             tokio::join!(
                 reap(&client, publisher.as_ref()),
                 consume(&client, &pool, catalog.clone()),
-                purge(&pool, catalog)
+                async {
+                    if inprocess_sweepers {
+                        purge(&pool, catalog).await;
+                    }
+                }
             );
         } else {
             purge(&pool, catalog).await;

@@ -3,6 +3,7 @@ use std::{env, error::Error, fmt};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppConfig {
     pub backend_mode: BackendMode,
+    pub inprocess_sweepers: bool,
     pub native: Option<NativeOptions>,
     pub server: ServerConfig,
     pub auth: AuthConfig,
@@ -191,6 +192,7 @@ impl AppConfig {
         }
         Ok(Self {
             backend_mode: BackendMode::Native,
+            inprocess_sweepers: inprocess_sweepers(get("NEKO_INPROCESS_SWEEPERS").as_deref()),
             native: Some(NativeOptions {
                 search_cursor: match get("GLOBAL_SEARCH_ENABLED").as_deref() {
                     Some("false" | "0") => None,
@@ -304,6 +306,7 @@ impl AppConfig {
 
         Ok(Self {
             backend_mode: BackendMode::Compat,
+            inprocess_sweepers: inprocess_sweepers(env::var("NEKO_INPROCESS_SWEEPERS").ok().as_deref()),
             native: None,
             server: ServerConfig { host, port },
             auth: AuthConfig {
@@ -344,6 +347,7 @@ impl AppConfig {
     pub fn for_test() -> Self {
         Self {
             backend_mode: BackendMode::Compat,
+            inprocess_sweepers: true,
             native: None,
             server: ServerConfig {
                 host: "127.0.0.1".to_string(),
@@ -560,6 +564,10 @@ fn native_port(raw: &str) -> Result<u16, ConfigError> {
         .ok_or_else(|| ConfigError::new("invalid port value"))
 }
 
+fn inprocess_sweepers(raw: Option<&str>) -> bool {
+    raw != Some("0")
+}
+
 fn parse_bool(raw: Option<&str>) -> bool {
     matches!(
         raw.map(str::trim).map(str::to_ascii_lowercase).as_deref(),
@@ -569,7 +577,15 @@ fn parse_bool(raw: Option<&str>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{pick_env_value, ServerConfig};
+    use super::{inprocess_sweepers, pick_env_value, ServerConfig};
+
+    #[test]
+    fn b31_only_explicit_zero_disables_inprocess_sweepers() {
+        for raw in [None, Some("1"), Some(""), Some("false"), Some(" 0 ")] {
+            assert!(inprocess_sweepers(raw));
+        }
+        assert!(!inprocess_sweepers(Some("0")));
+    }
 
     #[test]
     fn server_config_formats_bind_address() {
