@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nekotribe/core/auth/token_store.dart';
@@ -340,14 +341,21 @@ class _SaveTarget {
   }
 }
 
-Widget _wrapWithLocale(Widget child, List<Override> overrides) {
+Widget _wrapWithLocale(
+  Widget child,
+  List<Override> overrides, {
+  Locale locale = const Locale('en'),
+}) {
   return ProviderScope(
     overrides: overrides,
     child: MaterialApp(
       theme: AppTheme.light(),
-      localizationsDelegates: const [AppLocalizationsDelegate()],
+      localizationsDelegates: const [
+        AppLocalizationsDelegate(),
+        ...GlobalMaterialLocalizations.delegates,
+      ],
       supportedLocales: const [Locale('en'), Locale('zh')],
-      locale: const Locale('en'),
+      locale: locale,
       home: Scaffold(body: child),
     ),
   );
@@ -542,6 +550,13 @@ void main() {
       'b31.thread.publish',
       'b31.exports.title',
       'b31.exports.start',
+      'b31.exports.status.failed',
+      'b31.exports.again',
+      'b31.exports.failed_at',
+      'b31.exports.failure.timeout',
+      'b31.exports.failure.generation',
+      'b31.exports.failure.storage',
+      'b31.exports.failure.generic',
       'b31.exports.download',
       'b31.exports.conflict',
       'b31.exports.expired',
@@ -783,15 +798,16 @@ void main() {
 
   Future<void> openExport(
     WidgetTester tester,
-    _FakeB31Api api,
+    B31ClientApi api,
     _SaveTarget target, {
     TokenStore? store,
+    Locale locale = const Locale('en'),
   }) async {
     await tester.pumpWidget(
       _wrapWithLocale(B31AccountExportsSheet(save: target.save), [
         b31ClientApiProvider.overrideWithValue(api),
         if (store != null) tokenStoreProvider.overrideWithValue(store),
-      ]),
+      ], locale: locale),
     );
     await tester.pumpAndSettle();
   }
@@ -805,6 +821,125 @@ void main() {
     expiresAt: '2026-02-02T00:00:00Z',
     artifactBytes: ready ? 42 : null,
   );
+
+  const failedExport = {
+    'id': 'q1-test',
+    'userId': 1,
+    'format': 'zip',
+    'status': 'failed',
+    'errorCode': 'export_timeout',
+    'failedAt': '2026-02-01T00:15:00Z',
+    'createdAt': '2026-02-01T00:00:00Z',
+    'expiresAt': '2026-02-02T00:00:00Z',
+  };
+
+  test('decodes failed export metadata and accepts missing or null fields', () {
+    final job = B31ExportJob.fromJson(failedExport);
+    expect(job.status, 'failed');
+    expect(job.errorCode, 'export_timeout');
+    expect(job.failedAt, DateTime.utc(2026, 2, 1, 0, 15));
+    expect(job.artifactBytes, isNull);
+    for (final json in [
+      {'status': 'pending'},
+      {...failedExport, 'errorCode': null, 'failedAt': null},
+    ]) {
+      final parsed = B31ExportJob.fromJson(json);
+      expect(parsed.errorCode, isNull);
+      expect(parsed.failedAt, isNull);
+    }
+  });
+
+  testWidgets('Export again posts the recovered format and tracks the new job', (
+    tester,
+  ) async {
+    final store = _StubTokenStore();
+    final client = ApiClient(config: _testConfig, tokenStore: store);
+    addTearDown(client.dispose);
+    final requests = <RequestOptions>[];
+    client.raw.interceptors.add(InterceptorsWrapper(
+      onRequest: (options, handler) {
+        requests.add(options);
+        final data = options.path.endsWith('/latest')
+            ? failedExport
+            : {
+                'id': 'new-job',
+                'userId': 1,
+                'format': 'zip',
+                'status': options.method == 'POST' ? 'pending' : 'running',
+              };
+        handler.resolve(Response(
+          requestOptions: options,
+          statusCode: 200,
+          data: {'code': 0, 'message': 'OK', 'data': data},
+        ));
+      },
+    ));
+    await openExport(tester, B31ClientApi(client), _SaveTarget(), store: store);
+    await tapExport(tester, 'recover');
+    expect(find.text('ZIP · Failed'), findsOneWidget);
+    expect(find.text('The export timed out. Try again later.'), findsOneWidget);
+    expect(find.textContaining('Failed at '), findsOneWidget);
+    expect(find.textContaining('export_timeout'), findsNothing);
+    expect(find.text(failedExport['expiresAt'] as String), findsNothing);
+    expect(find.byKey(const Key('b31-export-download')), findsNothing);
+
+    await tester.tap(find.text('Export again'));
+    await tester.pumpAndSettle();
+    expect(find.text('ZIP · Queued'), findsOneWidget);
+    expect(find.text('Export again'), findsNothing);
+    expect(find.textContaining('Failed at '), findsNothing);
+    await tapExport(tester, 'refresh');
+    expect(find.text('ZIP · Generating'), findsOneWidget);
+    expect(requests.map((r) => '${r.method} ${r.path}'), [
+      'GET /api/v2/account/exports/latest',
+      'POST /api/v2/account/exports',
+      'GET /api/v2/account/exports/new-job',
+    ]);
+    expect(requests[1].data, {'format': 'zip'});
+  });
+
+  testWidgets('unknown failure details and invalid timestamps stay private', (
+    tester,
+  ) async {
+    final api = _FakeB31Api()..currentExport = recoveredJob();
+    await openExport(tester, api, _SaveTarget(), locale: const Locale('zh'));
+    await tapExport(tester, 'recover');
+    api.currentExport = B31ExportJob.fromJson({
+      ...failedExport,
+      'errorCode': 'internal: /private/archive',
+      'failedAt': 'internal: bad date',
+    });
+    await tapExport(tester, 'refresh');
+    expect(find.text('ZIP · 导出失败'), findsOneWidget);
+    expect(find.text('未能完成导出，请重新导出。'), findsOneWidget);
+    expect(find.text('重新导出'), findsOneWidget);
+    expect(find.textContaining('internal'), findsNothing);
+    expect(find.textContaining('失败时间'), findsNothing);
+    expect(find.byKey(const Key('b31-export-download')), findsNothing);
+  });
+
+  testWidgets('account change clears failed exports and ignores late failures', (
+    tester,
+  ) async {
+    final store = _StubTokenStore();
+    final api = _FakeB31Api()
+      ..currentExport = B31ExportJob.fromJson(failedExport);
+    await openExport(tester, api, _SaveTarget(), store: store);
+    await tapExport(tester, 'recover');
+    expect(find.text('Export again'), findsOneWidget);
+    api.delayStatus = Completer<void>();
+    await tester.tap(find.byKey(const Key('b31-export-refresh')));
+    await tester.pump();
+    store.beginSessionChange();
+    await tester.pump();
+    expect(find.text('Export again'), findsNothing);
+    api.delayStatus!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('ZIP · Failed'), findsNothing);
+    expect(find.textContaining('Failed at '), findsNothing);
+    expect(find.text('Export again'), findsNothing);
+    expect(find.byKey(const Key('b31-export-refresh')), findsNothing);
+  });
 
   testWidgets('recovers an existing export and refreshes the exact owned job', (
     tester,

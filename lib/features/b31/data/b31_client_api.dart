@@ -348,6 +348,8 @@ class B31ExportJob {
     required this.createdAt,
     required this.expiresAt,
     required this.artifactBytes,
+    this.errorCode,
+    this.failedAt,
   });
 
   final String id;
@@ -357,6 +359,8 @@ class B31ExportJob {
   final String createdAt;
   final String expiresAt;
   final int? artifactBytes;
+  final String? errorCode;
+  final DateTime? failedAt;
 
   factory B31ExportJob.fromJson(Map<String, dynamic> json) {
     return B31ExportJob(
@@ -367,6 +371,8 @@ class B31ExportJob {
       createdAt: toStr(json['createdAt']),
       expiresAt: toStr(json['expiresAt']),
       artifactBytes: toInt(json['artifactBytes']),
+      errorCode: toStrOrNull(json['errorCode']),
+      failedAt: toDateTime(json['failedAt']),
     );
   }
 }

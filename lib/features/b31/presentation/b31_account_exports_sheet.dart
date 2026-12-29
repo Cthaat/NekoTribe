@@ -49,11 +49,27 @@ class _B31AccountExportsSheetState
       job.id != 'latest' &&
       job.userId > 0 &&
       const {'json', 'markdown', 'zip'}.contains(job.format) &&
-      const {'ready', 'expired', 'pending', 'running'}.contains(job.status) &&
+      const {'ready', 'expired', 'pending', 'running', 'failed'}
+          .contains(job.status) &&
       (job.status == 'ready'
           ? (job.artifactBytes ?? 0) > 0
           : job.artifactBytes == null);
   String? _bannerText;
+
+  String _failureKey(String? code) => switch (code?.toLowerCase()) {
+    'export_timeout' => 'b31.exports.failure.timeout',
+    'export_generation_failed' => 'b31.exports.failure.generation',
+    'export_storage_failed' => 'b31.exports.failure.storage',
+    _ => 'b31.exports.failure.generic',
+  };
+
+  String _failureTime(DateTime timestamp) {
+    final local = timestamp.toLocal();
+    final material = MaterialLocalizations.of(context);
+    final time = material.formatTimeOfDay(TimeOfDay.fromDateTime(local));
+    return '${AppLocalizations.of(context).t('b31.exports.failed_at')} '
+        '${material.formatShortDate(local)} $time';
+  }
 
   @override
   void initState() {
@@ -237,6 +253,7 @@ class _B31AccountExportsSheetState
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final failed = _job?.status == 'failed';
     final height = math.min(480.0, MediaQuery.sizeOf(context).height * 0.7);
 
     return SizedBox(
@@ -291,7 +308,9 @@ class _B31AccountExportsSheetState
                 FilledButton(
                   key: const Key('b31-export-start'),
                   onPressed: _busy || _activeJob ? null : _startExport,
-                  child: Text(l10n.t('b31.exports.start')),
+                  child: Text(
+                    l10n.t(failed ? 'b31.exports.again' : 'b31.exports.start'),
+                  ),
                 ),
               ],
             ),
@@ -319,12 +338,27 @@ class _B31AccountExportsSheetState
                       '${l10n.t('b31.exports.status.${_job!.status}')}',
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      _job!.expiresAt,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
+                    if (failed) ...[
+                      Text(
+                        l10n.t(_failureKey(_job!.errorCode)),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: scheme.error,
+                        ),
                       ),
-                    ),
+                      if (_job!.failedAt case final timestamp?)
+                        Text(
+                          _failureTime(timestamp),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                    ] else
+                      Text(
+                        _job!.expiresAt,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
                     const SizedBox(height: 8),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.end,
