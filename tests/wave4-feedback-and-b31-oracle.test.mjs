@@ -59,7 +59,7 @@ test('Wave 4b verifies active catalogs and byte-identical R10+ copies across all
   const transitions = r10Transitions(repoRoot, ledger.sharedFiles, false);
   for (const [file, expectedId, expectedSteps] of [
     ['user-feedback-schema-catalog.json', 'USER-FEEDBACK-SCHEMA-CATALOG', 3],
-    ['b31-persistence-schema-catalog.json', 'B31-PERSISTENCE-SCHEMA-CATALOG', 14]
+    ['b31-persistence-schema-catalog.json', 'B31-PERSISTENCE-SCHEMA-CATALOG', 18]
   ]) {
     const nuxtText = readFileSync(resolve(nuxtRoot, 'specifications/requirements', file), 'utf8');
     const parsed = JSON.parse(nuxtText);

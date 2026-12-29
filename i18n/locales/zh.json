@@ -3494,6 +3494,8 @@
       "created": "导出任务已创建",
       "expiresAt": "有效期至 {time}",
       "recover": "找回最近导出",
+      "again": "重新导出",
+      "failure": "导出文件生成失败，可立即重新导出。",
       "none": "没有可找回的导出任务。",
       "activeConflict": "已有进行中的导出任务（409），请先完成或刷新状态。",
       "notReady": "导出任务尚未就绪，请稍候刷新。",
@@ -3503,6 +3505,7 @@
       "downloadFailed": "下载导出包失败。",
       "status": {
         "pending": "排队中",
+        "failed": "导出失败",
         "running": "生成中",
         "ready": "已就绪",
         "expired": "已过期"

@@ -1,4 +1,5 @@
 import { utf8ByteLength } from './utf8.ts';
+import { exportFailure, type ExportFailure } from '../../shared/utils/export-failure.ts';
 
 export const B31_MAX_PUSH_SUBSCRIPTIONS = 10;
 export const B31_MAX_PUSH_ENDPOINT_BYTES = 2048;
@@ -16,7 +17,8 @@ export const B31_EXPORT_STATUSES = [
   'pending',
   'running',
   'ready',
-  'expired'
+  'expired',
+  'failed'
 ] as const;
 export type B31ExportStatus = (typeof B31_EXPORT_STATUSES)[number];
 
@@ -86,7 +88,7 @@ export interface B31UserListRecord {
   updatedAt: string;
 }
 
-export interface B31ExportJobRecord {
+export interface B31ExportJobRecord extends ExportFailure {
   id: string;
   userId: number;
   format: B31ExportFormat;
@@ -666,7 +668,16 @@ export function parseB31ExportJobEnvelope(
   ) {
     throw new Error('B31_INVALID_EXPORT_JOB');
   }
-  return obj as unknown as B31ExportJobRecord;
+  return {
+    id: obj.id,
+    userId: obj.userId,
+    format: obj.format as B31ExportFormat,
+    status: obj.status as B31ExportStatus,
+    createdAt: obj.createdAt,
+    expiresAt: obj.expiresAt,
+    artifactBytes: obj.artifactBytes as number | null,
+    ...exportFailure(obj.status, obj.errorCode, obj.failedAt)
+  };
 }
 
 export function classifyB31Error(error: unknown): B31ErrorKind {

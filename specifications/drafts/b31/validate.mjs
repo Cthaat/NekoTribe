@@ -26,6 +26,7 @@ for (const required of [
   '/api/v2/lists/{id}/members/{userId}',
   '/api/v2/lists/{id}/timeline',
   '/api/v2/account/exports',
+  '/api/v2/account/exports/latest',
   '/api/v2/account/exports/{id}',
   '/api/v2/account/exports/{id}/download'
 ]) {
@@ -33,6 +34,17 @@ for (const required of [
   assert(contract.includes(required), `Missing path in contract.md: ${required}`);
 }
 
+const job = openapi.components.schemas.ExportJob;
+assert.deepEqual(job.properties.status.enum, ['pending', 'running', 'ready', 'expired', 'failed']);
+assert.deepEqual(job.properties.errorCode.enum, ['EXPORT_FAILED', null]);
+for (const key of ['errorCode', 'failedAt']) {
+  assert(job.required.includes(key));
+  assert.deepEqual(job.properties[key].type, ['string', 'null']);
+}
+for (const suffix of ['', '/latest', '/{id}']) {
+  const path = openapi.paths['/api/v2/account/exports' + suffix];
+  assert.equal((path.get ?? path.post).responses['200'].$ref, '#/components/responses/ExportJob');
+}
 assert.equal(migration.state, 'draft-only');
 assert(migration.steps.length >= 6);
 

@@ -24,6 +24,11 @@ export default defineNitroPlugin(nitroApp => {
     });
   });
 
+  if (process.env.NEKO_INPROCESS_SWEEPERS === '0') {
+    nitroApp.hooks.hook('close', async () => { await closeOraclePool(); });
+    return;
+  }
+
   const stopCallHistoryWorker = startCallHistoryWorker();
   let sweep: Promise<void> | undefined;
   const interval = setInterval(() => {

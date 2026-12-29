@@ -221,6 +221,14 @@ test('Thread, custom list, export validators and parsers match contract limits',
     }
   });
   assert.equal(jobRes.status, 'ready');
+  assert.equal(jobRes.errorCode, null);
+  assert.equal(jobRes.failedAt, null);
+  const failed = { ...jobRes, status: 'failed', artifactBytes: null, errorCode: 'EXPORT_FAILED', failedAt: jobRes.createdAt };
+  assert.deepEqual(parseB31ExportJobEnvelope({ data: failed }), failed);
+  const unsafe = { ...failed, errorCode: 'ORA-00900', failedAt: '2026-02-30T12:13:00Z', stack: 'private' };
+  assert.deepEqual(parseB31ExportJobEnvelope({ data: unsafe }), { ...failed, errorCode: null, failedAt: null });
+  assert.deepEqual(parseB31ExportJobEnvelope({ data: { ...jobRes, errorCode: failed.errorCode, failedAt: failed.failedAt } }), jobRes);
+  assert.throws(() => parseB31ExportJobEnvelope({ data: { ...failed, artifactBytes: 5 } }), /INVALID_EXPORT_JOB/);
   const pending = parseB31ExportJobEnvelope({data: {...jobRes, id: 'q1-abc', status: 'pending', artifactBytes: null}});
   assert.equal(matchesB31ExportJob(pending, {...jobRes, id: pending.id}), true);
   for (const change of [{id:'other'}, {userId:2}, {format:'json'}]) {

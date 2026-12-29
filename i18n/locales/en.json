@@ -3490,6 +3490,8 @@
     "exports": {
       "title": "Async Account Exports",
       "start": "Start export",
+      "again": "Export again",
+      "failure": "We couldn't create your archive. You can start a new export now.",
       "download": "Download archive",
       "created": "Export job accepted",
       "expiresAt": "Expires at {time}",
@@ -3505,6 +3507,7 @@
         "pending": "Pending",
         "running": "Running",
         "ready": "Ready",
+        "failed": "Export failed",
         "expired": "Expired"
       }
     }

@@ -87,11 +87,17 @@ function fixture(format = 'json') {
       if (sql.includes('AS export_utc')) return { EXPORT_UTC: this.utc };
       if (sql.includes('ORDER BY CASE WHEN status')) {
         assert.match(sql, /user_id = :user_id/);
+        assert.match(sql, /status IN \('pending','running','ready','failed'\)/);
+        assert.match(sql, /CASE WHEN status IN \('pending','running'\) THEN 0 ELSE 1 END, created_at DESC, job_id DESC/);
         assert.match(sql, /expires_at > SYS_EXTRACT_UTC/);
         return this.row?.USER_ID === binds.user_id && this.row.EXPIRES_AT > this.utc &&
           this.row.STATUS !== 'expired' ? { JOB_ID: this.row.JOB_ID } : null;
       }
-      if (!binds.job_id) return null;
+      if (!binds.job_id) {
+        assert.match(sql, /AND status IN \('pending','running'\)\s*$/);
+        return ['pending', 'running'].includes(this.row?.STATUS) ? this.row : null;
+      }
+      assert.match(sql, /last_error_code, TO_CHAR\(failed_at, .* AS failed_at/);
       if (this.row?.USER_ID !== binds.user_id || this.row.JOB_ID !== binds.job_id) return null;
       assert.match(sql, /expires_at <= SYS_EXTRACT_UTC\(SYSTIMESTAMP\)/);
       return { ...this.row, IS_EXPIRED: Number(this.row.STATUS === 'expired' || this.row.EXPIRES_AT <= this.utc) };
@@ -103,6 +109,34 @@ function fixture(format = 'json') {
     snapshot(id) { assert.equal(id, 7); return snapshot; }
   };
 }
+
+test('failed is recoverable for the owner, private, undownloadable and immediately retryable', async () => {
+  const event = fixture();
+  const { data } = await api.create(event);
+  const failed = { ...data, status: 'failed', errorCode: 'EXPORT_FAILED', failedAt: event.db.utc, artifactBytes: null };
+  Object.assign(event.db.row, { STATUS: 'failed', LAST_ERROR_CODE: failed.errorCode, FAILED_AT: failed.failedAt });
+  assert.deepEqual(await api.status(event, 7, data.id), failed);
+  assert.deepEqual(await api.status(event, 7, 'latest'), failed);
+  await assert.rejects(api.status(event, 8, data.id), code(40401));
+  await assert.rejects(api.download(event, 7, data.id), code(40901));
+  await assert.rejects(api.download(event, 8, data.id), code(40401));
+  Object.assign(event.db.row, { LAST_ERROR_CODE: 'ORA-00054 SELECT secret', FAILED_AT: 'internal stack trace' });
+  assert.deepEqual(await api.status(event, 7, 'latest'), { ...failed, errorCode: null, failedAt: null });
+  const retry = (await api.create(event)).data;
+  assert.notEqual(retry.id, data.id);
+  assert.equal(retry.errorCode, null);
+  assert.equal(retry.failedAt, null);
+});
+
+test('expiry supersedes failure and clears public failure details', async () => {
+  const event = fixture();
+  const { data } = await api.create(event);
+  Object.assign(event.db.row, { STATUS: 'failed', LAST_ERROR_CODE: 'EXPORT_FAILED', FAILED_AT: event.db.utc });
+  event.db.utc = data.expiresAt;
+  await assert.rejects(api.status(event, 7, 'latest'), code(40401));
+  await assert.rejects(api.download(event, 7, data.id), code(41001));
+  assert.deepEqual(await api.status(event, 7, data.id), { ...data, status: 'expired', artifactBytes: null });
+});
 
 test('invalid formats and snapshot failures never start an export transaction', async () => {
   const event = fixture('csv');
@@ -137,12 +171,14 @@ test('queue mode commits only pending metadata and latest resolves the authentic
   await assert.rejects(api.status(event, 99, 'latest'), code(40401));
   await assert.rejects(api.download(event, 7, data.id), code(40901));
   await assert.rejects(api.download(event, 7, 'latest'), code(40401));
-  const one = event.db.one.bind(event.db);
-  event.db.one = (sql, binds) => sql.includes("AND status IN ('pending','running')") ?
-    { JOB_ID: data.id } : one(sql, binds);
   await assert.rejects(api.create(event), code(40901));
   assert.equal(event.db.commits, 1);
-  event.db.one = one;
+  Object.assign(event.db.row, { STATUS: 'failed', LAST_ERROR_CODE: 'EXPORT_FAILED', FAILED_AT: event.db.utc });
+  assert.equal((await api.status(event, 7, 'latest')).status, 'failed');
+  const retry = (await api.create(event)).data;
+  assert.equal(retry.status, 'pending');
+  assert.notEqual(retry.id, data.id);
+  assert.deepEqual(await api.status(event, 7, 'latest'), retry);
   event.db.utc = data.expiresAt;
   await assert.rejects(api.status(event, 7, 'latest'), code(40401));
   const failed = fixture();

@@ -235,6 +235,23 @@ node scripts/migrate-db.mjs --apply --dotenv .env
 
 升级 AI 会话标题和群组列时，在同一维护窗口使用含 `ai-conversations-title-char` 与 `ai-conversations-group-id-precision` 的 Nuxt 迁移工具和包含该迁移清单的三套后端。旧后端的迁移清单会将新增记录视为未知版本。完成 `--apply` 后先用 `--check` 核对结构，再启动新版后端。
 
+#### D1 混合部署与后台任务
+
+单独运行 Nuxt 时保留默认配置。仅精确的 `NEKO_INPROCESS_SWEEPERS=0` 禁用 API 进程内的封禁到期、定时草稿发布和通话历史 worker（含超时恢复、待持久化事件和过期清理）。连接池、请求处理、WebSocket 会话校验和心跳继续在各实例运行。切换前确认 Go 版本支持所启用的全部维护任务，特别是持久化通话的恢复与通知。
+
+1. 在维护窗口统一升级含 117 步清单的三套 API 和 Go worker。使用上面的迁移工具追加 114–117，并用 `--check` 确认新列及 `CK_EXPORT_JOBS_STATUS` 就绪。旧版校验器可能拒绝新台账。保留新结构和清单，不要删除迁移记录。
+2. 准备含 `nekotribe-go maintenance-worker` 的匹配镜像，将 `GO_APP_IMAGE` 固定到该版本。示例默认仅指向本地标签。使用独立的 `GO_APP_ENV_FILE`（默认 `.env.go`）注入 Go 配置，核对同一 Oracle schema、Redis 库、凭据、缓存配置和存储。worker 无需公开 API 端口。
+3. 由进程管理器运行 `nekotribe-go maintenance-worker`，或用下面的可选 Compose profile。建议每个共享环境先运行一个实例。切换时停止旧的独立 export-worker，在 Nuxt、Go、Rust 各 API 实例设置 `NEKO_INPROCESS_SWEEPERS=0` 并重新创建实例。profile 不自动更改其他服务的开关。以下变量通过 Compose 的 `--env-file` 或宿主环境提供。
+
+```sh
+NEKO_INPROCESS_SWEEPERS=0 NEKO_B31_EXPORT_QUEUE=0 NEKO_B31_EXPORT_MAX_ATTEMPTS=5 \
+  docker compose --env-file .env --profile maintenance up -d maintenance-worker app
+```
+
+4. `NEKO_B31_EXPORT_QUEUE` 默认关闭，仍可在请求内生成。确认 worker 健康且获准启用队列后，在 worker 和写入端依次设为 `1`。worker 按 `NEKO_B31_EXPORT_MAX_ATTEMPTS`（默认 5，含首次）限制尝试次数。达到上限后状态为 `failed`，用户可立即重新导出。[导出契约](../specifications/drafts/b31/contract.md)规定查询与下载行为。
+5. 监控各维护任务的最近成功时间、执行耗时和失败次数。导出单独关注 pending/running 数量、最老等待时长、重试次数、ready/expired 数量与新增 failed 数量。把单次执行错误与最终失败分开告警。具体指标名以部署的 Go 版本为准，避免将账号、任务 ID、SQL 或异常文本用作标签。
+6. 切回时先停用 API 入队，等待队列排空和存量产物清理，随后停止统一 worker，恢复各 API 原有扫表配置并重启。检查定时发布、封禁到期及通话处理均已恢复。
+
 私密附件上线顺序为先更新 Nuxt、Go、Rust 后端及迁移清单，再用显式迁移工具应用 T19，最后发布 Nuxt Web 和 Flutter 客户端。私密上传使用 `/api/v2/media/private`。网关把专用入口交给当前 API 上游，保留与公开上传相同的 528 MiB 请求上限。连接旧后端时，客户端收到失败后保留草稿。私密下载请求 `/api/v2/media/{id}/content` 由当前 API 上游鉴权，`/storage/` 继续提供公开媒体。共用 S3 时，`private/chat/` 和 `private/post/` 只能由应用凭据读写，并限制公开桶策略和 CDN 路径。升级前的公开附件保留原地址。[附件契约](../specifications/requirements/storage-local-files.md)
 
 ## 完整源码容器栈

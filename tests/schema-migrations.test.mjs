@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +14,11 @@ test('default plan does not read dotenv, load a driver or connect', async () => 
   let loaded = false; const output = [];
   const plan = await migrateDatabase({ root: '\0invalid-directory', env: { ORACLE_PASSWORD: 'do-not-print' }, loadDriver: () => { loaded = true; throw Error('connected'); }, output: s => output.push(s) });
   assert.equal(loaded, false); assert.equal(plan.length, 30); assert(!output.join('').includes('do-not-print'));
-  assert.equal(plan.flatMap(f => f.steps).length, 113);
+  const steps = plan.flatMap(f => f.steps);
+  assert.equal(steps.length, 117);
+  // dev-p4-m0 (33438fe6), including ordered IDs, names, kinds and digests of the original DDL.
+  assert.equal(createHash('sha256').update(JSON.stringify(steps.slice(0, 113))).digest('hex'),
+    'd8e8f77248b2d00348363604f9f48f842949abdc99cfdc9be6f3b4acf2e76ae6');
 });
 test('the baseline prepares feedback and media access scope through explicit idempotent migrations', async () => {
   const db = schemaFixture({ baseline: true });
@@ -37,6 +42,8 @@ test('the baseline prepares feedback and media access scope through explicit ide
     ...Array.from({length:3}, () => ['github-oauth', 'missing']),
     ['post-revisions', 'missing'],
     ['chat-threads', 'missing'],
+    ...Array.from({length:3}, () => ['b31-persistence', 'missing']),
+    ['b31-persistence', 'repair'],
   ]);
   assert(db.state.calls.every(c => /^SELECT\b/.test(c.sql)));
   await applySchema(db);
@@ -60,6 +67,10 @@ test('the baseline prepares feedback and media access scope through explicit ide
     'CREATE INDEX idx_github_oauth_flow_expiry ON n_github_oauth_flows',
     'ALTER TABLE n_posts ADD',
     'ALTER TABLE n_chat_messages ADD',
+    ...Array(3).fill('ALTER TABLE n_account_export_jobs ADD'),
+    'ALTER TABLE N_ACCOUNT_EXPORT_JOBS ADD CONSTRAINT NT13_7ACA3D158CD7F027C5D1 CHECK',
+    'ALTER TABLE N_ACCOUNT_EXPORT_JOBS DROP CONSTRAINT CK_EXPORT_JOBS_STATUS',
+    'ALTER TABLE N_ACCOUNT_EXPORT_JOBS RENAME CONSTRAINT NT13_7ACA3D158CD7F027C5D1 TO CK_EXPORT_JOBS_STATUS',
   ]);
   assert((await checkSchema(db, 'recommendation-feedback')).every(item => item.status === 'ready' && item.recorded));
   assert((await checkSchema(db, 'ai-moderation-feedback')).every(item => item.status === 'ready' && item.recorded));
@@ -234,6 +245,28 @@ test('recorded checksum drift and incompatible column/default stop before schema
   const bad = schemaFixture(); bad.state.tables.get('N_GROUPS').columns[0].DATA_DEFAULT = "'unexpected'";
   await assert.rejects(applySchema(bad), /Incompatible/);
   assert(!bad.state.records.has('t13-groups-n_groups.category'));
+});
+test('D1 only widens the reviewed status check and resumes interrupted Oracle DDL', async () => {
+  const predicate = db => db.state.tables.get('N_ACCOUNT_EXPORT_JOBS').constraints
+    .find(c => c.CONSTRAINT_NAME === 'CK_EXPORT_JOBS_STATUS');
+  for (const interruption of ['DROP', 'RENAME']) {
+    const db = schemaFixture();
+    predicate(db).SEARCH_CONDITION_VC = "status IN ('pending','running','ready','expired')";
+    db.state.fail = sql => sql.startsWith('ALTER TABLE N_ACCOUNT_EXPORT_JOBS ' + interruption);
+    await assert.rejects(applySchema(db), /ORA-00054/);
+    assert.equal(db.state.records.has('p4-d1-export-status-failed-v1'), false);
+    assert.match(ddl(db.state.calls)[1].sql, /ADD CONSTRAINT NT13_\w+ CHECK .*'failed'.* ENABLE VALIDATE/);
+    db.state.fail = () => false;
+    await applySchema(db);
+    assert.match(predicate(db).SEARCH_CONDITION_VC, /'failed'/);
+    db.state.calls.length = 0;
+    await applySchema(db);
+    assert.deepEqual(ddl(db.state.calls), []);
+  }
+  const unknown = schemaFixture();
+  predicate(unknown).SEARCH_CONDITION_VC = "status = 'pending'";
+  await assert.rejects(applySchema(unknown), /Incompatible schema step: p4-d1/);
+  assert.equal(ddl(unknown.state.calls).some(c => c.sql.includes('DROP CONSTRAINT')), false);
 });
 test('matching moderation constraints need no DROP even with alternate names', async () => {
   const db = schemaFixture();

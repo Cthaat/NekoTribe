@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "NekoTribe B3.1 Draft API Contract",
-    "version": "2.0.0-draft-b31"
+    "version": "2.0.0-draft-b31-d1"
   },
   "x-review-state": "draft",
   "x-feature-flag": "NUXT_B31_ENABLE / GO_B31_ENABLE / RUST_B31_ENABLE",
@@ -171,11 +171,30 @@
     "/api/v2/account/exports": {
       "post": {
         "operationId": "b31CreateAccountExport",
+        "description": "Only unexpired pending/running jobs block creation. A failed job permits immediate resubmission.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": {
+            "type": "object", "required": ["format"],
+            "properties": { "format": { "$ref": "#/components/schemas/ExportFormat" } }
+          } } }
+        },
         "responses": {
-          "200": { "description": "Async export job accepted" },
+          "200": { "$ref": "#/components/responses/ExportJob" },
           "401": { "description": "Unauthorized (40101)" },
           "409": { "description": "Active export job already pending or running (40901)" },
           "422": { "description": "Unsupported export format (42201)" }
+        }
+      }
+    },
+    "/api/v2/account/exports/latest": {
+      "get": {
+        "operationId": "b31GetLatestAccountExport",
+        "description": "Current owner only. Prefer unexpired pending/running, otherwise newest unexpired ready or failed. Sort by createdAt DESC, id DESC within each priority.",
+        "responses": {
+          "200": { "$ref": "#/components/responses/ExportJob" },
+          "401": { "description": "Unauthorized (40101)" },
+          "404": { "description": "No recoverable job (40401)" }
         }
       }
     },
@@ -184,7 +203,7 @@
         "operationId": "b31GetAccountExportStatus",
         "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
         "responses": {
-          "200": { "description": "Export job status" },
+          "200": { "$ref": "#/components/responses/ExportJob" },
           "401": { "description": "Unauthorized (40101)" },
           "404": { "description": "Export job not found or non-owner (40401)" }
         }
@@ -198,8 +217,46 @@
           "200": { "description": "Export archive payload (json|markdown|zip)" },
           "401": { "description": "Unauthorized (40101)" },
           "404": { "description": "Export job not found or non-owner (40401)" },
-          "409": { "description": "Export job not ready (40901)" },
+          "409": { "description": "Pending, running or failed export (40901). Use a new POST after failure." },
           "410": { "description": "Export download TTL expired and cleaned up (41001)" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": { "type": "http", "scheme": "bearer" },
+      "accessTokenCookie": { "type": "apiKey", "in": "cookie", "name": "access_token" }
+    },
+    "responses": {
+      "ExportJob": {
+        "description": "Authenticated owner's export metadata",
+        "content": { "application/json": { "schema": {
+          "type": "object", "required": ["code", "message", "data", "meta"],
+          "properties": {
+            "code": { "const": 200 },
+            "message": { "type": "string" },
+            "meta": { "type": ["object", "null"] },
+            "data": { "$ref": "#/components/schemas/ExportJob" }
+          }
+        } } }
+      }
+    },
+    "schemas": {
+      "ExportFormat": { "type": "string", "enum": ["json", "markdown", "zip"] },
+      "ExportJob": {
+        "type": "object",
+        "required": ["id", "userId", "format", "status", "createdAt", "expiresAt", "artifactBytes", "errorCode", "failedAt"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-zA-Z0-9_-]{1,64}$", "not": { "const": "latest" } },
+          "userId": { "type": "integer", "minimum": 1 },
+          "format": { "$ref": "#/components/schemas/ExportFormat" },
+          "status": { "type": "string", "enum": ["pending", "running", "ready", "expired", "failed"] },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "expiresAt": { "type": "string", "format": "date-time" },
+          "artifactBytes": { "type": ["integer", "null"], "minimum": 1, "description": "Non-null only for ready." },
+          "errorCode": { "type": ["string", "null"], "enum": ["EXPORT_FAILED", null], "description": "Only for failed. Never expose driver errors, SQL or traces." },
+          "failedAt": { "type": ["string", "null"], "format": "date-time", "pattern": "Z$", "description": "UTC failure time, null outside failed." }
         }
       }
     }

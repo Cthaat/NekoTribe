@@ -63,6 +63,13 @@ export function schemaFixture({ baseline = false } = {}) {
     if (baseline && ['N_RECOMMENDATION_FEEDBACK', 'N_AI_MODERATION_FEEDBACK', 'N_AI_USER_PROVIDERS',
       'N_DIRECT_MESSAGE_MEDIA', 'N_DIRECT_MESSAGE_REPLIES', 'N_DIRECT_MESSAGE_REACTIONS'].includes(raw.name)) continue;
     const step = describeStep(raw);
+    if (step.kind === 'constraint') {
+      if (!baseline) {
+        const check = state.tables.get(step.table).constraints.find(c => c.CONSTRAINT_NAME === step.name);
+        check.SEARCH_CONDITION_VC = step.constraints[0].expression;
+      }
+      continue;
+    }
     if (step.previousCharUsed || step.previousType) {
       if (!baseline) updateColumn(state, step);
       continue;

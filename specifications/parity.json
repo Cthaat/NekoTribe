@@ -1406,7 +1406,7 @@
       },
       {
         "path": "server/database/schema-definition.mjs",
-        "sha256": "81b5d6c73c783bb75396d0db8b923a5d66c721b8aaab111d21ff5782aebba917"
+        "sha256": "2eabe21ea35165745cc8861857aab1fa6662d5a70f2ac274a17c0ca28862cd9b"
       },
       {
         "path": "server/database/schema.d.mts",
@@ -1414,7 +1414,7 @@
       },
       {
         "path": "server/database/schema.mjs",
-        "sha256": "1a144124275974f6edc248aa1d3d05b1ef2d27223207eb2ff612a0d8ad609c4a"
+        "sha256": "87796880c4dd2958417570521afc9ee92c3ff25724eca4d7701f27989c41fa89"
       },
       {
         "path": "server/errors/v2-service-unavailable.ts",
@@ -1642,7 +1642,7 @@
       },
       {
         "path": "server/plugins/02-oracle.ts",
-        "sha256": "4d3af264bcb65a4dd86555c4dd501e9540b394cd8d8de7afa6beeec115e12614"
+        "sha256": "8931d5c286f0f56b0411dfd60671f6ec2f9a576446f50fe24f379494e099daf5"
       },
       {
         "path": "server/plugins/03-log.ts",
@@ -1914,7 +1914,7 @@
       },
       {
         "path": "server/services/b31/async-exports.ts",
-        "sha256": "b23fce709368dd3deb9cbe3d6b70a15ac06afb3db78d37f5bcf1e14787138583"
+        "sha256": "df5d7d1d018cd1b6c4b5bf46a8bf32fc557b826911d1e42a1417f66001324faf"
       },
       {
         "path": "server/services/b31/errors.ts",
@@ -2550,7 +2550,7 @@
       },
       {
         "path": "server/services/b31/oracle-store.ts",
-        "sha256": "19917b66aa62c5497c6d58147342f7fdc30ae0f9266d17252107abd936bdc05d"
+        "sha256": "cf2e880014fe512965f1e07bf82749d65222b09d0b1f2e0fc99a58d5137b6eda"
       }
     ]
   },
@@ -21836,7 +21836,7 @@
     },
     {
       "id": "b31-persistence",
-      "revision": 1,
+      "revision": 2,
       "review": "unreviewed",
       "operations": [],
       "scenarios": [],
@@ -21844,37 +21844,79 @@
         "specifications/requirements/b31-persistence-schema-catalog.json"
       ],
       "sourceFiles": [
-        "server/services/b31/oracle-store.ts"
+        "server/services/b31/oracle-store.ts",
+        "server/services/b31/async-exports.ts",
+        "server/plugins/02-oracle.ts",
+        "server/database/schema-definition.mjs",
+        "server/database/schema.mjs"
       ],
       "implementations": {
         "nuxt": {
           "state": "implemented",
-          "targetRevision": 1,
+          "targetRevision": 2,
           "tasks": [
-            "Persist B3.1 lists, list members, post threads, notification prefs, push subscriptions, and async export jobs in Oracle"
+            "Persist B3.1 lists, list members, post threads, notification prefs, push subscriptions, and async export jobs in Oracle",
+            "Support failed export recovery and retry, and disable in-process sweepers when a dedicated maintenance worker is active"
           ],
-          "evidence": []
+          "evidence": [],
+          "sourceFiles": [
+            "shared/utils/export-failure.ts"
+          ]
         },
         "rust": {
-          "state": "implemented",
-          "targetRevision": 1,
+          "state": "in-progress",
+          "targetRevision": 2,
           "tasks": [
-            "Persist B3.1 lists, list members, post threads, notification prefs, push subscriptions, and async export jobs in Oracle"
+            "Persist B3.1 lists, list members, post threads, notification prefs, push subscriptions, and async export jobs in Oracle",
+            "Support failed export recovery and retry, and disable in-process sweepers when a dedicated maintenance worker is active"
           ],
           "evidence": []
         },
         "go": {
-          "state": "implemented",
-          "targetRevision": 1,
+          "state": "in-progress",
+          "targetRevision": 2,
           "tasks": [
-            "Persist B3.1 lists, list members, post threads, notification prefs, push subscriptions, and async export jobs in Oracle"
+            "Persist B3.1 lists, list members, post threads, notification prefs, push subscriptions, and async export jobs in Oracle",
+            "Support failed export recovery and retry, and disable in-process sweepers when a dedicated maintenance worker is active",
+            "Run maintenance-worker and persist bounded export attempts"
           ],
           "evidence": []
         }
       },
       "clientScope": {
-        "state": "not-required",
-        "reason": "Transparent server-side Oracle storage upgrade preserving existing B3.1 HTTP wire contract for Nuxt and Flutter clients."
+        "state": "required",
+        "reason": "Owners can recover failed exports and submit a new job immediately."
+      },
+      "clients": {
+        "nuxtWeb": {
+          "state": "implemented",
+          "targetRevision": 2,
+          "tasks": [
+            "Display safe failed export details, allow retry and clear account-specific state on identity change"
+          ],
+          "sourceFiles": [
+            "app/api/v2/b31-client.ts",
+            "app/utils/b31-client.ts",
+            "app/components/b31/B31AccountExportsPanel.vue",
+            "i18n/locales/zh.json",
+            "i18n/locales/en.json"
+          ],
+          "testFiles": [
+            "tests/b31-client.test.mjs",
+            "tests/b31-export-panel.test.mjs"
+          ],
+          "evidence": []
+        },
+        "flutter": {
+          "state": "in-progress",
+          "targetRevision": 2,
+          "tasks": [
+            "Display safe failed export details, allow retry and clear account-specific state on identity change"
+          ],
+          "sourceFiles": [],
+          "testFiles": [],
+          "evidence": []
+        }
       }
     }
   ],
@@ -25772,7 +25814,7 @@
     {
       "source": {
         "path": "specifications/requirements/two-factor-schema-catalog.json",
-        "sha256": "e832ddf8fc574b795fc5779eb7c3ebc790033c8dfa37c48ccb651bd6218c80d0"
+        "sha256": "dae91c6205650d2cd0c47af4ffdbb36c166320856c5516fbf85fd29bf7d77928"
       },
       "copies": {
         "rust": "contracts/requirements/two-factor-schema-catalog.json",
@@ -26041,7 +26083,7 @@
     {
       "source": {
         "path": "specifications/requirements/media-schema-catalog.json",
-        "sha256": "f44247bda94462646e08aa5b63ab0f6a63f744beec7d48dc44d7055d4346a9ce"
+        "sha256": "be50e5c35b6ceece0fa12b0934ed77cdc081cb628cad7c123763783f647efda8"
       },
       "copies": {
         "rust": "contracts/requirements/media-schema-catalog.json",
@@ -26051,7 +26093,7 @@
     {
       "source": {
         "path": "specifications/requirements/user-settings-schema-catalog.json",
-        "sha256": "30bf616e948f1ae163d12a87eaf1a4dd818354ca3efe7c61286b1002a0bd6b8a"
+        "sha256": "29322373902fbdbe78aa8075f47066b5c814f98dbd36961131726e34bfe35710"
       },
       "copies": {
         "rust": "contracts/requirements/user-settings-schema-catalog.json",
@@ -26072,7 +26114,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-conversation-schema-catalog.json",
-        "sha256": "33869d5c9c4e61600553758febb63656b76517e27732cbb6007c0b5f6b0ca6b5"
+        "sha256": "7572a57fe452eb47aabaf460055b80b738d72d8f302c5689c20ef71112af283a"
       },
       "copies": {
         "rust": "contracts/requirements/ai-conversation-schema-catalog.json",
@@ -26765,7 +26807,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-skill-schema-catalog.json",
-        "sha256": "5852dbac5a345473199a21a7c961829bb1a1d9a4c73792e58ac16dfd9749e474"
+        "sha256": "597e67b90ff969c49f292838a055b4f84dd8a6536338a026e993c33936ec89c5"
       },
       "copies": {
         "rust": "contracts/requirements/ai-skill-schema-catalog.json",
@@ -29281,7 +29323,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-user-provider-schema-catalog.json",
-        "sha256": "f8de9c36d4adde5ff892d939f1ee399be70364fbfc56d3fd20f4f2c2485b91c9"
+        "sha256": "b479a66f23dc05cb11ea9d501b86d654faf99480531775883240844482b8af82"
       },
       "copies": {
         "go": "contracts/requirements/ai-user-provider-schema-catalog.json",
@@ -29325,7 +29367,7 @@
     {
       "source": {
         "path": "specifications/requirements/direct-message-extras-schema-catalog.json",
-        "sha256": "ba4c0a16bc0d224c352aade0ee8c402c466e4b3531621a57cf5fd1314ade9ba4"
+        "sha256": "a3a67189485bfafb6a0640a1fb450ffc1efa2e1f1830daef2ce9f7536cd4f1b0"
       },
       "copies": {
         "go": "contracts/requirements/direct-message-extras-schema-catalog.json",
@@ -29479,7 +29521,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-polls-schema-catalog.json",
-        "sha256": "586e1f83165c7d407dd92500d4c0863fb7d7a531b2085840f07575d974519317"
+        "sha256": "6e6fa27a9626bbef89b08c7a6fa2516a736c534952f88f43df28203808e572ca"
       },
       "copies": {
         "go": "contracts/requirements/post-polls-schema-catalog.json",
@@ -29523,7 +29565,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-drafts-schema-catalog.json",
-        "sha256": "8611db952b2fa7f667f43c35ce46e123635989423fa68ef101a776c41b581bb0"
+        "sha256": "41eacbbe1520a6a5d6864a8dc7062ac2b27bf01b7791a63dd156e3b0b0121da3"
       },
       "copies": {
         "go": "contracts/requirements/post-drafts-schema-catalog.json",
@@ -29567,7 +29609,7 @@
     {
       "source": {
         "path": "specifications/requirements/profile-pinned-post-schema-catalog.json",
-        "sha256": "dda7315b91bbb60a6321eee6f9368890e1a68947bff28022cc02a45de910b60b"
+        "sha256": "7c918d016ca277bf43ea85a0b3156499a5e559e7ce40a58e250d10bdf3c90bcb"
       },
       "copies": {
         "go": "contracts/requirements/profile-pinned-post-schema-catalog.json",
@@ -29611,7 +29653,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-markdown-schema-catalog.json",
-        "sha256": "045510cdf6a3de392b3bc0bbc1631f961cd332a7e3da3f87acc2a881d593c526"
+        "sha256": "b49b5d9cae2c02ce1f721a8414bd6c7edd5e839aa84e15ad0edc3c39a188a99b"
       },
       "copies": {
         "go": "contracts/requirements/post-markdown-schema-catalog.json",
@@ -29743,7 +29785,7 @@
     {
       "source": {
         "path": "specifications/requirements/passkey-auth-schema-catalog.json",
-        "sha256": "add93912a9cb3c03d4b983dc809b3871fa56c4bd520e4d3583264797a1df7c04"
+        "sha256": "22c82157815e9f11781bc6a556941d3267c4bbf00dcbe6f2dd7fb67d96901407"
       },
       "copies": {
         "go": "contracts/requirements/passkey-auth-schema-catalog.json",
@@ -29787,7 +29829,7 @@
     {
       "source": {
         "path": "specifications/requirements/github-oauth-schema-catalog.json",
-        "sha256": "404c079da80782ec991537a8fd613d3cd2e2e20bb3bf1741d707fd460d620e65"
+        "sha256": "2371266b22ceaa3d0df4a93e05b79b3235f8bdb668a362bc3709f29108537227"
       },
       "copies": {
         "go": "contracts/requirements/github-oauth-schema-catalog.json",
@@ -29908,7 +29950,7 @@
     {
       "source": {
         "path": "specifications/requirements/global-search-schema-catalog.json",
-        "sha256": "445d9afc5321c02d42da0f19be726e1d91df5e5c3b9434205c09060cce746c08"
+        "sha256": "40cdcdf48674025ee11a47331781c8458dd606cca503daccbc2f282da9739597"
       },
       "copies": {
         "go": "contracts/requirements/global-search-schema-catalog.json",
@@ -29941,7 +29983,7 @@
     {
       "source": {
         "path": "specifications/requirements/media-multipart-schema-catalog.json",
-        "sha256": "f3032871ec14872e8aeead95c781abc582b66bf70d1d69f965852b610252feb6"
+        "sha256": "c66d824e1b8bc7ddd08e8d70a10eba5b6ef0ff33f0ee3b026b85a48275a0e581"
       },
       "copies": {
         "go": "contracts/requirements/media-multipart-schema-catalog.json",
@@ -29996,7 +30038,7 @@
     {
       "source": {
         "path": "specifications/requirements/bookmark-collections-schema-catalog.json",
-        "sha256": "2f198404e21dfc7dce0927a2941fbd5ef6218224d9c88bc5a46e8d6fb0f0a00d"
+        "sha256": "eb83d447cbf2eee11bd2b2f7605835909576623ad75ba7a3a7047b891236bd6c"
       },
       "copies": {
         "go": "contracts/requirements/bookmark-collections-schema-catalog.json",
@@ -30029,7 +30071,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-revisions-schema-catalog.json",
-        "sha256": "9cb32e66486b2022a1faff6ae1bb91928a6ec7544c62ce1d367b28e03708f1ea"
+        "sha256": "ce003ff01888f1f1a87f058d5200a501e038fe79c6af28faf5ade49539ef5d07"
       },
       "copies": {
         "go": "contracts/requirements/post-revisions-schema-catalog.json",
@@ -30062,7 +30104,7 @@
     {
       "source": {
         "path": "specifications/requirements/chat-threads-schema-catalog.json",
-        "sha256": "05f0104c53319548864f36564ca57fac9934901d5b4999896ca8c0b953b6bad1"
+        "sha256": "89bb5ef30c08a835243ba416ae25c7f46031444040efc3e608333ea5c65085f5"
       },
       "copies": {
         "go": "contracts/requirements/chat-threads-schema-catalog.json",
@@ -30073,7 +30115,7 @@
     {
       "source": {
         "path": "specifications/requirements/call-history-schema-catalog.json",
-        "sha256": "6d1bb40d0910e3abc0d3cf47fa0d2e21a01baf3f46043f77d5af098ee06f987c"
+        "sha256": "61d2602b7c4cfcbb2eab942943191bd4ec88bddf6a67d28d2e7fc750322aeb2a"
       },
       "copies": {
         "go": "contracts/requirements/call-history-schema-catalog.json",
@@ -30106,7 +30148,7 @@
     {
       "source": {
         "path": "specifications/requirements/ui-preferences-schema-catalog.json",
-        "sha256": "bf0e54f8abfe51b444d33504efcf980cfcb7feb1a8a77106b0079128ebfac465"
+        "sha256": "83fb03c3b201e6bc436fa6b7a10cd94734966d5ca00c339e5839fcfbf10313d4"
       },
       "copies": {
         "go": "contracts/requirements/ui-preferences-schema-catalog.json",
@@ -30117,7 +30159,7 @@
     {
       "source": {
         "path": "specifications/requirements/group-post-bookmarks-schema-catalog.json",
-        "sha256": "526c66786cc0b722bc3141d2766d546ebb18cb3fe93cbc71d1652b0aaa9fb3ec"
+        "sha256": "b2d6571972c0ef15fe1cce7c97cf03b118649e848ff4e948e2786b4cebaa5615"
       },
       "copies": {
         "go": "contracts/requirements/group-post-bookmarks-schema-catalog.json",
@@ -30128,7 +30170,7 @@
     {
       "source": {
         "path": "specifications/requirements/user-feedback-schema-catalog.json",
-        "sha256": "c8820cf842a9830748584832636381bf4b4bcc250b49f01b4fc1e1fcde214178"
+        "sha256": "7bc086cdaa9a0a68a640604aa7b50da813f756a9652e84c95780b6017a40d4f1"
       },
       "copies": {
         "go": "contracts/requirements/user-feedback-schema-catalog.json",
@@ -30139,7 +30181,7 @@
     {
       "source": {
         "path": "specifications/requirements/b31-persistence-schema-catalog.json",
-        "sha256": "a215645d56b83bebdc5ffac0930e850abdc0a16224e163f0e6ca88dba64dc211"
+        "sha256": "8718dbfe4b64b128e820fcff91125b4ff8854b6b0765604469d0f1df9901163c"
       },
       "copies": {
         "go": "contracts/requirements/b31-persistence-schema-catalog.json",

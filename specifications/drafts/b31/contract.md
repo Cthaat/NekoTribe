@@ -1,6 +1,6 @@
 # B3.1 Web Push 订阅、通知偏好与免打扰、帖子串联、自定义列表与异步数据导出契约（Draft）
 
-> 本文记录草案设计。R10 的 250 个操作与 113 步迁移以[正式台账](../../README.md)为准。
+> R10 基线为 250 个操作与 113 步迁移。D1 在原迁移后追加 114–117，见 [B3.1 结构目录](../../requirements/b31-persistence-schema-catalog.json)。导出接口见[本模块 OpenAPI](openapi.json)。本目录 migration.json 只保留历史草案，不用于部署。
 > 三端 B3.1 路由默认开启。分别设置 `NUXT_B31_ENABLE=0`、`GO_B31_ENABLE=0`、`RUST_B31_ENABLE=0` 关闭对应服务的入口。未设置或值不等于字符串 `0` 均开启。
 > 导出队列和 Go 浏览器单次验证独立控制，`NEKO_B31_EXPORT_QUEUE`、`NEKO_B31_PUSH_CHECK` 保持未设置或 `0`，仅在专门授权的隔离验收中按需设为 `1`。短信、Pro 支付、正式推送投递保持关闭，不随路由开启。
 
@@ -75,14 +75,32 @@
 - `POST /api/v2/account/exports`：发起导出任务：
   - `format` 枚举：`json` | `markdown` | `zip`（非法格式返回 `42201`）。
   - 并发限制：同一用户同一时刻最多 **1** 个 `pending` 或 `running` 状态的导出任务；存在活跃任务时再次发起返回 `40901`。
-  - 返回 `id`, `format`, `status`, `createdAt`, `expiresAt`（生成后 `createdAt + 24h`）。
+  - 旧任务为 `failed` 时可以立即重提，成功返回 HTTP 200 和新 ID。创建、查询和找回使用同一响应结构。
 - `GET /api/v2/account/exports/{id}`：仅所有者可查（非所有者返回 `40401`）；若当前时间 `now >= expiresAt`，将状态转为 `expired` 并清理已生成的导出产物。
 - `GET /api/v2/account/exports/{id}/download`：
-  - 非所有者返回 `40401`；未就绪（`pending` / `running`）返回 `40901`；已过期（`now >= expiresAt` 或状态为 `expired`）清理产物并返回 `41001`。
+  - 非所有者返回 `40401`。已过期（`now >= expiresAt` 或状态为 `expired`）清理产物并返回 `41001`。有效期内 `pending`、`running`、`failed` 均返回 HTTP 409 / `40901`，无文件。
   - 就绪未过期按格式返回内容：
     - `json`：`application/json; charset=utf-8`，含 `manifest`, `profile`, `posts`
     - `markdown`：`text/markdown; charset=utf-8`
     - `zip`：`application/zip`，标准 PKZIP 归档（含 `PK\x03\x04` 签名及至少 `manifest.json`, `profile.json`, `posts.json` / `posts.md`）。
+
+### 导出任务响应
+
+成功封套的 `data` 始终包含下列公开字段。时间使用 ISO-8601 UTC，末尾带 Z。
+
+| Oracle 列 | JSON 字段 | 类型与语义 |
+| --- | --- | --- |
+| job_id | id | string，实际任务 ID |
+| user_id | userId | integer，当前账号 |
+| export_format | format | string，json / markdown / zip |
+| status | status | pending / running / ready / expired / failed |
+| created_at / expires_at | createdAt / expiresAt | string，创建时刻及其后 24h |
+| artifact_bytes | artifactBytes | integer 或 null，仅 ready 有正值 |
+| last_error_code VARCHAR2(64) | errorCode | string 或 null，failed 只允许 `EXPORT_FAILED`，缺失、未知值一律 null |
+| failed_at TIMESTAMP | failedAt | string 或 null，仅 failed 可有 UTC 失败时刻，缺失或无效返回 null |
+| attempt_count NUMBER(10) DEFAULT 0 NOT NULL | 不对外返回 | worker 在数据库记录的尝试计数 |
+
+仅 `pending` 和 `running` 占用并发名额。达到重试上限，worker 写入 `failed`、脱敏短码和 UTC 失败时刻，清空文件与字节数，停止重试。查询仍返回 HTTP 200。其他状态两个失败字段均为 null。禁止写入或透传原始异常、SQL、堆栈、凭据。过期优先于失败。
 
 ### 队列方式与恢复入口
 
@@ -90,19 +108,18 @@
 
 - 在同一个 Oracle 库中，创建端先锁定账号，再检查活跃任务。排队成功仅提交带 `q1-` 前缀的任务元数据。响应为 `pending`、`artifactBytes: null`。时间取 Oracle UTC，24 小时从入队时开始。不要假设任务 ID 总是 32 位十六进制。
 - 资料范围按处理进程领取任务时的数据库快照决定。文件清单 `exportedAt` 延用任务创建时间，不能据此推断队列等待期间的帖子是否包含在内。
-- 原状态接口接受保留值 `GET /api/v2/account/exports/latest`，优先返回本人的活跃任务，其次选择创建时间最新、未到期的 ready 任务。同一时间按任务 ID 降序。没有可找回的任务时返回 40401。响应包含具体 ID，刷新、下载都使用该 ID。下载路由不解析 latest。该入口用于页面关闭、创建响应中断及重复提交后找回任务。
+- `GET /api/v2/account/exports/latest` 优先返回本人未过期的活跃任务，否则从未过期的 ready 和 failed 中按 createdAt 降序、id 降序取第一条。没有可找回的任务时返回 40401。响应包含具体 ID，刷新、下载都使用该 ID。下载路由不解析 latest。
 
 #### 处理进程
 
-使用同一版本的 Go 服务二进制和独立的服务进程，连接上述隔离 Oracle 库。复用 Go 服务的配置加载、B3.1 库表检查和账号资源查询。无需为它配置 HTTP 监听。配置包含私密信息，应沿用服务端的密钥注入方式。
+混合部署由独立 Go 进程连接同一 Oracle schema 和 Redis，统一执行维护工作。各 API 进程设置 `NEKO_INPROCESS_SWEEPERS=0` 后不启动本机扫表。未设置或非字符串 `0` 保留原行为。该开关与是否入队相互独立。worker 读取 `NEKO_B31_EXPORT_MAX_ATTEMPTS`（默认 5，含首次尝试），API 不做重试计数。详见[部署说明](../../../docs/deployment.md)。
 
 ```sh
-NEKO_B31_EXPORT_QUEUE=1 nekotribe-go export-worker --once
-NEKO_B31_EXPORT_QUEUE=1 nekotribe-go export-worker
+NEKO_B31_EXPORT_QUEUE=1 NEKO_B31_EXPORT_MAX_ATTEMPTS=5 nekotribe-go maintenance-worker
 ```
 
-第一条命令按任务 ID 分页扫描一轮，单页 16 条，有失败则退出非零。第二条命令持续运行，扫完一轮后等待 10 秒。输出仅包含 ready、expired、skipped 和 failed 的数量。部署时先验证处理进程，再逐一开启写入端。进程级故障由外部进程管理器重启。停用时先关闭写入端的入队开关，保留处理进程直到存量任务完成并清理。
+先验证处理进程，再逐一开启写入端。停用时先关闭写入端的入队开关，保留处理进程直到存量任务完成并清理。避免同时启动旧 export-worker 和统一 worker。
 
-处理进程通过行锁跳过其他实例占用的任务，在同一个可串行化事务中核对活跃账号、读取帖子及收藏、写入完整文件和字节数。running 只存在于事务内，其他连接通常从 pending 直接读到 ready。提交前失败或进程断开时，数据库回滚并释放锁后可再次领取。提交结果不确定时以数据库记录为准。某条任务失败不阻止其他任务继续。失败任务在后续轮次重试，直到到期。当前没有永久失败状态，高失败数和积压增长需人工排查。到期的排队任务不再生成，已就绪的队列文件也会在扫描时清理。
+处理进程通过行锁跳过其他实例占用的任务。核对活跃账号、读取帖子及收藏、写入完整文件和字节数须保持一致。提交结果不确定时以数据库记录为准。失败计数须持久化，不能随文件生成事务一起丢失，也不能覆盖已就绪或已过期的结果。未达上限且未到期的任务可在后续轮次重试。到期的排队任务不再生成，已就绪的队列文件也会在扫描时清理。
 
 真实隔离库还需验证跨实例竞争、断开连接后的锁释放、长文件写入及处理延迟。未验证之前保留默认关闭的配置。

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { H3Event } from 'h3';
 import oracledb from 'oracledb';
+import { exportFailure } from '../../../shared/utils/export-failure';
 import { requireFeatureSchema } from '~/server/database/readiness';
 import {
   v2Boolean,
@@ -56,6 +57,7 @@ const CLOB_STRING_FETCH = {
 const EXPORT_UTC_FORMAT = 'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"';
 const EXPORT_EXPIRED = "(status = 'expired' OR expires_at <= SYS_EXTRACT_UTC(SYSTIMESTAMP))";
 const EXPORT_COLUMNS = `job_id, user_id, export_format, status, content_type, artifact_bytes,
+    last_error_code, TO_CHAR(failed_at, '${EXPORT_UTC_FORMAT}') AS failed_at,
     TO_CHAR(created_at, '${EXPORT_UTC_FORMAT}') AS created_at,
     TO_CHAR(expires_at, '${EXPORT_UTC_FORMAT}') AS expires_at,
     CASE WHEN ${EXPORT_EXPIRED} THEN 1 ELSE 0 END AS is_expired`;
@@ -233,7 +235,7 @@ export function mapExportJobRow(row: Record<string, unknown>): ExportJobRecord {
   const format: ExportFormat = fmtRaw === 'markdown' || fmtRaw === 'zip' ? fmtRaw : 'json';
   const statusRaw = v2String(row.STATUS);
   const status: ExportJobRecord['status'] =
-    statusRaw === 'pending' || statusRaw === 'running' || statusRaw === 'ready' || statusRaw === 'expired'
+    statusRaw === 'pending' || statusRaw === 'running' || statusRaw === 'ready' || statusRaw === 'expired' || statusRaw === 'failed'
       ? statusRaw
       : 'expired';
   const rawBytes = row.ARTIFACT_BYTES;
@@ -244,7 +246,8 @@ export function mapExportJobRow(row: Record<string, unknown>): ExportJobRecord {
     status,
     createdAt: v2DateString(row.CREATED_AT) || new Date(0).toISOString(),
     expiresAt: v2DateString(row.EXPIRES_AT) || new Date(0).toISOString(),
-    artifactBytes: rawBytes === null || rawBytes === undefined ? null : v2Number(rawBytes)
+    artifactBytes: status !== 'ready' || rawBytes === null || rawBytes === undefined ? null : v2Number(rawBytes),
+    ...exportFailure(status, row.LAST_ERROR_CODE, row.FAILED_AT)
   };
 }
 
@@ -985,7 +988,7 @@ export async function b31GetAccountExportStatus(
         if (jobId === 'latest') {
           const latest = await v2One(connection,
             `SELECT job_id FROM n_account_export_jobs
-             WHERE user_id = :user_id AND status IN ('pending','running','ready')
+             WHERE user_id = :user_id AND status IN ('pending','running','ready','failed')
                AND expires_at > SYS_EXTRACT_UTC(SYSTIMESTAMP)
              ORDER BY CASE WHEN status IN ('pending','running') THEN 0 ELSE 1 END, created_at DESC, job_id DESC
              FETCH FIRST 1 ROW ONLY`, { user_id: userId });
@@ -1000,7 +1003,7 @@ export async function b31GetAccountExportStatus(
         if (!row) b31NotFound('导出任务不存在');
         const mapped = mapExportJobRow(row);
         if (await cleanExpiredExport(connection, row, userId, jobId)) {
-          return { ...mapped, status: 'expired', artifactBytes: null };
+          return { ...mapped, status: 'expired', artifactBytes: null, errorCode: null, failedAt: null };
         }
         return mapped;
       } catch (error) {
@@ -1035,6 +1038,7 @@ export async function b31DownloadAccountExport(
         exportUnavailable();
       }
       if (expired) b31Gone('导出链接已过期并清理');
+      if (mapped.status === 'failed') b31Conflict('导出失败，请重新发起导出');
       const b64 = row.PAYLOAD_BASE64 === null || row.PAYLOAD_BASE64 === undefined ? '' : v2String(row.PAYLOAD_BASE64);
       if (mapped.status !== 'ready') b31Conflict('导出任务尚未就绪');
       const payload = Buffer.from(b64, 'base64');

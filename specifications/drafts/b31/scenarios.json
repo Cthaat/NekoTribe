@@ -65,6 +65,8 @@
     { "id": "list-private-anti-enumeration", "rule": "non-owner read on private list returns 40401" },
     { "id": "list-bidirectional-block", "rule": "blocked member either direction returns 42201" },
     { "id": "export-concurrency-1", "rule": "second active export while pending/running returns 40901" },
+    { "id": "export-failed", "rule": "failed exposes only EXPORT_FAILED or null and a UTC failedAt or null, download returns 40901, POST can immediately create a new job" },
+    { "id": "export-latest", "rule": "prefer own unexpired active job, otherwise newest unexpired ready or failed by createdAt then id descending, else 40401" },
     { "id": "export-24h-ttl", "rule": "download at/after createdAt + 86400s cleans artifact and returns 41001" }
   ]
 }

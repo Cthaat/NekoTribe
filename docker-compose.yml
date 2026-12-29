@@ -38,6 +38,8 @@ services:
       NUXT_REDIS_HOST: ${DOCKER_REDIS_HOST:-redis}
       NUXT_REDIS_PORT: ${DOCKER_REDIS_PORT:-6379}
       NEKO_CACHE_MODE: ${NEKO_CACHE_MODE:-shared}
+      NEKO_INPROCESS_SWEEPERS: "${NEKO_INPROCESS_SWEEPERS:-1}"
+      NEKO_B31_EXPORT_QUEUE: "${NEKO_B31_EXPORT_QUEUE:-0}"
       NUXT_REDIS_DB: ${REDIS_DB:-0}
       NUXT_REDIS_PASSWORD: ${REDIS_PASSWORD}
       NUXT_SMTP_HOST: ${SMTP_HOST}
@@ -75,6 +77,38 @@ services:
       timeout: 5s
       retries: 32
       start_period: 120s
+
+  maintenance-worker:
+    profiles: ["maintenance"]
+    image: ${GO_APP_IMAGE:-nekotribe-go:dev-p4}
+    command: ["nekotribe-go", "maintenance-worker"]
+    restart: unless-stopped
+    env_file:
+      - ${GO_APP_ENV_FILE:-./.env.go}
+    environment:
+      ORACLE_HOST: ${DOCKER_ORACLE_HOST:-oracle19c}
+      ORACLE_PORT: ${DOCKER_ORACLE_PORT:-1521}
+      NUXT_ORACLE_HOST: ${DOCKER_ORACLE_HOST:-oracle19c}
+      NUXT_ORACLE_PORT: ${DOCKER_ORACLE_PORT:-1521}
+      REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379}
+      REDIS_HOST: ${DOCKER_REDIS_HOST:-redis}
+      REDIS_PORT: ${DOCKER_REDIS_PORT:-6379}
+      NUXT_REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379}
+      NUXT_REDIS_HOST: ${DOCKER_REDIS_HOST:-redis}
+      NUXT_REDIS_PORT: ${DOCKER_REDIS_PORT:-6379}
+      NEKO_B31_EXPORT_QUEUE: "${NEKO_B31_EXPORT_QUEUE:-0}"
+      NEKO_B31_EXPORT_MAX_ATTEMPTS: "${NEKO_B31_EXPORT_MAX_ATTEMPTS:-5}"
+      STORAGE_PATH: /app/storage
+      STORAGE_ROOT_DIR: /app/storage
+    volumes:
+      - ${STORAGE_ROOT_DIR:-./storage}:/app/storage
+    networks:
+      - neko-network
+    depends_on:
+      redis:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
 
   redis:
     image: redis:7-alpine

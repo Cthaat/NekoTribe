@@ -44,6 +44,7 @@ function clearExport() {
   request = undefined;
   creating.value = polling.value = downloading.value = false;
   currentJob.value = null;
+  selectedFormat.value = 'json';
   errorBanner.value = null;
 }
 onMounted(() => { unsubscribe = auth.subscribe(clearExport); });
@@ -174,7 +175,7 @@ function formatTs(iso: string): string {
         </Button>
         <Button size="sm" :disabled="busy || active" @click="startExport">
           <Loader2 v-if="creating" class="mr-1.5 h-3.5 w-3.5 animate-spin" />
-          {{ t('b31.exports.start') }}
+          {{ t(currentJob?.status === 'failed' ? 'b31.exports.again' : 'b31.exports.start') }}
         </Button>
       </div>
     </div>
@@ -197,7 +198,12 @@ function formatTs(iso: string): string {
         <div class="font-medium">
           {{ currentJob.format.toUpperCase() }} · {{ t(`b31.exports.status.${currentJob.status}`) }}
         </div>
-        <div class="text-[11px] text-muted-foreground">
+        <div v-if="currentJob.status === 'failed'" role="alert" class="text-destructive">
+          {{ t('b31.exports.failure') }}
+          <span v-if="currentJob.errorCode"> · {{ currentJob.errorCode }}</span>
+          <time v-if="currentJob.failedAt" :datetime="currentJob.failedAt"> · {{ formatTs(currentJob.failedAt) }}</time>
+        </div>
+        <div v-else class="text-[11px] text-muted-foreground">
           {{ t('b31.exports.expiresAt', { time: formatTs(currentJob.expiresAt) }) }}
           <span v-if="currentJob.artifactBytes !== null"> · {{ currentJob.artifactBytes }} B</span>
         </div>

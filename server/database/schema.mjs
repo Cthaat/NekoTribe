@@ -78,6 +78,13 @@ export function describeIndex(step) {
 // This parser accepts only the reviewed, fixed DDL grammar in schema-definition.mjs.
 // Unexpected definitions fail at import; arbitrary SQL is never accepted from CLI input.
 export function describeStep(step) {
+  if (step.kind === 'constraint') {
+    const match = step.sql.match(/^ALTER TABLE (\w+) ADD CONSTRAINT (\w+) CHECK \((.+)\) ENABLE VALIDATE$/);
+    if (!match || match[2].toUpperCase() !== step.name || !step.previousExpression) throw new Error('Unsupported check replacement.');
+    return { ...step, table: match[1].toUpperCase(), columns: [], constraints: [
+      { name: step.name, type: 'C', expression: match[3], legacyExpression: step.previousExpression }
+    ] };
+  }
   if (!['table', 'column'].includes(step.kind)) return step;
   const table = step.sql.match(/(?:CREATE|ALTER) TABLE\s+(\w+)/)[1].toUpperCase();
   const columns = []; const constraints = [];
@@ -111,6 +118,14 @@ export function describeStep(step) {
 
 const features = schemaFeatures.map(f => ({ ...f, steps: f.steps.map(describeStep) }));
 const steps = features.flatMap(f => f.steps);
+const replacements = steps.filter(step => step.kind === 'constraint');
+// Never recreate a superseded restriction while repairing a different table check.
+function currentConstraints(step) {
+  if (step.kind !== 'table') return step.constraints;
+  return step.constraints.filter(expected => !replacements.some(s => s.table === step.table &&
+    s.name === expected.name && s.previousExpression === expected.expression));
+}
+const temporaryName = (table, expected) => `NT13_${digest([table, expected]).slice(0, 20).toUpperCase()}`;
 const ledger = describeStep({ id: 'ledger', kind: 'table', name: 'N_SCHEMA_MIGRATIONS', sql: 'CREATE TABLE N_SCHEMA_MIGRATIONS (step_id VARCHAR2(128) PRIMARY KEY, checksum VARCHAR2(64) NOT NULL, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)' });
 export function planSchema() {
   return features.map(f => ({ feature: f.id, steps: f.steps.map(s => ({ id: s.id, kind: s.kind, name: s.name, checksum: digest(s) })) }));
@@ -206,8 +221,22 @@ async function inspect(adapter, step) {
     if (!widening || !matchingColumn(widening.columns[0], actual)) return 'incompatible';
   }
   const actual = await constraintsFor(adapter, step.table);
+  if (step.kind === 'constraint') {
+    const [expected] = step.constraints;
+    const temporary = temporaryName(step.table, expected);
+    const current = actual.find(c => c.CONSTRAINT_NAME === step.name);
+    const staged = actual.find(c => c.CONSTRAINT_NAME === temporary);
+    if (staged && !matchingConstraint(expected, staged)) return 'incompatible';
+    // Only replace the reviewed predicate. An extra narrow check would still block failed jobs.
+    if (actual.some(c => c !== current && c !== staged && c.CONSTRAINT_TYPE === 'C' &&
+        (c.columns.includes('STATUS') || normalizeExpression(c.SEARCH_CONDITION_VC).startsWith('STATUSIN(')) &&
+        normalizeExpression(c.SEARCH_CONDITION_VC) !== 'STATUSISNOTNULL')) return 'incompatible';
+    if (!current) return 'repair';
+    if (matchingConstraint(expected, current)) return staged ? 'incompatible' : 'ready';
+    return matchingConstraint({ ...expected, expression: step.previousExpression }, current) ? 'repair' : 'incompatible';
+  }
   let repair = false;
-  for (const expected of step.constraints) {
+  for (const expected of currentConstraints(step)) {
     const matches = actual.some(c => matchingConstraint(expected, c));
     const legacy = expected.legacyExpression && actual.some(c => c.CONSTRAINT_TYPE === 'C' && normalizeExpression(c.SEARCH_CONDITION_VC) === normalizeExpression(expected.legacyExpression));
     if (!matches || legacy) repair = true;
@@ -252,13 +281,17 @@ export async function assertSchemaReady(adapter, feature) {
 
 async function repairConstraints(adapter, step) {
   let actual = await constraintsFor(adapter, step.table);
-  for (const expected of step.constraints) {
+  for (const expected of currentConstraints(step)) {
     const legacy = expected.legacyExpression ? actual.filter(c => c.CONSTRAINT_TYPE === 'C' && normalizeExpression(c.SEARCH_CONDITION_VC) === normalizeExpression(expected.legacyExpression)) : [];
     const matched = actual.find(c => matchingConstraint(expected, c));
     const name = identifier(expected.name);
+    const temporary = temporaryName(step.table, expected);
+    if (step.kind === 'constraint' && !legacy.length && matched?.CONSTRAINT_NAME === temporary) {
+      await adapter.execute(`ALTER TABLE ${identifier(step.table)} RENAME CONSTRAINT ${temporary} TO ${name}`);
+      continue;
+    }
     if (!legacy.length && matched) continue;
     if (expected.type !== 'C') throw new Error('Missing key/foreign/unique constraint requires operator review.');
-    const temporary = `NT13_${digest([step.table, expected]).slice(0, 20).toUpperCase()}`;
     if (!matched) {
       const desired = legacy.length ? temporary : name;
       await adapter.execute(`ALTER TABLE ${identifier(step.table)} ADD CONSTRAINT ${desired} CHECK (${expected.expression}) ENABLE VALIDATE`);

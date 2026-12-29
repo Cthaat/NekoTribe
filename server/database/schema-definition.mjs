@@ -1475,6 +1475,31 @@ CONSTRAINT ck_export_jobs_status CHECK (status IN ('pending','running','ready','
         "kind": "index",
         "name": "UQ_PUSH_ENDPOINT",
         "sql": `CREATE UNIQUE INDEX uq_push_endpoint ON n_push_subscriptions (endpoint ASC)`
+      },
+      {
+        "id": "p4-d1-export-attempt-count-v1",
+        "kind": "column",
+        "name": "N_ACCOUNT_EXPORT_JOBS.ATTEMPT_COUNT",
+        "sql": `ALTER TABLE n_account_export_jobs ADD (attempt_count NUMBER(10) DEFAULT 0 NOT NULL)`
+      },
+      {
+        "id": "p4-d1-export-last-error-code-v1",
+        "kind": "column",
+        "name": "N_ACCOUNT_EXPORT_JOBS.LAST_ERROR_CODE",
+        "sql": `ALTER TABLE n_account_export_jobs ADD (last_error_code VARCHAR2(64))`
+      },
+      {
+        "id": "p4-d1-export-failed-at-v1",
+        "kind": "column",
+        "name": "N_ACCOUNT_EXPORT_JOBS.FAILED_AT",
+        "sql": `ALTER TABLE n_account_export_jobs ADD (failed_at TIMESTAMP)`
+      },
+      {
+        "id": "p4-d1-export-status-failed-v1",
+        "kind": "constraint",
+        "name": "CK_EXPORT_JOBS_STATUS",
+        "previousExpression": "status IN ('pending','running','ready','expired')",
+        "sql": `ALTER TABLE n_account_export_jobs ADD CONSTRAINT ck_export_jobs_status CHECK (status IN ('pending','running','ready','expired','failed')) ENABLE VALIDATE`
       }
     ]
   }
