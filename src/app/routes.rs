@@ -165,7 +165,7 @@ fn native_router(
     if start_background {
         crate::webrtc::durable::start(redis, pool.clone(), realtime.clone(), config.inprocess_sweepers);
     }
-    let router = sessions::build_native_router_with_realtime_and_publisher(
+    let router = sessions::build_native_router_with_admission(
         codec,
         repository,
         options.cors.clone(),
@@ -175,9 +175,10 @@ fn native_router(
         Arc::new(options.smtp.clone()),
         Some(realtime.clone()),
         Some(realtime.clone()),
+        Some(admission.clone()),
     )
-    .merge(search)
-    .merge(crate::b32::router(options.cors.clone()))
+    .merge(search.layer(axum::Extension(admission.clone())))
+    .merge(crate::b32::router(options.cors.clone()).layer(axum::Extension(admission)))
     .merge(crate::observability::router(options.metrics_access.clone()))
     .merge(readiness.layer(axum_middleware::from_fn_with_state(
         options.cors.clone(),
@@ -196,7 +197,6 @@ fn native_router(
     .layer(axum::Extension(
         crate::auth::otp_attempt_limit::OtpAttemptLimit(otp_limiter),
     ))
-    .layer(axum::Extension(admission))
     .layer(axum::Extension(ai_quota))
     .layer(axum::Extension(translation))
     .layer(axum::Extension(summary))

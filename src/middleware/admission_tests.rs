@@ -10,6 +10,120 @@ use serde_json::Value;
 use std::net::SocketAddr;
 use tower::ServiceExt;
 
+const TIERS: [(&str, &str, Tier, u32, u32); 5] = [
+    ("POST", "/api/v2/auth/tokens", Tier::Auth, 10, 60),
+    ("POST", "/api/v2/ai/media/describe", Tier::Ai, 10, 60),
+    ("POST", "/api/v2/media/private", Tier::Transfer, 10, 60),
+    ("POST", "/api/v2/posts", Tier::Write, 40, 10),
+    ("GET", "/api/v2/posts", Tier::Read, 100, 10),
+];
+
+async fn offline_call(method: &str, path: &str, result: Option<Reservation>) -> Response {
+    use axum::{middleware, routing::any};
+    let app = Router::new()
+        .route(path, any(|| async { StatusCode::ACCEPTED }))
+        .route_layer(middleware::from_fn(admit))
+        .layer(middleware::from_fn(crate::middleware::cache::api_no_store))
+        .layer(middleware::from_fn_with_state(
+            crate::config::env::AppConfig::for_test(),
+            crate::middleware::security_headers::security_headers,
+        ))
+        .layer(middleware::from_fn(
+            crate::middleware::request_id::request_id,
+        ));
+    let mut request = Request::builder()
+        .method(method)
+        .uri(format!("{path}?token=never-reflect"))
+        .header("x-request-id", "fixture:1")
+        .body(Body::empty())
+        .unwrap();
+    if let Some(value) = result {
+        request.extensions_mut().insert(value);
+    }
+    app.oneshot(request).await.unwrap()
+}
+
+#[tokio::test]
+async fn all_tiers_reject_before_dispatch_and_round_up_retry_after() {
+    for (method, path, tier, limit, seconds) in TIERS {
+        assert_eq!(Tier::classify(&method.parse().unwrap(), path), Some(tier));
+        assert_eq!((tier.defaults().1, tier.defaults().2), (limit, seconds));
+        let result = Reservation {
+            admitted: false,
+            remaining: 0,
+            ttl: 1_001,
+        };
+        let response = offline_call(method, path, Some(result)).await;
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            response.headers()["ratelimit-limit"].to_str().unwrap(),
+            limit.to_string()
+        );
+        assert_eq!(response.headers()["ratelimit-remaining"], "0");
+        assert_eq!(response.headers()["ratelimit-reset"], "2");
+        assert_eq!(response.headers()["retry-after"], "2");
+        assert_eq!(response.headers()["x-request-id"], "fixture:1");
+        assert!(response.headers().contains_key("traceparent"));
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["data"]["code"], 42901);
+        assert_eq!(body["url"], path);
+    }
+}
+
+#[tokio::test]
+async fn unavailable_store_closes_sensitive_tiers_and_degrades_the_rest() {
+    for (method, path, tier, _, _) in TIERS {
+        let response = offline_call(method, path, None).await;
+        assert_eq!(response.headers()["cache-control"], "private, no-store");
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(response.headers()["referrer-policy"], "same-origin");
+        assert!(!response.headers().contains_key("retry-after"));
+        assert!(!response.headers().contains_key("ratelimit-remaining"));
+        if matches!(tier, Tier::Auth | Tier::Ai) {
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            let body: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["statusCode"], 503);
+            assert_eq!(body["data"]["code"], 50301);
+            assert_eq!(body["url"], path);
+            assert!(!body.to_string().contains("never-reflect"));
+        } else {
+            assert_eq!(response.status(), StatusCode::ACCEPTED);
+        }
+    }
+    let callback = offline_call("GET", "/api/v2/auth/oauth/github/callback", None).await;
+    assert_eq!(callback.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(callback.headers()["referrer-policy"], "no-referrer");
+}
+
+#[test]
+fn sensitive_aliases_and_session_exceptions_keep_their_buckets() {
+    for (method, path, expected) in [
+        (Method::PATCH, "users/me/email", Tier::Auth),
+        (Method::POST, "users/me/two-factor/setup", Tier::Auth),
+        (Method::DELETE, "users/me/two-factor", Tier::Auth),
+        (Method::DELETE, "auth/tokens/current", Tier::Write),
+        (Method::GET, "auth/sessions", Tier::Read),
+        (Method::POST, "users/me/ai-provider/test", Tier::Ai),
+        (Method::POST, "ai/translate", Tier::Ai),
+        (Method::POST, "ai/posts/{id}/summarize", Tier::Ai),
+        (Method::POST, "ai/chat/channels/{id}/digest", Tier::Ai),
+        (Method::POST, "ai/conversations/{id}/generate", Tier::Ai),
+        (
+            Method::POST,
+            "media/uploads/{upload_id}/complete",
+            Tier::Transfer,
+        ),
+        (Method::PUT, "users/me/avatar", Tier::Transfer),
+    ] {
+        assert_eq!(
+            Tier::classify(&method, &format!("/api/v2/{path}")),
+            Some(expected)
+        );
+    }
+}
+
 fn cases() -> Vec<Value> {
     let source = include_str!("../../contracts/scenarios/b0-1-rate-limit.json");
     let vectors: Value = serde_json::from_str(source).unwrap();
@@ -120,7 +234,13 @@ async fn redis_window_routes_and_concurrency() {
         let instance = Admission::new(client.clone()).unwrap();
         for _ in 0..count.as_u64().unwrap() {
             let instance = instance.clone();
-            jobs.spawn(async move { instance.reserve(Tier::Auth, "192.0.2.8").await.unwrap().0 });
+            jobs.spawn(async move {
+                instance
+                    .reserve(Tier::Auth, "192.0.2.8")
+                    .await
+                    .unwrap()
+                    .admitted
+            });
         }
     }
     let mut accepted = 0;
