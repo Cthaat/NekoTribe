@@ -1,0 +1,81 @@
+{
+  "id": "rate-limit-policy-v1",
+  "revision": 1,
+  "scope": "/api/v2/",
+  "precedence": "Replaces only the general Redis failure rule in B0.1. OTP, AI reservation, authentication and authorization checks remain independent.",
+  "exclude": ["OPTIONS", "/integrations/sentiment-flow", "/integrations/sentiment-flow/**"],
+  "matching": "First matching tier by HTTP method and relative path. Ignore query, trailing slashes and caller headers. {id} matches one nonempty segment. ** includes descendants. Only enabled routes use feature-specific selectors.",
+  "order": ["auth", "ai", "transfer", "write", "read"],
+  "tiers": {
+    "auth": {
+      "limit": 10, "windowSeconds": 60, "redisUnavailable": "fail-closed",
+      "routes": ["* /auth/**", "PATCH /users/me/email", "POST /users/me/two-factor/setup", "POST /users/me/two-factor/confirm", "DELETE /users/me/two-factor"],
+      "except": ["GET /auth/sessions", "GET /auth/sessions/**", "DELETE /auth/sessions", "DELETE /auth/sessions/**", "DELETE /auth/tokens/current"]
+    },
+    "ai": {
+      "limit": 10, "windowSeconds": 60, "redisUnavailable": "fail-closed",
+      "routes": ["POST /ai/conversations/{id}/generate", "POST /ai/conversations/{id}/knowledge-generate", "POST /ai/conversations/{id}/group-generate", "POST /ai/conversations/{id}/moderation-generate", "POST /ai/media/describe", "POST /users/me/ai-provider/test"],
+      "enabledRoutes": ["POST /ai/translate", "POST /ai/posts/{id}/summarize", "POST /ai/chat/channels/{id}/digest"]
+    },
+    "transfer": {
+      "limit": 10, "windowSeconds": 60, "redisUnavailable": "fail-open",
+      "routes": ["GET /users/me/export", "PUT /users/me/avatar", "POST /media", "POST /media/private"],
+      "enabledRoutes": ["POST /media/uploads/init", "POST /media/uploads/{id}/complete"]
+    },
+    "write": {
+      "limit": 40, "windowSeconds": 10, "redisUnavailable": "fail-open",
+      "fallback": "methods other than GET and HEAD"
+    },
+    "read": {
+      "limit": 100, "windowSeconds": 10, "redisUnavailable": "fail-open",
+      "fallback": "GET or HEAD"
+    }
+  },
+  "window": {
+    "algorithm": "fixed",
+    "keyPrefix": "neko:v2:admission:1",
+    "key": "neko:v2:admission:1:<tier>:<ip>",
+    "ip": "B0.1 canonical trusted client IP, otherwise unknown",
+    "expiry": "Atomically set on first admission only. Neither later admissions nor denials extend expiry.",
+    "headers": ["RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset"],
+    "resetSeconds": "max(1, ceil(ttlMs / 1000))"
+  },
+  "rejection": {
+    "status": 429, "code": 42901, "remaining": 0, "retryAfter": "RateLimit-Reset",
+    "transport": "V2HttpErrorTransport, data.code with null data and meta. HEAD has no body. Do not dispatch, refresh credentials or automatically replay."
+  },
+  "redisFailure": {
+    "conditions": ["missing", "disconnected", "command-error", "invalid-reply"],
+    "failClosed": {"status": 503, "code": 50301, "retryAfterSeconds": 1, "dispatch": false},
+    "failOpen": {"dispatch": true, "retryAfter": null},
+    "headers": "Omit all RateLimit-* headers when no valid counter exists. Retry-After is decimal seconds on fail-closed only.",
+    "observation": "Count per tier and warn with event, tier, action and cumulative count only. No IP, Redis key, URL, credentials or exception details."
+  },
+  "cases": [
+    {"id":"login","input":{"request":"POST /api/v2/auth/tokens"},"expect":{"tier":"auth"}},
+    {"id":"email","input":{"request":"PATCH /api/v2/users/me/email"},"expect":{"tier":"auth"}},
+    {"id":"otp","input":{"request":"POST /api/v2/users/me/two-factor/setup"},"expect":{"tier":"auth"}},
+    {"id":"sessions","input":{"request":"GET /api/v2/auth/sessions/123"},"expect":{"tier":"read"}},
+    {"id":"revoke","input":{"request":"DELETE /api/v2/auth/sessions/others"},"expect":{"tier":"write"}},
+    {"id":"logout","input":{"request":"DELETE /api/v2/auth/tokens/current"},"expect":{"tier":"write"}},
+    {"id":"knowledge","input":{"request":"POST /api/v2/ai/conversations/c1/knowledge-generate/?mode=read"},"expect":{"tier":"ai"}},
+    {"id":"describe","input":{"request":"POST /api/v2/ai/media/describe"},"expect":{"tier":"ai"}},
+    {"id":"provider","input":{"request":"POST /api/v2/users/me/ai-provider/test"},"expect":{"tier":"ai"}},
+    {"id":"digest","input":{"request":"POST /api/v2/ai/chat/channels/4/digest","enabled":true},"expect":{"tier":"ai"}},
+    {"id":"summary","input":{"request":"POST /api/v2/ai/posts/5/summarize","enabled":true},"expect":{"tier":"ai"}},
+    {"id":"export","input":{"request":"GET /api/v2/users/me/export"},"expect":{"tier":"transfer"}},
+    {"id":"avatar","input":{"request":"PUT /api/v2/users/me/avatar"},"expect":{"tier":"transfer"}},
+    {"id":"media","input":{"request":"POST /api/v2/media/private"},"expect":{"tier":"transfer"}},
+    {"id":"multipart","input":{"request":"POST /api/v2/media/uploads/u1/complete","enabled":true},"expect":{"tier":"transfer"}},
+    {"id":"post","input":{"request":"POST /api/v2/posts"},"expect":{"tier":"write"}},
+    {"id":"read","input":{"request":"GET /api/v2/posts?limit=1"},"expect":{"tier":"read"}},
+    {"id":"exhausted","input":{"request":"POST /api/v2/auth/tokens","ttlMs":1001},"expect":{"tier":"auth","status":429,"code":42901,"retryAfterSeconds":2}},
+    {"id":"head","input":{"request":"HEAD /api/v2/posts","ttlMs":0},"expect":{"tier":"read","status":429,"bodyBytes":0,"retryAfterSeconds":1}},
+    {"id":"login-unavailable","input":{"request":"POST /api/v2/auth/tokens","redis":"missing"},"expect":{"tier":"auth","status":503,"code":50301,"retryAfterSeconds":1,"dispatch":false}},
+    {"id":"generate-unavailable","input":{"request":"POST /api/v2/ai/conversations/c1/generate","redis":"disconnected"},"expect":{"tier":"ai","status":503,"code":50301,"retryAfterSeconds":1,"dispatch":false}},
+    {"id":"translate-unavailable","input":{"request":"POST /api/v2/ai/translate","enabled":true,"redis":"command-error"},"expect":{"tier":"ai","status":503,"code":50301,"retryAfterSeconds":1,"dispatch":false}},
+    {"id":"transfer-unavailable","input":{"request":"POST /api/v2/media","redis":"missing"},"expect":{"tier":"transfer","dispatch":true}},
+    {"id":"write-unavailable","input":{"request":"PATCH /api/v2/posts/1","redis":"invalid-reply"},"expect":{"tier":"write","dispatch":true}},
+    {"id":"read-unavailable","input":{"request":"GET /api/v2/posts","redis":"command-error"},"expect":{"tier":"read","dispatch":true}}
+  ]
+}

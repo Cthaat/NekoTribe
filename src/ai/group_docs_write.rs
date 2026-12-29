@@ -84,6 +84,8 @@ struct Deleted {
     doc_id: i64,
     #[serde(skip)]
     revision: i64,
+    #[serde(skip)]
+    digest: String,
 }
 
 #[derive(Serialize)]
@@ -192,7 +194,17 @@ fn patch_in(
     Ok(MutationResult::Changed(store::read_detail(db, group, doc)?))
 }
 
-fn delete_in(tx: &impl Transaction, group: i64, doc: i64, revision: i64) -> Result<MutationResult> {
+fn delete_in(
+    tx: &impl Transaction,
+    group: i64,
+    doc: i64,
+    revision: i64,
+    before: Detail,
+) -> Result<MutationResult> {
+    let (snapshot_doc, snapshot_revision, digest) = before.index_version();
+    if (snapshot_doc, snapshot_revision) != (doc, revision) {
+        return Err(Failure::Conflict);
+    }
     let mut binds = store::doc_binds(group, doc);
     binds.insert("revision".into(), DbValue::I64(revision));
     if tx.execute(DELETE, binds)? != 1 {
@@ -201,6 +213,7 @@ fn delete_in(tx: &impl Transaction, group: i64, doc: i64, revision: i64) -> Resu
     Ok(MutationResult::Deleted(Deleted {
         doc_id: doc,
         revision,
+        digest,
     }))
 }
 
@@ -209,9 +222,9 @@ fn enqueue(tx: &impl Transaction, group: i64, result: &MutationResult) -> Result
         MutationResult::Changed(detail) => {
             // The transaction read back the complete row, including unchanged PATCH fields.
             let (doc, revision, digest) = detail.index_version();
-            (doc, revision, "upsert", DbValue::String(digest))
+            (doc, revision, "upsert", digest)
         }
-        MutationResult::Deleted(row) => (row.doc_id, row.revision, "delete", DbValue::Null),
+        MutationResult::Deleted(row) => (row.doc_id, row.revision, "delete", row.digest.clone()),
     };
     let mut binds = store::doc_binds(group, doc);
     binds.extend([
@@ -221,7 +234,7 @@ fn enqueue(tx: &impl Transaction, group: i64, result: &MutationResult) -> Result
         ),
         ("revision".into(), DbValue::I64(revision)),
         ("op".into(), DbValue::String(op.into())),
-        ("version_digest".into(), digest),
+        ("version_digest".into(), DbValue::String(digest)),
     ]);
     if tx.execute(ENQUEUE, binds)? != 1 {
         return Err(Failure::Unavailable);
@@ -277,6 +290,7 @@ async fn write(
             store::require_session(db, &session)?;
             store::require_owner(db, group, actor)?;
             check_knowledge_docs(db)?;
+            crate::auth::readiness::check_outbox(db, "knowledge-index-outbox")?;
             if let Some((doc, revision)) = mutation.target() {
                 let current = lock_target(db, group, doc)?;
                 store::require_session(db, &session)?;
@@ -289,7 +303,11 @@ async fn write(
             match mutation {
                 Mutation::Create(input) => create_in(db, &tx, group, input),
                 Mutation::Patch { doc, patch } => patch_in(db, &tx, group, doc, patch),
-                Mutation::Delete { doc, revision } => delete_in(&tx, group, doc, revision),
+                Mutation::Delete { doc, revision } => {
+                    // LOCK_DOC still holds this revision on the transaction connection.
+                    let before = store::read_detail(db, group, doc)?;
+                    delete_in(&tx, group, doc, revision, before)
+                }
             }
         })();
         finish(&tx, group, result, || store::require_session(db, &session))
@@ -358,7 +376,8 @@ mod tests {
                 rows,
                 ..Tx::default()
             };
-            let result = finish(&tx, 42, delete_in(&tx, 42, 123, 7), || {
+            let deleted = delete_in(&tx, 1, 2, 1, Detail::for_index_test(1));
+            let result = finish(&tx, 1, deleted, || {
                 if valid {
                     Ok(())
                 } else {
@@ -368,19 +387,29 @@ mod tests {
             .unwrap();
             let committed = rows == 1 && valid;
             assert_eq!(result.is_ok(), committed);
+            if let Ok(value) = result {
+                assert_eq!(
+                    serde_json::to_value(value).unwrap(),
+                    serde_json::json!({"doc_id":2})
+                );
+            }
             let end = if committed { "commit" } else { "rollback" };
             assert_eq!(tx.calls.into_inner(), [DELETE, ENQUEUE, end]);
             let event = tx.event.into_inner().unwrap();
             assert_eq!(event["op"].as_str(), Some("delete"));
-            assert_eq!(event["revision"], DbValue::I64(7));
-            assert_eq!(event["version_digest"], DbValue::Null);
+            assert_eq!(event["revision"], DbValue::I64(1));
+            assert_eq!(
+                event["version_digest"].as_str(),
+                Some("d2815613a5e1b26501715d6d0516fca56a4aa264737af33e154d9062538ee1d3")
+            );
         }
     }
 
     #[test]
     fn conflicting_mutation_does_not_enqueue() {
         let tx = Tx::default();
-        let result = finish(&tx, 42, Err(Failure::Conflict), || unreachable!()).unwrap();
+        let stale = delete_in(&tx, 1, 2, 2, Detail::for_index_test(1));
+        let result = finish(&tx, 1, stale, || unreachable!()).unwrap();
         assert!(matches!(result, Err(Failure::Conflict)));
         assert_eq!(tx.calls.into_inner(), ["rollback"]);
     }

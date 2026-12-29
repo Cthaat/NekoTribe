@@ -298,6 +298,13 @@ pub(crate) fn execute(
     if readiness::validate_feature_snapshot(&snapshot, "b31-persistence").is_err() {
         return Ok(B31OracleOutcome::Fallback);
     }
+    if matches!(
+        &op,
+        B31OracleOp::ListPushSubs { .. } | B31OracleOp::UpsertPushSub { .. }
+    ) && readiness::check_outbox(connection, "push-delivery").is_err()
+    {
+        return Ok(B31OracleOutcome::Fallback);
+    }
 
     match op {
         B31OracleOp::DownloadExport { user, job_id } => {

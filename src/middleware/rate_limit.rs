@@ -7,7 +7,13 @@ use axum::{
     Json,
 };
 use redis::aio::ConnectionManager;
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 use tokio::sync::OnceCell;
 
 use crate::httpx::errors::ApiError;
@@ -37,7 +43,17 @@ impl Tier {
     }
 
     fn classify(method: &Method, template: &str) -> Option<Self> {
-        let path = template.strip_prefix("/api/v2/")?;
+        let path = template
+            .split('?')
+            .next()?
+            .strip_prefix("/api/v2/")?
+            .trim_end_matches('/');
+        // Both a MatchedPath placeholder and an actual ID occupy exactly one segment.
+        let single_id = |prefix: &str, suffix: &str| {
+            path.strip_prefix(prefix)
+                .and_then(|rest| rest.strip_suffix(suffix))
+                .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+        };
         if method == Method::OPTIONS
             || path == "integrations/sentiment-flow"
             || path.starts_with("integrations/sentiment-flow/")
@@ -48,31 +64,31 @@ impl Tier {
         let auth_exception = (sessions && matches!(*method, Method::GET | Method::DELETE))
             || (path == "auth/tokens/current" && method == Method::DELETE);
         Some(match (method.as_str(), path) {
-            (_, p) if p.starts_with("auth/") && !auth_exception => Self::Auth,
+            (_, p) if (p == "auth" || p.starts_with("auth/")) && !auth_exception => Self::Auth,
             ("PATCH", "users/me/email")
             | ("DELETE", "users/me/two-factor")
             | ("POST", "users/me/two-factor/setup" | "users/me/two-factor/confirm") => Self::Auth,
-            (
-                "POST",
-                "ai/media/describe"
-                | "ai/translate"
-                | "ai/posts/{id}/summarize"
-                | "ai/chat/channels/{id}/digest"
-                | "users/me/ai-provider/test"
-                | "ai/conversations/{id}/generate"
-                | "ai/conversations/{id}/knowledge-generate"
-                | "ai/conversations/{id}/group-generate"
-                | "ai/conversations/{id}/moderation-generate",
-            ) => Self::Ai,
+            ("POST", "ai/media/describe" | "ai/translate" | "users/me/ai-provider/test") => {
+                Self::Ai
+            }
+            ("POST", _)
+                if single_id("ai/posts/", "/summarize")
+                    || single_id("ai/chat/channels/", "/digest")
+                    || [
+                        "/generate",
+                        "/knowledge-generate",
+                        "/group-generate",
+                        "/moderation-generate",
+                    ]
+                    .iter()
+                    .any(|suffix| single_id("ai/conversations/", suffix)) =>
+            {
+                Self::Ai
+            }
             ("GET", "users/me/export")
-            | (
-                "POST",
-                "media"
-                | "media/private"
-                | "media/uploads/init"
-                | "media/uploads/{upload_id}/complete",
-            )
+            | ("POST", "media" | "media/private" | "media/uploads/init")
             | ("PUT", "users/me/avatar") => Self::Transfer,
+            ("POST", _) if single_id("media/uploads/", "/complete") => Self::Transfer,
             ("GET" | "HEAD", _) => Self::Read,
             _ => Self::Write,
         })
@@ -152,6 +168,10 @@ impl Admission {
         .await
         .ok()?
         .ok()?;
+        Self::decode_reply(limit, allowed, remaining, ttl)
+    }
+
+    fn decode_reply(limit: u32, allowed: i64, remaining: i64, ttl: i64) -> Option<Reservation> {
         let remaining = u32::try_from(remaining).ok()?;
         let ttl = u64::try_from(ttl).ok()?;
         let admitted = match allowed {
@@ -201,24 +221,31 @@ pub(crate) async fn admit(request: Request<Body>, next: Next) -> Response {
     else {
         let name = tier.defaults().0;
         crate::observability::metrics().cache(crate::observability::CacheResult::Degraded);
-        let id = super::request_id::current();
+        static FAILURES: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+        let count = FAILURES[tier as usize]
+            .fetch_add(1, Ordering::Relaxed)
+            .saturating_add(1);
+        let action = if tier.fail_closed() {
+            "fail-closed"
+        } else {
+            "fail-open"
+        };
         tracing::warn!(
             event = "admission.redis_unavailable",
             tier = name,
-            fail_closed = tier.fail_closed(),
-            request_id = id.as_ref().map(|id| id.request_id.as_str()),
-            trace_id = id.as_ref().map(|id| id.trace_id.as_str()),
-            span_id = id.as_ref().map(|id| id.span_id.as_str()),
-            "Admission storage unavailable"
+            action,
+            count
         );
         if tier.fail_closed() {
-            return admission_error(
+            let mut response = admission_error(
                 request.method(),
                 template.unwrap_or("/api/v2"),
                 StatusCode::SERVICE_UNAVAILABLE,
                 50301,
                 "服务暂不可用，请稍后重试",
             );
+            response.headers_mut().insert("retry-after", 1u32.into());
+            return response;
         }
         return next.run(request).await;
     };

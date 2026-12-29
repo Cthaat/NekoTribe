@@ -20,6 +20,9 @@ const TIERS: [(&str, &str, Tier, u32, u32); 5] = [
 
 async fn offline_call(method: &str, path: &str, result: Option<Reservation>) -> Response {
     use axum::{middleware, routing::any};
+    let (path, query) = path
+        .split_once('?')
+        .unwrap_or((path, "token=never-reflect"));
     let app = Router::new()
         .route(path, any(|| async { StatusCode::ACCEPTED }))
         .route_layer(middleware::from_fn(admit))
@@ -33,7 +36,7 @@ async fn offline_call(method: &str, path: &str, result: Option<Reservation>) -> 
         ));
     let mut request = Request::builder()
         .method(method)
-        .uri(format!("{path}?token=never-reflect"))
+        .uri(format!("{path}?{query}"))
         .header("x-request-id", "fixture:1")
         .body(Body::empty())
         .unwrap();
@@ -78,9 +81,9 @@ async fn unavailable_store_closes_sensitive_tiers_and_degrades_the_rest() {
         assert_eq!(response.headers()["cache-control"], "private, no-store");
         assert_eq!(response.headers()["x-content-type-options"], "nosniff");
         assert_eq!(response.headers()["referrer-policy"], "same-origin");
-        assert!(!response.headers().contains_key("retry-after"));
         assert!(!response.headers().contains_key("ratelimit-remaining"));
         if matches!(tier, Tier::Auth | Tier::Ai) {
+            assert_eq!(response.headers()["retry-after"], "1");
             assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
             let bytes = response.into_body().collect().await.unwrap().to_bytes();
             let body: Value = serde_json::from_slice(&bytes).unwrap();
@@ -89,12 +92,91 @@ async fn unavailable_store_closes_sensitive_tiers_and_degrades_the_rest() {
             assert_eq!(body["url"], path);
             assert!(!body.to_string().contains("never-reflect"));
         } else {
+            assert!(!response.headers().contains_key("retry-after"));
             assert_eq!(response.status(), StatusCode::ACCEPTED);
         }
     }
     let callback = offline_call("GET", "/api/v2/auth/oauth/github/callback", None).await;
     assert_eq!(callback.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(callback.headers()["referrer-policy"], "no-referrer");
+}
+
+#[tokio::test]
+async fn shared_rate_limit_policy_vectors() {
+    let policy: Value = serde_json::from_str(include_str!(
+        "../../contracts/requirements/rate-limit-policy-v1.json"
+    ))
+    .unwrap();
+    let cases = policy["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 25);
+    for case in cases {
+        let input = &case["input"];
+        let expected = &case["expect"];
+        let (method, uri) = request(case);
+        let tier = Tier::classify(&method.parse().unwrap(), uri).unwrap();
+        let (name, limit, seconds) = tier.defaults();
+        let config = &policy["tiers"][name];
+        assert_eq!(expected["tier"], name, "{case}");
+        assert_eq!(config["limit"], limit);
+        assert_eq!(config["windowSeconds"], seconds);
+        assert_eq!(
+            tier.fail_closed(),
+            config["redisUnavailable"] == "fail-closed"
+        );
+
+        let reservation = match input["redis"].as_str() {
+            Some("missing" | "command-error" | "disconnected") => None,
+            Some("invalid-reply") => Admission::decode_reply(limit, 2, 0, 500),
+            Some(other) => panic!("unknown failure: {other}"),
+            None => match input["ttlMs"].as_i64() {
+                Some(ttl) => Admission::decode_reply(limit, 0, 0, ttl),
+                None => Admission::decode_reply(
+                    limit,
+                    1,
+                    i64::from(limit - 1),
+                    i64::from(seconds) * 1000,
+                ),
+            },
+        };
+        let response = offline_call(method, uri, reservation).await;
+        let dispatched = response.status() == StatusCode::ACCEPTED;
+        assert_eq!(
+            dispatched,
+            expected["dispatch"]
+                .as_bool()
+                .unwrap_or(expected["status"].is_null()),
+            "{case}"
+        );
+        let retry = response
+            .headers()
+            .get("retry-after")
+            .map(|v| v.to_str().unwrap().parse::<u64>().unwrap());
+        assert_eq!(retry, expected["retryAfterSeconds"].as_u64(), "{case}");
+        for key in ["ratelimit-limit", "ratelimit-remaining", "ratelimit-reset"] {
+            assert_eq!(
+                response.headers().contains_key(key),
+                input["redis"].is_null()
+            );
+        }
+        if input["redis"].is_null() {
+            assert_eq!(
+                response.headers()["ratelimit-limit"].to_str().unwrap(),
+                limit.to_string()
+            );
+        }
+        if !dispatched {
+            assert_eq!(expected["status"], response.status().as_u16(), "{case}");
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            if let Some(len) = expected["bodyBytes"].as_u64() {
+                assert_eq!(bytes.len() as u64, len);
+            } else {
+                let body: Value = serde_json::from_slice(&bytes).unwrap();
+                assert_eq!(body["data"]["code"], expected["code"]);
+                assert_eq!(body["data"].get("data"), Some(&Value::Null));
+                assert_eq!(body["data"].get("meta"), Some(&Value::Null));
+            }
+        }
+    }
 }
 
 #[test]
@@ -110,6 +192,8 @@ fn sensitive_aliases_and_session_exceptions_keep_their_buckets() {
         (Method::POST, "ai/posts/{id}/summarize", Tier::Ai),
         (Method::POST, "ai/chat/channels/{id}/digest", Tier::Ai),
         (Method::POST, "ai/conversations/{id}/generate", Tier::Ai),
+        (Method::POST, "ai/conversations//generate", Tier::Write),
+        (Method::POST, "ai/conversations/1/2/generate", Tier::Write),
         (
             Method::POST,
             "media/uploads/{upload_id}/complete",

@@ -178,8 +178,15 @@ mod observability_tests {
                 .iter()
                 .find(|fields| fields.0.get("event").is_some_and(|name| name == expected))
                 .unwrap();
-            assert_eq!(event.0["trace_id"], trace);
-            assert_eq!(event.0["request_id"], "safe:fixture");
+            if expected == "admission.redis_unavailable" {
+                assert_eq!(event.0.len(), 4);
+                assert_eq!(event.0["tier"], "ai");
+                assert_eq!(event.0["action"], "fail-closed");
+                assert!(event.0["count"].parse::<u64>().unwrap() > 0);
+            } else {
+                assert_eq!(event.0["trace_id"], trace);
+                assert_eq!(event.0["request_id"], "safe:fixture");
+            }
             assert!(!event.0.values().any(|value| value.contains("no-log-")));
         }
     }
