@@ -56,6 +56,16 @@ void main() {
     expect(find.byTooltip('用 AI 总结讨论'), findsNothing);
     final reply = find.byTooltip('回复评论');
     await tester.ensureVisible(reply);
+    final like = find.ancestor(
+      of: find.byIcon(Icons.favorite_border).last,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Semantics && widget.properties.label == '点赞',
+      ),
+    );
+    expect(
+      tester.getSemantics(like),
+      isSemantics(isButton: true, hasTapAction: true),
+    );
     await tester.tap(reply);
     await tester.pumpAndSettle();
     expect(find.text('正在回复 @cats'), findsOneWidget);

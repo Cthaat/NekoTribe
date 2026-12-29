@@ -14,6 +14,7 @@ import '../motion/animated_count.dart';
 import '../motion/theme_reveal.dart';
 import '../providers/providers.dart';
 import '../theme/tokens.dart';
+import '../widgets/desktop_command_palette.dart';
 import '../widgets/glass/liquid_glass_bars.dart';
 import '../widgets/glass/liquid_glass_surface.dart';
 import '../widgets/glass/liquid_glass_tokens.dart';
@@ -69,10 +70,12 @@ class _AppShellState extends ConsumerState<AppShell> {
   StreamSubscription<int>? _recovery;
   Timer? _unreadRefresh;
   late final VoidCallback _stopSession;
+  late final VoidCallback _stopCommands;
 
   @override
   void initState() {
     super.initState();
+    _stopCommands = DesktopCommandPalette.bind(context);
     final store = ref.read(tokenStoreProvider);
     var revision = store.revision;
     var changing = store.isSessionChanging;
@@ -93,6 +96,7 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   @override
   void dispose() {
+    _stopCommands();
     _stopSession();
     _unbindRealtime();
     super.dispose();
