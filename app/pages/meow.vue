@@ -9,22 +9,9 @@ import {
   v2ListPostPreviews
 } from '@/services';
 import { toast } from 'vue-sonner';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import {
-  Avatar,
-  AvatarFallback,
-  AvatarImage
-} from '@/components/ui/avatar';
 import { ArrowLeft } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription
-} from '@/components/ui/dialog';
+import ComposerPostDialog from '@/components/composer/ComposerPostDialog.vue';
 
 import TweetComposer from '@/components/TweetComposer.vue';
 import { authQueueFor } from '@/services/auth-request-queue';
@@ -39,10 +26,6 @@ const tagDraft = typeof rawTagParam === 'string' && rawTagParam.trim()
   ? `#${rawTagParam.trim().replace(/^#+/, '')} `
   : '';
 const initialDraft = takeAiPostDraft(app, auth.revision) || tagDraft;
-
-function getInitials(name: string): string {
-  return name.trim().slice(0, 2).toUpperCase() || '?';
-}
 
 const isQuoteDialogOpen = ref(false);
 const isReplyDialogOpen = ref(false);
@@ -199,177 +182,26 @@ async function finishPublication() {
           :initial-draft="initialDraft"
         />
       </div>
-      <!-- TODO: 未来可以把Dialog单独抽取为一个组件 -->
-      <!-- “引用推文” Dialog -->
-      <Dialog v-model:open="isQuoteDialogOpen">
-        <DialogContent class="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle
-              >{{ t('post.composePage.quote.title') }}</DialogTitle
-            >
-            <DialogDescription
-              >{{
-                t('post.composePage.quote.description')
-              }}</DialogDescription
-            >
-          </DialogHeader>
-
-          <!-- 【核心修改】根据数据状态显示不同的内容 -->
-          <ScrollArea class="max-h-[60vh] py-4 pr-4">
-            <!-- 1. 加载状态 -->
-            <div
-              v-if="isDialogLoading"
-              class="space-y-3"
-            >
-              <Skeleton
-                v-for="item in 4"
-                :key="item"
-                class="h-24 rounded-lg"
-              />
-            </div>
-
-            <!-- 2. 错误状态 -->
-            <div
-              v-else-if="dialogError"
-              class="text-center text-destructive"
-            >
-              <p>{{ dialogError }}</p>
-            </div>
-
-            <!-- 3. 空状态 -->
-            <div
-              v-else-if="selectableTweets.length === 0"
-              class="text-center text-muted-foreground"
-            >
-              <p>{{ t('post.composePage.quote.empty') }}</p>
-            </div>
-
-            <!-- 4. 成功状态 -->
-            <div v-else class="grid gap-4">
-              <Button
-                v-for="tweet in selectableTweets"
-                :key="tweet.id"
-                type="button"
-                variant="outline"
-                class="h-auto w-full justify-start rounded-lg p-3 text-left"
-                @click="handleSelectQuote(tweet)"
-              >
-                <div class="flex min-w-0 gap-3">
-                  <Avatar class="h-8 w-8">
-                    <AvatarImage
-                      :src="tweet.author.avatarUrl"
-                      :alt="tweet.author.name"
-                    />
-                    <AvatarFallback>
-                      {{ getInitials(tweet.author.name) }}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div class="min-w-0 flex-1">
-                    <div class="flex items-center text-sm">
-                      <span class="truncate font-bold">{{
-                        tweet.author.name
-                      }}</span>
-                      <span class="ml-1 truncate text-muted-foreground">
-                        @{{ tweet.author.username }}
-                      </span>
-                    </div>
-                    <p
-                      class="mt-1 line-clamp-3 whitespace-normal text-sm leading-snug text-muted-foreground"
-                    >
-                      {{ tweet.content }}
-                    </p>
-                  </div>
-                </div>
-              </Button>
-            </div>
-          </ScrollArea>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog v-model:open="isReplyDialogOpen">
-        <DialogContent class="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle
-              >{{ t('post.composePage.reply.title') }}</DialogTitle
-            >
-            <DialogDescription
-              >{{
-                t('post.composePage.reply.description')
-              }}</DialogDescription
-            >
-          </DialogHeader>
-
-          <!-- 【核心修改】根据数据状态显示不同的内容 -->
-          <ScrollArea class="max-h-[60vh] py-4 pr-4">
-            <!-- 1. 加载状态 -->
-            <div
-              v-if="isDialogLoading"
-              class="space-y-3"
-            >
-              <Skeleton
-                v-for="item in 4"
-                :key="item"
-                class="h-24 rounded-lg"
-              />
-            </div>
-
-            <!-- 2. 错误状态 -->
-            <div
-              v-else-if="dialogError"
-              class="text-center text-destructive"
-            >
-              <p>{{ dialogError }}</p>
-            </div>
-
-            <!-- 3. 空状态 -->
-            <div
-              v-else-if="selectableTweets.length === 0"
-              class="text-center text-muted-foreground"
-            >
-              <p>{{ t('post.composePage.reply.empty') }}</p>
-            </div>
-
-            <!-- 4. 成功状态 -->
-            <div v-else class="grid gap-4">
-              <Button
-                v-for="tweet in selectableTweets"
-                :key="tweet.id"
-                type="button"
-                variant="outline"
-                class="h-auto w-full justify-start rounded-lg p-3 text-left"
-                @click="handleSelectReply(tweet)"
-              >
-                <div class="flex min-w-0 gap-3">
-                  <Avatar class="h-8 w-8">
-                    <AvatarImage
-                      :src="tweet.author.avatarUrl"
-                      :alt="tweet.author.name"
-                    />
-                    <AvatarFallback>
-                      {{ getInitials(tweet.author.name) }}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div class="min-w-0 flex-1">
-                    <div class="flex items-center text-sm">
-                      <span class="truncate font-bold">{{
-                        tweet.author.name
-                      }}</span>
-                      <span class="ml-1 truncate text-muted-foreground">
-                        @{{ tweet.author.username }}
-                      </span>
-                    </div>
-                    <p
-                      class="mt-1 line-clamp-3 whitespace-normal text-sm leading-snug text-muted-foreground"
-                    >
-                      {{ tweet.content }}
-                    </p>
-                  </div>
-                </div>
-              </Button>
-            </div>
-          </ScrollArea>
-        </DialogContent>
-      </Dialog>
+      <ComposerPostDialog
+        v-model:open="isQuoteDialogOpen"
+        :title="t('post.composePage.quote.title')"
+        :description="t('post.composePage.quote.description')"
+        :empty="t('post.composePage.quote.empty')"
+        :is-dialog-loading="isDialogLoading"
+        :dialog-error="dialogError"
+        :selectable-tweets="selectableTweets"
+        @select="handleSelectQuote"
+      />
+      <ComposerPostDialog
+        v-model:open="isReplyDialogOpen"
+        :title="t('post.composePage.reply.title')"
+        :description="t('post.composePage.reply.description')"
+        :empty="t('post.composePage.reply.empty')"
+        :is-dialog-loading="isDialogLoading"
+        :dialog-error="dialogError"
+        :selectable-tweets="selectableTweets"
+        @select="handleSelectReply"
+      />
     </div>
     <LoadingOverlay
       v-if="isSubmitting"
@@ -377,6 +209,3 @@ async function finishPublication() {
     />
   </div>
 </template>
-
-
-
