@@ -204,15 +204,19 @@ pub(crate) async fn admit(request: Request<Body>, next: Next) -> Response {
     };
     let store = request.extensions().get::<Admission>();
     let limit = store.map_or_else(|| tier.defaults().1, |store| store.budgets[tier as usize].0);
-    let ip = crate::auth::login::client_ip(request.headers(), request.extensions());
-    let reserve = async move { store?.reserve(tier, &ip).await };
     #[cfg(test)]
-    let result = match request.extensions().get::<Reservation>().copied() {
-        Some(fixture) => Some(fixture),
-        None => reserve.await,
-    };
+    let fixture = request.extensions().get::<Reservation>().copied();
     #[cfg(not(test))]
-    let result = reserve.await;
+    let fixture: Option<Reservation> = None;
+    // Only create the borrowing future in the arm that consumes it.
+    let result = match (fixture, store) {
+        (Some(value), _) => Some(value),
+        (None, Some(store)) => {
+            let ip = crate::auth::login::client_ip(request.headers(), request.extensions());
+            store.reserve(tier, &ip).await
+        }
+        (None, None) => None,
+    };
     let Some(Reservation {
         admitted,
         remaining,
