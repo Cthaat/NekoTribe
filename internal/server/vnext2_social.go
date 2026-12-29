@@ -33,8 +33,13 @@ var (
 // SocialError carries only an HTTP status. Driver and input details stay private.
 type SocialError int
 
-func (e SocialError) Code() int     { return int(e)*100 + 1 }
-func (e SocialError) Error() string { return http.StatusText(int(e)) }
+func (e SocialError) Code() int { return int(e)*100 + 1 }
+func (e SocialError) Error() string {
+	if e == http.StatusNotFound {
+		return "资源不存在"
+	}
+	return http.StatusText(int(e))
+}
 
 type ProfileStatus struct {
 	Emoji     string `json:"emoji"`
@@ -149,7 +154,7 @@ func socialEnabled() bool { return os.Getenv("NEKO_VNEXT2_SOCIAL_ENABLE") == "1"
 
 func (s VNext2Social) run(ctx context.Context, scope SocialScope, action func(SocialTransaction, time.Time) error) error {
 	if !socialEnabled() {
-		return SocialError(501)
+		return SocialError(404)
 	}
 	if !usableChatReadID(scope.ActorID) {
 		return SocialError(401)
@@ -167,7 +172,7 @@ func (s VNext2Social) run(ctx context.Context, scope SocialScope, action func(So
 	}
 	err := s.Repo.Transaction(ctx, scope, func(tx SocialTransaction) error {
 		if !socialEnabled() {
-			return SocialError(501)
+			return SocialError(404)
 		}
 		now := tx.Now()
 		if now.IsZero() || ctx.Err() != nil {

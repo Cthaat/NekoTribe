@@ -189,24 +189,31 @@ func TestVNext2SocialNuxtSnapshots(t *testing.T) {
 func TestVNext2SocialGate(t *testing.T) {
 	s, r := socialFixture(t)
 	ctx := t.Context()
-	for _, flag := range []string{"", "0", "true", " 1", "1 "} {
+	wantDisabled := func(err error) {
+		t.Helper()
+		e, ok := err.(SocialError)
+		if !ok || e != 404 || e.Code() != 40401 || e.Error() != "资源不存在" {
+			t.Fatalf("disabled response differs from Nuxt: %v", err)
+		}
+	}
+	for _, flag := range []string{"", "0", "true", " 1", "1 ", "01"} {
 		t.Setenv(socialFlag, flag)
 		_, err := s.GetProfile(ctx, 0, 0)
-		socialWantError(t, err, 501)
+		wantDisabled(err)
 		_, err = s.SetCover(ctx, 1, 1, socialURL1)
-		socialWantError(t, err, 501)
+		wantDisabled(err)
 		_, err = s.RemoveCover(ctx, 1, 1)
-		socialWantError(t, err, 501)
+		wantDisabled(err)
 		_, err = s.SetStatus(ctx, 1, 1, ProfileStatus{})
-		socialWantError(t, err, 501)
+		wantDisabled(err)
 		_, err = s.RemoveStatus(ctx, 1, 1)
-		socialWantError(t, err, 501)
+		wantDisabled(err)
 		_, err = s.GetReactions(ctx, 2, 11)
-		socialWantError(t, err, 501)
+		wantDisabled(err)
 		_, err = s.AddReaction(ctx, 2, 11, "👍")
-		socialWantError(t, err, 501)
+		wantDisabled(err)
 		_, err = s.RemoveReaction(ctx, 2, 11, "👍")
-		socialWantError(t, err, 501)
+		wantDisabled(err)
 	}
 	if r.transactions != 0 {
 		t.Fatal("disabled operation accessed storage")
@@ -214,7 +221,7 @@ func TestVNext2SocialGate(t *testing.T) {
 	t.Setenv(socialFlag, "1")
 	r.beforeRun = func() { t.Setenv(socialFlag, "0") }
 	_, err := s.SetCover(ctx, 1, 1, socialURL1)
-	socialWantError(t, err, 501)
+	wantDisabled(err)
 	if r.writes != 0 || *r.assetReads != 0 {
 		t.Fatal("feature revocation ignored after lock")
 	}
