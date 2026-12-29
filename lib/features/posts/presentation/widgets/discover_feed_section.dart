@@ -35,9 +35,7 @@ class DiscoverFeedSection extends ConsumerWidget {
           },
         ),
         _Section<V2Group>(
-          title: l10n.locale.languageCode.startsWith('zh')
-              ? '推荐群组'
-              : 'Recommended groups',
+          title: l10n.t('discover.recommended_groups'),
           empty: l10n.t('group.empty'),
           load: () => ref.read(groupsApiProvider).popular(limit: 4),
           card: (group) => _Preview(

@@ -118,7 +118,6 @@ class _DesktopCommandPaletteState extends State<DesktopCommandPalette> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final zh = l10n.locale.languageCode.startsWith('zh');
     final commands = _commands(l10n);
     void activate(int index) {
       if (ModalRoute.isCurrentOf(context) != true) return;
@@ -164,7 +163,7 @@ class _DesktopCommandPaletteState extends State<DesktopCommandPalette> {
                 onSubmitted: (_) => activate(_index),
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.search_rounded),
-                  hintText: zh ? '搜索或跳转到页面' : 'Search or jump to a page',
+                  hintText: l10n.t('command_palette.hint'),
                   suffixIcon: IconButton(
                     tooltip: '${l10n.t('common.close')} (Esc)',
                     icon: const Icon(Icons.close_rounded),

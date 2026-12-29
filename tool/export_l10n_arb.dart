@@ -1,11 +1,12 @@
 // dart run tool/export_l10n_arb.dart --check [--input path]
 // dart run tool/export_l10n_arb.dart --out-dir dir [--input path] [--flutter-ids]
 //
-// Default ARB resource keys exactly match the lookup table. For gen-l10n,
-// --flutter-ids uses Dart-safe names and preserves the original key in
-// @resource.x-originalKey. Neither mode loads Flutter or runs the input.
+// Read the project ARBs by default. --input accepts a legacy Dart literal map.
+// Export with legacy keys or use --flutter-ids for reversible Dart-safe names.
 import 'dart:convert';
 import 'dart:io';
+
+import '../scripts/check_arb_l10n.dart' as arb;
 
 const _usage =
     'Usage: dart run tool/export_l10n_arb.dart '
@@ -13,7 +14,7 @@ const _usage =
 
 void main(List<String> args) {
   try {
-    var input = 'lib/shared/i18n/app_localizations.dart';
+    String? input;
     String? outDir;
     var check = false;
     var flutterIds = false;
@@ -42,10 +43,17 @@ void main(List<String> args) {
       }
     }
     if (check == (outDir != null)) throw const FormatException(_usage);
-    final catalog = Catalog.parse(File(input).readAsStringSync());
+    final catalog = input == null
+        ? Catalog.fromArb()
+        : Catalog.parse(File(input).readAsStringSync());
     final files = catalog.encode(flutterIds: flutterIds);
     if (outDir != null) {
       final dir = Directory(outDir)..createSync(recursive: true);
+      if (FileSystemEntity.identicalSync(dir.path, 'lib/l10n')) {
+        throw const FormatException(
+          'Choose an output directory outside lib/l10n.',
+        );
+      }
       for (final entry in files.entries) {
         final file = File.fromUri(dir.uri.resolve('app_${entry.key}.arb'));
         file.writeAsBytesSync(entry.value, flush: true);
@@ -76,8 +84,19 @@ class Catalog {
   final Map<String, _Messages> _tables;
   final Map<String, List<String>> _parameters;
 
-  factory Catalog.parse(String source) {
-    final tables = _LiteralReader(source).read();
+  factory Catalog.fromArb() {
+    final messages = arb.readCatalog();
+    arb.checkLookup(messages);
+    return Catalog._fromTables({
+      'zh': {for (final m in messages) m.key: m.zh},
+      'en': {for (final m in messages) m.key: m.en},
+    });
+  }
+
+  factory Catalog.parse(String source) =>
+      Catalog._fromTables(_LiteralReader(source).read());
+
+  factory Catalog._fromTables(Map<String, _Messages> tables) {
     final zh = tables['zh']!;
     final en = tables['en']!;
     final missingEn = zh.keys.toSet().difference(en.keys.toSet());

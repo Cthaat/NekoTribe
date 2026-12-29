@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -92,11 +91,8 @@ line 2""",
     );
   });
 
-  test('live lookup table exports every key and value deterministically', () {
-    final source = File(
-      'lib/shared/i18n/app_localizations.dart',
-    ).readAsStringSync();
-    final catalog = Catalog.parse(source);
+  test('project ARBs export every legacy key and value deterministically', () {
+    final catalog = Catalog.fromArb();
     final first = catalog.encode();
     expect(catalog.encode(), first);
     for (final lang in ['zh', 'en']) {
@@ -107,6 +103,14 @@ line 2""",
       }
       expect(data['@@locale'], lang);
       expect(data['common.search'], lang == 'zh' ? '搜索' : 'Search');
+      expect(
+        data['discover.recommended_groups'],
+        lang == 'zh' ? '推荐群组' : 'Recommended groups',
+      );
+      expect(
+        data['command_palette.hint'],
+        lang == 'zh' ? '搜索或跳转到页面' : 'Search or jump to a page',
+      );
       expect(data['@post.markdown.bytes']['placeholders'], {
         'used': {},
         'maximum': {},

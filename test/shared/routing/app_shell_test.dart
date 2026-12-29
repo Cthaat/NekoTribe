@@ -97,6 +97,7 @@ void main() {
       await tester.pump();
       await openPalette(tester);
       await openPalette(tester);
+      expect(find.text('搜索或跳转到页面'), findsOneWidget);
       expect(find.byTooltip('关闭 (Esc)'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
