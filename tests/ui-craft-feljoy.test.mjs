@@ -122,9 +122,11 @@ test('Moderation HUD floats outside ModerationList and copy buttons provide inte
     'app/components/SecurityPageTwoFactor.vue',
     'app/components/AiConversation.vue',
     'app/components/TweetCard.vue',
-    'app/components/GroupManageModal.vue'
+    'app/components/group-manage/GroupInvitesTab.vue'
   ]) {
-    const src = read(path);
+    const src = path.endsWith('/GroupInvitesTab.vue')
+      ? read(path) + read('app/components/group-manage/useGroupInvites.ts')
+      : read(path);
     assert.match(src, /useCopyFeedback/, `${path}: missing useCopyFeedback`);
     assert.match(src, /stateful-btn-stack|success-label=/, `${path}: missing 0-CLS stateful stack`);
     assert.match(src, /text-emerald-500|success-label=/, `${path}: missing emerald confirmation feedback`);

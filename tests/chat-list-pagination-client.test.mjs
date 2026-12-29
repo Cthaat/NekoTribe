@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { readFileSync } from 'node:fs';
-import { build, transform } from 'esbuild';
+import { channelFixture } from './helpers/chat-page.mjs';
+import { build } from 'esbuild';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const code = await build({
@@ -52,48 +52,27 @@ test('channel history checks pagination and message identity before returning a 
   }
 });
 
-test('retrying older channel history preserves the current messages and page', async () => {
-  const page = readFileSync(new URL('../app/pages/chat.vue', import.meta.url), 'utf8');
-  const start = page.indexOf('async function loadMessages(');
-  const end = page.indexOf('async function loadDirectConversations(', start);
-  assert.ok(start >= 0 && end > start);
-  const { code } = await transform(`
-    export function fixture(load) {
-      const activeChannel = {value:{id:7}};
-      const channelSearch = {value:{q:'cat',sender_id:3}};
-      const isLoadingMessages = {value:false};
-      const failedMessageLoad = {value:null};
-      const messages = {value:[{id:5}]};
-      const messagePage = {value:1};
-      const hasMoreMessages = {value:true};
-      const membersById = {value:{}};
-      let messageRequest = 0, liveChannelChanges = null, retry;
-      const app = {runWithContext: fn => retry = fn()};
-      const captureChatOwner = () => () => true;
-      const v2ListChatMessages = load;
-      const mapV2ChatMessage = item => item;
-      const scheduleChannelRead = () => {};
-      ${page.slice(start,end)}
-      return {messages,messagePage,failedMessageLoad,loadMessages,retryChannelHistory,result:()=>retry};
-    }
-  `, {loader:'ts',format:'esm'});
-  const { fixture } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+test('retrying older channel history preserves the current messages and page', async t => {
+  const { state, fixture } = channelFixture(t);
+  state.channelSearch = { q: 'cat', sender_id: 3 };
+  state.messages = [{ id: 5 }];
+  state.hasMoreMessages = true;
   let attempts = 0;
-  const view = fixture(async (channelId, query) => {
+  fixture.listMessages = async (channelId, query) => {
     assert.equal(channelId,7);
     assert.deepEqual(query,{page:2,page_size:50,q:'cat',sender_id:3});
     if (++attempts === 1) throw Error('temporary failure');
-    return {items:[{id:4},{id:5}],meta:{has_next:false}};
-  });
-  await view.loadMessages(7,false);
-  assert.equal(view.failedMessageLoad.value,false);
-  assert.equal(view.messagePage.value,1);
-  assert.deepEqual(view.messages.value,[{id:5}]);
-  view.retryChannelHistory();
-  await view.result();
-  assert.equal(view.messagePage.value,2);
-  assert.equal(view.failedMessageLoad.value,null);
-  assert.deepEqual(view.messages.value,[{id:4},{id:5}]);
+    return {items:[{message_id:4},{message_id:5}],meta:{has_next:false}};
+  };
+  await state.loadMessages(7,false);
+  assert.equal(state.failedMessageLoad,false);
+  assert.equal(state.messagePage,1);
+  assert.deepEqual(state.messages,[{id:5}]);
+  state.retryChannelHistory();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(state.messagePage,2);
+  assert.equal(state.failedMessageLoad,null);
+  assert.deepEqual(state.messages.map(message => message.id),[4,5]);
 });
 
 test('direct conversations forward the requested page and retain the server receipt', async () => {
@@ -133,54 +112,35 @@ test('an existing direct conversation is read by its exact ID', async () => {
   }
 });
 
-test('chat keeps a failed conversation link for retry and discards cancelled lookups', async () => {
-  const page = readFileSync(new URL('../app/pages/chat.vue', import.meta.url), 'utf8');
-  const start = page.indexOf('function cancelDirectLinkLookup()');
-  const end = page.indexOf('async function refreshChannels(', start);
-  assert.ok(start >= 0 && end > start);
-  const { code } = await transform(`
-    export function fixture(lookup) {
-      const route = {query: {conversation:'77'}};
-      const directLinkStatus = {value: null};
-      let directSelectionRevision = 0, directLinkRequest = 0;
-      const opened = [];
-      const captureChatOwner = () => () => true;
-      const clearDirectMessageQuery = () => {delete route.query.conversation};
-      const directMessageQueryUserId = () => null;
-      const notificationTargetId = Number;
-      const showMobileNavigation = () => {};
-      const v2ListDirectConversations = lookup;
-      const openDirectConversation = async value => {
-        opened.push(value.conversation_id);
-        directLinkStatus.value = null;
-        directSelectionRevision++;
-      };
-      ${page.slice(start,end)}
-      return {route, directLinkStatus, opened, openDirectMessageFromQuery, cancelDirectLinkLookup};
-    }
-  `,{loader:'ts',format:'esm'});
-  const { fixture } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+test('chat keeps a failed conversation link for retry and discards cancelled lookups', async t => {
+  const { state, fixture } = channelFixture(t);
+  fixture.route.query.conversation = '77';
+  const opened = [];
+  fixture.listDirect = async id => {
+    opened.push(id);
+    return { items: [], meta: { page: 1, has_next: false } };
+  };
   let lookup = () => Promise.reject(Error('temporary failure'));
-  const view = fixture(query => {
+  fixture.listConversations = query => {
     assert.deepEqual(query,{conversation_id:77,page:1,page_size:1});
     return lookup();
-  });
-  await view.openDirectMessageFromQuery();
-  assert.equal(view.directLinkStatus.value,'failed');
-  assert.equal(view.route.query.conversation,'77');
+  };
+  await state.openDirectMessageFromQuery();
+  assert.equal(state.directLinkStatus,'failed');
+  assert.equal(fixture.route.query.conversation,'77');
   lookup = async () => ({items:[summary]});
-  await view.openDirectMessageFromQuery();
-  assert.deepEqual(view.opened,[77]);
-  assert.equal(view.route.query.conversation,undefined);
+  await state.openDirectMessageFromQuery();
+  assert.deepEqual(opened,[77]);
+  assert.equal(fixture.route.query.conversation,undefined);
 
   let complete;
   lookup = () => new Promise(resolve => { complete = resolve; });
-  view.route.query.conversation = '77';
-  const pending = view.openDirectMessageFromQuery();
-  assert.equal(view.directLinkStatus.value,'loading');
-  view.cancelDirectLinkLookup();
+  fixture.route.query.conversation = '77';
+  const pending = state.openDirectMessageFromQuery();
+  assert.equal(state.directLinkStatus,'loading');
+  state.cancelDirectLinkLookup();
   complete({items:[summary]});
   await pending;
-  assert.deepEqual(view.opened,[77]);
-  assert.equal(view.directLinkStatus.value,null);
+  assert.deepEqual(opened,[77]);
+  assert.equal(state.directLinkStatus,null);
 });

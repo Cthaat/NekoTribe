@@ -23,6 +23,11 @@ const original='posts/images/42/2026/11/123e4567-e89b-42d3-a456-426614174000.png
 const row={STORAGE_KEY:original,PUBLIC_URL:'/storage/'+original,ACCESS_SCOPE:'public'};
 
 function fixture() {
+  const matches=(sql,b,r)=>{
+    assert.match(sql,/store_kind=:store_kind AND store_id=:store_id AND/);
+    return r.STORE_KIND===b.store_kind && r.STORE_ID===b.store_id;
+  };
+  const due=r=>r.STATE==='pending' || (r.STATE==='claimed' && r.expired);
   const db={
     binding:{store_kind:'local',store_id:'volume-1'}, asset:true, reference:false,
     catalog:true, pending:[], intents:[], calls:[], nextResult:'done',
@@ -37,19 +42,24 @@ function fixture() {
         return 1;
       }
       const r=this.intents.find(v=>v.OBJECT_ROLE===b.role && v.MEDIA_ID===b.media);
-      if(!r) return 0;
+      if(!r || !matches(sql,b,r)) return 0;
       if(sql.includes("SET state='claimed'")){
         assert.match(sql,/lease_until<=SYS_EXTRACT_UTC/);
-        if(r.LEASE_EPOCH!==b.previous) return 0;
-        Object.assign(r,{STATE:'claimed',LEASE_EPOCH:b.epoch}); return 1;
+        if(!due(r) || r.LEASE_EPOCH!==b.previous) return 0;
+        Object.assign(r,{STATE:'claimed',LEASE_EPOCH:b.epoch,expired:false}); return 1;
       }
       assert.match(sql,/lease_epoch=:epoch AND lease_until>/);
       if(r.LEASE_EPOCH!==b.epoch || r.STATE!=='claimed') return 0;
       r.STATE=b.outcome; return 1;
     },
-    async rows(){return this.intents.filter(r=>r.STATE==='pending' || r.STATE==='claimed');},
+    async rows(sql,b){
+      assert.match(sql,/lease_until<=SYS_EXTRACT_UTC/);
+      return this.intents.filter(r=>matches(sql,b,r) && due(r) && (b.media===undefined || b.media===r.MEDIA_ID))
+        .slice(0,50).map(r=>({...r}));
+    },
     async one(sql,b){
-      if(sql.includes('SELECT * FROM n_media_delete_outbox')) return this.intents.find(r=>r.OBJECT_ROLE===b.role && r.LEASE_EPOCH===b.epoch);
+      if(sql.includes('SELECT * FROM n_media_delete_outbox')) return this.intents.find(r=>matches(sql,b,r) &&
+        r.MEDIA_ID===b.media && r.OBJECT_ROLE===b.role && r.LEASE_EPOCH===b.epoch);
       const liveBusinessRow=sql.includes('WHERE media_id=:media OR (') && this.asset;
       return liveBusinessRow || this.reference ? {present:1} : null;
     },
@@ -88,10 +98,48 @@ test('committed intent survives retry, binds store and holds shared references',
       assert.equal(db.intents[0].STATE,'done');
       assert.equal(db.intents[0].LEASE_EPOCH,2);
     } else {
-      assert.equal(db.intents[0].STATE,'held');
+      assert.equal(db.intents[0].STATE,guard==='binding'?'pending':'held');
       assert.equal(db.calls.some(c=>c[0]==='remove'),false);
     }
   }
+});
+
+test('only the matching store takes over expired leases even with a full foreign batch',async()=>{
+  const db=fixture();
+  await enqueueOrdinaryDelete(db,row,42,9);
+  db.commit();
+  const own=db.intents[0];
+  Object.assign(own,{STATE:'claimed',LEASE_EPOCH:4,expired:true});
+  const foreign=Array.from({length:50},(_,i)=>({...own,MEDIA_ID:i+10,
+    ...(i%2 ? {STORE_KIND:'s3'} : {STORE_ID:'volume-2'})}));
+  db.intents.unshift(...foreign);
+  const active={...own,MEDIA_ID:60,expired:false};
+  db.intents.push(active);
+  await recoverOrdinaryDeletes(db);
+  assert.deepEqual(db.calls.filter(([op])=>op==='remove'),[['remove',original,5]]);
+  assert.equal(own.STATE,'done');
+  assert.ok([...foreign,active].every(r=>r.STATE==='claimed' && r.LEASE_EPOCH===4));
+  db.binding.store_id='volume-2';
+  await recoverOrdinaryDeletes(db,10);
+  assert.equal(foreign[0].STATE,'done');
+  assert.equal(foreign[0].LEASE_EPOCH,5);
+  assert.equal(foreign[2].LEASE_EPOCH,4);
+});
+
+test('a store change between scan and claim cannot consume the old candidate',async()=>{
+  const db=fixture();
+  await enqueueOrdinaryDelete(db,row,42,9);
+  db.commit();
+  const scan=db.rows.bind(db);
+  db.rows=async(...args)=>{
+    const rows=await scan(...args);
+    db.intents[0].STORE_ID='volume-2';
+    return rows;
+  };
+  await recoverOrdinaryDeletes(db,9);
+  assert.equal(db.intents[0].LEASE_EPOCH,0);
+  assert.equal(db.intents[0].STATE,'pending');
+  assert.deepEqual(db.calls,[['prove',original]]);
 });
 
 test('an obsolete acknowledgement cannot finish a newer claim',async()=>{
