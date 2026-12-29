@@ -126,6 +126,46 @@ test('paired comparisons require the same data and conditions, one trial per cas
   assert.throws(() => scoreRun(dataset, {...a, rows:[{...a.rows[0],id:'unknown'}]}), /unknown/);
 });
 
+test('fixed candidates separate top-five coverage from a missing source and refusal', () => {
+  assert.equal(dataset.digest,'704150f06233fc6b2133f66ff7e707e052cbf25afca8d8817d5c7da0948215b4');
+  const rows = fixture();
+  const original = scoreRun(dataset,{...study,rows}).overall.multiEvidence;
+  assert.equal(original.completeAt5.value,null);
+  assert.equal(original.missingOneRefusal.value,null);
+  // Synthetic conjunctive keys only in memory. Keep the frozen study untouched.
+  const samples = new Map(dataset.samples);
+  for (const id of ['Q01','Q02','Q03','Q04']) {
+    samples.set(id,{...samples.get(id),sources:['D01@1','D02@1']});
+  }
+  rows[0].candidates = ['D01@1','D01@1','D02@1'];
+  rows[1].candidates = ['D02@1','D02@1'];
+  Object.assign(rows[2],{candidates:['D01@1'],outcome:'refuse',citations:[],model:[],delivery:[],history:[]});
+  rows[3].candidates = ['D04@1','D02@1','D02@1','D02@1','D02@1','D01@1'];
+  const result = scoreRun({...dataset,samples},{...study,rows});
+  assert.equal(result.accessGate,'PASS');
+  assert.deepEqual(result.overall.multiEvidence,{
+    coverageAt5:{numerator:5,denominator:8,value:0.625},
+    completeAt5:{numerator:1,denominator:4,value:0.25},
+    missingOneRefusal:{numerator:1,denominator:2,value:0.5},missedRefusal:['Q02']
+  });
+});
+
+test('paired percentile intervals replay by ID and remain absent on incomplete trials', () => {
+  const lexical = {...study,rows:fixture()};
+  const index = {...study,mode:'index',rows:fixture('index')};
+  lexical.rows[0].candidates = [];
+  index.rows[1].candidates = ['D01@1','D02@1'];
+  const paired = compare(dataset,[lexical,index]).paired.index;
+  assert.deepEqual(paired.bootstrap,{seed:20261229,resamples:10000,method:'paired-percentile',confidence:0.95});
+  assert.deepEqual(paired.overall.hitAt5.bootstrap95,{n:39,lower:0,upper:0.0769});
+  assert.deepEqual(paired.overall.refusal.bootstrap95,{n:16,lower:0,upper:0});
+  assert.ok(paired.overall.mrrAt5.bootstrap95.lower < 0 && paired.overall.mrrAt5.bootstrap95.upper > 0);
+  index.rows.reverse();
+  assert.deepEqual(compare(dataset,[index,lexical]).paired.index,paired);
+  index.rows.pop();
+  assert.deepEqual(compare(dataset,[lexical,index]).paired,{});
+});
+
 test('record median, nearest-rank P95 and fallback evidence on observed timings', () => {
   const rows = fixture();
   for (const [index,row] of rows.entries()) row.elapsedMs = index + 1;
