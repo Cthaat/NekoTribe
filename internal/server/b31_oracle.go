@@ -1234,14 +1234,16 @@ func b31OracleGetExport(w http.ResponseWriter, r *http.Request, codec *auth.Toke
 	}
 	var job b31ExportJob
 	var artifactBytes sql.NullInt64
+	var code, failedAt sql.NullString
 	var expired int
 	err := conn.QueryRowContext(r.Context(),
 		`SELECT job_id, user_id, export_format, status, artifact_bytes,
 		        TO_CHAR(created_at, `+b31ExportTimeMask+`), TO_CHAR(expires_at, `+b31ExportTimeMask+`),
+		        last_error_code, TO_CHAR(failed_at, `+b31ExportTimeMask+`),
 		        CASE WHEN `+b31ExportExpired+` THEN 1 ELSE 0 END
 		   FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id`,
 		sql.Named("job_id", id), sql.Named("user_id", user),
-	).Scan(&job.ID, &job.UserID, &job.Format, &job.Status, &artifactBytes, &job.CreatedAt, &job.ExpiresAt, &expired)
+	).Scan(&job.ID, &job.UserID, &job.Format, &job.Status, &artifactBytes, &job.CreatedAt, &job.ExpiresAt, &code, &failedAt, &expired)
 	if errors.Is(err, sql.ErrNoRows) {
 		respond(w, 404, 40401, "导出任务不存在", nil)
 		return true
@@ -1257,7 +1259,12 @@ func b31OracleGetExport(w http.ResponseWriter, r *http.Request, codec *auth.Toke
 		}
 		job.Status = "expired"
 		job.ArtifactBytes = nil
-	} else if artifactBytes.Valid {
+	} else if job.Status == "failed" {
+		job.ErrorCode = exportErrorCode(code.String)
+		if failedAt.Valid {
+			job.FailedAt = &failedAt.String
+		}
+	} else if job.Status == "ready" && artifactBytes.Valid {
 		v := int(artifactBytes.Int64)
 		job.ArtifactBytes = &v
 	}

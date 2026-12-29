@@ -36,19 +36,19 @@ type deleteJob struct {
 	role  string
 }
 
-func (s OracleSessions) sweepMediaDeletes(ctx context.Context, cfg RefreshConfig, kind, store string) {
+func (s OracleSessions) sweepMediaDeletes(ctx context.Context, cfg RefreshConfig, kind, store string) error {
 	conn, err := s.DB.Conn(ctx)
 	if err != nil {
-		return
+		return err
 	}
 	if err := checkDeleteOutbox(ctx, conn, cfg.LocalStorage.mediaCatalog); err != nil {
 		conn.Close()
-		return
+		return err
 	}
 	rows, err := conn.QueryContext(ctx, "SELECT media_id,object_role FROM n_media_delete_outbox WHERE store_kind=:kind AND store_id=:store_id AND "+dueMediaDelete+" ORDER BY next_attempt_at,media_id,object_role FETCH FIRST 16 ROWS ONLY", kind, store)
 	if err != nil {
 		conn.Close()
-		return
+		return err
 	}
 	var jobs []deleteJob
 	for rows.Next() {
@@ -56,27 +56,32 @@ func (s OracleSessions) sweepMediaDeletes(ctx context.Context, cfg RefreshConfig
 		if err := rows.Scan(&job.media, &job.role); err != nil {
 			rows.Close()
 			conn.Close()
-			return
+			return err
 		}
 		jobs = append(jobs, job)
 	}
 	err = rows.Err()
 	closeErr := rows.Close()
 	conn.Close()
-	if err != nil || closeErr != nil {
-		return
+	if err := errors.Join(err, closeErr); err != nil {
+		return err
 	}
+	var failed error
 	for _, job := range jobs {
 		if ctx.Err() != nil {
-			return
+			return ctx.Err()
 		}
 		attempt, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		intent, err := s.claimDelete(attempt, job, kind, store)
 		if err == nil {
-			s.replayDelete(attempt, cfg, intent)
+			err = s.replayDelete(attempt, cfg, intent)
 		}
 		cancel()
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			failed = err
+		}
 	}
+	return failed
 }
 
 func (s OracleSessions) claimDelete(ctx context.Context, job deleteJob, kind, store string) (MediaDeleteIntent, error) {
@@ -87,8 +92,12 @@ func (s OracleSessions) claimDelete(ctx context.Context, job deleteJob, kind, st
 	}
 	defer tx.Rollback()
 	const claim = "UPDATE n_media_delete_outbox SET state='claimed',lease_epoch=lease_epoch+1,lease_until=" + dbUTC + "+INTERVAL '3' MINUTE WHERE media_id=:media AND object_role=:role AND store_kind=:kind AND store_id=:store_id AND " + dueMediaDelete
-	if err := writeOneChatRow(ctx, tx, claim, job.media, job.role, kind, store); err != nil {
-		return intent, err
+	n, err := postTxExecute(ctx, tx, claim, job.media, job.role, kind, store)
+	if err == nil && n == 0 {
+		return intent, sql.ErrNoRows
+	}
+	if err != nil || n != 1 {
+		return intent, errSessionStore
 	}
 	const read = "SELECT media_id,owner_id,object_role,store_kind,store_id,object_key,identity_kind,identity_value,lease_epoch FROM n_media_delete_outbox WHERE media_id=:media AND object_role=:role"
 	err = tx.QueryRowContext(ctx, read, job.media, job.role).Scan(&intent.MediaID, &intent.OwnerID, &intent.Role, &intent.StoreKind, &intent.StoreID, &intent.Key, &intent.Kind, &intent.Value, &intent.Epoch)
@@ -98,17 +107,17 @@ func (s OracleSessions) claimDelete(ctx context.Context, job deleteJob, kind, st
 	return intent, tx.Commit()
 }
 
-func (s OracleSessions) replayDelete(ctx context.Context, cfg RefreshConfig, intent MediaDeleteIntent) {
+func (s OracleSessions) replayDelete(ctx context.Context, cfg RefreshConfig, intent MediaDeleteIntent) error {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return
+		return err
 	}
 	defer tx.Rollback()
 	const live = "media_id=:media AND object_role=:role AND lease_epoch=:epoch AND state='claimed' AND lease_until>" + dbUTC
 	args := []any{sql.Named("media", intent.MediaID), sql.Named("role", intent.Role), sql.Named("epoch", intent.Epoch)}
 	var one int
-	if tx.QueryRowContext(ctx, "SELECT 1 FROM n_media_delete_outbox WHERE "+live+" FOR UPDATE", args...).Scan(&one) != nil {
-		return
+	if err := tx.QueryRowContext(ctx, "SELECT 1 FROM n_media_delete_outbox WHERE "+live+" FOR UPDATE", args...).Scan(&one); err != nil {
+		return err
 	}
 	state := "held"
 	c := cfg.LocalStorage
@@ -138,9 +147,10 @@ func (s OracleSessions) replayDelete(ctx context.Context, cfg RefreshConfig, int
 		}
 	}
 	const ack = "UPDATE n_media_delete_outbox SET state=:next_state,lease_until=NULL,next_attempt_at=" + dbUTC + "+INTERVAL '30' SECOND WHERE " + live
-	if writeOneChatRow(ctx, tx, ack, append([]any{sql.Named("next_state", state)}, args...)...) == nil {
-		_ = tx.Commit()
+	if err := writeOneChatRow(ctx, tx, ack, append([]any{sql.Named("next_state", state)}, args...)...); err != nil {
+		return err
 	}
+	return tx.Commit()
 }
 
 func validDeleteIntent(i MediaDeleteIntent) bool {

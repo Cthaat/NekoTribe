@@ -15,13 +15,15 @@ import (
 const b31ExportTTL = 24 * time.Hour
 
 type b31ExportJob struct {
-	ID            string `json:"id"`
-	UserID        int64  `json:"userId"`
-	Format        string `json:"format"`
-	Status        string `json:"status"`
-	CreatedAt     string `json:"createdAt"`
-	ExpiresAt     string `json:"expiresAt"`
-	ArtifactBytes *int   `json:"artifactBytes"`
+	ID            string  `json:"id"`
+	UserID        int64   `json:"userId"`
+	Format        string  `json:"format"`
+	Status        string  `json:"status"`
+	CreatedAt     string  `json:"createdAt"`
+	ExpiresAt     string  `json:"expiresAt"`
+	ArtifactBytes *int    `json:"artifactBytes"`
+	ErrorCode     *string `json:"errorCode"`
+	FailedAt      *string `json:"failedAt"`
 	expiresAtTime time.Time
 	payload       []byte
 	contentType   string
@@ -79,7 +81,28 @@ func (s *b31SocialState) expireExportIfNeeded(job *b31ExportJob, now time.Time) 
 		job.Status = "expired"
 		job.payload = nil
 		job.ArtifactBytes = nil
+		job.ErrorCode, job.FailedAt = nil, nil
 	}
+}
+
+// Caller holds s.mu. Compare expiry times because each job has the same TTL.
+func (s *b31SocialState) latestExport(user int64, now time.Time) *b31ExportJob {
+	var latest *b31ExportJob
+	active := func(j *b31ExportJob) bool { return j.Status == "pending" || j.Status == "running" }
+	for _, j := range s.exports {
+		if j.UserID != user || !now.Before(j.expiresAtTime) || (!active(j) && j.Status != "ready" && j.Status != "failed") {
+			continue
+		}
+		if latest == nil || active(j) && !active(latest) {
+			latest = j
+			continue
+		}
+		newer := j.expiresAtTime.After(latest.expiresAtTime) || j.expiresAtTime.Equal(latest.expiresAtTime) && j.ID > latest.ID
+		if active(j) == active(latest) && newer {
+			latest = j
+		}
+	}
+	return latest
 }
 
 func (s *b31SocialState) createExportJob(userID int64, format string, deferReady bool, now time.Time, snapshot accountExport) (*b31ExportJob, int, string) {
@@ -214,8 +237,11 @@ func (s *b31SocialState) handleExportsRoute(w http.ResponseWriter, r *http.Reque
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		job, exists := s.exports[id]
-		if !exists || job.UserID != user {
+		job := s.exports[id]
+		if id == "latest" {
+			job = s.latestExport(user, time.Now().UTC())
+		}
+		if job == nil || job.UserID != user {
 			respond(w, 404, 40401, "导出任务不存在", nil)
 			return true
 		}

@@ -179,7 +179,7 @@ func (t *telemetry) scrape(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", observabilityPolicy.ContentType)
-	_, _ = io.WriteString(w, t.renderMetrics())
+	_, _ = io.WriteString(w, t.renderMetrics()+maintenanceMetrics(r.Context(), t.oracle))
 }
 
 // Templates are from the contract, and never include request values.

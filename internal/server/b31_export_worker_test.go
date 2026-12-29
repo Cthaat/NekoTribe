@@ -8,15 +8,20 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync"
 	"testing"
 )
 
 type queueFixture struct {
 	driverState
-	job       string
-	stage     []string
-	body      string
-	ownerRead int
+	job              string
+	stage            []string
+	body             string
+	ownerRead        int
+	attempts         int64
+	state, code      string
+	lease            *sync.Mutex
+	claimed, release chan struct{}
 }
 
 type queueConnector struct {
@@ -60,14 +65,35 @@ func (c *queueConn) QueryContext(_ context.Context, q string, args []driver.Name
 		return &queueRows{1, [][]driver.Value{{"q1-first"}, {"q1-second"}}}, nil
 	case q == claimExport:
 		f.job = args[0].Value.(string)
-		if f.fail == "locked" {
-			return &queueRows{width: 4}, nil
+		if !strings.Contains(q, "FOR UPDATE SKIP LOCKED") || strings.Contains(q, "'failed'") {
+			return nil, errors.New("unsafe claim")
+		}
+		if f.fail == "locked" || f.state == "failed" || f.lease != nil && !f.lease.TryLock() {
+			return &queueRows{width: 5}, nil
+		}
+		if f.claimed != nil && f.job != "q1-second" {
+			close(f.claimed)
+			<-f.release
 		}
 		due := int64(0)
 		if f.fail == "due" {
 			due = 1
 		}
-		return &queueRows{4, [][]driver.Value{{int64(42), "json", queueStamp, due}}}, nil
+		format := "json"
+		if f.fail == "build" {
+			format = "invalid"
+		}
+		return &queueRows{5, [][]driver.Value{{int64(42), format, queueStamp, due, f.attempts}}}, nil
+	case q == latestAccountExportSQL:
+		return &queueRows{1, [][]driver.Value{{"q1-test"}}}, nil
+	case strings.Contains(q, "SELECT job_id, user_id, export_format, status, artifact_bytes") && strings.Contains(q, "TO_CHAR(failed_at"):
+		return &queueRows{10, [][]driver.Value{{"q1-test", int64(42), "json", "failed", nil, queueStamp, queueStamp, f.code, queueStamp, int64(0)}}}, nil
+	case strings.Contains(q, "SELECT status, content_type, payload_base64"):
+		return &queueRows{5, [][]driver.Value{{"failed", nil, nil, nil, int64(0)}}}, nil
+	case strings.Contains(q, "SELECT user_id FROM n_users WHERE user_id = :user_id FOR UPDATE"):
+		return &queueRows{1, [][]driver.Value{{int64(42)}}}, nil
+	case strings.Contains(q, "status IN ('pending','running') FETCH FIRST"):
+		return &queueRows{width: 1}, nil
 	case q == accountResourceSQL["posts"], q == accountResourceSQL["bookmarks"]:
 		if args[0].Value != int64(42) {
 			return nil, errors.New("wrong owner")
@@ -97,6 +123,15 @@ func (c *queueConn) ExecContext(_ context.Context, q string, args []driver.Named
 		stage = "pending"
 	case strings.Contains(q, "SET status = 'running'") && strings.Contains(q, "u.is_active = 1"):
 		stage = "running"
+	case strings.Contains(q, "attempt_count = attempt_count + 1"):
+		if len(args) != 6 || args[3].Value != f.job || args[4].Value != int64(42) || args[5].Value != f.attempts ||
+			!strings.Contains(q, "payload_base64 = NULL, artifact_bytes = NULL") ||
+			!strings.Contains(q, "failed_at = CASE WHEN attempt_count + 1 >= :max_attempts THEN SYS_EXTRACT_UTC(SYSTIMESTAMP)") {
+			return nil, errors.New("invalid failure update")
+		}
+		f.attempts++
+		f.state, f.code, f.body = args[1].Value.(string), args[0].Value.(string), ""
+		stage = f.state
 	case strings.Contains(q, "SET status = 'ready'") && strings.Contains(q, "expires_at > SYS_EXTRACT_UTC"):
 		stage = "ready"
 		data, err := base64.StdEncoding.DecodeString(args[2].Value.(string))
@@ -150,6 +185,7 @@ func TestB31ExportQueueAcceptsOnlyOnePendingWrite(t *testing.T) {
 }
 
 func TestB31ExportWorkerClaimRollbackAndExpiry(t *testing.T) {
+	t.Setenv("NEKO_B31_EXPORT_MAX_ATTEMPTS", "5")
 	for _, failure := range []string{"", "locked", "due", "running", "snapshot", "ready", "commit"} {
 		conn, f := exportWorkerFixture(t, failure)
 		status, err := processExport(context.Background(), conn, "q1-test")
@@ -172,12 +208,12 @@ func TestB31ExportWorkerClaimRollbackAndExpiry(t *testing.T) {
 				t.Fatal("failed commit must be reported")
 			}
 		default:
-			if err == nil || f.rollbacks != 1 || f.commits != 0 {
-				t.Fatalf("failure %s did not roll back", failure)
+			if err == nil || f.rollbacks != 0 || f.commits != 1 || f.attempts != 1 || status != "pending" {
+				t.Fatalf("failure %s did not persist retry", failure)
 			}
 			f.fail = ""
 			result, err := processExport(context.Background(), conn, "q1-test")
-			if err != nil || result != "ready" || f.commits != 1 {
+			if err != nil || result != "ready" || f.commits != 2 {
 				t.Fatal("retry could not complete")
 			}
 		}
@@ -185,9 +221,10 @@ func TestB31ExportWorkerClaimRollbackAndExpiry(t *testing.T) {
 }
 
 func TestB31ExportWorkerContinuesAfterBadSnapshot(t *testing.T) {
+	t.Setenv("NEKO_B31_EXPORT_MAX_ATTEMPTS", "5")
 	conn, f := exportWorkerFixture(t, "first")
 	batch, after, err := workExportPage(context.Background(), conn, "q1-")
-	if err != nil || batch.Failed != 1 || batch.Ready != 1 || after != "q1-" || f.rollbacks != 1 || f.commits != 1 {
+	if err != nil || batch.Failed != 1 || batch.Ready != 1 || after != "q1-" || f.rollbacks != 0 || f.commits != 2 {
 		t.Fatalf("unexpected batch %+v %q %v", batch, after, err)
 	}
 }

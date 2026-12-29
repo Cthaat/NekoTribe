@@ -57,7 +57,7 @@ func callDeadlineEvent(call webRTCCall) string {
 	return webRTCHangup
 }
 
-func (h *LocalPresenceEvents) RunCallHistory(ctx context.Context, repo OracleSessions, cfg RefreshConfig) {
+func (h *LocalPresenceEvents) RunCallHistory(ctx context.Context, repo OracleSessions, cfg RefreshConfig, sweep bool) {
 	store := h.callHistory
 	var workers sync.WaitGroup
 	if store != nil {
@@ -101,7 +101,7 @@ func (h *LocalPresenceEvents) RunCallHistory(ctx context.Context, repo OracleSes
 			})
 		}()
 	}
-	if cfg.callHistory.read || store != nil {
+	if sweep && (cfg.callHistory.read || store != nil) {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
