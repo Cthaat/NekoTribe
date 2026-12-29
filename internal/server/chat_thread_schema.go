@@ -10,7 +10,7 @@ import (
 
 const (
 	chatThreadCatalogSHA        = "d9903011e1fe379bd0745c8f6b5feececdff2b90aa2895dad6df62839fe9a368"
-	chatThreadCatalogUnifiedSHA = "89bb5ef30c08a835243ba416ae25c7f46031444040efc3e608333ea5c65085f5"
+	chatThreadCatalogUnifiedSHA = "f2918d15c219c70631ce04ff29c528faecf527f6b31b72ebe1da4e81530190b8"
 )
 
 type chatThreadConfig struct {

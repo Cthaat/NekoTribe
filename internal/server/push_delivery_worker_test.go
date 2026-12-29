@@ -447,6 +447,9 @@ func (c *pushSQLConn) QueryContext(_ context.Context, q string, args []driver.Na
 
 func (c *pushSQLConn) ExecContext(_ context.Context, q string, args []driver.NamedValue) (driver.Result, error) {
 	c.fixture.writes = append(c.fixture.writes, q)
+	if strings.HasPrefix(q, "UPDATE n_push_delivery_outbox") && !strings.Contains(q, "updated_at="+dbUTC) {
+		return nil, errors.New("push state change missing UTC timestamp")
+	}
 	switch {
 	case strings.Contains(q, "attempt_count=attempt_count+1") && len(args) == 4:
 	case strings.Contains(q, pushOwnedSQL) && len(args) == 7:

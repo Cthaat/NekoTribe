@@ -31,8 +31,8 @@ func TestD1UnifiedSchemaCatalogs(t *testing.T) {
 			if err := json.Unmarshal(raw, &cat); err != nil {
 				t.Fatal(err)
 			}
-			if len(cat.MigrationChecksums) != 117 || !maps.Equal(cat.MigrationChecksums, authority.MigrationChecksums) {
-				t.Fatal("inconsistent D1 migration checksums")
+			if len(cat.MigrationChecksums) != 127 || !maps.Equal(cat.MigrationChecksums, authority.MigrationChecksums) {
+				t.Fatal("inconsistent migration checksums")
 			}
 			// Search history has its own dictionary validator.
 			if cat.Feature.ID == "global-search" {
@@ -52,12 +52,14 @@ func TestB31ReadinessAfterExportMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !validB31Catalog(cat) {
-		t.Fatal("expected revision 3 with 18 steps")
+		t.Fatal("expected revision 4 with 18 + 3 + 7 steps")
 	}
 	// Build dictionary rows independently of the readiness code, starting with
 	// the original 14 steps and applying D1's physical changes below.
 	base := cat
-	base.Feature.Steps = base.Feature.Steps[:14]
+	base.Feature.Steps = base.Feature.Steps[:14:14]
+	base.Feature.Steps = append(base.Feature.Steps, cat.RelatedFeatures[0].Steps...)
+	base.Feature.Steps = append(base.Feature.Steps, cat.RelatedFeatures[1].Steps[2:]...)
 	raw, err := json.Marshal(base)
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +68,7 @@ func TestB31ReadinessAfterExportMigration(t *testing.T) {
 	for name, item := range f.snapshot["indexes"].(map[string]any) {
 		index := item.(map[string]any)
 		index["INDEX_TYPE"], index["VISIBILITY"] = "NORMAL", "VISIBLE"
-		if name == "UQ_PUSH_ENDPOINT" {
+		if name == "UQ_PUSH_ENDPOINT" || name == "UQ_PUSH_DEVICE_TOKEN" {
 			index["UNIQUENESS"] = "UNIQUE"
 		}
 		for i, v := range index["columns"].([]any) {
@@ -75,7 +77,18 @@ func TestB31ReadinessAfterExportMigration(t *testing.T) {
 			col["COLUMN_NAME"], col["DESCEND"], col["COLUMN_POSITION"] = column, direction, float64(i+1)
 		}
 	}
-	table := f.snapshot["tables"].(map[string]any)["N_ACCOUNT_EXPORT_JOBS"].(map[string]any)
+	tables := f.snapshot["tables"].(map[string]any)
+	push := tables["N_PUSH_SUBSCRIPTIONS"].(map[string]any)
+	platform := map[string]any{"COLUMN_NAME": "PLATFORM", "DATA_TYPE": "VARCHAR2", "CHAR_LENGTH": float64(16), "NULLABLE": "N", "DATA_DEFAULT": "'web_push'"}
+	token := map[string]any{"COLUMN_NAME": "DEVICE_TOKEN", "DATA_TYPE": "VARCHAR2", "CHAR_LENGTH": float64(4000), "CHAR_USED": "B", "DATA_LENGTH": float64(4000), "NULLABLE": "Y"}
+	push["columns"] = append(push["columns"].([]any), platform, token)
+	checkPlatform := map[string]any{"CONSTRAINT_NAME": "SYS_C007", "CONSTRAINT_TYPE": "C", "SEARCH_CONDITION_VC": `("PLATFORM" IN ('fcm','apns','web_push'))`, "STATUS": "ENABLED", "VALIDATED": "VALIDATED", "columns": []any{}, "referencedColumns": []any{}}
+	push["constraints"] = append(push["constraints"].([]any), checkPlatform)
+	unique := f.snapshot["indexes"].(map[string]any)["UQ_PUSH_DEVICE_TOKEN"].(map[string]any)
+	digest := tables["N_KNOWLEDGE_INDEX_OUTBOX"].(map[string]any)["columns"].([]any)[5].(map[string]any)
+	digestCheck := tables["N_KNOWLEDGE_INDEX_OUTBOX"].(map[string]any)["constraints"].([]any)[5].(map[string]any)
+	delivery := tables["N_PUSH_DELIVERY_OUTBOX"].(map[string]any)["columns"].([]any)[11].(map[string]any)
+	table := tables["N_ACCOUNT_EXPORT_JOBS"].(map[string]any)
 	attempt := map[string]any{"COLUMN_NAME": "ATTEMPT_COUNT", "DATA_TYPE": "NUMBER", "DATA_PRECISION": float64(10), "DATA_SCALE": float64(0), "NULLABLE": "N", "DATA_DEFAULT": "0"}
 	code := map[string]any{"COLUMN_NAME": "LAST_ERROR_CODE", "DATA_TYPE": "VARCHAR2", "CHAR_LENGTH": float64(64), "NULLABLE": "Y"}
 	failedAt := map[string]any{"COLUMN_NAME": "FAILED_AT", "DATA_TYPE": "TIMESTAMP(6)", "NULLABLE": "Y"}
@@ -88,7 +101,7 @@ func TestB31ReadinessAfterExportMigration(t *testing.T) {
 	defer db.Close()
 	check := func() error { return validateFeatureSchema(t.Context(), db, cat, "b31-persistence") }
 	if check() != nil {
-		t.Fatal("valid D1 schema rejected")
+		t.Fatal("valid D1-D3 schema rejected")
 	}
 	for _, tc := range []struct {
 		row     map[string]any
@@ -98,6 +111,10 @@ func TestB31ReadinessAfterExportMigration(t *testing.T) {
 		{attempt, "DATA_DEFAULT", "1"}, {attempt, "NULLABLE", "Y"}, {code, "CHAR_LENGTH", float64(63)},
 		{failedAt, "DATA_TYPE", "DATE"}, {status, "SEARCH_CONDITION_VC", old},
 		{status, "CONSTRAINT_NAME", "OTHER"}, {status, "VALIDATED", "NOT VALIDATED"}, {status, "STATUS", "DISABLED"},
+		{platform, "DATA_DEFAULT", "'fcm'"}, {checkPlatform, "SEARCH_CONDITION_VC", "PLATFORM IN ('fcm','web_push')"},
+		{token, "CHAR_USED", "C"}, {token, "DATA_LENGTH", float64(4096)}, {unique, "UNIQUENESS", "NONUNIQUE"},
+		{digest, "NULLABLE", "Y"}, {digestCheck, "SEARCH_CONDITION_VC", "version_digest IS NOT NULL"},
+		{delivery, "DATA_TYPE", "DATE"},
 	} {
 		previous := tc.row[tc.field]
 		tc.row[tc.field] = tc.invalid

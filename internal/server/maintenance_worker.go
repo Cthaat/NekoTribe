@@ -25,7 +25,7 @@ func maintenanceTasks(raw string) ([]string, error) {
 	for _, field := range strings.Split(raw, ",") {
 		name := strings.TrimSpace(field)
 		switch name {
-		case "export", "media-delete", "multipart-reconcile", "call-history", "ban-expiry", "post-drafts":
+		case "export", "media-delete", "multipart-reconcile", "call-history", "ban-expiry", "post-drafts", "push":
 			if slices.Contains(tasks, name) {
 				return nil, errConfig
 			}
@@ -37,11 +37,26 @@ func maintenanceTasks(raw string) ([]string, error) {
 	return tasks, nil
 }
 
-func (s OracleSessions) maintenancePlan(names []string, cfg RefreshConfig, once bool, output io.Writer) ([]maintenanceTask, error) {
+func (s OracleSessions) maintenancePlan(names []string, cfg RefreshConfig, once bool, output io.Writer, push *PushDeliveryWorker) ([]maintenanceTask, error) {
 	var tasks []maintenanceTask
 	for _, name := range names {
 		task := maintenanceTask{name: name, interval: time.Minute}
 		switch name {
+		case "push":
+			if push == nil || !push.Enabled {
+				return nil, errConfig
+			}
+			task.interval = 2 * time.Second
+			task.run = func(ctx context.Context) error {
+				for ctx.Err() == nil {
+					// Drain the current bounded lease before honoring shutdown.
+					worked, err := push.RunOnce(context.WithoutCancel(ctx))
+					if err != nil || once || !worked {
+						return err
+					}
+				}
+				return nil
+			}
 		case "export":
 			if !b31Enabled() || !exportQueueEnabled() {
 				return nil, errConfig
@@ -160,6 +175,18 @@ func RunMaintenanceWorker(ctx context.Context, once bool, output io.Writer) erro
 	if err != nil {
 		return err
 	}
+	return runMaintenanceWorker(ctx, names, once, output)
+}
+
+func RunPushWorker(ctx context.Context, once bool) error {
+	return runMaintenanceWorker(ctx, []string{"push"}, once, io.Discard)
+}
+
+func runMaintenanceWorker(ctx context.Context, names []string, once bool, output io.Writer) error {
+	enablePush := slices.Contains(names, "push")
+	if enablePush && (os.Getenv("NEKO_PUSH_WORKER") != "1" || !b31Enabled()) {
+		return errConfig
+	}
 	config, err := LoadConfig(os.LookupEnv)
 	if err != nil {
 		return err
@@ -177,7 +204,22 @@ func RunMaintenanceWorker(ctx context.Context, once bool, output io.Writer) erro
 		return err
 	}
 	defer CloseOracle(db)
-	tasks, err := (OracleSessions{DB: db}).maintenancePlan(names, config.Refresh, once, output)
+	var push *PushDeliveryWorker
+	if enablePush {
+		push = &PushDeliveryWorker{
+			Enabled: true, Store: OraclePushDeliveryStore{DB: db},
+			Channels: PushChannels{
+				VAPIDPublicKey:    os.Getenv("NEKO_B31_VAPID_PUBLIC_KEY"),
+				VAPIDPrivateKey:   os.Getenv("NEKO_B31_VAPID_PRIVATE_KEY"),
+				VAPIDContact:      os.Getenv("NEKO_B31_VAPID_CONTACT"),
+				FCMProject:        os.Getenv("NEKO_PUSH_FCM_PROJECT"),
+				FCMAccessToken:    os.Getenv("NEKO_PUSH_FCM_ACCESS_TOKEN"),
+				APNsTopic:         os.Getenv("NEKO_PUSH_APNS_TOPIC"),
+				APNsProviderToken: os.Getenv("NEKO_PUSH_APNS_TOKEN"),
+			},
+		}
+	}
+	tasks, err := (OracleSessions{DB: db}).maintenancePlan(names, config.Refresh, once, output, push)
 	if err != nil {
 		return err
 	}
@@ -193,6 +235,7 @@ func RunMaintenanceWorker(ctx context.Context, once bool, output io.Writer) erro
 		}
 		t := newTelemetry(config.Refresh.metricsToken)
 		t.oracle = db
+		t.push = push
 		srv := NewHTTPServer(addr, workerHandler(t))
 		background.Go(func() {
 			serveErr = Serve(ctx, srv, listener)

@@ -136,7 +136,7 @@ func (c PushChannels) send(ctx context.Context, target PushDeliveryTarget, expir
 		if !pushProject.MatchString(c.FCMProject) || c.FCMAccessToken == "" {
 			return pushUnconfigured
 		}
-		if !pushPath.MatchString(target.DeviceToken) || len(target.DeviceToken) > 4096 {
+		if !validPushDeviceToken("fcm", target.DeviceToken) {
 			return pushInvalid
 		}
 		body, err := json.Marshal(map[string]fcmMessage{"message": {

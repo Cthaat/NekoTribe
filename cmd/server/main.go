@@ -18,6 +18,9 @@ import (
 )
 
 func main() {
+	if pushWorkerCommand() {
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--check-config" {
 		if len(os.Args) != 2 {
 			fmt.Fprintln(os.Stderr, "usage: nekotribe-go --check-config")

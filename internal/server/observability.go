@@ -180,7 +180,17 @@ func (t *telemetry) scrape(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", observabilityPolicy.ContentType)
-	_, _ = io.WriteString(w, t.renderMetrics()+maintenanceMetrics(r.Context(), t.oracle))
+	// Snapshot pool utilization before the scrape itself borrows connections.
+	metrics := t.renderMetrics()
+	push := t.push
+	if push == nil {
+		// The API can observe the shared queue, but its counters are process-local.
+		push = &PushDeliveryWorker{Enabled: t.oracle != nil, Store: OraclePushDeliveryStore{DB: t.oracle}}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	pushMetrics, _ := push.RenderMetrics(ctx)
+	_, _ = io.WriteString(w, metrics+maintenanceMetrics(r.Context(), t.oracle)+pushMetrics)
 }
 
 // Templates are from the contract, and never include request values.
@@ -258,6 +268,7 @@ type telemetry struct {
 	knowledgeDocs  bool
 	logger         *slog.Logger
 	oracle         *sql.DB
+	push           *PushDeliveryWorker
 	scrapeToken    [sha256.Size]byte
 	metricsEnabled bool
 	metrics        telemetryMetrics

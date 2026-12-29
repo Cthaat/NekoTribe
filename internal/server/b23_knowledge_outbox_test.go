@@ -138,7 +138,7 @@ func TestKnowledgeIndexOutboxTransaction(t *testing.T) {
 		{"create", knowledgeDocQuery{method: "POST", group: 12, title: &title, content: &body}, insert, "upsert", 1, title, body, docCreateDigest},
 		{"title", knowledgeDocQuery{method: "PATCH", group: 12, doc: 37, revision: 7, title: &newTitle}, patch + "title=:title" + where, "upsert", 8, newTitle, "第一行\r\n第二行", docTitleDigest},
 		{"content", knowledgeDocQuery{method: "PATCH", group: 12, doc: 37, revision: 7, content: &newBody}, patch + "content=:content" + where, "upsert", 8, title, newBody, docBodyDigest},
-		{"delete", knowledgeDocQuery{method: "DELETE", group: 12, doc: 37, revision: 7}, "DELETE FROM n_group_knowledge_docs" + where, "delete", 7, "", "", nil},
+		{"delete", knowledgeDocQuery{method: "DELETE", group: 12, doc: 37, revision: 7}, "DELETE FROM n_group_knowledge_docs" + where, "delete", 7, title, body, "31e56389073e013f239a5400f4c2b03abdef9ee6e132faedd66e7c82b6b4adbb"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := &docEventConn{testConn: &testConn{&driverState{}}}
@@ -189,6 +189,8 @@ func TestKnowledgeIndexOutboxRollback(t *testing.T) {
 				c.stored.Title, c.stored.Content, c.stored.Revision = title, body, 8
 				if method == "POST" {
 					c.stored.Revision = 1
+				} else if method == "DELETE" {
+					c.stored.Revision = 7
 				}
 				wantErr, writes := errSessionStore, 2
 				switch fault {

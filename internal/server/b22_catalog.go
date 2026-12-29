@@ -12,7 +12,7 @@ import (
 
 const (
 	callHistoryCatalogSHA        = "b9a43300d428f7003a8458862e1ff643d6e764b807681eeff2bf11ce200e243d"
-	callHistoryCatalogUnifiedSHA = "61d2602b7c4cfcbb2eab942943191bd4ec88bddf6a67d28d2e7fc750322aeb2a"
+	callHistoryCatalogUnifiedSHA = "5770950e9db79abe461aa06118ad639fd355f9b1223932e09757646185f2f5c4"
 )
 
 // The exact eight B2.1-only entries of the frozen 80-ID union. The other 72

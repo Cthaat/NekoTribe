@@ -34,6 +34,18 @@ func TestB31PushPlatformLifecycle(t *testing.T) {
 			t.Fatalf("%s expected %d got %d", method, status, w.Code)
 		}
 		result := w.Body.String()
+		if status == 200 && method != "DELETE" {
+			if strings.Contains(result, `"platform":"web_push"`) &&
+				(!strings.Contains(result, `"endpoint":"https://fcm.googleapis.com"`) ||
+					!strings.Contains(result, `"endpointHash":"5add47b3344f98d2b587d5260d21dcbfa6a616eb3d833205abe5aabaa9f16fed"`) ||
+					strings.Contains(result, "/fcm/send/device") || strings.Contains(result, `"hasDeviceToken":false`)) {
+				t.Fatal("web receipt must only expose origin and SHA-256")
+			}
+			native := strings.Count(result, `"platform":"apns"`) + strings.Count(result, `"platform":"fcm"`)
+			if strings.Count(result, `"endpointHash":null`) != native || strings.Count(result, `"hasDeviceToken":true`) != native || strings.Count(result, `"endpoint":""`) != native {
+				t.Fatal("invalid native receipt")
+			}
+		}
 		for _, secret := range []string{fcm, apns, strings.ToLower(apns), testRegistrationKey, testRegistrationAuth, `"deviceToken"`, `"p256dh"`, `"auth"`} {
 			if strings.Contains(result, secret) {
 				t.Fatal("registration secret reflected")
@@ -76,12 +88,15 @@ func TestB31PushPlatformLifecycle(t *testing.T) {
 		request("DELETE", "/"+id, "", 200)
 		request("DELETE", "/"+id, "", 404)
 	}
+	if !validPushDeviceToken("fcm", strings.Repeat("a", 4000)) {
+		t.Fatal("4000-byte FCM token rejected")
+	}
 	for _, bad := range []string{
 		`{"platform":"web_push","deviceToken":"x"}`, `{"platform":"bad","deviceToken":"token"}`,
 		`{"platform":"apns","deviceToken":"abc"}`, `{"platform":"fcm","deviceToken":"https://host"}`,
 		`{"platform":"fcm","deviceToken":"a","endpoint":"https://example.org"}`,
 		`{"platform":"fcm","deviceToken":"a","keys":{}}`, `{"platform":"fcm","deviceToken":null}`,
-		fmt.Sprintf(`{"platform":"fcm","deviceToken":%q}`, strings.Repeat("a", 4097)),
+		fmt.Sprintf(`{"platform":"fcm","deviceToken":%q}`, strings.Repeat("a", 4001)),
 	} {
 		request("POST", "", bad, 422)
 	}

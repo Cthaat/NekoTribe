@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/netip"
@@ -44,6 +45,29 @@ type b31PushSubscription struct {
 	p256dh         string
 	auth           string
 	deviceToken    string
+}
+
+// Keep the canonical endpoint for renewal and delivery, but never serialize
+// the path or query (which may contain a bearer token).
+func (s b31PushSubscription) MarshalJSON() ([]byte, error) {
+	type public b31PushSubscription
+	var hash *string
+	s.HasDeviceToken = s.Platform != "web_push"
+	endpoint := s.Endpoint
+	s.Endpoint = ""
+	if !s.HasDeviceToken {
+		if u, err := url.Parse(endpoint); err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil {
+			s.Endpoint = "https://" + strings.ToLower(strings.TrimSuffix(u.Host, ":443"))
+			digest := bytesDigest([]byte(endpoint))
+			hash = &digest
+		}
+	} else {
+		s.UserAgent = ""
+	}
+	return json.Marshal(struct {
+		public
+		EndpointHash *string `json:"endpointHash"`
+	}{public(s), hash})
 }
 
 type b31NotificationPrefs struct {
@@ -347,7 +371,7 @@ func parsePushRegistration(body map[string]interface{}, ua string) (b31PushSubsc
 
 func validPushDeviceToken(platform, token string) bool {
 	return platform == "apns" && pushAPNsToken.MatchString(token) ||
-		platform == "fcm" && len(token) <= 4096 && pushPath.MatchString(token)
+		platform == "fcm" && len(token) <= 4000 && pushPath.MatchString(token)
 }
 
 func (rt *b31Runtime) upsertPushSubscription(userID int64, body map[string]interface{}, ua string) (*b31PushSubscription, int, string) {

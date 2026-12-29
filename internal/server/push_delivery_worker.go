@@ -164,15 +164,18 @@ func (w *PushDeliveryWorker) RunOnce(ctx context.Context) (bool, error) {
 // RenderMetrics appends to the server's Prometheus text exposition without
 // exposing endpoints, identifiers, provider errors or unbounded labels.
 func (w *PushDeliveryWorker) RenderMetrics(ctx context.Context) (string, error) {
-	var backlog int64
+	backlog := "0"
+	var err error
 	if w.Enabled {
 		if w.Store == nil {
 			return "", errors.New("missing push delivery store")
 		}
-		var err error
-		backlog, err = w.Store.Backlog(ctx)
+		var n int64
+		n, err = w.Store.Backlog(ctx)
 		if err != nil {
-			return "", err
+			backlog = "NaN"
+		} else {
+			backlog = fmt.Sprint(n)
 		}
 	}
 	var b strings.Builder
@@ -188,8 +191,8 @@ func (w *PushDeliveryWorker) RenderMetrics(ctx context.Context) (string, error) 
 		fmt.Fprintf(&b, "# TYPE %s counter\n%s %d\n", m.name, m.name, m.value)
 	}
 	fmt.Fprintf(&b, "# TYPE push_delivery_dropped_total counter\npush_delivery_dropped_total{reason=\"unconfigured\"} %d\npush_delivery_dropped_total{reason=\"other\"} %d\n", w.unconfigured.Load(), w.dropped.Load())
-	fmt.Fprintf(&b, "# TYPE push_delivery_outbox_backlog gauge\npush_delivery_outbox_backlog %d\n", backlog)
-	return b.String(), nil
+	fmt.Fprintf(&b, "# TYPE push_delivery_outbox_backlog gauge\npush_delivery_outbox_backlog %s\n", backlog)
+	return b.String(), err
 }
 
 // OraclePushDeliveryStore expects UTC TIMESTAMPs and a unique constraint on
@@ -226,6 +229,7 @@ func (s OraclePushDeliveryStore) Claim(ctx context.Context) (PushDeliveryJob, bo
 		return j, false, err
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE n_push_delivery_outbox SET status='claimed',
+  updated_at=`+dbUTC+`,
   attempt_count=attempt_count+1,lease_until=`+dbUTC+`+INTERVAL '60' SECOND
   WHERE `+pushKeySQL+` AND attempt_count=:attempt AND `+pushDueSQL, j.binds()...)
 	if err != nil {
@@ -355,6 +359,7 @@ func (s OraclePushDeliveryStore) Finish(ctx context.Context, j PushDeliveryJob, 
 	args := append(j.binds(), sql.Named("state", r.Status), sql.Named("code", r.ErrorCode),
 		sql.Named("delay_ms", r.RetryAfter.Milliseconds()))
 	res, err := tx.ExecContext(ctx, `UPDATE n_push_delivery_outbox SET status=:state,last_error_code=:code,
+  updated_at=`+dbUTC+`,
   lease_until=NULL,next_attempt_at=`+dbUTC+`+NUMTODSINTERVAL(:delay_ms/1000,'SECOND')
   WHERE `+pushOwnedSQL, args...)
 	if err != nil {

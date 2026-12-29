@@ -16,7 +16,7 @@ import (
 const (
 	bookmarkCatalogSHA            = "eb37893546e3764d20a1ccc29c653ced45e8670e8a1ee5bdc545b900c241c9cc"
 	bookmarkCatalogWithHistorySHA = "0b10df70aff9054a179a32d675776377d4a5570ab10c4df07cbf144a582be525"
-	bookmarkCatalogUnifiedSHA     = "eb83d447cbf2eee11bd2b2f7605835909576623ad75ba7a3a7047b891236bd6c"
+	bookmarkCatalogUnifiedSHA     = "fc0a8a3a5556f5d37ae10a6e6a52548e81a96759b2cc6605c032e37faa4423f6"
 )
 
 var errBookmarkSchema = errors.New("bookmark collections unavailable")
