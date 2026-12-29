@@ -171,7 +171,7 @@ test('group draft route keeps model and storage behind auth, scope and optimisti
 });
 
 test('the optional group tool preserves drafts on upstream failure and saves only verified sample use', async t => {
-  const env = {AI_SENTIMENTFLOW_ENABLED:'1',AI_SENTIMENTFLOW_URL:'http://sentiment.fixture.test/predict/'};
+  const env = {AI_SENTIMENTFLOW_ENABLED:'1',AI_SENTIMENTFLOW_URL:'http://sentimentflow:8846/api/predict/',AI_SENTIMENTFLOW_TOKEN:''};
   const previous = Object.fromEntries(Object.keys(env).map(key=>[key,process.env[key]]));
   Object.assign(process.env,env);
   t.after(()=>{
@@ -180,25 +180,31 @@ test('the optional group tool preserves drafts on upstream failure and saves onl
     }
     delete globalThis.__groupDraftTestEvent;
   });
-  let available = true;
+  let mode, calls = 0;
+  const timeout = AbortSignal.timeout;
+  t.mock.method(AbortSignal,'timeout',ms =>
+    mode === 'timeout' && ms === 1200 ? AbortSignal.abort() : timeout(ms));
   t.mock.method(globalThis,'fetch',async (url,options) => {
+    calls++;
     assert.equal(url.href,env.AI_SENTIMENTFLOW_URL);
     assert.equal(options.redirect,'error');
     assert(fixture.evidence.examples.some(example=>example.excerpt===JSON.parse(options.body).text));
-    return available ? Response.json({prediction:{label:'slightly_negative',confidence:0.8}}) : new Response(null,{status:503});
+    options.signal.throwIfAborted();
+    return mode === 'ok' ? Response.json({prediction:{label:'slightly_negative',confidence:0.8}}) : new Response(null,{status:404});
   });
   const name = 'community_sentiment_summary';
   const body = '{"kind":"weekly_report","expected_sequence":0}';
-  for (const success of [true,false]) {
-    available = success;
+  for (mode of ['ok','404','timeout','timeout','open']) {
+    const before = calls;
     const event = {condition:'sentiment',scenario:{body,tools:[...fixture.defaultTools,{id:'sentiment-tool',name,arguments:{}}]},
       id:'conversation',headers:{},loads:0,inferences:[],
       node:{req:Readable.from([Buffer.from(body)]),res:new EventEmitter()},
       context:{aiQuotaRedis:{eval:async()=>0}}};
     assert.equal((await route(event)).data.status,'generated');
+    assert.equal(calls-before,mode === 'open' ? 0 : fixture.evidence.examples.length);
     const input = event.inferences.at(-1).messages.find(message=>message.toolCallId==='sentiment-tool');
     const actual = JSON.parse(input.content);
-    if (success) {
+    if (mode === 'ok') {
       assert.equal(actual.status,'available');
       assert.equal(actual.current.negative,fixture.evidence.examples.length);
       assert.equal(actual.negative_share_change,null);
