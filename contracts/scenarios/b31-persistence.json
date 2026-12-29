@@ -1,0 +1,35 @@
+{
+  "id": "B31-PERSISTENCE",
+  "cases": [
+    {
+      "id": "lists",
+      "input": "A 建私有列表并加入成员，切换实例后查询列表和时间线",
+      "expected": "保留顺序与成员，B 不得修改 A 的列表"
+    },
+    {
+      "id": "threads",
+      "input": "创建多帖串后重启并读取",
+      "expected": "顺序、作者与可见范围不变，部分失败不留下半串"
+    },
+    {
+      "id": "preferences",
+      "input": "更新单项通知偏好，换后端读取",
+      "expected": "变更持久，未提供字段保留"
+    },
+    {
+      "id": "subscriptions",
+      "input": "同一账号重复登记同一推送端点再撤销",
+      "expected": "无重复有效订阅，撤销后其他实例不再返回该记录"
+    },
+    {
+      "id": "export",
+      "input": "启用队列创建导出，分别测试未就绪、就绪、过期、他人访问",
+      "expected": "只有本人可在就绪且未过期时下载"
+    },
+    {
+      "id": "unavailable",
+      "input": "已配置 Oracle 但持久化目录不完整",
+      "expected": "50301，不以进程内写入替代数据库"
+    }
+  ]
+}

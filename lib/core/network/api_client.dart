@@ -4,9 +4,11 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../features/b31/data/native_push.dart';
 import '../auth/token_store.dart';
 import '../config/app_config.dart';
 import '../constants/api_paths.dart';
+import '../errors/error_mapper.dart';
 import 'api_exception.dart';
 import 'api_response.dart';
 import 'strict_redirect_native.dart'
@@ -20,6 +22,8 @@ class ApiClient {
     required this.tokenStore,
     this.onLogout,
     Dio? dio,
+    bool nativePushEnabled = kNativePushEnabled,
+    NativePushTokenProvider nativePushTokens = const MethodChannelPushTokens(),
   }) : _dio = dio ?? createApiDio(),
        _endpointRevision = tokenStore.endpointRevision {
     _dio.options
@@ -31,7 +35,13 @@ class ApiClient {
       ..validateStatus = (_) => true;
     _dio.options.extra['withCredentials'] = true;
     _dio.interceptors.add(_buildInterceptor());
+    if (nativePushEnabled && !kIsWeb) {
+      _nativePush = NativePushController(this, nativePushTokens);
+    }
   }
+
+  NativePushController? _nativePush;
+  NativePushController? get nativePush => _nativePush;
 
   final AppConfig config;
   final TokenStore tokenStore;
@@ -53,6 +63,7 @@ class ApiClient {
 
   void dispose() {
     if (_disposed) return;
+    _nativePush?.dispose();
     _disposed = true;
     _dio.close(force: true);
   }
@@ -78,6 +89,14 @@ class ApiClient {
     if (_inactive) {
       throw _endpointChanged(RequestOptions(path: path, method: method));
     }
+    if (method == 'DELETE' && path == ApiPaths.authTokensCurrent &&
+        _nativePush != null) {
+      final revision = tokenStore.revision;
+      await _nativePush!.beforeLogout();
+      if (_inactive || revision != tokenStore.revision) {
+        throw _endpointChanged(RequestOptions(path: path, method: method));
+      }
+    }
     final interactiveAuth = ApiPaths.isInteractiveAuthPath(path);
     final options = Options(
       method: method,
@@ -90,27 +109,24 @@ class ApiClient {
           ? false
           : null,
     );
-    final response = await _dio.request<dynamic>(
+    final response = await _send(
       path,
       data: data,
       queryParameters: _sanitizeQuery(query),
       options: options,
       cancelToken: cancelToken,
     );
-    if (_inactive) throw _endpointChanged(response.requestOptions);
+    if (_inactive) {
+      throw _endpointChanged(RequestOptions(path: '', method: method));
+    }
     final status = response.statusCode ?? 0;
     if (status >= 200 && status < 300) {
       validateSuccessEnvelope?.call(response.data);
     }
     final result = await _processResponse<T>(
       path: path,
-      method: method,
-      data: data,
-      query: query,
-      headers: headers,
       response: response,
       decode: decode,
-      sendAuth: sendAuth,
     );
     if (!_inactive &&
         !kIsWeb &&
@@ -248,18 +264,40 @@ class ApiClient {
     return result.isEmpty ? null : result;
   }
 
+  Future<Response<dynamic>> _send(
+    String path, {
+    required Options options,
+    Object? data,
+    Map<String, dynamic>? queryParameters,
+    CancelToken? cancelToken,
+  }) async {
+    try {
+      return await _dio.request<dynamic>(
+        path,
+        options: options,
+        data: data,
+        queryParameters: queryParameters,
+        cancelToken: cancelToken,
+      );
+    } on DioException catch (error) {
+      // Keep cancellation and transport types without retaining the request
+      // body, credentials, cookies or untrusted response body in the error.
+      throw DioException(
+        type: error.type,
+        requestOptions: RequestOptions(path: '', method: options.method),
+        error: ErrorMapper.toApiException(error),
+      );
+    }
+  }
+
   Future<ApiResponse<T>> _processResponse<T>({
     required String path,
-    required String method,
-    required Object? data,
-    required Map<String, dynamic>? query,
-    required Map<String, String>? headers,
     required Response<dynamic> response,
     required T Function(dynamic data)? decode,
-    required bool sendAuth,
   }) async {
     final status = response.statusCode ?? 0;
     final body = response.data;
+    final requestId = ApiException.responseId(response.headers.map);
     final retryAfterValues = status == 429
         ? response.headers['retry-after']
         : null;
@@ -287,7 +325,7 @@ class ApiClient {
           statusCode: status,
           retryAfterSeconds: retryAfterSeconds,
           message: 'HTTP $status',
-          data: body,
+          requestId: requestId,
         );
       }
       final code = (envelope['code'] is num)
@@ -318,8 +356,10 @@ class ApiClient {
         code: code,
         statusCode: status,
         retryAfterSeconds: retryAfterSeconds,
-        message: message,
-        data: raw,
+        message: _isPushBinding(response.requestOptions)
+            ? 'Push subscription update failed'
+            : message,
+        requestId: requestId,
       );
     }
 
@@ -333,7 +373,7 @@ class ApiClient {
       statusCode: status,
       retryAfterSeconds: retryAfterSeconds,
       message: 'HTTP $status',
-      data: body,
+      requestId: requestId,
     );
   }
 
@@ -352,11 +392,55 @@ class ApiClient {
     return body.containsKey('data') && body['message'] is String;
   }
 
+  // A late registration receipt can require a compensating DELETE. Both
+  // operations must use the original bearer, never refresh or replay as a
+  // different account. Only this fixed route can opt into that behavior.
+  final _pushBinding = Object();
+
+  bool _isPushBinding(RequestOptions options) =>
+      identical(options.extra['pushBinding'], _pushBinding);
+
+  Future<Object?> requestPushBinding({
+    required String accessToken,
+    required Map<String, String>? registration,
+    String? removeId,
+  }) async {
+    if ((registration == null) == (removeId == null) ||
+        accessToken.isEmpty ||
+        (removeId != null && !RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(removeId))) {
+      throw const FormatException('Invalid push binding');
+    }
+    const base = '/api/v2/push/subscriptions';
+    final path = removeId == null ? base : '$base/$removeId';
+    final response = await _send(
+      path,
+      data: registration,
+      options: Options(
+        method: removeId == null ? 'POST' : 'DELETE',
+        followRedirects: false,
+        headers: {'Authorization': 'Bearer $accessToken'},
+        extra: {'pushBinding': _pushBinding},
+      ),
+    );
+    final result = await _processResponse<Object?>(
+      path: path,
+      response: response,
+      decode: null,
+    );
+    return result.data;
+  }
+
   Interceptor _buildInterceptor() {
     return InterceptorsWrapper(
       onRequest: (options, handler) async {
         if (_inactive) {
           handler.reject(_endpointChanged(options));
+          return;
+        }
+        if (_isPushBinding(options)) {
+          options.headers['x-request-id'] = _uuid.v4();
+          options.headers['x-client-platform'] = _platformTag();
+          handler.next(options);
           return;
         }
         final sendBearer =
@@ -403,6 +487,10 @@ class ApiClient {
         handler.next(options);
       },
       onResponse: (response, handler) async {
+        if (_isPushBinding(response.requestOptions)) {
+          handler.next(response);
+          return;
+        }
         if (_inactive) {
           handler.reject(_endpointChanged(response.requestOptions));
           return;
@@ -450,6 +538,10 @@ class ApiClient {
         handler.next(response);
       },
       onError: (DioException err, handler) async {
+        if (_isPushBinding(err.requestOptions)) {
+          handler.next(err);
+          return;
+        }
         if (_inactive) {
           handler.next(_endpointChanged(err.requestOptions));
           return;
@@ -572,6 +664,7 @@ class ApiClient {
         if (!await tokenStore.writeIfCurrent(updated, revision)) {
           throw StateError('Session changed');
         }
+        _nativePush?.accessRefreshed(revision, updated.accessToken);
       } else {
         throw StateError('Invalid refresh response');
       }
@@ -580,7 +673,7 @@ class ApiClient {
         code: 40101,
         message: 'Refresh failed',
         statusCode: 401,
-        data: body,
+        requestId: ApiException.responseId(response.headers.map),
       );
     }
   }

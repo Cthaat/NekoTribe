@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/auth/token_store.dart';
 import '../../../shared/i18n/app_localizations.dart';
 import '../../../shared/motion/skeleton.dart';
 import '../../../shared/providers/providers.dart';
@@ -18,6 +19,7 @@ import '../../users/presentation/user_discovery_results.dart';
 import '../domain/post_models.dart';
 import 'post_card.dart';
 import 'report_dialog.dart';
+import 'widgets/discover_feed_section.dart';
 
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key, this.initialQuery});
@@ -29,7 +31,12 @@ class SearchScreen extends ConsumerStatefulWidget {
 }
 
 class _SearchScreenState extends ConsumerState<SearchScreen> {
-  static const _recentSearchesKey = 'nekotribe.recent_searches';
+  static const _legacyHistoryKey = 'nekotribe.recent_searches';
+  ({SharedPreferences prefs, String key})? _historyStore;
+  int _ownerRevision = 0;
+  int _historyRevision = 0;
+  Timer? _debounce;
+  String? _editedQuery = '';
   final _controller = TextEditingController();
   final _searchFocus = FocusNode();
   bool _isFocused = false;
@@ -53,31 +60,27 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   @override
   void initState() {
     super.initState();
-    _controller.addListener(_onQueryChanged);
     _searchFocus.addListener(_onFocusChanged);
     final query = widget.initialQuery?.trim();
     if (query != null && query.isNotEmpty) {
       _controller.text = query;
+      _editedQuery = query;
     }
+    _controller.addListener(_onQueryChanged);
     _stopSessionListener = ref
         .read(tokenStoreProvider)
         .listenSessionChanges(_resetOwner);
     ref.listenManual(postsApiProvider, (_, _) => _resetOwner());
     ref.listenManual(authSessionProvider, (prev, next) {
       if (!mounted) return;
-      if (next.isAuthenticated && prev?.isAuthenticated != true) {
-        unawaited(_loadTrending());
-      } else if (!next.isAuthenticated && prev?.isAuthenticated == true) {
-        setState(() {
-          _tagRequest++;
-          _trendingTags = [];
-        });
+      if (prev?.loading == true) {
+        if (next.isAuthenticated) _loadOwnerData();
+      } else if (prev?.isAuthenticated != next.isAuthenticated) {
+        _resetOwner();
       }
     });
-    if (ref.read(authSessionProvider).isAuthenticated) {
-      unawaited(_loadTrending());
-    }
-    unawaited(_loadRecentSearches());
+    unawaited(_discardLegacyHistory());
+    _loadOwnerData();
     if (_controller.text.isNotEmpty) {
       scheduleMicrotask(() {
         if (mounted) unawaited(_search());
@@ -98,6 +101,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _stopSessionListener();
     _searchFocus.removeListener(_onFocusChanged);
     _searchFocus.dispose();
@@ -113,77 +117,116 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     }
   }
 
-  Future<void> _loadRecentSearches() async {
+  Future<void> _discardLegacyHistory() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final items = prefs.getStringList(_recentSearchesKey);
-      if (mounted && items != null) {
-        setState(() => _recentSearches = items.take(6).toList());
+      // The device-wide list has no verifiable owner. Never import it.
+      if (prefs.containsKey(_legacyHistoryKey)) {
+        await prefs.remove(_legacyHistoryKey);
       }
-    } catch (_) {}
-    if (!mounted || !ref.read(authSessionProvider).isAuthenticated) return;
+    } catch (_) {
+      // Storage may be unavailable. No read path uses the old key.
+    }
+  }
+
+  bool get _canUseHistory =>
+      mounted &&
+      !ref.read(tokenStoreProvider).isSessionChanging &&
+      ref.read(authSessionProvider).isAuthenticated;
+
+  void _loadOwnerData() {
+    if (!_canUseHistory) return;
+    unawaited(_loadTrending());
+    unawaited(_loadRecentSearches());
+  }
+
+  Future<void> _loadRecentSearches() async {
+    final owner = _ownerRevision;
+    bool current() => _canUseHistory && owner == _ownerRevision;
+    try {
+      final endpoint = ref.read(apiClientProvider).config.apiBaseUrl;
+      final user = await ref.read(usersRepositoryProvider).getCurrentUser();
+      if (!current() || user.userId <= 0) return;
+      final prefs = await SharedPreferences.getInstance();
+      if (!current()) return;
+      final key =
+          '$_legacyHistoryKey.${Uri.encodeComponent(endpoint)}.${user.userId}';
+      final saved = prefs.getStringList(key) ?? const <String>[];
+      _historyStore = (prefs: prefs, key: key);
+      final pending = _recentSearches;
+      setState(() {
+        _recentSearches = {...pending, ...saved}.take(6).toList();
+      });
+      if (pending.isNotEmpty) unawaited(_persistHistory());
+    } catch (_) {
+      // Never fall back to device-wide storage when identity is unavailable.
+      return;
+    }
+    final revision = _historyRevision;
     try {
       final remote = await ref.read(globalSearchApiProvider).getSearchHistory();
-      if (!mounted || remote.isEmpty) return;
-      final merged = <String>[
-        ...remote,
-        ..._recentSearches.where((item) => !remote.contains(item)),
-      ].take(6).toList();
+      if (!current() || revision != _historyRevision || remote.isEmpty) return;
+      final merged = {...remote, ..._recentSearches}.take(6).toList();
       setState(() => _recentSearches = merged);
     } catch (_) {}
   }
 
-  Future<void> _recordRecentSearch(String query) async {
+  Future<void> _persistHistory() async {
+    final store = _historyStore;
+    if (!_canUseHistory || store == null) return;
+    final items = _recentSearches;
+    try {
+      if (items.isEmpty) {
+        await store.prefs.remove(store.key);
+      } else {
+        await store.prefs.setStringList(store.key, items);
+      }
+    } catch (_) {}
+  }
+
+  void _recordRecentSearch(String query) {
     final trimmed = query.trim();
-    if (trimmed.isEmpty) return;
+    if (!_canUseHistory || trimmed.isEmpty) return;
     final next = [
       trimmed,
       ..._recentSearches.where((item) => item != trimmed),
     ].take(6).toList();
-    if (mounted) setState(() => _recentSearches = next);
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(_recentSearchesKey, next);
-    } catch (_) {}
+    _historyRevision++;
+    setState(() => _recentSearches = next);
+    unawaited(_persistHistory());
   }
 
-  Future<void> _removeRecentSearch(String query) async {
-    final next = _recentSearches.where((item) => item != query).toList();
-    if (mounted) setState(() => _recentSearches = next);
+  Future<void> _removeRecentSearch([String? query]) async {
+    if (!_canUseHistory) return;
+    _historyRevision++;
+    setState(() {
+      _recentSearches = query == null
+          ? []
+          : _recentSearches.where((item) => item != query).toList();
+    });
+    unawaited(_persistHistory());
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(_recentSearchesKey, next);
+      await ref
+          .read(globalSearchApiProvider)
+          .deleteSearchHistory(query: query, clear: query == null);
     } catch (_) {}
-    if (mounted && ref.read(authSessionProvider).isAuthenticated) {
-      try {
-        await ref
-            .read(globalSearchApiProvider)
-            .deleteSearchHistory(query: query);
-      } catch (_) {}
-    }
-  }
-
-  Future<void> _clearRecentSearches() async {
-    if (mounted) setState(() => _recentSearches = []);
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_recentSearchesKey);
-    } catch (_) {}
-    if (mounted && ref.read(authSessionProvider).isAuthenticated) {
-      try {
-        await ref.read(globalSearchApiProvider).deleteSearchHistory(clear: true);
-      } catch (_) {}
-    }
   }
 
   void _onQueryChanged() {
     if (!mounted) return;
+    final query = _controller.text.trim();
+    final composing = !_controller.value.composing.isCollapsed;
+    if (!composing && _controller.text == _editedQuery) return;
+    _debounce?.cancel();
     setState(() {
-      if (_controller.text.trim().isEmpty) {
-        _clearPostResults();
-        _lastQuery = '';
-        _accountQuery = '';
-      }
+      _editedQuery = composing ? null : _controller.text;
+      _clearPostResults();
+      _lastQuery = '';
+      if (query.isEmpty) _accountQuery = '';
+    });
+    if (query.isEmpty || composing) return;
+    _debounce = Timer(const Duration(milliseconds: 320), () {
+      if (mounted) _submitSearch(record: false);
     });
   }
 
@@ -205,21 +248,26 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   void _resetOwner() {
     if (!mounted) return;
+    _debounce?.cancel();
+    _controller.clear();
     setState(() {
+      _ownerRevision++;
+      _historyRevision++;
+      _historyStore = null;
+      _recentSearches = [];
+      _lastQuery = '';
+      _accountQuery = '';
       _tagRequest++;
       _trendingTags = [];
       _clearPostResults();
     });
-    if (ref.read(tokenStoreProvider).isSessionChanging) return;
-    if (ref.read(authSessionProvider).isAuthenticated) {
-      unawaited(_loadTrending());
-    }
-    if (_lastQuery.isNotEmpty) unawaited(_search(query: _lastQuery));
+    _loadOwnerData();
   }
 
-  void _submitSearch() {
+  void _submitSearch({bool record = true}) {
+    _debounce?.cancel();
     final q = _controller.text.trim();
-    if (q.isNotEmpty) unawaited(_recordRecentSearch(q));
+    if (record) _recordRecentSearch(q);
     if (_showUsers) {
       setState(() => _accountQuery = q);
     } else {
@@ -240,8 +288,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     } catch (_) {}
   }
 
-  Future<void> _search({String? query}) async {
-    final q = query ?? _controller.text.trim();
+  Future<void> _search() async {
+    final q = _controller.text.trim();
     if (q.isEmpty || ref.read(tokenStoreProvider).isSessionChanging) return;
     final request = ++_postRequest;
     setState(() {
@@ -351,10 +399,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             TextButton(
               onPressed: _controller.text.isEmpty
                   ? null
-                  : () => context.push(
-                      '/discover/results',
-                      extra: _controller.text,
-                    ),
+                  : () {
+                      _debounce?.cancel();
+                      context.push(
+                        '/discover/results',
+                        extra: _controller.text,
+                      );
+                    },
               child: Text(l10n.t('search.global')),
             ),
         ],
@@ -401,7 +452,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               if (_controller.text.isNotEmpty)
                 IconButton(
                   key: const Key('search-clear-button'),
-                      tooltip: l10n.t('search.clear_query'),
+                  tooltip: l10n.t('search.clear_query'),
                   visualDensity: VisualDensity.compact,
                   iconSize: 18,
                   onPressed: _clearSearch,
@@ -464,7 +515,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                             child: _SearchTabButton(
                               label: l10n.t('search.posts'),
                               selected: !_showUsers,
-                              onTap: () => setState(() => _showUsers = false),
+                              onTap: () {
+                                setState(() => _showUsers = false);
+                                if (_controller.text.trim() != _lastQuery) {
+                                  _submitSearch(record: false);
+                                }
+                              },
                             ),
                           ),
                           Expanded(
@@ -472,6 +528,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                               label: l10n.t('search.users'),
                               selected: _showUsers,
                               onTap: () => setState(() {
+                                _debounce?.cancel();
                                 _showUsers = true;
                                 _accountQuery = _controller.text.trim();
                               }),
@@ -521,15 +578,27 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       ),
       label: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 180),
-        child: Text('#${tag.name}', maxLines: 1, overflow: TextOverflow.ellipsis),
+        child: Text(
+          '#${tag.name}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
       onPressed: () => context.push('/tags/${Uri.encodeComponent(tag.name)}'),
     );
   }
 
   Widget _postResults(AppLocalizations l10n, ThemeData theme) {
+    return SkeletonCrossFade(
+      key: ValueKey(_ownerRevision),
+      loading: _loading,
+      child: _postResultsContent(l10n, theme),
+    );
+  }
+
+  Widget _postResultsContent(AppLocalizations l10n, ThemeData theme) {
     final social = SocialColors.of(context);
-    return SkeletonCrossFade(loading: _loading, child: _loading
+    return _loading
         ? ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 108),
             children: [
@@ -594,7 +663,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         : ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 108),
             children: [
-              if (_recentSearches.isNotEmpty) ...[
+              if (_historyStore != null && _recentSearches.isNotEmpty) ...[
                 SurfaceCard(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -610,7 +679,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                             ),
                           ),
                           TextButton(
-                            onPressed: _clearRecentSearches,
+                            onPressed: _removeRecentSearch,
                             style: TextButton.styleFrom(
                               visualDensity: VisualDensity.compact,
                             ),
@@ -656,6 +725,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 ),
                 const SizedBox(height: 16),
               ],
+              if (_controller.text.trim().isEmpty &&
+                  !ref.read(tokenStoreProvider).isSessionChanging)
+                const DiscoverFeedSection(key: ValueKey('discover-feed')),
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 2, 4, 10),
                 child: Text(
@@ -737,7 +809,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   },
                 ),
             ],
-          ));
+          );
   }
 
   Widget _userResults(AppLocalizations l10n) {
@@ -751,8 +823,25 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         ),
       );
     }
-    return UserDiscoveryResults(query: _accountQuery);
+    return _SessionUserResults(
+      query: _accountQuery,
+      store: ref.read(tokenStoreProvider),
+    );
   }
+}
+
+// The users tab listens to the store itself and can restart a request before
+// SearchScreen's next frame. Redact the old query at the point it is read.
+class _SessionUserResults extends UserDiscoveryResults {
+  _SessionUserResults({required super.query, required this.store})
+    : revision = store.revision;
+
+  final TokenStore store;
+  final int revision;
+
+  @override
+  String get query =>
+      store.revision == revision && !store.isSessionChanging ? super.query : '';
 }
 
 class _SearchTabButton extends StatelessWidget {
@@ -825,14 +914,9 @@ class _TrendingTagBentoCard extends StatelessWidget {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 3,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: rank <= 3
-                      ? social.primarySoft
-                      : social.surfaceSubtle,
+                  color: rank <= 3 ? social.primarySoft : social.surfaceSubtle,
                   borderRadius: BorderRadius.circular(AppRadius.pill),
                 ),
                 child: Text(

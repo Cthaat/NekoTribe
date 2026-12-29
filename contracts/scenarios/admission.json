@@ -1,0 +1,20 @@
+{
+  "id": "D4-ADMISSION",
+  "cases": [
+    {
+      "id": "outage-auth",
+      "input": "Redis 不可用时 POST /api/v2/auth/tokens",
+      "expected": "50301，Retry-After 为 1，不分发请求"
+    },
+    {
+      "id": "outage-read",
+      "input": "Redis 不可用时 GET /api/v2/auth/sessions/123",
+      "expected": "读桶继续鉴权，不声明剩余配额"
+    },
+    {
+      "id": "exhausted",
+      "input": "同一 IP 在窗口内耗尽写桶",
+      "expected": "写请求被限流，未耗尽的其他桶独立计数"
+    }
+  ]
+}

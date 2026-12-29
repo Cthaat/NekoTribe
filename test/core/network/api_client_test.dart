@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nekotribe/core/auth/token_store.dart';
 import 'package:nekotribe/core/config/app_config.dart';
 import 'package:nekotribe/core/constants/api_paths.dart';
+import 'package:nekotribe/core/errors/error_mapper.dart';
 import 'package:nekotribe/core/network/api_client.dart';
 import 'package:nekotribe/core/network/api_exception.dart';
 import 'package:nekotribe/features/auth/data/auth_api.dart';
@@ -15,6 +16,114 @@ import 'package:nekotribe/features/auth/data/auth_repository.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('request IDs accept only one bounded correlation header', () {
+    final boundary = 'a' * 64;
+    expect(ApiException.responseId({'X-ReQuest-Id': [boundary]}), boundary);
+    for (final values in [
+      <String>[],
+      ['a', 'b'],
+      ['a,b'],
+      [''],
+      [' leading'],
+      ['a\r\nb'],
+      ['-leading'],
+      ['非ASCII'],
+      ['a' * 65],
+      ['Bearer:abc'],
+      ['eyJabc.eyJdef.signature'],
+    ]) {
+      expect(ApiException.responseId({'x-request-id': values}), isNull);
+    }
+    expect(ApiException.responseId({
+      'X-Request-Id': ['a'],
+      'x-request-id': ['b'],
+    }), isNull);
+  });
+
+  test('HTTP and envelope errors preserve only safe feedback details', () async {
+    for (final status in [200, 429, 503]) {
+      final dio = Dio()
+        ..httpClientAdapter = _JsonAdapter((_) => _JsonResponse(
+          statusCode: status,
+          headers: {
+            'X-Request-Id': ['r.01:step_3-abc'],
+            'Set-Cookie': ['session=private'],
+            'Retry-After': ['15'],
+          },
+          body: status == 503
+              ? {'accessToken': 'private'}
+              : {
+                  'code': 42901,
+                  'message': 'Authorization: Bearer private',
+                  'data': {'refresh_token': 'private'},
+                },
+        ));
+      final client = ApiClient(config: _testConfig, tokenStore: _FakeTokenStore(), dio: dio);
+      addTearDown(client.dispose);
+      try {
+        await client.requestData<Object?>(ApiPaths.posts);
+        fail('expected a rejected response');
+      } on ApiException catch (error) {
+        expect(error.requestId, 'r.01:step_3-abc');
+        expect(error.retryAfterSeconds, status == 429 ? 15 : null);
+        expect(error.feedbackSummary(), contains('X-Request-Id=r.01:step_3-abc'));
+        expect(error.message, isNot(contains('private')));
+        expect(error.toString(), isNot(contains('private')));
+      }
+    }
+  });
+
+  test('Dio mapping keeps the response reference without raw transport data', () {
+    final options = RequestOptions(
+      path: '/private',
+      headers: {'Cookie': 'private', 'x-request-id': 'outbound-only'},
+    );
+    final mapped = ErrorMapper.toApiException(DioException(
+      requestOptions: options,
+      response: Response(
+        requestOptions: options,
+        statusCode: 403,
+        headers: Headers.fromMap({'x-request-id': ['server-id']}),
+        data: {'code': 40301, 'message': '-----BEGIN PRIVATE KEY-----'},
+      ),
+    ));
+    expect(mapped.requestId, 'server-id');
+    expect(mapped.feedbackSummary(), 'code=40301 status=403 X-Request-Id=server-id');
+    expect(mapped.message, 'Request failed');
+    final noResponse = ErrorMapper.toApiException(DioException(
+      requestOptions: options,
+      message: 'Cookie: private',
+    ));
+    expect(noResponse.requestId, isNull);
+    expect(noResponse.message, isNot(contains('private')));
+  });
+
+  test('rejected transport errors discard credentials and retain the reference', () async {
+    final dio = Dio()
+      ..httpClientAdapter = _JsonAdapter((_) => const _JsonResponse(
+        statusCode: 503,
+        body: {'code': 50301, 'data': {'token': 'private'}},
+        headers: {'X-Request-Id': ['task-01']},
+      ));
+    final client = ApiClient(config: _testConfig, tokenStore: _FakeTokenStore(), dio: dio);
+    addTearDown(client.dispose);
+    dio.options.validateStatus = (_) => false;
+    try {
+      await client.request<void>(
+        ApiPaths.posts,
+        method: 'POST',
+        headers: {'Cookie': 'private'},
+        data: {'secret': 'private'},
+      );
+      fail('expected a transport rejection');
+    } on DioException catch (error) {
+      expect(error.requestOptions.data, isNull);
+      expect(error.requestOptions.headers.containsKey('Cookie'), isFalse);
+      expect(error.toString(), isNot(contains('private')));
+      expect(ErrorMapper.toApiException(error).requestId, 'task-01');
+    }
+  });
 
   test(
     'remembered device cookie is stored and only sent to its login endpoint',

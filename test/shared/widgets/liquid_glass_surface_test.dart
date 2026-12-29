@@ -64,6 +64,7 @@ class _Writing extends AiWritingApi {
   @override
   Future<List<AiWritingMessage>> listMessages(
     String id, {
+    int? knowledgeGroupId,
     int afterSequence = 0,
     int? beforeSequence,
   }) async => const [

@@ -1,0 +1,20 @@
+{
+  "id": "D4-GATEWAY-CSP",
+  "cases": [
+    {
+      "id": "headers",
+      "input": "未知 CSP 模式访问非聊天页面",
+      "expected": "仅发送报告策略，禁用摄像头和麦克风"
+    },
+    {
+      "id": "chat",
+      "input": "访问成功的聊天 HTML，再请求同路径错误页",
+      "expected": "仅成功的 HTML 允许使用摄像头和麦克风"
+    },
+    {
+      "id": "cache",
+      "input": "私有 API 返回公共缓存提示",
+      "expected": "最终响应不允许共享缓存"
+    }
+  ]
+}

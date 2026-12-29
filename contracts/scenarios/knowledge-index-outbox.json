@@ -1,0 +1,20 @@
+{
+  "id": "KNOWLEDGE-INDEX-OUTBOX",
+  "cases": [
+    {
+      "id": "rollback",
+      "input": "文档更新发生版本冲突或回滚",
+      "expected": "文档版本和出箱事件均不变"
+    },
+    {
+      "id": "stale",
+      "input": "新版本提交后旧消费者完成向量写入",
+      "expected": "旧版本不得替换当前版本，旧租约无法结算新任务"
+    },
+    {
+      "id": "approval",
+      "input": "没有有效授权时尝试重建",
+      "expected": "不调用嵌入服务或向量库"
+    }
+  ]
+}
