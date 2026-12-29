@@ -91,7 +91,7 @@ test('group discussion rechecks visibility before preparing a writing draft', as
 });
 
 test('ordinary post summary transfers only refreshed public content', async () => {
-  const page = readFileSync(new URL('../app/pages/tweet/[id].vue', import.meta.url), 'utf8');
+  const page = readFileSync(new URL('../app/composables/useTweetDiscussion.ts', import.meta.url), 'utf8');
   const start = page.indexOf('async function openDiscussionSummary(');
   const end = page.indexOf('function clearInteractions(', start);
   assert.ok(start >= 0 && end > start);

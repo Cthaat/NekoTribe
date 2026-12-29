@@ -251,8 +251,14 @@ test('Thread reads use a created member, reject collisions and allow gaps after 
 });
 
 test('Ordinary post detail never looks up same-numbered independent threads', () => {
-  const page = fs.readFileSync(path.join(ROOT, 'app/pages/tweet/[id].vue'), 'utf8');
-  assert.doesNotMatch(page, /B31PostThreadDialog|v2B31GetPostThread/);
+  for (const source of [
+    'app/pages/tweet/[id].vue',
+    'app/components/tweet/TweetDetailBody.vue',
+    'app/composables/useTweetDiscussion.ts'
+  ]) {
+    const page = fs.readFileSync(path.join(ROOT, source), 'utf8');
+    assert.doesNotMatch(page, /B31PostThreadDialog|v2B31GetPostThread/, source);
+  }
 });
 
 test('classifyB31Error distinguishes 404/503 unavailable, 409 conflict, and 410 expired', () => {
