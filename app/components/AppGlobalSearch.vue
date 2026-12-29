@@ -68,7 +68,11 @@ const numberFormatter = computed(
     )
 );
 
-const RECENT_SEARCHES_KEY = 'nekotribe.recentSearches';
+const legacyHistoryKey = 'nekotribe.recentSearches';
+const historyKey = computed(() => {
+  const id = preferences.preferences.user.id;
+  return signedIn.value && Number.isSafeInteger(id) ? `${legacyHistoryKey}:${id}` : null;
+});
 const recentSearches = ref<string[]>([]);
 const trendingSearches = ref<TrendingSearchItem[]>([]);
 const searchSuggestions = ref<SearchSuggestionItem[]>([]);
@@ -91,26 +95,26 @@ function openDiscoveryPopoverIfFocused(): void {
   }
 }
 
+function discardLegacyHistory(): void {
+  // The shared key has no provable owner. Never migrate its contents.
+  try { localStorage.removeItem(legacyHistoryKey); } catch {}
+}
+
 function loadRecentSearches(): void {
+  const key = historyKey.value;
+  recentSearches.value = [];
   try {
-    if (typeof localStorage !== 'undefined') {
-      const raw = localStorage.getItem(RECENT_SEARCHES_KEY);
-      if (!raw) {
-        recentSearches.value = [];
-      } else {
-        const parsed = JSON.parse(raw);
-        recentSearches.value = Array.isArray(parsed)
-          ? parsed.filter((item): item is string => typeof item === 'string').slice(0, 6)
-          : [];
-      }
+    const raw = key && localStorage.getItem(key);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed))
+        recentSearches.value = parsed.filter((item): item is string => typeof item === 'string').slice(0, 6);
     }
-  } catch {
-    recentSearches.value = [];
-  }
+  } catch {}
   const seq = ++remoteSearchSeq;
-  if (signedIn.value && typeof getSearchHistory === 'function') {
+  if (key && typeof getSearchHistory === 'function') {
     void getSearchHistory(6).then(entries => {
-      if (seq !== remoteSearchSeq || !entries.length) return;
+      if (seq !== remoteSearchSeq || key !== historyKey.value || !entries.length) return;
       const remote = entries.map(e => e.query);
       recentSearches.value = [
         ...remote,
@@ -128,36 +132,29 @@ function loadRecentSearches(): void {
   }
 }
 
-function saveRecentSearch(query: string): void {
-  const q = query.trim();
-  if (!q) return;
-  const next = [q, ...recentSearches.value.filter(item => item !== q)].slice(0, 6);
+function writeRecentSearches(next: string[]): void {
+  const key = historyKey.value;
+  if (!key) return;
+  remoteSearchSeq++;
   recentSearches.value = next;
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
-    }
+    if (next.length) localStorage.setItem(key, JSON.stringify(next));
+    else localStorage.removeItem(key);
   } catch {}
 }
 
+function saveRecentSearch(query: string): void {
+  const q = query.trim();
+  if (q) writeRecentSearches([q, ...recentSearches.value.filter(item => item !== q)].slice(0, 6));
+}
+
 function removeRecentSearch(query: string): void {
-  const next = recentSearches.value.filter(item => item !== query);
-  recentSearches.value = next;
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
-    }
-  } catch {}
+  writeRecentSearches(recentSearches.value.filter(item => item !== query));
   if (signedIn.value && typeof deleteSearchHistory === 'function') void deleteSearchHistory({ q: query });
 }
 
 function clearRecentSearches(): void {
-  recentSearches.value = [];
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem(RECENT_SEARCHES_KEY);
-    }
-  } catch {}
+  writeRecentSearches([]);
   if (signedIn.value && typeof deleteSearchHistory === 'function') void deleteSearchHistory({ clear: true });
 }
 
@@ -357,25 +354,28 @@ function openPeopleSearch(value: unknown): void {
   });
 }
 
+onMounted(discardLegacyHistory);
 onMounted(() => openPeopleSearch(route.query.people));
 watch(() => route.query.people, openPeopleSearch);
 
-let observedOwner = queue.revision;
+function resetSearchOwner(): void {
+  remoteSearchSeq++;
+  recentSearches.value = [];
+  trendingSearches.value = [];
+  searchQuery.value = '';
+  resetUserResults();
+  closeSearch();
+  discardLegacyHistory();
+}
+
+const observedOwner = ref(queue.revision);
 const stopObserving = queue.subscribe(() => {
   identityChanging.value = queue.isIdentityChanging;
-  if (observedOwner !== queue.revision || queue.isIdentityChanging) {
-    observedOwner = queue.revision;
-    resetUserResults();
-    closeSearch();
-  }
+  observedOwner.value = queue.revision;
 });
-watch(signedIn, (ready) => {
-  if (!ready) {
-    resetUserResults();
-    closeSearch();
-  }
-}, { flush: 'sync' });
+watch([historyKey, observedOwner], resetSearchOwner, { flush: 'sync' });
 onBeforeUnmount(() => {
+  remoteSearchSeq++;
   stopObserving();
   resetUserResults();
 });
