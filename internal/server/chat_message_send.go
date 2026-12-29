@@ -9,16 +9,21 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 )
 
 type chatSendInput struct {
-	content           string
-	reply, threadRoot *int64
-	media             []int64
-	thread            chatThreadConfig
+	idempotencyKey, bodyDigest string
+	content                    string
+	reply, threadRoot          *int64
+	media                      []int64
+	thread                     chatThreadConfig
 }
 
 type chatSendStore interface {
@@ -30,6 +35,9 @@ var (
 	errChatUnsupportedKind = errors.New("channel does not support text")
 	errChatReply           = errors.New("invalid reply")
 	errChatAttachment      = errors.New("invalid attachment")
+	errChatKeyConflict     = errors.New("message idempotency conflict")
+	errChatKeyUnavailable  = errors.New("message idempotency unavailable")
+	errChatCommitUnknown   = errors.New("message commit outcome unknown")
 )
 
 const chatSendAccessSQL = `SELECT c.group_id,c.channel_type,gm.status,
@@ -152,7 +160,13 @@ func (s OracleSessions) SendChatMessage(ctx context.Context, user, channel int64
 		return message, errSessionStore
 	}
 	message, err = readChatMessage(ctx, tx, user, channel, id, manage == 1, threaded, storage)
-	if err != nil || tx.Commit() != nil {
+	if err != nil {
+		return chatMessage{}, errSessionStore
+	}
+	if tx.Commit() != nil {
+		if input.idempotencyKey != "" {
+			return chatMessage{}, errChatCommitUnknown
+		}
 		return chatMessage{}, errSessionStore
 	}
 	s.unreadChannelChanged(ctx, channel)
@@ -161,6 +175,26 @@ func (s OracleSessions) SendChatMessage(ctx context.Context, user, channel int64
 
 const reservedChatForward = "forward_from_message_id 暂不支持"
 const invalidChatThreadRoot = "thread_root_id 参数错误"
+
+var messageKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+
+func messageRequestKey(header http.Header, body map[string]any) (string, bool) {
+	var key string
+	if values := header.Values("Idempotency-Key"); len(values) > 0 {
+		if len(values) != 1 || !messageKeyPattern.MatchString(values[0]) {
+			return "", false
+		}
+		key = values[0]
+	}
+	if value, ok := body["client_message_id"]; ok {
+		id, ok := value.(string)
+		if !ok || !messageKeyPattern.MatchString(id) || key != "" && key != id {
+			return "", false
+		}
+		key = id
+	}
+	return key, true
+}
 
 func parseChatSend(r *http.Request, candidate bool) (chatSendInput, string) {
 	var input chatSendInput
@@ -217,6 +251,14 @@ func parseChatSend(r *http.Request, candidate bool) (chatSendInput, string) {
 	if input.content == "" && len(input.media) == 0 {
 		return input, "消息内容或附件不能为空"
 	}
+	key, ok := messageRequestKey(r.Header, body)
+	if !ok {
+		return input, "Idempotency-Key 参数错误"
+	}
+	if key != "" {
+		input.idempotencyKey = key
+		input.bodyDigest = bytesDigest(raw)
+	}
 	return input, ""
 }
 
@@ -248,8 +290,20 @@ func sendChatMessage(w http.ResponseWriter, r *http.Request, repository SessionR
 		respond(w, 500, 50001, "服务器内部错误", nil)
 		return
 	}
-	message, err := store.SendChatMessage(r.Context(), user, channel, input, config.Storage)
+	var message chatMessage
+	var replay json.RawMessage
+	var err error
+	if input.idempotencyKey == "" {
+		message, err = store.SendChatMessage(r.Context(), user, channel, input, config.Storage)
+	} else {
+		w.Header().Set("Cache-Control", "private, no-store")
+		message, replay, err = sendChatOnce(r.Context(), store, config, user, channel, input)
+	}
 	switch {
+	case errors.Is(err, errChatKeyConflict):
+		respond(w, 409, 40901, "该幂等键已用于其他消息", nil)
+	case errors.Is(err, errChatKeyUnavailable), errors.Is(err, errChatCommitUnknown):
+		respond(w, 503, 50301, "聊天暂不可用", nil)
 	case errors.Is(err, errChatThreadMissing):
 		respond(w, 404, 40401, "聊天消息不存在", nil)
 	case errors.Is(err, errChatThreadUnavailable):
@@ -268,6 +322,8 @@ func sendChatMessage(w http.ResponseWriter, r *http.Request, repository SessionR
 		respond(w, 400, 40001, "附件不存在或无权使用", nil)
 	case err != nil:
 		respond(w, 500, 50001, "服务器内部错误", nil)
+	case replay != nil:
+		respond(w, 200, 200, "chat message created", replay)
 	default:
 		publisher, ok := config.ChatChannelEvents.(chatMessagePublisher)
 		if !ok {
@@ -278,6 +334,210 @@ func sendChatMessage(w http.ResponseWriter, r *http.Request, repository SessionR
 		}
 		respond(w, 200, 200, "chat message created", message)
 	}
+}
+
+const messageReceiptTTL = 15 * time.Minute
+
+// MessageIdempotencyStore treats claims and receipts as opaque strings.
+// ReserveMessage atomically installs the claim if absent and returns the
+// current value. FinishMessage must compare the owner claim before replacing
+// it with the committed receipt, or deleting it on an empty receipt.
+type MessageIdempotencyStore interface {
+	ReserveMessage(ctx context.Context, key, claim string, ttl time.Duration) (string, error)
+	FinishMessage(ctx context.Context, key, claim, receipt string, ttl time.Duration) error
+}
+
+type messageReservation struct {
+	value   string
+	expires time.Time
+}
+
+type memoryMessageStore struct {
+	mu        sync.Mutex
+	entries   map[string]messageReservation
+	now       func() time.Time
+	nextSweep time.Time
+}
+
+func newMemoryMessageStore(now func() time.Time) *memoryMessageStore {
+	return &memoryMessageStore{entries: make(map[string]messageReservation), now: now}
+}
+
+func (m *memoryMessageStore) ReserveMessage(ctx context.Context, key, claim string, ttl time.Duration) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	now := m.now()
+	if e, ok := m.entries[key]; ok && now.Before(e.expires) {
+		return e.value, nil
+	}
+	const capacity = 2048
+	if !now.Before(m.nextSweep) || len(m.entries) >= capacity {
+		m.nextSweep = now.Add(time.Minute)
+		for k, e := range m.entries {
+			if !now.Before(e.expires) {
+				delete(m.entries, k)
+			}
+		}
+		if len(m.entries) >= capacity {
+			return "", errChatKeyUnavailable
+		}
+	}
+	m.entries[key] = messageReservation{claim, now.Add(ttl)}
+	return claim, nil
+}
+
+func (m *memoryMessageStore) FinishMessage(_ context.Context, key, claim, receipt string, ttl time.Duration) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	current, ok := m.entries[key]
+	if !ok || current.value != claim || !m.now().Before(current.expires) {
+		return errChatKeyUnavailable
+	}
+	if receipt == "" {
+		delete(m.entries, key)
+	} else {
+		m.entries[key] = messageReservation{receipt, m.now().Add(ttl)}
+	}
+	return nil
+}
+
+type messageRedis interface {
+	Eval(context.Context, string, []string, ...interface{}) *redis.Cmd
+}
+
+var _ messageRedis = (*redis.Client)(nil)
+
+type redisMessageStore struct{ client messageRedis }
+
+const reserveMessageLua = `local value = redis.call('GET', KEYS[1])
+if value then return value end
+redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
+return ARGV[1]`
+
+const finishMessageLua = `if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+if ARGV[2] == '' then
+  redis.call('DEL', KEYS[1])
+else
+  redis.call('SET', KEYS[1], ARGV[2], 'PX', ARGV[3])
+end
+return 1`
+
+func (s redisMessageStore) ReserveMessage(ctx context.Context, key, claim string, ttl time.Duration) (string, error) {
+	return s.client.Eval(ctx, reserveMessageLua, []string{key}, claim, ttl.Milliseconds()).Text()
+}
+
+func (s redisMessageStore) FinishMessage(ctx context.Context, key, claim, receipt string, ttl time.Duration) error {
+	n, err := s.client.Eval(ctx, finishMessageLua, []string{key}, claim, receipt, ttl.Milliseconds()).Int64()
+	if err != nil || n != 1 {
+		return errChatKeyUnavailable
+	}
+	return nil
+}
+
+var localMessageStore = newMemoryMessageStore(time.Now)
+
+func messageStoreFor(store chatSendStore, cfg RefreshConfig) MessageIdempotencyStore {
+	if s, ok := store.(MessageIdempotencyStore); ok {
+		return s
+	}
+	// Production already owns a shared Redis client. A Redis error must
+	// never cause a fallback to an independent process-local reservation.
+	if publisher, ok := cfg.NotificationPublisher.(*UserEventPublisher); ok && publisher != nil {
+		if client, ok := publisher.client.(messageRedis); ok {
+			return redisMessageStore{client}
+		}
+	}
+	return localMessageStore
+}
+
+func waitForMessage(ctx context.Context, s MessageIdempotencyStore, key, claim, digest string) (json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for delay := 20 * time.Millisecond; ; delay = min(2*delay, 200*time.Millisecond) {
+		value, err := s.ReserveMessage(ctx, key, claim, messageReceiptTTL)
+		if err != nil {
+			return nil, errChatKeyUnavailable
+		}
+		if value == claim {
+			return nil, nil
+		}
+		stored, state, ok := strings.Cut(value, ":")
+		if !ok {
+			return nil, errChatKeyUnavailable
+		}
+		if stored != digest {
+			return nil, errChatKeyConflict
+		}
+		if raw, ok := strings.CutPrefix(state, "done:"); ok {
+			if !json.Valid([]byte(raw)) {
+				return nil, errChatKeyUnavailable
+			}
+			return json.RawMessage(raw), nil
+		}
+		if !strings.HasPrefix(state, "pending:") {
+			return nil, errChatKeyUnavailable
+		}
+		select {
+		case <-ctx.Done():
+			return nil, errChatKeyUnavailable
+		case <-time.After(delay):
+		}
+	}
+}
+
+func sendChatOnce(ctx context.Context, store chatSendStore, cfg RefreshConfig, user, channel int64, input chatSendInput) (chatMessage, json.RawMessage, error) {
+	var empty chatMessage
+	token, err := randomUUID()
+	if err != nil {
+		return empty, nil, errChatKeyUnavailable
+	}
+	s := messageStoreFor(store, cfg)
+	key := fmt.Sprintf("neko:chat:send:v1:%d:%d:%s", user, channel, bytesDigest([]byte(input.idempotencyKey)))
+	claim := input.bodyDigest + ":pending:" + token
+	replay, err := waitForMessage(ctx, s, key, claim, input.bodyDigest)
+	if err != nil {
+		return empty, nil, err
+	}
+	if replay != nil {
+		if access, ok := store.(chatChannelAccess); ok {
+			permitted, err := access.CanReadChatChannel(ctx, user, channel)
+			if err != nil {
+				return empty, nil, errChatKeyUnavailable
+			}
+			if !permitted {
+				return empty, nil, errChatGroupForbidden
+			}
+		}
+		return empty, replay, nil
+	}
+
+	// Bound the write well inside the reservation. If the connection goes
+	// away after commit, keep the receipt before attempting delivery.
+	write, cancel := context.WithTimeout(ctx, 30*time.Second)
+	message, err := store.SendChatMessage(write, user, channel, input, cfg.Storage)
+	cancel()
+	if errors.Is(err, errChatCommitUnknown) {
+		// Never release an ambiguous Oracle commit for immediate re-execution.
+		return empty, nil, err
+	}
+	receipt := ""
+	if err == nil {
+		raw, marshalErr := json.Marshal(message)
+		if marshalErr != nil {
+			return empty, nil, errChatKeyUnavailable
+		}
+		receipt = input.bodyDigest + ":done:" + string(raw)
+	}
+	finish, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer stop()
+	if s.FinishMessage(finish, key, claim, receipt, messageReceiptTTL) != nil {
+		// A committed message still needs its original response and broadcast.
+		log.Print("chat message receipt update unavailable")
+	}
+	return message, nil, err
 }
 
 type chatMessagePublisher interface {
