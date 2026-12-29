@@ -1,15 +1,15 @@
 {
   "id": "B31-PERSISTENCE-SCHEMA-CATALOG",
-  "revision": 3,
+  "revision": 4,
   "scope": "Read-only B3.1 Oracle persistence schema expectations (lists, list members, post threads, notification preferences, push subscriptions, async export jobs); absence of ledger is allowed",
   "sources": [
     {
       "path": "server/database/schema-definition.mjs",
-      "sha256": "2eabe21ea35165745cc8861857aab1fa6662d5a70f2ac274a17c0ca28862cd9b"
+      "sha256": "ccdd0f927a77480f49ed22321d6fe8ae2cf49a8503a8903582a406f39f6c4e9a"
     },
     {
       "path": "server/database/schema.mjs",
-      "sha256": "87796880c4dd2958417570521afc9ee92c3ff25724eca4d7701f27989c41fa89"
+      "sha256": "c08b5dc27157274d971c6073417bcda98c484dbd927e78a17f7351c63286bc8e"
     }
   ],
   "ledger": {
@@ -165,7 +165,17 @@
     "p4-d1-export-attempt-count-v1": "b31476236287675e0d7ffe146c9f1cddcd6c8d87ff19604fe0c90d0b582474ae",
     "p4-d1-export-last-error-code-v1": "13afe3965f05e57bddb26c43f95f3ea7a667c6b1dd631c536a3437120b2eac19",
     "p4-d1-export-failed-at-v1": "9f631e279fed5784e50450db083cdac118bcb4ede98b9adfe9d2b3b3113a8f26",
-    "p4-d1-export-status-failed-v1": "2d90733bc8a0c6e2072a5a7c0bfd0d3a76b2f1cefde356a45402bacd514e1066"
+    "p4-d1-export-status-failed-v1": "2d90733bc8a0c6e2072a5a7c0bfd0d3a76b2f1cefde356a45402bacd514e1066",
+    "p4-d2-knowledge-index-outbox-table-v1": "2e45ac434a3a0aaa972ae73978a81269a0be4390c9ce1d0c1a61231e7f553a08",
+    "p4-d2-knowledge-due-idx-v1": "910a265eba575447b879fae0e4fe60070db66f2c146ab25dbf7b7e0ee8c448f5",
+    "p4-d2-knowledge-lease-idx-v1": "f34a86cf209432e0cbc3cc8e0128af90b74af8a29a1a4a3e3225263136fe2d09",
+    "p4-d3-push-platform-v1": "b9e8d758f54d0bb3fc9e1152869044e12e7e29599c2874ac5d484b5ae14d6836",
+    "p4-d3-push-device-col-v1": "06a6652c4d7f71088041835f358199a45d30cf4873b189d24df96ba976a4e2c8",
+    "p4-d3-push-device-unique-v1": "9dd7f06028f21329d2411122a5c521d7cbe1adce39bbd4d4194348f77ad5773a",
+    "p4-d3-push-delivery-outbox-table-v1": "317b17aa3c569338dcabc23488de94af86d02c99b57eaa7349b01dd20473632a",
+    "p4-d3-push-due-idx-v1": "d9d06885973165b28bfc4d77dcb6a65b9f028c837b82c41bbae65d9b723f2175",
+    "p4-d3-push-lease-idx-v1": "5d5025e14af9d2b7e9a083bc5c773e70cc6c358fc8c52ad001d54750525708a1",
+    "p4-d3-push-expiry-idx-v1": "f5b850a5d977bb480b27e0d7af902819a7199e5745c25e9be6f3eb7950c142e3"
   },
   "feature": {
     "id": "b31-persistence",
@@ -878,5 +888,355 @@
         ]
       }
     ]
-  }
+  },
+  "relatedFeatures": [
+    {
+      "id": "knowledge-index-outbox",
+      "steps": [
+        {
+          "id": "p4-d2-knowledge-index-outbox-table-v1",
+          "kind": "table",
+          "name": "N_KNOWLEDGE_INDEX_OUTBOX",
+          "sql": "CREATE TABLE n_knowledge_index_outbox (\nevent_id VARCHAR2(64) NOT NULL,\ngroup_id NUMBER(19) NOT NULL,\ndoc_id NUMBER(15) NOT NULL,\nrevision NUMBER(15) NOT NULL,\nop VARCHAR2(8) NOT NULL,\nversion_digest VARCHAR2(64) NOT NULL,\nstatus VARCHAR2(16) DEFAULT 'pending' NOT NULL,\nattempt_count NUMBER(10) DEFAULT 0 NOT NULL,\nnext_attempt_at TIMESTAMP DEFAULT SYS_EXTRACT_UTC(SYSTIMESTAMP) NOT NULL,\nlease_until TIMESTAMP,\nlast_error_code VARCHAR2(64),\ncreated_at TIMESTAMP DEFAULT SYS_EXTRACT_UTC(SYSTIMESTAMP) NOT NULL,\nupdated_at TIMESTAMP DEFAULT SYS_EXTRACT_UTC(SYSTIMESTAMP) NOT NULL,\nCONSTRAINT pk_knowledge_index_outbox PRIMARY KEY (event_id),\nCONSTRAINT ck_kio_op CHECK (op IN ('upsert','delete')),\nCONSTRAINT ck_kio_status CHECK (status IN ('pending','claimed','done','dead')),\nCONSTRAINT ck_kio_attempts CHECK (attempt_count >= 0),\nCONSTRAINT ck_kio_revision CHECK (revision BETWEEN 1 AND 999999999999999),\nCONSTRAINT ck_kio_digest CHECK (REGEXP_LIKE(version_digest, '^[0-9a-f]{64}$', 'c'))\n)",
+          "table": "N_KNOWLEDGE_INDEX_OUTBOX",
+          "columns": [
+            {
+              "name": "EVENT_ID",
+              "type": "VARCHAR2(64)",
+              "nullable": false,
+              "default": null
+            },
+            {
+              "name": "GROUP_ID",
+              "type": "NUMBER(19)",
+              "nullable": false,
+              "default": null
+            },
+            {
+              "name": "DOC_ID",
+              "type": "NUMBER(15)",
+              "nullable": false,
+              "default": null
+            },
+            {
+              "name": "REVISION",
+              "type": "NUMBER(15)",
+              "nullable": false,
+              "default": null
+            },
+            {
+              "name": "OP",
+              "type": "VARCHAR2(8)",
+              "nullable": false,
+              "default": null
+            },
+            {
+              "name": "VERSION_DIGEST",
+              "type": "VARCHAR2(64)",
+              "nullable": false,
+              "default": null
+            },
+            {
+              "name": "STATUS",
+              "type": "VARCHAR2(16)",
+              "nullable": false,
+              "default": "'pending'"
+            },
+            {
+              "name": "ATTEMPT_COUNT",
+              "type": "NUMBER(10)",
+              "nullable": false,
+              "default": "0"
+            },
+            {
+              "name": "NEXT_ATTEMPT_AT",
+              "type": "TIMESTAMP",
+              "nullable": false,
+              "default": "SYS_EXTRACT_UTC(SYSTIMESTAMP)"
+            },
+            {
+              "name": "LEASE_UNTIL",
+              "type": "TIMESTAMP",
+              "nullable": true,
+              "default": null
+            },
+            {
+              "name": "LAST_ERROR_CODE",
+              "type": "VARCHAR2(64)",
+              "nullable": true,
+              "default": null
+            },
+            {
+              "name": "CREATED_AT",
+              "type": "TIMESTAMP",
+              "nullable": false,
+              "default": "SYS_EXTRACT_UTC(SYSTIMESTAMP)"
+            },
+            {
+              "name": "UPDATED_AT",
+              "type": "TIMESTAMP",
+              "nullable": false,
+              "default": "SYS_EXTRACT_UTC(SYSTIMESTAMP)"
+            }
+          ],
+          "constraints": [
+            {
+              "name": "PK_KNOWLEDGE_INDEX_OUTBOX",
+              "type": "P",
+              "columns": [
+                "EVENT_ID"
+              ]
+            },
+            {
+              "name": "CK_KIO_OP",
+              "type": "C",
+              "expression": "op IN ('upsert','delete')"
+            },
+            {
+              "name": "CK_KIO_STATUS",
+              "type": "C",
+              "expression": "status IN ('pending','claimed','done','dead')"
+            },
+            {
+              "name": "CK_KIO_ATTEMPTS",
+              "type": "C",
+              "expression": "attempt_count >= 0"
+            },
+            {
+              "name": "CK_KIO_REVISION",
+              "type": "C",
+              "expression": "revision BETWEEN 1 AND 999999999999999"
+            },
+            {
+              "name": "CK_KIO_DIGEST",
+              "type": "C",
+              "expression": "REGEXP_LIKE(version_digest, '^[0-9a-f]{64}$', 'c')"
+            }
+          ]
+        },
+        {
+          "id": "p4-d2-knowledge-due-idx-v1",
+          "kind": "index",
+          "name": "IX_KIO_DUE",
+          "sql": "CREATE INDEX ix_kio_due ON n_knowledge_index_outbox (status ASC, next_attempt_at ASC, created_at ASC, event_id ASC)",
+          "table": "N_KNOWLEDGE_INDEX_OUTBOX",
+          "columns": [
+            "STATUS ASC",
+            "NEXT_ATTEMPT_AT ASC",
+            "CREATED_AT ASC",
+            "EVENT_ID ASC"
+          ]
+        },
+        {
+          "id": "p4-d2-knowledge-lease-idx-v1",
+          "kind": "index",
+          "name": "IX_KIO_LEASE",
+          "sql": "CREATE INDEX ix_kio_lease ON n_knowledge_index_outbox (status ASC, lease_until ASC, created_at ASC, event_id ASC)",
+          "table": "N_KNOWLEDGE_INDEX_OUTBOX",
+          "columns": [
+            "STATUS ASC",
+            "LEASE_UNTIL ASC",
+            "CREATED_AT ASC",
+            "EVENT_ID ASC"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "push-delivery",
+      "steps": [
+        {
+          "id": "p4-d3-push-platform-v1",
+          "kind": "column",
+          "name": "N_PUSH_SUBSCRIPTIONS.PLATFORM",
+          "sql": "ALTER TABLE n_push_subscriptions ADD (platform VARCHAR2(16) DEFAULT 'web_push' NOT NULL CHECK (platform IN ('web_push','fcm','apns')))",
+          "table": "N_PUSH_SUBSCRIPTIONS",
+          "columns": [
+            {
+              "name": "PLATFORM",
+              "type": "VARCHAR2(16)",
+              "nullable": false,
+              "default": "'web_push'"
+            }
+          ],
+          "constraints": [
+            {
+              "name": "NT13_DCAA1B4D1E5FD7F1F041",
+              "type": "C",
+              "expression": "platform IN ('web_push','fcm','apns')"
+            }
+          ]
+        },
+        {
+          "id": "p4-d3-push-device-col-v1",
+          "kind": "column",
+          "name": "N_PUSH_SUBSCRIPTIONS.DEVICE_TOKEN",
+          "sql": "ALTER TABLE n_push_subscriptions ADD (device_token VARCHAR2(4000 BYTE))",
+          "table": "N_PUSH_SUBSCRIPTIONS",
+          "columns": [
+            {
+              "name": "DEVICE_TOKEN",
+              "type": "VARCHAR2(4000)",
+              "nullable": true,
+              "default": null,
+              "charUsed": "B"
+            }
+          ],
+          "constraints": []
+        },
+        {
+          "id": "p4-d3-push-device-unique-v1",
+          "kind": "index",
+          "name": "UQ_PUSH_DEVICE_TOKEN",
+          "sql": "CREATE UNIQUE INDEX uq_push_device_token ON n_push_subscriptions (device_token ASC)",
+          "table": "N_PUSH_SUBSCRIPTIONS",
+          "columns": [
+            "DEVICE_TOKEN ASC"
+          ]
+        },
+        {
+          "id": "p4-d3-push-delivery-outbox-table-v1",
+          "kind": "table",
+          "name": "N_PUSH_DELIVERY_OUTBOX",
+          "sql": "CREATE TABLE n_push_delivery_outbox (\ndelivery_id VARCHAR2(64) DEFAULT RAWTOHEX(SYS_GUID()) NOT NULL,\nnotification_id NUMBER(15) NOT NULL,\nuser_id NUMBER(10) NOT NULL,\nsubscription_id VARCHAR2(64) NOT NULL,\nstatus VARCHAR2(16) DEFAULT 'pending' NOT NULL,\nattempt_count NUMBER(10) DEFAULT 0 NOT NULL,\nnext_attempt_at TIMESTAMP DEFAULT SYS_EXTRACT_UTC(SYSTIMESTAMP) NOT NULL,\nlease_until TIMESTAMP,\nexpires_at TIMESTAMP NOT NULL,\nlast_error_code VARCHAR2(64),\ncreated_at TIMESTAMP DEFAULT SYS_EXTRACT_UTC(SYSTIMESTAMP) NOT NULL,\nupdated_at TIMESTAMP DEFAULT SYS_EXTRACT_UTC(SYSTIMESTAMP) NOT NULL,\nCONSTRAINT pk_push_delivery_outbox PRIMARY KEY (delivery_id),\nCONSTRAINT uq_push_delivery_target UNIQUE (notification_id, user_id, subscription_id),\nCONSTRAINT ck_pdo_status CHECK (status IN ('pending','claimed','sent','dropped','dead')),\nCONSTRAINT ck_pdo_attempts CHECK (attempt_count >= 0)\n)",
+          "table": "N_PUSH_DELIVERY_OUTBOX",
+          "columns": [
+            {
+              "name": "DELIVERY_ID",
+              "type": "VARCHAR2(64)",
+              "nullable": false,
+              "default": "RAWTOHEX(SYS_GUID())"
+            },
+            {
+              "name": "NOTIFICATION_ID",
+              "type": "NUMBER(15)",
+              "nullable": false,
+              "default": null
+            },
+            {
+              "name": "USER_ID",
+              "type": "NUMBER(10)",
+              "nullable": false,
+              "default": null
+            },
+            {
+              "name": "SUBSCRIPTION_ID",
+              "type": "VARCHAR2(64)",
+              "nullable": false,
+              "default": null
+            },
+            {
+              "name": "STATUS",
+              "type": "VARCHAR2(16)",
+              "nullable": false,
+              "default": "'pending'"
+            },
+            {
+              "name": "ATTEMPT_COUNT",
+              "type": "NUMBER(10)",
+              "nullable": false,
+              "default": "0"
+            },
+            {
+              "name": "NEXT_ATTEMPT_AT",
+              "type": "TIMESTAMP",
+              "nullable": false,
+              "default": "SYS_EXTRACT_UTC(SYSTIMESTAMP)"
+            },
+            {
+              "name": "LEASE_UNTIL",
+              "type": "TIMESTAMP",
+              "nullable": true,
+              "default": null
+            },
+            {
+              "name": "EXPIRES_AT",
+              "type": "TIMESTAMP",
+              "nullable": false,
+              "default": null
+            },
+            {
+              "name": "LAST_ERROR_CODE",
+              "type": "VARCHAR2(64)",
+              "nullable": true,
+              "default": null
+            },
+            {
+              "name": "CREATED_AT",
+              "type": "TIMESTAMP",
+              "nullable": false,
+              "default": "SYS_EXTRACT_UTC(SYSTIMESTAMP)"
+            },
+            {
+              "name": "UPDATED_AT",
+              "type": "TIMESTAMP",
+              "nullable": false,
+              "default": "SYS_EXTRACT_UTC(SYSTIMESTAMP)"
+            }
+          ],
+          "constraints": [
+            {
+              "name": "PK_PUSH_DELIVERY_OUTBOX",
+              "type": "P",
+              "columns": [
+                "DELIVERY_ID"
+              ]
+            },
+            {
+              "name": "UQ_PUSH_DELIVERY_TARGET",
+              "type": "U",
+              "columns": [
+                "NOTIFICATION_ID",
+                "USER_ID",
+                "SUBSCRIPTION_ID"
+              ]
+            },
+            {
+              "name": "CK_PDO_STATUS",
+              "type": "C",
+              "expression": "status IN ('pending','claimed','sent','dropped','dead')"
+            },
+            {
+              "name": "CK_PDO_ATTEMPTS",
+              "type": "C",
+              "expression": "attempt_count >= 0"
+            }
+          ]
+        },
+        {
+          "id": "p4-d3-push-due-idx-v1",
+          "kind": "index",
+          "name": "IX_PDO_DUE",
+          "sql": "CREATE INDEX ix_pdo_due ON n_push_delivery_outbox (status ASC, next_attempt_at ASC)",
+          "table": "N_PUSH_DELIVERY_OUTBOX",
+          "columns": [
+            "STATUS ASC",
+            "NEXT_ATTEMPT_AT ASC"
+          ]
+        },
+        {
+          "id": "p4-d3-push-lease-idx-v1",
+          "kind": "index",
+          "name": "IX_PDO_LEASE",
+          "sql": "CREATE INDEX ix_pdo_lease ON n_push_delivery_outbox (status ASC, lease_until ASC)",
+          "table": "N_PUSH_DELIVERY_OUTBOX",
+          "columns": [
+            "STATUS ASC",
+            "LEASE_UNTIL ASC"
+          ]
+        },
+        {
+          "id": "p4-d3-push-expiry-idx-v1",
+          "kind": "index",
+          "name": "IX_PDO_EXPIRY",
+          "sql": "CREATE INDEX ix_pdo_expiry ON n_push_delivery_outbox (status ASC, expires_at ASC)",
+          "table": "N_PUSH_DELIVERY_OUTBOX",
+          "columns": [
+            "STATUS ASC",
+            "EXPIRES_AT ASC"
+          ]
+        }
+      ]
+    }
+  ]
 }

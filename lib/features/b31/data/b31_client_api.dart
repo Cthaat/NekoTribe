@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/utils/json_utils.dart';
+import 'native_push.dart';
 
 const bool kB31ClientEnabledDefault = bool.fromEnvironment(
   'NEKOTRIBE_B31_CLIENT_ENABLED',
@@ -43,6 +45,15 @@ final RegExp _numericLabelRegex = RegExp(
 );
 final RegExp _hhmmRegex = RegExp(r'^([01]\d|2[0-3]):([0-5]\d)$');
 
+enum PushPlatform {
+  webPush('web_push'),
+  fcm('fcm'),
+  apns('apns');
+
+  const PushPlatform(this.wire);
+  final String wire;
+}
+
 class B31PushSubscription {
   const B31PushSubscription({
     required this.id,
@@ -51,21 +62,57 @@ class B31PushSubscription {
     required this.userAgent,
     required this.createdAt,
     required this.updatedAt,
+    this.platform = PushPlatform.webPush,
+    this.endpointHash,
+    this.hasDeviceToken,
   });
 
+  static final _idPattern = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
+  static final _hashPattern = RegExp(r'^[0-9a-f]{64}$');
+
+  final PushPlatform platform;
   final String id;
   final int userId;
   final String endpoint;
+  final String? endpointHash;
+  final bool? hasDeviceToken;
   final String userAgent;
   final String createdAt;
   final String updatedAt;
 
   factory B31PushSubscription.fromJson(Map<String, dynamic> json) {
+    final platform = switch (json['platform']) {
+      null when !json.containsKey('platform') => PushPlatform.webPush,
+      'web_push' => PushPlatform.webPush,
+      'fcm' => PushPlatform.fcm,
+      'apns' => PushPlatform.apns,
+      _ => throw const FormatException('Unknown push platform'),
+    };
+    final id = json['id'];
+    final userId = json['userId'];
+    if (id is! String || !_idPattern.hasMatch(id) || userId is! int || userId <= 0) {
+      throw const FormatException('Invalid push subscription identity');
+    }
+    final web = platform == PushPlatform.webPush;
+    final hash = json['endpointHash'];
+    if (hash != null && (hash is! String || !_hashPattern.hasMatch(hash))) {
+      throw const FormatException('Invalid push endpoint hash');
+    }
+    if (!web && (hash != null || json['hasDeviceToken'] != true)) {
+      throw const FormatException('Invalid native push receipt');
+    }
+    // Older servers may return a full URL. Never retain a path or query.
+    final origin = web
+        ? Uri.parse(B31ClientApi.validatePushEndpoint(toStr(json['endpoint']))).origin
+        : '';
     return B31PushSubscription(
-      id: toStr(json['id']),
-      userId: toInt(json['userId']) ?? 0,
-      endpoint: toStr(json['endpoint']),
-      userAgent: toStr(json['userAgent']),
+      platform: platform,
+      id: id,
+      userId: userId,
+      endpoint: origin,
+      endpointHash: hash as String?,
+      hasDeviceToken: web ? null : true,
+      userAgent: web ? toStr(json['userAgent']) : '',
       createdAt: toStr(json['createdAt']),
       updatedAt: toStr(json['updatedAt']),
     );
@@ -407,6 +454,8 @@ class B31ClientApi {
 
   final ApiClient _client;
 
+  NativePushController? get nativePush => _client.nativePush;
+
   static bool isUnavailableError(Object error) {
     return error is ApiException &&
         (error.statusCode == 404 ||
@@ -435,11 +484,11 @@ class B31ClientApi {
 
   static String validatePushEndpoint(String raw) {
     if (raw.isEmpty || utf8.encode(raw).length > b31MaxPushEndpointBytes) {
-      throw ArgumentError.value(raw, 'endpoint', 'Invalid push endpoint length');
+      throw ArgumentError('Invalid push endpoint length', 'endpoint');
     }
     for (final rune in raw.runes) {
       if (rune <= 0x20 || rune == 0x7f || rune == 0x5c) {
-        throw ArgumentError.value(raw, 'endpoint', 'Illegal character in URL');
+        throw ArgumentError('Illegal character in URL', 'endpoint');
       }
     }
     final authorityMatch = RegExp(
@@ -452,43 +501,50 @@ class B31ClientApi {
         authority.contains('@') ||
         authority.contains('%') ||
         authority.endsWith(':')) {
-      throw ArgumentError.value(raw, 'endpoint', 'Unsupported HTTPS authority');
+      throw ArgumentError('Unsupported HTTPS authority', 'endpoint');
     }
     final uri = Uri.tryParse(raw);
     if (uri == null ||
         uri.scheme.toLowerCase() != 'https' ||
         uri.host.isEmpty ||
         uri.userInfo.isNotEmpty) {
-      throw ArgumentError.value(raw, 'endpoint', 'Must be clean HTTPS URL');
+      throw ArgumentError('Must be clean HTTPS URL', 'endpoint');
     }
     if (uri.hasPort && uri.port != 443) {
-      throw ArgumentError.value(raw, 'endpoint', 'Only port 443 allowed');
+      throw ArgumentError('Only port 443 allowed', 'endpoint');
     }
     var host = uri.host.toLowerCase();
     if (host.startsWith('[') && host.endsWith(']')) {
-      throw ArgumentError.value(raw, 'endpoint', 'IPv6 literal forbidden');
+      throw ArgumentError('IPv6 literal forbidden', 'endpoint');
     }
     if (host.contains(':')) {
-      throw ArgumentError.value(raw, 'endpoint', 'Colon forbidden in host');
+      throw ArgumentError('Colon forbidden in host', 'endpoint');
     }
     if (host.endsWith('.')) host = host.substring(0, host.length - 1);
     if (host.isEmpty || host.length > 253 || !host.contains('.')) {
-      throw ArgumentError.value(raw, 'endpoint', 'Public FQDN required');
+      throw ArgumentError('Public FQDN required', 'endpoint');
     }
     for (final suffix in _blockedPushSuffixes) {
       if (host == suffix || host.endsWith('.$suffix')) {
-        throw ArgumentError.value(raw, 'endpoint', 'Blocked internal suffix');
+        throw ArgumentError('Blocked internal suffix', 'endpoint');
       }
     }
     final labels = host.split('.');
     if (!labels.every((label) => _dnsLabelRegex.hasMatch(label))) {
-      throw ArgumentError.value(raw, 'endpoint', 'Invalid DNS label');
+      throw ArgumentError('Invalid DNS label', 'endpoint');
     }
     if (labels.every((label) => _numericLabelRegex.hasMatch(label)) ||
         RegExp(r'^\d+$').hasMatch(labels.last)) {
-      throw ArgumentError.value(raw, 'endpoint', 'IP literal forbidden');
+      throw ArgumentError('IP literal forbidden', 'endpoint');
     }
-    return uri.removeFragment().toString();
+    final normalized = uri
+        .replace(host: host, path: uri.path.isEmpty ? '/' : uri.path)
+        .removeFragment()
+        .toString();
+    if (utf8.encode(normalized).length > b31MaxPushEndpointBytes) {
+      throw ArgumentError('Invalid push endpoint length', 'endpoint');
+    }
+    return normalized;
   }
 
   static ({String p256dh, String auth}) validatePushKeys({
@@ -496,18 +552,18 @@ class B31ClientApi {
     required String auth,
   }) {
     if (p256dh.length != 87 || !_b64UrlRegex.hasMatch(p256dh)) {
-      throw ArgumentError.value(p256dh, 'p256dh', 'Must be 87 Base64URL chars');
+      throw ArgumentError('Must be 87 Base64URL chars', 'p256dh');
     }
     final pubBytes = _decodeBase64UrlUnpadded(p256dh);
     if (pubBytes.length != 65 || pubBytes[0] != 0x04) {
-      throw ArgumentError.value(p256dh, 'p256dh', 'Must be 65B 0x04 key');
+      throw ArgumentError('Must be 65B 0x04 key', 'p256dh');
     }
     if (auth.length != 22 || !_b64UrlRegex.hasMatch(auth)) {
-      throw ArgumentError.value(auth, 'auth', 'Must be 22 Base64URL chars');
+      throw ArgumentError('Must be 22 Base64URL chars', 'auth');
     }
     final authBytes = _decodeBase64UrlUnpadded(auth);
     if (authBytes.length != 16) {
-      throw ArgumentError.value(auth, 'auth', 'Must decode to 16 bytes');
+      throw ArgumentError('Must decode to 16 bytes', 'auth');
     }
     return (p256dh: p256dh, auth: auth);
   }
@@ -515,7 +571,11 @@ class B31ClientApi {
   static Uint8List _decodeBase64UrlUnpadded(String raw) {
     final padLen = (4 - (raw.length % 4)) % 4;
     final padded = raw + ('=' * padLen);
-    return base64Url.decode(padded);
+    try {
+      return base64Url.decode(padded);
+    } on FormatException {
+      throw ArgumentError('Invalid push key encoding');
+    }
   }
 
   static int parseHhMmMinutes(String raw) {
@@ -608,8 +668,57 @@ class B31ClientApi {
         if (userAgent != null && userAgent.trim().isNotEmpty)
           'userAgent': userAgent.trim(),
       },
-      decode: (data) => B31PushSubscription.fromJson(toMap(data)),
+      decode: (data) {
+        final receipt = B31PushSubscription.fromJson(toMap(data));
+        final expectedHash = sha256.convert(utf8.encode(validEndpoint)).toString();
+        if (receipt.platform != PushPlatform.webPush ||
+            receipt.endpointHash != expectedHash) {
+          throw const FormatException('Unexpected web push registration');
+        }
+        return receipt;
+      },
     );
+  }
+
+  Future<B31PushSubscription> registerNativePush({
+    required PushPlatform platform,
+    required String deviceToken,
+    required String accessToken,
+    required int userId,
+  }) async {
+    final valid = switch (platform) {
+      PushPlatform.webPush => false,
+      PushPlatform.apns => RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(deviceToken),
+      PushPlatform.fcm => RegExp(r'^[A-Za-z0-9_:-]{1,4000}$').hasMatch(deviceToken),
+    };
+    if (!valid) {
+      throw const FormatException('Invalid device token');
+    }
+    final data = await _client.requestPushBinding(
+      accessToken: accessToken,
+      registration: {
+        'platform': platform.wire,
+        'deviceToken': platform == PushPlatform.apns
+            ? deviceToken.toLowerCase()
+            : deviceToken,
+      },
+    );
+    final receipt = B31PushSubscription.fromJson(toMap(data));
+    if (receipt.platform != platform || receipt.userId != userId) {
+      throw const FormatException('Unexpected push registration');
+    }
+    return receipt;
+  }
+
+  Future<void> revokeNativePush(String id, String accessToken) async {
+    final receipt = await _client.requestPushBinding(
+      accessToken: accessToken,
+      registration: null,
+      removeId: id,
+    );
+    if (!confirmsPushDeletion(receipt, id)) {
+      throw const FormatException('Invalid deletion receipt');
+    }
   }
 
   static bool confirmsPushDeletion(Object? data, String id) {
@@ -623,13 +732,14 @@ class B31ClientApi {
     String id, {
     CancelToken? cancelToken,
   }) async {
-    final trimmed = id.trim();
-    if (trimmed.isEmpty) throw ArgumentError.value(id, 'id', 'Missing id');
+    if (!B31PushSubscription._idPattern.hasMatch(id)) {
+      throw ArgumentError('Invalid push subscription id', 'id');
+    }
     final confirmed = await _client.requestData<bool>(
-      '/api/v2/push/subscriptions/${Uri.encodeComponent(trimmed)}',
+      '/api/v2/push/subscriptions/$id',
       method: 'DELETE',
       cancelToken: cancelToken,
-      decode: (data) => confirmsPushDeletion(data, trimmed),
+      decode: (data) => confirmsPushDeletion(data, id),
     );
     if (!confirmed) throw const FormatException('Invalid deletion receipt');
   }
@@ -846,6 +956,7 @@ class B31ClientApi {
         code: status * 100 + 1,
         statusCode: status,
         message: 'Export download failed ($status)',
+        requestId: ApiException.responseId(response.headers.map),
       );
     }
     return B31ExportDownload(

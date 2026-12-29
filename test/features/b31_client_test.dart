@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -145,10 +146,12 @@ class _FakeB31Api extends B31ClientApi {
     String? userAgent,
     CancelToken? cancelToken,
   }) async {
+    final url = B31ClientApi.validatePushEndpoint(endpoint);
     final created = B31PushSubscription(
       id: 'sub-${subs.length + 1}',
       userId: 1,
-      endpoint: B31ClientApi.validatePushEndpoint(endpoint),
+      endpoint: Uri.parse(url).origin,
+      endpointHash: sha256.convert(utf8.encode(url)).toString(),
       userAgent: userAgent ?? '',
       createdAt: '2026-02-01T00:00:00Z',
       updatedAt: '2026-02-01T00:00:00Z',
@@ -530,6 +533,13 @@ void main() {
       'b31.push.remove',
       'b31.push.unknown_provider',
       'b31.push.session_changed',
+      'b31.push.native.registering',
+      'b31.push.native.registered',
+      'b31.push.native.denied',
+      'b31.push.native.unsupported',
+      'b31.push.native.failed',
+      'b31.push.native.fcm',
+      'b31.push.native.apns',
       'b31.lists.title',
       'b31.lists.name_label',
       'b31.lists.private',
@@ -567,6 +577,51 @@ void main() {
       expect(zh.t(key), isNot(key));
       expect(en.t(key), isNot(key));
     }
+  });
+
+  test('Web POST verifies the complete canonical URL hash, not just the origin', () async {
+    const origin = 'https://push.example.com';
+    const canonical = '$origin/send/device?target=1';
+    final client = ApiClient(config: _testConfig, tokenStore: _StubTokenStore());
+    addTearDown(client.dispose);
+    final api = B31ClientApi(client);
+    final requests = <RequestOptions>[];
+    var hash = sha256.convert(utf8.encode(canonical)).toString();
+    client.raw.interceptors.add(InterceptorsWrapper(
+      onRequest: (options, handler) {
+        requests.add(options);
+        handler.resolve(Response(
+          requestOptions: options,
+          statusCode: 200,
+          data: {
+            'code': 200,
+            'data': {
+              'id': 'web-1',
+              'userId': 1,
+              'platform': 'web_push',
+              'endpoint': origin,
+              'endpointHash': hash,
+              'userAgent': '',
+              'createdAt': '2026-02-01T00:00:00Z',
+              'updatedAt': '2026-02-01T00:00:00Z',
+            },
+          },
+        ));
+      },
+    ));
+    Future<B31PushSubscription> register() => api.upsertPushSubscription(
+      endpoint: 'https://PUSH.example.com.:443/send/device?target=1#ignored',
+      p256dh: _sampleP256dh(),
+      auth: _sampleAuth(),
+    );
+    final row = await register();
+    expect(requests.single.data['endpoint'], canonical);
+    expect(requests.single.data.containsKey('deviceToken'), isFalse);
+    expect(row.endpoint, origin);
+    expect(row.endpointHash, hash);
+    expect(row.hasDeviceToken, isNull);
+    hash = sha256.convert(utf8.encode('$origin/send/device?target=2')).toString();
+    await expectLater(register(), throwsFormatException);
   });
 
   test('only an explicit receipt for the requested registration confirms deletion', () {

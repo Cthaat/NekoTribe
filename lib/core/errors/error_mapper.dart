@@ -8,7 +8,9 @@ class ErrorMapper {
   static ApiException toApiException(Object error) {
     if (error is ApiException) return error;
     if (error is DioException) {
+      if (error.error case final ApiException mapped) return mapped;
       final status = error.response?.statusCode ?? 0;
+      final requestId = ApiException.responseId(error.response?.headers.map);
       final body = error.response?.data;
       if (body is Map<String, dynamic>) {
         final envelope = _v2Envelope(body);
@@ -17,13 +19,12 @@ class ErrorMapper {
             : status;
         final message = (envelope['message'] is String)
             ? envelope['message'] as String
-            : error.message ?? 'Network error';
+            : _describeDio(error);
         return ApiException(
           code: code,
           statusCode: status,
           message: message,
-          data: envelope['data'],
-          cause: error,
+          requestId: requestId,
         );
       }
       final message = _describeDio(error);
@@ -31,11 +32,10 @@ class ErrorMapper {
         code: status,
         statusCode: status,
         message: message,
-        data: body,
-        cause: error,
+        requestId: requestId,
       );
     }
-    return ApiException(code: 50001, message: error.toString(), cause: error);
+    return ApiException(code: 50001, message: 'Request failed');
   }
 
   static String _describeDio(DioException error) {
@@ -55,7 +55,7 @@ class ErrorMapper {
       case DioExceptionType.unknown:
       // ignore: unreachable_switch_default
       default:
-        return error.message ?? 'Unknown network error';
+        return 'Unknown network error';
     }
   }
 
