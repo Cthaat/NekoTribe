@@ -214,7 +214,7 @@ VALUES (:doc_id,:group_id,:title,:content,1,TO_TIMESTAMP(:now_at,'` + chatThread
 		sql.Named("title", *query.title), sql.Named("content", *query.content), sql.Named("now_at", nowUTC)); err != nil {
 		return knowledgeDocDetail{}, err
 	}
-	return readKnowledgeDoc(ctx, tx, query.group, doc)
+	return readAndEnqueueKnowledgeDoc(ctx, tx, query.group, doc)
 }
 
 func changeKnowledgeDoc(ctx context.Context, tx *sql.Tx, query knowledgeDocQuery) (any, error) {
@@ -236,6 +236,9 @@ func changeKnowledgeDoc(ctx context.Context, tx *sql.Tx, query knowledgeDocQuery
 		if err := writeOneChatRow(ctx, tx, "DELETE FROM n_group_knowledge_docs"+where, binds...); err != nil {
 			return nil, err
 		}
+		if err := enqueueKnowledgeIndex(ctx, tx, query.group, query.doc, current, "delete", sql.NullString{}); err != nil {
+			return nil, err
+		}
 		return struct {
 			DocID int64 `json:"doc_id"`
 		}{query.doc}, nil
@@ -252,7 +255,35 @@ func changeKnowledgeDoc(ctx context.Context, tx *sql.Tx, query knowledgeDocQuery
 	if err := writeOneChatRow(ctx, tx, "UPDATE n_group_knowledge_docs SET "+strings.Join(fields, ",")+where, binds...); err != nil {
 		return nil, err
 	}
-	return readKnowledgeDoc(ctx, tx, query.group, query.doc)
+	return readAndEnqueueKnowledgeDoc(ctx, tx, query.group, query.doc)
+}
+
+// Hash the stored row so partial edits include the unchanged title or content.
+func readAndEnqueueKnowledgeDoc(ctx context.Context, tx *sql.Tx, group, id int64) (knowledgeDocDetail, error) {
+	doc, err := readKnowledgeDoc(ctx, tx, group, id)
+	if err != nil {
+		return knowledgeDocDetail{}, err
+	}
+	version := knowledgeDocumentVersion(group, id, doc.Revision, doc.Title, doc.Content)
+	if err := enqueueKnowledgeIndex(ctx, tx, group, id, doc.Revision, "upsert", sql.NullString{String: version, Valid: true}); err != nil {
+		return knowledgeDocDetail{}, err
+	}
+	return doc, nil
+}
+
+const insertKnowledgeIndexEventSQL = `INSERT INTO n_knowledge_index_outbox
+(event_id,group_id,doc_id,revision,op,version_digest,status,attempt_count,next_attempt_at,lease_until,last_error_code,created_at,updated_at)
+VALUES (:event_id,:group_id,:doc_id,:revision,:op,:version_digest,'pending',0,SYS_EXTRACT_UTC(SYSTIMESTAMP),NULL,NULL,
+SYS_EXTRACT_UTC(SYSTIMESTAMP),SYS_EXTRACT_UTC(SYSTIMESTAMP))`
+
+func enqueueKnowledgeIndex(ctx context.Context, tx *sql.Tx, group, id, revision int64, op string, version sql.NullString) error {
+	eventID, err := randomUUID()
+	if err != nil {
+		return errSessionStore
+	}
+	return writeOneChatRow(ctx, tx, insertKnowledgeIndexEventSQL,
+		sql.Named("event_id", eventID), sql.Named("group_id", group), sql.Named("doc_id", id),
+		sql.Named("revision", revision), sql.Named("op", op), sql.Named("version_digest", version))
 }
 
 func validKnowledgeDocText(text string, maxBytes int) bool {
