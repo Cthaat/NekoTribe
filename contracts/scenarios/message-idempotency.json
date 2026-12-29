@@ -1,0 +1,20 @@
+{
+  "id": "P62-MESSAGE-IDEMPOTENCY",
+  "cases": [
+    {
+      "id": "replay",
+      "input": "相同用户和频道在回执期内以相同键重试同一请求",
+      "expected": "重新鉴权，返回同一消息且只广播一次"
+    },
+    {
+      "id": "conflict",
+      "input": "同一作用域内沿用键但改变原始正文",
+      "expected": "冲突，不再次写入"
+    },
+    {
+      "id": "revoked",
+      "input": "首条已提交后撤销访问权限再重试",
+      "expected": "不得返回已提交消息内容"
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "id": "P62-CHAT-FORWARD",
+  "cases": [
+    {
+      "id": "disabled",
+      "input": "未开启转发时请求转发",
+      "expected": "40001，不查询来源"
+    },
+    {
+      "id": "boundary",
+      "input": "权限满足时向外部转发深度 2 的 4000 字节消息",
+      "expected": "副本深度 3，来源仅含随机 copy_id，再转发拒绝"
+    },
+    {
+      "id": "deleted",
+      "input": "删除源消息后查询旧副本并再次转发",
+      "expected": "旧副本显示 source_deleted，新转发拒绝"
+    },
+    {
+      "id": "blocked",
+      "input": "任一方向拉黑",
+      "expected": "拒绝转发且不披露来源元数据"
+    }
+  ]
+}
