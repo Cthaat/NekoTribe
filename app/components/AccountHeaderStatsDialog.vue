@@ -6,6 +6,7 @@ import {
   watch
 } from 'vue';
 import { authQueueFor } from '@/services/auth-request-queue';
+import { useFocusRestore } from '@/composables/useFocusRestore';
 import { useNuxtApp } from '#app';
 import { Button } from '@/components/ui/button';
 import {
@@ -55,6 +56,7 @@ type StatsDialogType = 'followers' | 'following' | 'likes';
 const STATS_PAGE_SIZE = 20;
 
 const statsDialogOpen = ref(false);
+const statsFocus = useFocusRestore(statsDialogOpen);
 const activeStatsType =
   ref<StatsDialogType>('followers');
 const relationshipUsers = ref<PublicUserVM[]>([]);
@@ -228,9 +230,9 @@ async function loadLikesAnalytics(): Promise<void> {
   }
 }
 
-function openStatsDialog(type: StatsDialogType): void {
+function openStatsDialog(type: StatsDialogType, trigger: EventTarget | null): void {
   activeStatsType.value = type;
-  statsDialogOpen.value = true;
+  statsFocus.show(trigger);
 
   if (type === 'likes') {
     void loadLikesAnalytics();
@@ -249,10 +251,13 @@ defineExpose({ openStatsDialog });
 
 <template>
   <Dialog
+    modal
     :open="statsDialogOpen"
     @update:open="statsDialogOpen = $event"
   >
     <DialogContent
+      @escape-key-down="statsFocus.onEscapeKeyDown"
+      @close-auto-focus="statsFocus.onCloseAutoFocus"
       class="account-stats flex max-h-[88vh] max-w-xl flex-col overflow-hidden p-0"
       :aria-busy="activeStatsType === 'likes' ? likesLoading : relationshipLoading"
     >

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, useTemplateRef } from 'vue';
 import { toast } from 'vue-sonner';
 import type { PostVM } from '@/services';
 import { v2SendRecommendationFeedback, type RecommendationAction } from '@/api/v2/posts';
@@ -65,8 +65,8 @@ const relativeDate = computed(() => formatRelativeTime(props.tweet.createdAt, lo
 
 const bookmarkIntent = ref<boolean>();
 const localIsBookmarked = computed(() => bookmarkIntent.value ?? props.tweet.viewer.hasBookmarked);
-const isDeleteDialogOpen = ref(false);
-const isReportDialogOpen = ref(false);
+const actions = useTemplateRef('actions');
+const menuButton = useTemplateRef('menuButton');
 
 async function handleShare(): Promise<void> {
   const path = localePath(`/tweet/${props.tweet.id}`);
@@ -224,6 +224,7 @@ function openPost(event: MouseEvent | KeyboardEvent) {
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
               <Button
+                ref="menuButton"
                 variant="ghost"
                 size="icon"
                 class="-mr-2 -mt-1 size-8 shrink-0 rounded-md text-muted-foreground opacity-75 transition-opacity hover:bg-accent hover:text-foreground hover:opacity-100"
@@ -275,7 +276,7 @@ function openPost(event: MouseEvent | KeyboardEvent) {
 
               <DropdownMenuItem
                 v-if="isOwnTweet"
-                @select="isDeleteDialogOpen = true"
+                @select="actions?.openDelete(menuButton?.$el)"
                 class="text-destructive focus:text-destructive"
               >
                 <Trash2 class="mr-2 h-4 w-4" />
@@ -297,7 +298,7 @@ function openPost(event: MouseEvent | KeyboardEvent) {
 
               <DropdownMenuItem
                 v-if="!isOwnTweet"
-                @select="isReportDialogOpen = true"
+                @select="actions?.openReport(menuButton?.$el)"
                 class="text-destructive focus:text-destructive"
               >
                 <Flag class="mr-2 h-4 w-4" />
@@ -318,8 +319,7 @@ function openPost(event: MouseEvent | KeyboardEvent) {
           @select="tweetStore.setSelectedTweet($event)"
         />
         <TweetCardActions
-          v-model:delete-open="isDeleteDialogOpen"
-          v-model:report-open="isReportDialogOpen"
+          ref="actions"
           :tweet="tweet"
           :focused="focused"
           :formatted-date="formattedDate"

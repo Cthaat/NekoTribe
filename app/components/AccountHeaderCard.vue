@@ -257,7 +257,7 @@ function activateAvatar(event: Event): void {
             type="button"
             class="inline-flex items-baseline gap-1 hover:underline"
             aria-haspopup="dialog"
-            @click="stats?.openStatsDialog('following')"
+            @click="stats?.openStatsDialog('following', $event.currentTarget)"
           >
             <strong class="font-semibold text-foreground">
               <AnimatedNumber :value="user.stats.followingCount" />
@@ -268,7 +268,7 @@ function activateAvatar(event: Event): void {
             type="button"
             class="inline-flex items-baseline gap-1 hover:underline"
             aria-haspopup="dialog"
-            @click="stats?.openStatsDialog('followers')"
+            @click="stats?.openStatsDialog('followers', $event.currentTarget)"
           >
             <strong class="font-semibold text-foreground">
               <AnimatedNumber :value="user.stats.followersCount" />
@@ -325,7 +325,7 @@ function activateAvatar(event: Event): void {
                 type="button"
                 class="flex flex-col items-center gap-0.5 rounded-lg border border-border/80 bg-background/60 px-2.5 py-2 text-center transition-colors hover:bg-accent hover:text-accent-foreground"
                 aria-haspopup="dialog"
-                @click="stats?.openStatsDialog('followers')"
+                @click="stats?.openStatsDialog('followers', $event.currentTarget)"
               >
                 <span class="tabular-nums text-lg font-semibold leading-tight">
                   {{ formatNumber(user.stats.followersCount) }}
@@ -338,7 +338,7 @@ function activateAvatar(event: Event): void {
                 type="button"
                 class="flex flex-col items-center gap-0.5 rounded-lg border border-border/80 bg-background/60 px-2.5 py-2 text-center transition-colors hover:bg-accent hover:text-accent-foreground"
                 aria-haspopup="dialog"
-                @click="stats?.openStatsDialog('following')"
+                @click="stats?.openStatsDialog('following', $event.currentTarget)"
               >
                 <span class="tabular-nums text-lg font-semibold leading-tight">
                   {{ formatNumber(user.stats.followingCount) }}
@@ -352,7 +352,7 @@ function activateAvatar(event: Event): void {
                 type="button"
                 class="flex flex-col items-center gap-0.5 rounded-lg border border-border/80 bg-background/60 px-2.5 py-2 text-center transition-colors hover:bg-accent hover:text-accent-foreground"
                 aria-haspopup="dialog"
-                @click="stats?.openStatsDialog('likes')"
+                @click="stats?.openStatsDialog('likes', $event.currentTarget)"
               >
                 <span class="tabular-nums text-lg font-semibold leading-tight">
                   {{ formatNumber(user.stats.likesCount) }}

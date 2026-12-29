@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, useId, watch } from 'vue';
+import { useFocusRestore } from '@/composables/useFocusRestore';
 import { toast } from 'vue-sonner';
 import type { PostVM } from '@/services';
 import { v2CreateReport } from '@/api/v2/moderation';
@@ -43,8 +44,11 @@ const emit = defineEmits<{
 }>();
 const { t } = useAppLocale();
 const localePath = useLocalePath();
-const isDeleteDialogOpen = defineModel<boolean>('deleteOpen', { required: true });
-const isReportDialogOpen = defineModel<boolean>('reportOpen', { required: true });
+const isDeleteDialogOpen = ref(false);
+const isReportDialogOpen = ref(false);
+const deleteFocus = useFocusRestore(isDeleteDialogOpen);
+const reportFocus = useFocusRestore(isReportDialogOpen);
+defineExpose({ openDelete: deleteFocus.show, openReport: reportFocus.show });
 const reportId = useId();
 
 const localLiked = ref(
@@ -297,8 +301,10 @@ async function submitReport() {
     </div>
   </div>
 
-  <Dialog v-model:open="isDeleteDialogOpen">
+  <Dialog v-model:open="isDeleteDialogOpen" modal>
     <DialogContent
+      @escape-key-down="deleteFocus.onEscapeKeyDown"
+      @close-auto-focus="deleteFocus.onCloseAutoFocus"
       class="overflow-hidden p-0 sm:max-w-md"
     >
       <DialogHeader
@@ -340,8 +346,10 @@ async function submitReport() {
     </DialogContent>
   </Dialog>
 
-  <Dialog v-model:open="isReportDialogOpen">
+  <Dialog v-model:open="isReportDialogOpen" modal>
     <DialogContent
+      @escape-key-down="reportFocus.onEscapeKeyDown"
+      @close-auto-focus="reportFocus.onCloseAutoFocus"
       class="overflow-hidden p-0 sm:max-w-md"
     >
       <DialogHeader
