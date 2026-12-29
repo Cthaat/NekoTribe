@@ -7,10 +7,13 @@ import SpringAccordionItem from '@/components/motion/SpringAccordionItem.vue';
 import ProLiveUsageLedger from '@/components/pro/ProLiveUsageLedger.vue';
 import ProComparisonTable from '@/components/pro/ProComparisonTable.vue';
 import { useSpringPhysics } from '@/composables/useSpringPhysics';
+import { useBillingSandbox } from './billing.vue';
 
 type PricingMode = 'personal' | 'selfHost';
 
-const { t } = useAppLocale();
+const { t, locale } = useAppLocale();
+const { sandbox } = useBillingSandbox();
+const zh = computed(() => locale.value === 'zh');
 const localePath = useLocalePath();
 const { spring } = useSpringPhysics();
 
@@ -84,17 +87,25 @@ const personalPlans = computed(() => [
   {
     key: 'pro',
     name: t('account.proPricing.personal.pro.name'),
-    badge: t('account.proPricing.personal.pro.badge'),
+    badge: sandbox.value ? (zh.value ? '沙箱' : 'Sandbox') : t('account.proPricing.personal.pro.badge'),
     tagline: t('account.proPricing.personal.pro.tagline'),
-    price: t('account.proPricing.personal.pro.price'),
+    price: sandbox.value ? (zh.value ? '模拟体验' : 'Simulation') : t('account.proPricing.personal.pro.price'),
     priceUnit: '',
-    priceNote: t('account.proPricing.personal.pro.priceNote'),
-    cta: t('account.proPricing.personal.pro.cta'),
-    to: '#pro-live-usage',
-    action: 'scrollUsage' as const,
+    priceNote: sandbox.value
+      ? (zh.value ? '仅演示订阅流程，不会扣费或更改真实配额' : 'No charges or changes to live quotas')
+      : t('account.proPricing.personal.pro.priceNote'),
+    cta: sandbox.value ? (zh.value ? '管理模拟订阅' : 'Manage sandbox') : t('account.proPricing.personal.pro.cta'),
+    to: sandbox.value ? localePath('/account/billing') : '#pro-live-usage',
+    action: sandbox.value ? 'route' as const : 'scrollUsage' as const,
     recommended: false,
-    inheritPrefix: t('account.proPricing.personal.pro.inheritPrefix'),
-    features: [0, 1, 2, 3, 4].map((i) => t(`account.proPricing.personal.pro.features.${i}`))
+    inheritPrefix: sandbox.value ? (zh.value ? '沙箱内容' : 'Sandbox features') : t('account.proPricing.personal.pro.inheritPrefix'),
+    features: sandbox.value ? [
+      (zh.value ? '当前模拟套餐 · ' : 'Current sandbox plan · ') + sandbox.value.quota.plan,
+      (zh.value ? '订阅周期（天） · ' : 'Period in days · ') + sandbox.value.periodDays,
+      (zh.value ? '模拟 AI 单位/分钟 · ' : 'Simulated AI units/min · ') + sandbox.value.plans.Pro,
+      zh.value ? '模拟发票与取消续费' : 'Sandbox invoices and renewal controls',
+      zh.value ? '可继续使用 BYOK' : 'Keep using BYOK',
+    ] : [0, 1, 2, 3, 4].map((i) => t(`account.proPricing.personal.pro.features.${i}`))
   }
 ]);
 
