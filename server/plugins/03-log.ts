@@ -22,6 +22,7 @@ export default defineNitroPlugin(nitroApp => {
         if (!/^\/metrics\/*$/.test(context.path)) observeHttp(context.method, response.statusCode, elapsed / 1000);
         logInfo('http:response', {
           request_id: context.requestId,
+          trace_id: context.traceId,
           method: context.method,
           path,
           statusCode: response.statusCode,
@@ -32,9 +33,10 @@ export default defineNitroPlugin(nitroApp => {
     };
     logInfo('http:request', {
       request_id: context.requestId,
+      trace_id: context.traceId,
       method: context.method,
       path,
-      ...(template ? {} : { ip: context.ip, userAgent: context.userAgent, client: context.client })
+      ...(template ? {} : { ip: context.ip })
     });
   });
 });

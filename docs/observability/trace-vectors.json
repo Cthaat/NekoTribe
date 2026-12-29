@@ -1,0 +1,74 @@
+[
+  {
+    "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+    "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+    "parentSpanId": "00f067aa0ba902b7",
+    "flags": "01"
+  },
+  {
+    "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+    "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+    "parentSpanId": "00f067aa0ba902b7",
+    "flags": "00"
+  },
+  {
+    "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-fe",
+    "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+    "parentSpanId": "00f067aa0ba902b7",
+    "flags": "fe"
+  },
+  {
+    "traceparent": null,
+    "traceId": null,
+    "parentSpanId": null,
+    "flags": "00"
+  },
+  {
+    "traceparent": "",
+    "traceId": null,
+    "parentSpanId": null,
+    "flags": "00"
+  },
+  {
+    "traceparent": "ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+    "traceId": null,
+    "parentSpanId": null,
+    "flags": "00"
+  },
+  {
+    "traceparent": "01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+    "traceId": null,
+    "parentSpanId": null,
+    "flags": "00"
+  },
+  {
+    "traceparent": "00-00000000000000000000000000000000-00f067aa0ba902b7-01",
+    "traceId": null,
+    "parentSpanId": null,
+    "flags": "00"
+  },
+  {
+    "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01",
+    "traceId": null,
+    "parentSpanId": null,
+    "flags": "00"
+  },
+  {
+    "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-0g",
+    "traceId": null,
+    "parentSpanId": null,
+    "flags": "00"
+  },
+  {
+    "traceparent": "00-4BF92F3577B34DA6A3CE929D0E0E4736-00f067aa0ba902b7-01",
+    "traceId": null,
+    "parentSpanId": null,
+    "flags": "00"
+  },
+  {
+    "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\r\nX: 1",
+    "traceId": null,
+    "parentSpanId": null,
+    "flags": "00"
+  }
+]
