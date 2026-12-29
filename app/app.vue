@@ -4,7 +4,10 @@
       <Toaster richColors position="bottom-right" />
       <WebRtcCallDialog />
     </ClientOnly>
-    <NuxtLayout>
+    <Suspense v-if="shareTarget" :key="shareTarget.path">
+      <LazyPublicSharePage :target="shareTarget" />
+    </Suspense>
+    <NuxtLayout v-else>
       <NuxtPage />
     </NuxtLayout>
   </div>
@@ -13,7 +16,15 @@
 <script setup lang="ts">
 import WebRtcCallDialog from '@/components/WebRtcCallDialog.vue'
 import { Toaster } from "@/components/ui/sonner"
+import { usePreferenceStore } from '~/stores/user'
+import { publicShareTarget } from '~/utils/public-share'
 const { t, locale } = useAppLocale()
+const router = useRouter()
+const preferences = usePreferenceStore()
+// Never mount authenticated detail components for an anonymous share.
+const shareTarget = computed(() =>
+  preferences.isLoggedIn ? null : publicShareTarget(router.currentRoute.value.path)
+)
 
 useSeoMeta({
   title: () => t('app.brand.name'),
@@ -21,7 +32,6 @@ useSeoMeta({
   ogTitle: () => t('app.brand.name'),
   ogDescription: () => t('app.meta.description'),
   ogImage: '/icon.png',
-  ogUrl: 'https://neko-tribe.vercel.app/',
   twitterTitle: () => t('app.brand.name'),
   twitterDescription: () => t('app.meta.description'),
   twitterImage: '/icon.png',

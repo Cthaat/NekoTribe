@@ -1,0 +1,154 @@
+groups:
+  - name: nekotribe
+    interval: 30s
+    rules:
+      - alert: NekoReadyFailed
+        expr: |
+          probe_success{job="nekotribe-ready"} == 0 or up{job="nekotribe-ready"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.backend }} · /api/ready 持续失败或探针不可达，检查 Oracle、Redis 和探针'
+
+      - alert: NekoMetricsUnavailable
+        expr: |
+          up{job="nekotribe"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.backend }} · 指标抓取失败，检查 TLS、令牌挂载和目标'
+
+      - alert: NekoHttp5xxHigh
+        expr: |
+          sum by (backend) (rate(nekotribe_http_requests_total{job="nekotribe",status=~"5.."}[5m]))
+            / sum by (backend) (rate(nekotribe_http_requests_total{job="nekotribe"}[5m])) > 0.01
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.backend }} · HTTP 5xx 比例超过 1%，按版本和状态码排查'
+
+      - alert: NekoHttpP95High
+        expr: |
+          histogram_quantile(0.95, sum by (backend, le) (rate(nekotribe_http_request_duration_seconds_bucket{job="nekotribe"}[5m]))) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.backend }} · HTTP 响应头 P95 超过 1 秒，检查依赖和连接池'
+
+      - alert: NekoOraclePoolSaturated
+        expr: |
+          nekotribe_oracle_pool_connections{job="nekotribe",state="idle"} == 0
+            and on (backend, instance) nekotribe_oracle_pool_connections{job="nekotribe",state="in_use"} > 0
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.backend }} · Oracle 池持续无空闲连接，核对池上限和获取连接超时'
+
+      - alert: NekoRedisUnavailable
+        expr: |
+          probe_success{job="nekotribe-redis"} == 0 or up{job="nekotribe-redis"} == 0
+            or sum by (backend, instance) (increase(nekotribe_redis_operations_total{job="nekotribe",result="degraded"}[5m])) > 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.backend }} · Redis 端口或探针不可用，或缓存读取降级，核查 PING 和认证'
+
+      - alert: NekoAiFailureHigh
+        expr: |
+          clamp_min(sum by (backend, operation) (rate(nekotribe_ai_requests_total{job="nekotribe",result="failure"}[10m]))
+            - sum by (backend, operation) (rate(nekotribe_ai_quota_rejections_total{job="nekotribe"}[10m])), 0)
+            / sum by (backend, operation) (rate(nekotribe_ai_requests_total{job="nekotribe",result!="cancelled"}[10m])) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.backend }} · AI 非配额失败超过 10%，检查上游和本地错误分类'
+
+      - alert: NekoExportFailures
+        expr: |
+          sum by (backend) (increase(export_jobs_failed_total{job="nekotribe"}[10m])) >= 3
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.backend }} · 十分钟内至少三次永久导出失败，核查失败原因'
+
+      - alert: NekoExportPending
+        expr: |
+          max by (backend) (export_jobs_pending{job="nekotribe"}) > 100
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.backend }} · 导出积压超过 100，检查消费者容量'
+
+      - alert: NekoIndexDeadLetters
+        expr: |
+          max by (backend) (knowledge_index_outbox_dead_total{job="nekotribe"}) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.backend }} · 索引存在未处理死信，核查版本与权限后重放'
+
+      - alert: NekoIndexSyncLag
+        expr: |
+          max by (backend) (knowledge_index_sync_lag_ms{job="nekotribe"}) > 1800000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.backend }} · 索引同步落后超过 30 分钟，核查 Qdrant 和更新进程'
+
+      - alert: NekoPushBacklog
+        expr: |
+          max by (backend) (push_delivery_outbox_backlog{job="nekotribe"}) > 500
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.backend }} · 推送积压超过 500，检查上游限流和消费速率'
+
+      - alert: NekoPushDeadLetters
+        expr: |
+          sum by (backend) (increase(push_delivery_dead_total{job="nekotribe"}[10m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.backend }} · 推送新增死信，检查永久失败分类'
+
+      - alert: NekoPushGoneSpike
+        expr: |
+          sum by (backend) (increase(push_delivery_gone_cleaned_total{job="nekotribe"}[10m])) >= 10
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.backend }} · 十分钟内清理至少十个失效订阅，核对推送服务响应'
+
+      - alert: NekoWorkerHeartbeatLost
+        expr: |
+          (time() - worker_heartbeat_timestamp_seconds{job="nekotribe",workers="enabled"} > 120)
+            or (up{job="nekotribe",workers="enabled"} unless on (backend, instance) worker_heartbeat_timestamp_seconds{job="nekotribe",workers="enabled"})
+            or (present_over_time(worker_heartbeat_timestamp_seconds{job="nekotribe",workers="enabled"}[1h]) unless worker_heartbeat_timestamp_seconds{job="nekotribe",workers="enabled"})
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.backend }} · Worker 心跳超时或序列消失，核对进程与时钟'
+
+      - alert: NekoMediaDeleteBacklog
+        expr: |
+          max by (backend) (media_delete_outbox_backlog{job="nekotribe"}) > 100
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.backend }} · 媒体删除积压超过 100，核查存储权限与重试'

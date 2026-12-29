@@ -1,4 +1,5 @@
 import { utf8ByteLength } from './utf8.ts';
+import { exportFailure, type ExportFailure } from '../../shared/utils/export-failure.ts';
 
 export const B31_MAX_PUSH_SUBSCRIPTIONS = 10;
 export const B31_MAX_PUSH_ENDPOINT_BYTES = 2048;
@@ -16,7 +17,8 @@ export const B31_EXPORT_STATUSES = [
   'pending',
   'running',
   'ready',
-  'expired'
+  'expired',
+  'failed'
 ] as const;
 export type B31ExportStatus = (typeof B31_EXPORT_STATUSES)[number];
 
@@ -33,7 +35,10 @@ export type B31ListVisibility = (typeof B31_LIST_VISIBILITIES)[number];
 export interface B31PushSubscriptionRecord {
   id: string;
   userId: number;
+  platform: 'web_push' | 'fcm' | 'apns';
   endpoint: string;
+  endpointHash: string | null;
+  hasDeviceToken?: boolean;
   userAgent: string;
   createdAt: string;
   updatedAt: string;
@@ -86,7 +91,7 @@ export interface B31UserListRecord {
   updatedAt: string;
 }
 
-export interface B31ExportJobRecord {
+export interface B31ExportJobRecord extends ExportFailure {
   id: string;
   userId: number;
   format: B31ExportFormat;
@@ -430,7 +435,11 @@ function asObj(raw: unknown): Record<string, unknown> {
 
 function parsePushSubscription(raw: unknown): B31PushSubscriptionRecord {
   const obj = asObj(raw);
+  const platform = obj.platform === undefined ? 'web_push' : obj.platform;
+  const endpointHash = obj.endpointHash ?? null;
   if (
+    (platform !== 'web_push' && platform !== 'fcm' && platform !== 'apns') ||
+    (endpointHash !== null && (typeof endpointHash !== 'string' || !/^[0-9a-f]{64}$/.test(endpointHash))) ||
     typeof obj.id !== 'string' ||
     typeof obj.userId !== 'number' ||
     typeof obj.endpoint !== 'string' ||
@@ -440,7 +449,12 @@ function parsePushSubscription(raw: unknown): B31PushSubscriptionRecord {
   ) {
     throw new Error('B31_INVALID_PUSH_RECORD');
   }
-  return obj as unknown as B31PushSubscriptionRecord;
+  return {
+    id: obj.id, userId: obj.userId, platform, createdAt: obj.createdAt, updatedAt: obj.updatedAt,
+    ...(platform === 'web_push'
+      ? { endpoint: obj.endpoint, endpointHash, userAgent: obj.userAgent }
+      : { endpoint: '', endpointHash: null, userAgent: '', hasDeviceToken: true })
+  };
 }
 
 export function parseB31PushSubscriptionsEnvelope(
@@ -477,7 +491,7 @@ export function parseB31NotificationPreferencesEnvelope(
   return data as unknown as B31NotificationPreferences;
 }
 
-function parseThreadPost(raw: unknown): B31ThreadPostRecord {
+function parsePostFields(raw: unknown) {
   const obj = asObj(raw);
   if (
     typeof obj.id !== 'number' ||
@@ -486,11 +500,21 @@ function parseThreadPost(raw: unknown): B31ThreadPostRecord {
     typeof obj.threadPosition !== 'number' ||
     typeof obj.content !== 'string' ||
     typeof obj.createdAt !== 'string' ||
-    !B31_POST_VISIBILITIES.includes(obj.visibility as B31PostVisibility)
-  ) {
+    (obj.deleted !== undefined && typeof obj.deleted !== 'boolean')
+  ) throw new Error('B31_INVALID_THREAD_POST');
+  return {
+    id: obj.id, authorId: obj.authorId, threadId: obj.threadId,
+    threadPosition: obj.threadPosition, content: obj.content,
+    createdAt: obj.createdAt, deleted: obj.deleted
+  };
+}
+
+function parseThreadPost(raw: unknown): B31ThreadPostRecord {
+  const visibility = asObj(raw).visibility;
+  if (visibility !== 'public' && visibility !== 'followers' && visibility !== 'private') {
     throw new Error('B31_INVALID_THREAD_POST');
   }
-  return obj as unknown as B31ThreadPostRecord;
+  return { ...parsePostFields(raw), visibility };
 }
 
 export function parseB31PostThreadEnvelope(
@@ -504,6 +528,44 @@ export function parseB31PostThreadEnvelope(
     threadId: data.threadId,
     posts: data.posts.map(parseThreadPost)
   };
+}
+
+export type B31ThreadAnchor = Pick<B31ThreadPostRecord, 'id' | 'threadId' | 'authorId'>;
+
+// GET /posts/{id}/thread expects a member post ID, not the group ID.
+export function matchesB31Thread(
+  result: B31PostThreadResult,
+  anchor: B31ThreadAnchor
+): boolean {
+  const validId = (id: number) => Number.isSafeInteger(id) && id > 0;
+  if (
+    !validId(anchor.id) || !validId(anchor.authorId) ||
+    !validId(anchor.threadId) || result.threadId !== anchor.threadId ||
+    result.posts.length > B31_MAX_THREAD_POSTS
+  ) return false;
+
+  const ids = new Set<number>();
+  let previous = 0;
+  for (const post of result.posts) {
+    if (
+      !validId(post.id) || ids.has(post.id) ||
+      post.threadId !== anchor.threadId || post.authorId !== anchor.authorId ||
+      !validId(post.threadPosition) || post.threadPosition <= previous ||
+      post.threadPosition > B31_MAX_THREAD_POSTS
+    ) return false;
+    ids.add(post.id);
+    previous = post.threadPosition;
+  }
+  return ids.has(anchor.id);
+}
+
+export function createdB31ThreadAnchor(result: B31PostThreadResult): B31ThreadAnchor {
+  const first = result.posts[0];
+  if (!first || !matchesB31Thread(result, first) ||
+    result.posts.some((post, index) => post.threadPosition !== index + 1)) {
+    throw new Error('B31_INVALID_CREATED_THREAD');
+  }
+  return { id: first.id, threadId: first.threadId, authorId: first.authorId };
 }
 
 function parseUserList(raw: unknown): B31UserListRecord {
@@ -537,12 +599,68 @@ export function parseB31UserListEnvelope(
   return parseUserList(asObj(envelope).data);
 }
 
+export type B31TimelineItem = Omit<B31ThreadPostRecord, 'visibility'> & {
+  visibility: B31PostVisibility | 'mentioned';
+  source: 'thread' | 'post' | 'unknown';
+};
+
+export interface B31TimelinePage {
+  items: B31TimelineItem[];
+  nextCursor: string | null;
+}
+
 export function parseB31ListTimelineEnvelope(
-  envelope: unknown
-): B31ThreadPostRecord[] {
-  const env = asObj(envelope);
-  if (!Array.isArray(env.data)) throw new Error('B31_INVALID_ENVELOPE');
-  return env.data.map(parseThreadPost);
+  envelope: unknown,
+  listId: number,
+  cursor?: string
+): B31TimelinePage {
+  const { data } = asObj(envelope);
+  const legacy = Array.isArray(data);
+  const page = legacy ? { items: data, nextCursor: null } : asObj(data);
+  const { items, nextCursor } = page;
+  if (
+    !Array.isArray(items) || items.length > 50 || (legacy && cursor) ||
+    (nextCursor !== null && (
+      typeof nextCursor !== 'string' || !nextCursor.startsWith(`v1.${listId}.`) ||
+      !/^v1\.[1-9]\d*\.[0-9]{23}[01][0-9]{19}$/.test(nextCursor) ||
+      items.length !== 50 || (cursor !== undefined && nextCursor >= cursor)
+    ))
+  ) throw new Error('B31_INVALID_TIMELINE');
+
+  const seen = new Set<string>();
+  const posts = items.map((raw: unknown): B31TimelineItem => {
+    const row = asObj(raw);
+    const source = legacy ? 'unknown' : row.source;
+    const mentioned = source === 'post' && row.visibility === 'mentioned';
+    const post = mentioned ? { ...parsePostFields(row), visibility: 'mentioned' as const } : parseThreadPost(row);
+    const key = `${source}:${post.id}`;
+    if (
+      (!legacy && source !== 'post' && source !== 'thread') ||
+      ![post.id, post.authorId, post.threadId, post.threadPosition].every(
+        value => Number.isSafeInteger(value) && value > 0
+      ) ||
+      post.deleted || post.threadPosition > B31_MAX_THREAD_POSTS ||
+      (!legacy && seen.has(key))
+    ) throw new Error('B31_INVALID_TIMELINE');
+    seen.add(key);
+    return {
+      ...post,
+      source: source === 'thread' || source === 'post' ? source : 'unknown'
+    };
+  });
+  return { items: posts, nextCursor };
+}
+
+export function appendB31Timeline(
+  current: B31TimelineItem[],
+  items: B31TimelineItem[]
+): B31TimelineItem[] {
+  const seen = new Set(current.map(post => `${post.source}:${post.id}`));
+  return [...current, ...items.filter(post => !seen.has(`${post.source}:${post.id}`))];
+}
+
+export function matchesB31ExportJob(previous: B31ExportJobRecord, next: B31ExportJobRecord): boolean {
+  return previous.id === next.id && previous.userId === next.userId && previous.format === next.format;
 }
 
 export function parseB31ExportJobEnvelope(
@@ -550,17 +668,28 @@ export function parseB31ExportJobEnvelope(
 ): B31ExportJobRecord {
   const obj = asObj(asObj(envelope).data);
   if (
-    typeof obj.id !== 'string' ||
-    typeof obj.userId !== 'number' ||
+    typeof obj.id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(obj.id) || obj.id === 'latest' ||
+    typeof obj.userId !== 'number' || !Number.isSafeInteger(obj.userId) || obj.userId <= 0 ||
     !B31_EXPORT_FORMATS.includes(obj.format as B31ExportFormat) ||
     !B31_EXPORT_STATUSES.includes(obj.status as B31ExportStatus) ||
     typeof obj.createdAt !== 'string' ||
     typeof obj.expiresAt !== 'string' ||
-    (obj.artifactBytes !== null && typeof obj.artifactBytes !== 'number')
+    (obj.status === 'ready'
+      ? typeof obj.artifactBytes !== 'number' || !Number.isSafeInteger(obj.artifactBytes) || obj.artifactBytes <= 0
+      : obj.artifactBytes !== null)
   ) {
     throw new Error('B31_INVALID_EXPORT_JOB');
   }
-  return obj as unknown as B31ExportJobRecord;
+  return {
+    id: obj.id,
+    userId: obj.userId,
+    format: obj.format as B31ExportFormat,
+    status: obj.status as B31ExportStatus,
+    createdAt: obj.createdAt,
+    expiresAt: obj.expiresAt,
+    artifactBytes: obj.artifactBytes as number | null,
+    ...exportFailure(obj.status, obj.errorCode, obj.failedAt)
+  };
 }
 
 export function classifyB31Error(error: unknown): B31ErrorKind {

@@ -1,6 +1,12 @@
 # NekoTribe AI 智能社区与全栈工程 · 毕设及简历项目完善计划
 
+**[dev-p4 最终交接与独立验收任务书](14-dev-p4-final-handoff.md)** · 四端 M6 固定快照、CI 账本、迁移与配置、五阶段验收及回执
+
 **主计划** · [附录一 · 代码审查](01-code-review.md) · [附录二 · 功能对照](02-feature-matrix.md) · [附录三 · 毕设与简历](03-thesis-and-resume.md)
+
+**[R10 任务书与答辩范围冻结表](06-task-progress-R10.md)** · [通知交付](04-notification-delivery.md) · [群问答演示](05-knowledge-resume-demo.md) · [实验手册](experiment/README.md)
+
+答辩范围以任务书的冻结表为准。下文保留原商业化计划和首轮审查，后续实施记录见第五节。严格签收仍以各版本的 `parity.json` 和实际验收记录为准。
 
 把 NekoTribe 打造成一个能检索社区资料、给出可核对引用、随用户权限变化更新可见内容的 AI 智能社区。用 Web 与 Flutter 展示用户体验，用 Nuxt、Go、Rust 三套后端的行为对照展示全栈工程能力。
 
@@ -149,6 +155,27 @@ Nuxt 本地差异涉及帖子修订、预览、认证和配置测试；Go 涉及
 
 **商业发布的后续标准**　所有公开入口真实可用或清楚标为不可用，关键持久化、权限、升级、恢复、监控和故障处理已有证据，支持的组合经过验证。通过毕业答辩不自动等于达到商业发布条件。
 
-## 五、计划已确认，开发暂停
+## 五、实施记录
 
-用户已确认本计划作为毕业设计和简历项目的总体依据。8 周排期和实验样本量为建议值，可按学校节点和可用资源调整。本次完成只读审查与规划，尚未开始开发或运行验收。待用户明确要求后再启动实施。
+计划已启动。上述基线和六种组合表保留初次只读审查状态。[群知识问答实验手册](experiment/README.md) 收录合成资料、60 道标注问题和独立服务器评分方法。题目仍需人工复核，尚无真实模型实验结果。
+
+工程轮次 A1–A6 与附录一的 A01–A10 是两套编号。工程轮次通过不能抵扣业务验收。
+
+| 工作项 | 已有证据 | 待补证据 |
+| --- | --- | --- |
+| 工程 A5 | 独立服务器 e50425da，3008 通过、0 失败、12 条件跳过。Compose 另测 4 项通过 | 按环境保留跳过项 |
+| 工程 A6 | [afea519f 远程检查](https://github.com/Cthaat/NekoTribe/actions/runs/52197655072) 与独立服务器自动化通过。全量 3010 通过、0 失败、12 条件跳过。专项 180、运行时 7、Compose 4 分列。最大客户端脚本 484918 字节，Sharp 0.35.6 和产物内 libvips 8.18.8 验证通过 | 浏览器实际加载与刷新、12 项条件用例。分包体积不能直接证明首屏提速 |
+| A01–A06 早期合成 | 独立服务器核对 13 个 PR 和四端源树成功。Nuxt 70e214c2、Go 2fd09d63、Rust a71fa151、Flutter fe52c859 为 tree 简写。文档 #335 单独统计 | 组合 Nuxt 阶段 uVM 停止，原因未明。四端自动化均未得出完整结论。原阶段二按持久日志续测，不能与 R8 混用 |
+| 附录 A05 | [Flutter #322](https://github.com/Cthaat/NekoTribe/pull/322) 与 [Nuxt #323](https://github.com/Cthaat/NekoTribe/pull/323) 有客户端、预检和引用回归用例。[双人复核表 #347](https://github.com/Cthaat/NekoTribe/pull/347) 已通过[题目、资料、角色和阶段一致性检查](https://github.com/Cthaat/NekoTribe/actions/runs/52215693792)。分发与裁决见[主持人说明](experiment/review/README.md)。[Nuxt #356](https://github.com/Cthaat/NekoTribe/pull/356) 在 R4 之上补齐[三阶段采集与历史重读](experiment/capture.md)。[4b6b4ad8 的 CI](https://github.com/Cthaat/NekoTribe/actions/runs/52223310193) 通过，知识问答专项 29 项通过。60 题为合成流程演练，未产生真实模型分数。[Web #361](https://github.com/Cthaat/NekoTribe/pull/361) 和 [Flutter #360](https://github.com/Cthaat/NekoTribe/pull/360) 补充回前台复核，两端 CI 通过。见[答辩流程图、回归证据和取证表](05-knowledge-resume-demo.md) | 两位独立复核人标注与分歧裁决、同一资料的真实两端恢复、修订、退群、授权模型和索引故障 |
+| A05 同题对照 R10 | [Nuxt #371](https://github.com/Cthaat/NekoTribe/pull/371) 在 R9 上补齐[双人裁决、冻结和逐题对照报告](experiment/report.md)，沿用另三端提交。首轮 CI 暴露裁决表与原始意见共用嵌套对象，已改为独立副本。[c979c3e2 CI](https://github.com/Cthaat/NekoTribe/actions/runs/52231926343) 的知识问答专项 33 项通过，0 失败，0 跳过。表、语料与标准标注未变 | 两名复核人独立填写，主持人逐条裁决后冻结。词法、索引、受控故障三轮需在同一快照和批准条件下完成，再核对历史覆盖、客户端与权限证据。合成回归不能用于填写论文结果 |
+| 附录 A01–A02 | 导出快照与保存候选 [Nuxt #326](https://github.com/Cthaat/NekoTribe/pull/326)、[Go #328](https://github.com/Cthaat/NekoTribe/pull/328)、[Rust #329](https://github.com/Cthaat/NekoTribe/pull/329)、[Flutter #325](https://github.com/Cthaat/NekoTribe/pull/325) 分支 CI 已通过。R7 的 [Nuxt #363](https://github.com/Cthaat/NekoTribe/pull/363)、[Go #364](https://github.com/Cthaat/NekoTribe/pull/364)、[Rust #362](https://github.com/Cthaat/NekoTribe/pull/362) 统一 Oracle UTC 计时并核对清理行数和事务提交。[Nuxt](https://github.com/Cthaat/NekoTribe/actions/runs/52226516512)、[Go](https://github.com/Cthaat/NekoTribe/actions/runs/52226518035)、[Rust](https://github.com/Cthaat/NekoTribe/actions/runs/52226516517) 自动化检查通过 | 旧记录时区、跨后端 24 小时边界、清理后两个产物字段均为空、同账号三种格式、真实 Oracle 并发与重启、Android 和 Windows 重新打开 |
+| A01–A02 队列 R8 | [Nuxt #367](https://github.com/Cthaat/NekoTribe/pull/367)、[Go #366](https://github.com/Cthaat/NekoTribe/pull/366)、[Rust #368](https://github.com/Cthaat/NekoTribe/pull/368)、[Flutter #365](https://github.com/Cthaat/NekoTribe/pull/365) 已推送草稿。四端 CI 通过。详见[队列启用、快照与找回约定](https://github.com/Cthaat/NekoTribe/blob/071521663c783a6bad3e93e2cc192ec4b66f0114/specifications/drafts/b31/contract.md)。队列按配置启用，默认仍在请求内生成 | 隔离 Oracle 真实领取、锁释放、重启、并发去重、清理及双端找回。处理进程未部署。失败任务在后续扫描重试直到到期，尚无独立永久失败状态 |
+| 附录 A03 | 公开预览接口 [Nuxt #327](https://github.com/Cthaat/NekoTribe/pull/327)、[Go #330](https://github.com/Cthaat/NekoTribe/pull/330)、[Rust #331](https://github.com/Cthaat/NekoTribe/pull/331) 分支 CI 已通过。[分享页 #343](https://github.com/Cthaat/NekoTribe/pull/343) 已在 [GitHub CI](https://github.com/Cthaat/NekoTribe/actions/runs/52214918642) 用构建产物和模拟元数据接口验证匿名 HTML、图标、撤回与受保护路由。CI 未连接 Redis | 真实三后端公开性、缓存撤回、登录与二次验证后回跳、浏览器水合及多语言链接 |
+| 附录 A04 | #326、#328、#329 与 [Rust #332](https://github.com/Cthaat/NekoTribe/pull/332) 覆盖持久化失败处理和部分数据库结构校验。R3 增加 [Go 版本和功能校验](https://github.com/Cthaat/NekoTribe/commit/70c171ba0c3e0548d5f68d870f1a7bdde2e27486) 与 [Rust 群帖收藏和反馈索引校验](https://github.com/Cthaat/NekoTribe/commit/292e7d730e8181c174ad2d6ef81ede3430ad338e) | 三端开关、Oracle 索引、双实例读写、就绪信号与故障恢复。合并前核对本地 Go 和 Rust 的未提交改动 |
+| 附录 A06 | [Web #333](https://github.com/Cthaat/NekoTribe/pull/333) 和 [Flutter #334](https://github.com/Cthaat/NekoTribe/pull/334) 分支 CI 已通过。普通帖入口已移除，创建后用串内成员编号重新读取 | 同号异作者、删除、换号及旧响应。需在实际设备上从列表重新找到串帖 |
+| 附录 A07 | [Go #336](https://github.com/Cthaat/NekoTribe/pull/336)、[Rust #337](https://github.com/Cthaat/NekoTribe/pull/337)、[Nuxt #338](https://github.com/Cthaat/NekoTribe/pull/338)、[Flutter #339](https://github.com/Cthaat/NekoTribe/pull/339) 四端分支 CI 已通过，集成候选包含 A01–A06 历史。增加双来源分页、成员搜索与个人页操作，串帖重读检查可见性 | 真实 Oracle 同刻同号边界与跨后端续读、并发成员上限、授权变化、双端实际操作 |
+| 附录 A08 | [Web #340](https://github.com/Cthaat/NekoTribe/pull/340) 与 [Flutter #341](https://github.com/Cthaat/NekoTribe/pull/341) 分支 CI 已通过。移除手填密钥，核对删除回执并清理换号状态。[Nuxt #344](https://github.com/Cthaat/NekoTribe/pull/344)、[Go #345](https://github.com/Cthaat/NekoTribe/pull/345)、[Rust #346](https://github.com/Cthaat/NekoTribe/pull/346) 订阅事务回归 CI 已通过。R3 联合草稿 #348–#351 增加端点唯一索引、跨账号冲突处理和 113 步清单。R4 #352–#355 接入分类提醒和免打扰，补齐 Flutter 开关与 Web 时段草稿。四端分支 CI 通过。详见[通知渠道与验收对照](04-notification-delivery.md) | 隔离 Oracle 升级与跨账号争用、并发配额与重复删除、浏览器订阅持有证明、真实跨实例静默与未读同步、发送器与真实设备回执 |
+| A08 单次回执 R9 | [Nuxt #369](https://github.com/Cthaat/NekoTribe/pull/369) 和 [Go #370](https://github.com/Cthaat/NekoTribe/pull/370) 草稿 CI 通过，Rust 与 Flutter 沿用 R8。增加密钥轮换保护、单窗口回执和发送前后重查。见[操作边界](04-notification-delivery.md#r9-单次浏览器回执) | 默认关闭。真实服务商受理与浏览器回执仍待单次授权验收。正式业务投递队列、去重与重试另行实施 |
+| 附录 A09 | [#335 逐项审查清单](https://github.com/Cthaat/NekoTribe/blob/2cd3f5a2e3282f4e44dabef3e0743b830a40e713/specifications/review-backlog.md) 独立服务器已核对文档范围与 A6 台账，13 个待审功能和 496 条待分类来源仍保留原状态。组合候选另含 #343 的图标路由，预计共 497 条待分类来源。[#342](https://github.com/Cthaat/NekoTribe/pull/342) 将七项已有部分客户端实现的登记更新为进行中，附源码和测试入口，[分支 CI](https://github.com/Cthaat/NekoTribe/actions/runs/52211852151) 已通过 | 全工作区校验、核对原待办和多端业务实测。未改后端、审查状态或验收记录 |
+| 附录 A10 | 个人封面、到期状态、普通帖表情按原计划列为增强候选 | 短信、真实支付、退款未纳入当前演示承诺 |
+| 论文与发布 | [实验、答辩与简历约定](03-thesis-and-resume.md) | 人工定稿、原始实验记录、对照分析、个人贡献核实、录屏和发布恢复证据 |

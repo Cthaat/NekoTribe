@@ -1,0 +1,61 @@
+global:
+  scrape_interval: 15s
+  scrape_timeout: 5s
+  evaluation_interval: 30s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  # Replace targets with individual TLS endpoints on the private network.
+  - job_name: nekotribe
+    scheme: https
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/nekotribe_metrics_token
+    static_configs:
+      - targets: ["nuxt.internal:443"]
+        labels: {backend: nuxt, workers: disabled}
+      - targets: ["go.internal:443"]
+        labels: {backend: go, workers: disabled}
+      - targets: ["rust.internal:443"]
+        labels: {backend: rust, workers: disabled}
+
+  - job_name: nekotribe-ready
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets: ["https://nuxt.internal/api/ready"]
+        labels: {backend: nuxt}
+      - targets: ["https://go.internal/api/ready"]
+        labels: {backend: go}
+      - targets: ["https://rust.internal/api/ready"]
+        labels: {backend: rust}
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  - job_name: nekotribe-redis
+    metrics_path: /probe
+    params:
+      module: [tcp_connect]
+    static_configs:
+      - targets: ["redis-nuxt.internal:6379"]
+        labels: {backend: nuxt}
+      - targets: ["redis-go.internal:6379"]
+        labels: {backend: go}
+      - targets: ["redis-rust.internal:6379"]
+        labels: {backend: rust}
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115

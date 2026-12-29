@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import { b31NotFound as v2NotFound, b31Unprocessable as v2Unprocessable } from './errors';
 
@@ -14,8 +14,12 @@ export interface PushSubscriptionKeys {
   auth: string;
 }
 
+export type PushPlatform = 'web_push' | 'fcm' | 'apns';
+
 export interface PushSubscriptionInput {
-  endpoint: unknown;
+  platform?: unknown;
+  deviceToken?: unknown;
+  endpoint?: unknown;
   keys?: unknown;
   userAgent?: unknown;
 }
@@ -23,13 +27,17 @@ export interface PushSubscriptionInput {
 export interface PushSubscriptionRecord {
   id: string;
   userId: number;
+  platform: PushPlatform;
+  hasDeviceToken?: boolean;
   endpoint: string;
+  endpointHash: string | null;
   userAgent: string;
   createdAt: string;
   updatedAt: string;
 }
 
-interface StoredPushSubscription extends PushSubscriptionRecord {
+interface StoredPushSubscription extends Omit<PushSubscriptionRecord, 'endpointHash'> {
+  deviceToken: string | null;
   p256dh: string;
   auth: string;
 }
@@ -62,7 +70,9 @@ export function validatePushEndpoint(raw: unknown): string {
   if (isIP(host) !== 0 || !isPublicFqdn(host)) {
     v2Unprocessable('Push endpoint 主机受 SSRF 策略禁止');
   }
+  url.hostname = host.replace(/\.$/, '');
   url.hash = '';
+  if (Buffer.byteLength(url.href) > MAX_PUSH_ENDPOINT_BYTES) v2Unprocessable('Push endpoint 过长');
   return url.href;
 }
 
@@ -90,7 +100,34 @@ export function validatePushKeys(raw: unknown): PushSubscriptionKeys {
   return { p256dh: obj.p256dh as string, auth: obj.auth as string };
 }
 
-function normalizeUserAgent(raw: unknown): string {
+export function validatePushTarget(input: PushSubscriptionInput) {
+  const { platform = 'web_push', deviceToken } = input;
+  if (platform === 'web_push') {
+    if (deviceToken !== undefined) v2Unprocessable('Web Push 不接受设备令牌');
+    const endpoint = validatePushEndpoint(input.endpoint);
+    const keys = validatePushKeys(input.keys);
+    return { platform, endpoint, deviceToken: null, ...keys } as const;
+  }
+  if ((platform !== 'fcm' && platform !== 'apns') || input.endpoint !== undefined || input.keys !== undefined ||
+      typeof deviceToken !== 'string' ||
+      !(platform === 'fcm' ? /^[A-Za-z0-9_:-]{1,4000}$/ : /^[a-fA-F0-9]{64}$/).test(deviceToken)) {
+    v2Unprocessable('推送平台或设备令牌无效');
+  }
+  // Legacy web fields are NOT NULL. Use non-routable placeholders, never the device token.
+  return { platform, endpoint: null, deviceToken: platform === 'apns' ? deviceToken.toLowerCase() : deviceToken,
+    p256dh: '-', auth: '-' } as const;
+}
+
+export function publicPushTarget(platform: PushPlatform, endpoint: string) {
+  if (platform !== 'web_push') return { platform, endpoint: '', endpointHash: null, hasDeviceToken: true };
+  return {
+    platform,
+    endpoint: new URL(endpoint).origin,
+    endpointHash: createHash('sha256').update(endpoint).digest('hex')
+  };
+}
+
+export function normalizeUserAgent(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   return raw.replace(/[\r\n]/g, ' ').trim().slice(0, 256);
 }
@@ -99,7 +136,7 @@ function toPublicRecord(item: StoredPushSubscription): PushSubscriptionRecord {
   return {
     id: item.id,
     userId: item.userId,
-    endpoint: item.endpoint,
+    ...publicPushTarget(item.platform, item.endpoint),
     userAgent: item.userAgent,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt
@@ -117,17 +154,16 @@ export function createPushSubscriptionStore() {
   }
 
   function upsert(userId: number, input: PushSubscriptionInput, now = new Date()): PushSubscriptionRecord {
-    const endpoint = validatePushEndpoint(input.endpoint);
-    const keys = validatePushKeys(input.keys);
-    const userAgent = normalizeUserAgent(input.userAgent);
+    const target = validatePushTarget(input);
+    const userAgent = target.platform === 'web_push' ? normalizeUserAgent(input.userAgent) : '';
     const stamp = now.toISOString();
 
-    const existing = Array.from(byId.values()).find(
-      row => row.userId === userId && row.endpoint === endpoint
-    );
+    const existing = Array.from(byId.values()).find(row => target.deviceToken === null
+      ? row.endpoint === target.endpoint : row.deviceToken === target.deviceToken);
     if (existing) {
-      existing.p256dh = keys.p256dh;
-      existing.auth = keys.auth;
+      if (existing.userId !== userId || existing.platform !== target.platform) v2Unprocessable('请先解除原订阅，再重新登记');
+      existing.p256dh = target.p256dh;
+      existing.auth = target.auth;
       if (userAgent) existing.userAgent = userAgent;
       existing.updatedAt = stamp;
       return toPublicRecord(existing);
@@ -138,12 +174,12 @@ export function createPushSubscriptionStore() {
       v2Unprocessable(`单个用户最多绑定 ${MAX_PUSH_SUBSCRIPTIONS_PER_USER} 个 Push 订阅`);
     }
 
+    const id = randomUUID().replaceAll('-', '');
     const created: StoredPushSubscription = {
-      id: randomUUID().replaceAll('-', ''),
+      id,
       userId,
-      endpoint,
-      p256dh: keys.p256dh,
-      auth: keys.auth,
+      ...target,
+      endpoint: target.endpoint ?? 'native:' + id,
       userAgent,
       createdAt: stamp,
       updatedAt: stamp

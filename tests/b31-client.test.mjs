@@ -4,11 +4,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   B31_MAX_THREAD_POSTS,
+  appendB31Timeline,
+  parseB31ListTimelineEnvelope,
   classifyB31Error,
+  createdB31ThreadAnchor,
+  matchesB31Thread,
   isB31ClientEnabled,
   isInB31QuietHours,
   isValidB31IanaTimeZone,
   parseB31ExportJobEnvelope,
+  matchesB31ExportJob,
   parseB31NotificationPreferencesEnvelope,
   parseB31PostThreadEnvelope,
   parseB31UserListsEnvelope,
@@ -21,7 +26,7 @@ import {
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
-test('B3.1 runtime flag defaults to false in nuxt.config.ts and helpers', () => {
+test('B3.1 is enabled by Nuxt config and disabled by the helper without configuration', () => {
   assert.equal(isB31ClientEnabled(undefined), false);
   assert.equal(isB31ClientEnabled({}), false);
   assert.equal(isB31ClientEnabled({ b31ClientEnabled: false }), false);
@@ -216,6 +221,52 @@ test('Thread, custom list, export validators and parsers match contract limits',
     }
   });
   assert.equal(jobRes.status, 'ready');
+  assert.equal(jobRes.errorCode, null);
+  assert.equal(jobRes.failedAt, null);
+  const failed = { ...jobRes, status: 'failed', artifactBytes: null, errorCode: 'EXPORT_FAILED', failedAt: jobRes.createdAt };
+  assert.deepEqual(parseB31ExportJobEnvelope({ data: failed }), failed);
+  const unsafe = { ...failed, errorCode: 'ORA-00900', failedAt: '2026-02-30T12:13:00Z', stack: 'private' };
+  assert.deepEqual(parseB31ExportJobEnvelope({ data: unsafe }), { ...failed, errorCode: null, failedAt: null });
+  assert.deepEqual(parseB31ExportJobEnvelope({ data: { ...jobRes, errorCode: failed.errorCode, failedAt: failed.failedAt } }), jobRes);
+  assert.throws(() => parseB31ExportJobEnvelope({ data: { ...failed, artifactBytes: 5 } }), /INVALID_EXPORT_JOB/);
+  const pending = parseB31ExportJobEnvelope({data: {...jobRes, id: 'q1-abc', status: 'pending', artifactBytes: null}});
+  assert.equal(matchesB31ExportJob(pending, {...jobRes, id: pending.id}), true);
+  for (const change of [{id:'other'}, {userId:2}, {format:'json'}]) {
+    assert.equal(matchesB31ExportJob(pending, {...pending, ...change}), false);
+  }
+  for (const bad of [{id:'latest'}, {id:'../job'}, {userId:0}, {artifactBytes:null}, {status:'pending'}]) {
+    assert.throws(() => parseB31ExportJobEnvelope({data:{...jobRes, ...bad}}), /INVALID_EXPORT_JOB/);
+  }
+});
+
+test('Thread reads use a created member, reject collisions and allow gaps after deletion', () => {
+  const first = { id: 101, threadId: 7, authorId: 8, threadPosition: 1 };
+  const next = { ...first, id: 105, threadPosition: 2 };
+  const created = { threadId: 7, posts: [first, next] };
+  const anchor = createdB31ThreadAnchor(created);
+  assert.deepEqual(anchor, { id: 101, threadId: 7, authorId: 8 });
+  assert.ok(matchesB31Thread(created, anchor));
+  assert.ok(matchesB31Thread({ threadId: 7, posts: [next] }, next));
+  for (const posts of [
+    [], [next], [first, first], [next, first], [{ ...first, id: 0 }],
+    [{ ...first, authorId: 2 }], [first, { ...next, threadId: 6 }]
+  ]) {
+    assert.equal(matchesB31Thread({ threadId: 7, posts }, anchor), false);
+  }
+  assert.equal(matchesB31Thread({ ...created, threadId: 8 }, anchor), false);
+  assert.throws(() => createdB31ThreadAnchor({ threadId: 7, posts: [next] }));
+  assert.throws(() => createdB31ThreadAnchor({ threadId: 7, posts: [] }));
+});
+
+test('Ordinary post detail never looks up same-numbered independent threads', () => {
+  for (const source of [
+    'app/pages/tweet/[id].vue',
+    'app/components/tweet/TweetDetailBody.vue',
+    'app/composables/useTweetDiscussion.ts'
+  ]) {
+    const page = fs.readFileSync(path.join(ROOT, source), 'utf8');
+    assert.doesNotMatch(page, /B31PostThreadDialog|v2B31GetPostThread/, source);
+  }
 });
 
 test('classifyB31Error distinguishes 404/503 unavailable, 409 conflict, and 410 expired', () => {
@@ -235,4 +286,29 @@ test('zh and en i18n catalogs have symmetric b31 keys', () => {
       val && typeof val === 'object' ? flatten(val, `${prefix}${key}.`) : [`${prefix}${key}`]
     );
   assert.deepEqual(flatten(zh.b31).sort(), flatten(en.b31).sort());
+});
+
+test('timeline sources survive equal IDs, overlap and legacy fallback', () => {
+  const post = {
+    id: 3, authorId: 8, threadId: 3, threadPosition: 1, content: 'hello',
+    visibility: 'public', createdAt: '2026-02-01T00:00:00Z', source: 'post'
+  };
+  const thread = { ...post, source: 'thread', threadId: 7 };
+  const parse = (items, nextCursor = null, cursor) =>
+    parseB31ListTimelineEnvelope({ data: { items, nextCursor } }, 7, cursor);
+  const { items } = parse([thread, post]);
+  assert.deepEqual(items.map(item => item.source), ['thread', 'post']);
+  assert.deepEqual(appendB31Timeline([items[0]], items), items);
+  assert.equal(parseB31ListTimelineEnvelope({ data: [thread] }, 7).items[0].source, 'unknown');
+  assert.equal(parse([{ ...post, visibility: 'mentioned' }]).items[0].visibility, 'mentioned');
+  assert.throws(() => parse([{ ...thread, visibility: 'mentioned' }]));
+  assert.throws(() => parse([post, post]));
+  assert.throws(() => parse([{ ...thread, source: undefined }]));
+  const boundary = 'v1.7.2026122801020312345678910000000000000000042';
+  const full = Array.from({ length: 50 }, (_, index) => ({ ...post, id: 91 - index }));
+  assert.equal(parse(full, boundary).nextCursor, boundary);
+  assert.throws(() => parse(full, boundary, boundary));
+  assert.throws(() => parse(full, boundary.replace('v1.7.', 'v1.8.')));
+  assert.throws(() => parse([post], boundary));
+  assert.throws(() => parseB31ListTimelineEnvelope({ data: [post] }, 7, boundary));
 });

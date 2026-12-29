@@ -78,6 +78,13 @@ export function describeIndex(step) {
 // This parser accepts only the reviewed, fixed DDL grammar in schema-definition.mjs.
 // Unexpected definitions fail at import; arbitrary SQL is never accepted from CLI input.
 export function describeStep(step) {
+  if (step.kind === 'constraint') {
+    const match = step.sql.match(/^ALTER TABLE (\w+) ADD CONSTRAINT (\w+) CHECK \((.+)\) ENABLE VALIDATE$/);
+    if (!match || match[2].toUpperCase() !== step.name || !step.previousExpression) throw new Error('Unsupported check replacement.');
+    return { ...step, table: match[1].toUpperCase(), columns: [], constraints: [
+      { name: step.name, type: 'C', expression: match[3], legacyExpression: step.previousExpression }
+    ] };
+  }
   if (!['table', 'column'].includes(step.kind)) return step;
   const table = step.sql.match(/(?:CREATE|ALTER) TABLE\s+(\w+)/)[1].toUpperCase();
   const columns = []; const constraints = [];
@@ -99,11 +106,11 @@ export function describeStep(step) {
   for (const raw of parts(step.sql.slice(step.sql.indexOf('(') + 1, step.sql.lastIndexOf(')')))) {
     const named = raw.match(/^CONSTRAINT\s+(\w+)\s+([\s\S]+)$/);
     if (named) { constraint(named[2], named[1].toUpperCase()); continue; }
-    const m = raw.match(/^(\w+)\s+(VARCHAR2\(\d+(?: CHAR)?\)|NUMBER(?:\(\d+(?:,\s*\d+)?\))?|TIMESTAMP|CLOB)([\s\S]*)$/);
+    const m = raw.match(/^(\w+)\s+(VARCHAR2\(\d+(?: CHAR| BYTE)?\)|NUMBER(?:\(\d+(?:,\s*\d+)?\))?|TIMESTAMP|CLOB)([\s\S]*)$/);
     if (!m) throw new Error('Unsupported schema column definition.');
     const tail = m[3]; const defaultValue = tail.match(/\bDEFAULT\s+(.+?)(?=\s+NOT NULL|\s+CHECK|$)/);
-    const charUsed = m[2].endsWith(' CHAR)') ? 'C' : undefined;
-    columns.push({ name: m[1].toUpperCase(), type: m[2].replace(' CHAR)', ')').replace(/\s/g, ''), nullable: !/NOT NULL|PRIMARY KEY/.test(tail), default: defaultValue?.[1] ?? null, ...(charUsed ? { charUsed } : {}) });
+    const charUsed = m[2].endsWith(' CHAR)') ? 'C' : m[2].endsWith(' BYTE)') ? 'B' : undefined;
+    columns.push({ name: m[1].toUpperCase(), type: m[2].replace(/ (CHAR|BYTE)\)/, ')').replace(/\s/g, ''), nullable: !/NOT NULL|PRIMARY KEY/.test(tail), default: defaultValue?.[1] ?? null, ...(charUsed ? { charUsed } : {}) });
     if (/PRIMARY KEY|CHECK\s*\(/.test(tail)) constraint(tail, undefined, m[1].toUpperCase());
   }
   return { ...step, table, columns, constraints };
@@ -111,6 +118,14 @@ export function describeStep(step) {
 
 const features = schemaFeatures.map(f => ({ ...f, steps: f.steps.map(describeStep) }));
 const steps = features.flatMap(f => f.steps);
+const replacements = steps.filter(step => step.kind === 'constraint');
+// Never recreate a superseded restriction while repairing a different table check.
+function currentConstraints(step) {
+  if (step.kind !== 'table') return step.constraints;
+  return step.constraints.filter(expected => !replacements.some(s => s.table === step.table &&
+    s.name === expected.name && s.previousExpression === expected.expression));
+}
+const temporaryName = (table, expected) => `NT13_${digest([table, expected]).slice(0, 20).toUpperCase()}`;
 const ledger = describeStep({ id: 'ledger', kind: 'table', name: 'N_SCHEMA_MIGRATIONS', sql: 'CREATE TABLE N_SCHEMA_MIGRATIONS (step_id VARCHAR2(128) PRIMARY KEY, checksum VARCHAR2(64) NOT NULL, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)' });
 export function planSchema() {
   return features.map(f => ({ feature: f.id, steps: f.steps.map(s => ({ id: s.id, kind: s.kind, name: s.name, checksum: digest(s) })) }));
@@ -206,8 +221,22 @@ async function inspect(adapter, step) {
     if (!widening || !matchingColumn(widening.columns[0], actual)) return 'incompatible';
   }
   const actual = await constraintsFor(adapter, step.table);
+  if (step.kind === 'constraint') {
+    const [expected] = step.constraints;
+    const temporary = temporaryName(step.table, expected);
+    const current = actual.find(c => c.CONSTRAINT_NAME === step.name);
+    const staged = actual.find(c => c.CONSTRAINT_NAME === temporary);
+    if (staged && !matchingConstraint(expected, staged)) return 'incompatible';
+    // Only replace the reviewed predicate. An extra narrow check would still block failed jobs.
+    if (actual.some(c => c !== current && c !== staged && c.CONSTRAINT_TYPE === 'C' &&
+        (c.columns.includes('STATUS') || normalizeExpression(c.SEARCH_CONDITION_VC).startsWith('STATUSIN(')) &&
+        normalizeExpression(c.SEARCH_CONDITION_VC) !== 'STATUSISNOTNULL')) return 'incompatible';
+    if (!current) return 'repair';
+    if (matchingConstraint(expected, current)) return staged ? 'incompatible' : 'ready';
+    return matchingConstraint({ ...expected, expression: step.previousExpression }, current) ? 'repair' : 'incompatible';
+  }
   let repair = false;
-  for (const expected of step.constraints) {
+  for (const expected of currentConstraints(step)) {
     const matches = actual.some(c => matchingConstraint(expected, c));
     const legacy = expected.legacyExpression && actual.some(c => c.CONSTRAINT_TYPE === 'C' && normalizeExpression(c.SEARCH_CONDITION_VC) === normalizeExpression(expected.legacyExpression));
     if (!matches || legacy) repair = true;
@@ -252,13 +281,17 @@ export async function assertSchemaReady(adapter, feature) {
 
 async function repairConstraints(adapter, step) {
   let actual = await constraintsFor(adapter, step.table);
-  for (const expected of step.constraints) {
+  for (const expected of currentConstraints(step)) {
     const legacy = expected.legacyExpression ? actual.filter(c => c.CONSTRAINT_TYPE === 'C' && normalizeExpression(c.SEARCH_CONDITION_VC) === normalizeExpression(expected.legacyExpression)) : [];
     const matched = actual.find(c => matchingConstraint(expected, c));
     const name = identifier(expected.name);
+    const temporary = temporaryName(step.table, expected);
+    if (step.kind === 'constraint' && !legacy.length && matched?.CONSTRAINT_NAME === temporary) {
+      await adapter.execute(`ALTER TABLE ${identifier(step.table)} RENAME CONSTRAINT ${temporary} TO ${name}`);
+      continue;
+    }
     if (!legacy.length && matched) continue;
     if (expected.type !== 'C') throw new Error('Missing key/foreign/unique constraint requires operator review.');
-    const temporary = `NT13_${digest([step.table, expected]).slice(0, 20).toUpperCase()}`;
     if (!matched) {
       const desired = legacy.length ? temporary : name;
       await adapter.execute(`ALTER TABLE ${identifier(step.table)} ADD CONSTRAINT ${desired} CHECK (${expected.expression}) ENABLE VALIDATE`);
@@ -301,6 +334,18 @@ export async function applySchema(adapter) {
     if (!await exists(adapter, 'table', ledger.table)) await adapter.execute(ledger.sql);
     if (await inspect(adapter, ledger) !== 'ready') throw new Error('Migration ledger verification failed.');
     for (const step of steps) {
+      // Older clients could persist a mixed-case host, explicit port or raw
+      // dot segments. Never silently choose an owner or rewrite a push token.
+      if (step.id === 'a08-push-endpoint-unique-v1' && !records.has(step.id)) {
+        const conflicts = await rows(adapter, `SELECT 1 AS review_required FROM n_push_subscriptions
+          GROUP BY endpoint
+          HAVING COUNT(*) > 1
+            OR NOT REGEXP_LIKE(endpoint, '^https://[a-z0-9.-]+[a-z0-9]/', 'c')
+            OR INSTR(endpoint, '#') > 0
+            OR REGEXP_LIKE(endpoint, '/([.]|%2[eE]){1,2}(/|[?]|$)')
+          FETCH FIRST 1 ROW ONLY`);
+        if (conflicts.length) throw new Error('Review push endpoint ownership before migration.');
+      }
       await applyStep(adapter, step, await inspect(adapter, step));
       if (await inspect(adapter, step) !== 'ready') throw new Error(`Migration verification failed: ${step.id}`);
       if (!records.has(step.id)) {

@@ -58,6 +58,10 @@
   ],
   "invariants": [
     { "id": "push-max-10", "rule": "11th unique valid subscription returns code 42201" },
+    { "id": "push-mobile", "rule": "deviceToken unique globally, APNs lowercase, FCM 1-4000 ASCII, mixed credentials or ownership conflicts return 42201" },
+    { "id": "push-private", "rule": "GET and POST omit credentials, native token and full Web Push URL, match browsers by endpointHash" },
+    { "id": "push-delivery", "rule": "one eligible row per notification, owner and subscription, duplicate or unavailable outbox preserves inbox" },
+    { "id": "knowledge-outbox", "rule": "create, patch and delete commit with their matching snapshot digest or roll back together" },
     { "id": "push-delete-owner-only", "rule": "non-owner DELETE returns 40401" },
     { "id": "thread-max-25", "rule": "0 or 26 items in POST /api/v2/posts/threads returns 42201" },
     { "id": "list-max-20", "rule": "21st list returns 42201" },
@@ -65,6 +69,8 @@
     { "id": "list-private-anti-enumeration", "rule": "non-owner read on private list returns 40401" },
     { "id": "list-bidirectional-block", "rule": "blocked member either direction returns 42201" },
     { "id": "export-concurrency-1", "rule": "second active export while pending/running returns 40901" },
+    { "id": "export-failed", "rule": "failed exposes only EXPORT_FAILED or null and a UTC failedAt or null, download returns 40901, POST can immediately create a new job" },
+    { "id": "export-latest", "rule": "prefer own unexpired active job, otherwise newest unexpired ready or failed by createdAt then id descending, else 40401" },
     { "id": "export-24h-ttl", "rule": "download at/after createdAt + 86400s cleans artifact and returns 41001" }
   ]
 }

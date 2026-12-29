@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { build } from 'esbuild';
+import { r10Transitions } from '../scripts/lib/r10-transition.mjs';
 
 const nuxtRoot = fileURLToPath(new URL('../', import.meta.url));
 const repoRoot = resolve(nuxtRoot, '..');
@@ -52,17 +54,32 @@ const built = await build({
 
 const mod = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`);
 
-test('Wave 4b schema catalogs (user-feedback & b31-persistence) stay byte-identical across all 4 repos', () => {
+test('Wave 4b verifies active catalogs and byte-identical R10+ copies across all 4 repos', () => {
+  const ledger = JSON.parse(readFileSync(resolve(nuxtRoot, 'specifications/parity.json'), 'utf8'));
+  const transitions = r10Transitions(repoRoot, ledger.sharedFiles, false);
   for (const [file, expectedId, expectedSteps] of [
     ['user-feedback-schema-catalog.json', 'USER-FEEDBACK-SCHEMA-CATALOG', 3],
-    ['b31-persistence-schema-catalog.json', 'B31-PERSISTENCE-SCHEMA-CATALOG', 13]
+    ['b31-persistence-schema-catalog.json', 'B31-PERSISTENCE-SCHEMA-CATALOG', 18]
   ]) {
     const nuxtText = readFileSync(resolve(nuxtRoot, 'specifications/requirements', file), 'utf8');
     const parsed = JSON.parse(nuxtText);
     assert.equal(parsed.id, expectedId);
     assert.equal(parsed.feature.steps.length, expectedSteps);
     for (const repo of ['go', 'rust', 'flutter']) {
-      const copy = readFileSync(resolve(repoRoot, repo, 'contracts/requirements', file), 'utf8');
+      const activePath = 'contracts/requirements/' + file;
+      const active = readFileSync(resolve(repoRoot, repo, activePath), 'utf8');
+      const staged = transitions.get(repo)?.get(activePath);
+      if (staged) {
+        assert.equal(createHash('sha256').update(active.replaceAll('\r\n', '\n')).digest('hex'), staged.previous);
+        const previous = JSON.parse(active);
+        assert.equal(previous.id, expectedId);
+        assert.equal(previous.revision, 1);
+        assert.deepEqual(previous.feature.steps, parsed.feature.steps.filter(step => step.name !== 'UQ_PUSH_ENDPOINT'));
+        const { ['a08-push-endpoint-unique-v1']: added, ...original } = parsed.migrationChecksums;
+        assert.match(added, /^[0-9a-f]{64}$/);
+        assert.deepEqual(previous.migrationChecksums, original);
+      }
+      const copy = staged ? readFileSync(resolve(repoRoot, repo, 'contracts', staged.path), 'utf8') : active;
       assert.equal(copy, nuxtText, `${repo} copy of ${file} must match nuxt authority`);
     }
   }
@@ -236,8 +253,13 @@ test('Wave 5 parity upgrades: glass intensity UI, tweet edit, mutual-following, 
 
   const nuxtProfile = readFileSync(resolve(nuxtRoot, 'app/pages/user/[id]/profile.vue'), 'utf8');
   assert.match(nuxtProfile, /v2ListMutualFollowing/);
-  const flutterProfile = readFileSync(resolve(repoRoot, 'flutter/lib/features/users/presentation/profile_screen.dart'), 'utf8');
-  assert.match(flutterProfile, /getMutualFollowing/);
+  const profileDir = resolve(repoRoot, 'flutter/lib/features/users/presentation');
+  const flutterProfile = readFileSync(resolve(profileDir, 'profile_screen.dart'), 'utf8');
+  const controller = readFileSync(resolve(profileDir, 'profile_controller.dart'), 'utf8');
+  assert.match(flutterProfile, /part\s+'profile_controller\.dart';/);
+  assert.match(flutterProfile, /class\s+_ProfileScreenState\s+extends\s+_ProfileController\b/);
+  assert.match(controller, /part of\s+'profile_screen\.dart';/);
+  assert.match(controller, /\.read\(usersApiProvider\)\s*\.getMutualFollowing\(user\.userId\b/);
 
   const swPush = readFileSync(resolve(nuxtRoot, 'public/sw-push.js'), 'utf8');
   assert.match(swPush, /addEventListener\('push'/);

@@ -1469,6 +1469,144 @@ CONSTRAINT ck_export_jobs_status CHECK (status IN ('pending','running','ready','
         "kind": "index",
         "name": "IDX_ACCOUNT_EXPORT_JOBS_USER",
         "sql": `CREATE INDEX idx_account_export_jobs_user ON n_account_export_jobs (user_id ASC, created_at DESC)`
+      },
+      {
+        "id": "a08-push-endpoint-unique-v1",
+        "kind": "index",
+        "name": "UQ_PUSH_ENDPOINT",
+        "sql": `CREATE UNIQUE INDEX uq_push_endpoint ON n_push_subscriptions (endpoint ASC)`
+      },
+      {
+        "id": "p4-d1-export-attempt-count-v1",
+        "kind": "column",
+        "name": "N_ACCOUNT_EXPORT_JOBS.ATTEMPT_COUNT",
+        "sql": `ALTER TABLE n_account_export_jobs ADD (attempt_count NUMBER(10) DEFAULT 0 NOT NULL)`
+      },
+      {
+        "id": "p4-d1-export-last-error-code-v1",
+        "kind": "column",
+        "name": "N_ACCOUNT_EXPORT_JOBS.LAST_ERROR_CODE",
+        "sql": `ALTER TABLE n_account_export_jobs ADD (last_error_code VARCHAR2(64))`
+      },
+      {
+        "id": "p4-d1-export-failed-at-v1",
+        "kind": "column",
+        "name": "N_ACCOUNT_EXPORT_JOBS.FAILED_AT",
+        "sql": `ALTER TABLE n_account_export_jobs ADD (failed_at TIMESTAMP)`
+      },
+      {
+        "id": "p4-d1-export-status-failed-v1",
+        "kind": "constraint",
+        "name": "CK_EXPORT_JOBS_STATUS",
+        "previousExpression": "status IN ('pending','running','ready','expired')",
+        "sql": `ALTER TABLE n_account_export_jobs ADD CONSTRAINT ck_export_jobs_status CHECK (status IN ('pending','running','ready','expired','failed')) ENABLE VALIDATE`
+      }
+    ]
+  },
+  {
+    "id": "knowledge-index-outbox",
+    "steps": [
+      {
+        "id": "p4-d2-knowledge-index-outbox-table-v1",
+        "kind": "table",
+        "name": "N_KNOWLEDGE_INDEX_OUTBOX",
+        "sql": `CREATE TABLE n_knowledge_index_outbox (
+event_id VARCHAR2(64) NOT NULL,
+group_id NUMBER(19) NOT NULL,
+doc_id NUMBER(15) NOT NULL,
+revision NUMBER(15) NOT NULL,
+op VARCHAR2(8) NOT NULL,
+version_digest VARCHAR2(64) NOT NULL,
+status VARCHAR2(16) DEFAULT 'pending' NOT NULL,
+attempt_count NUMBER(10) DEFAULT 0 NOT NULL,
+next_attempt_at TIMESTAMP DEFAULT SYS_EXTRACT_UTC(SYSTIMESTAMP) NOT NULL,
+lease_until TIMESTAMP,
+last_error_code VARCHAR2(64),
+created_at TIMESTAMP DEFAULT SYS_EXTRACT_UTC(SYSTIMESTAMP) NOT NULL,
+updated_at TIMESTAMP DEFAULT SYS_EXTRACT_UTC(SYSTIMESTAMP) NOT NULL,
+CONSTRAINT pk_knowledge_index_outbox PRIMARY KEY (event_id),
+CONSTRAINT ck_kio_op CHECK (op IN ('upsert','delete')),
+CONSTRAINT ck_kio_status CHECK (status IN ('pending','claimed','done','dead')),
+CONSTRAINT ck_kio_attempts CHECK (attempt_count >= 0),
+CONSTRAINT ck_kio_revision CHECK (revision BETWEEN 1 AND 999999999999999),
+CONSTRAINT ck_kio_digest CHECK (REGEXP_LIKE(version_digest, '^[0-9a-f]{64}$', 'c'))
+)`
+      },
+      {
+        "id": "p4-d2-knowledge-due-idx-v1",
+        "kind": "index",
+        "name": "IX_KIO_DUE",
+        "sql": `CREATE INDEX ix_kio_due ON n_knowledge_index_outbox (status ASC, next_attempt_at ASC, created_at ASC, event_id ASC)`
+      },
+      {
+        "id": "p4-d2-knowledge-lease-idx-v1",
+        "kind": "index",
+        "name": "IX_KIO_LEASE",
+        "sql": `CREATE INDEX ix_kio_lease ON n_knowledge_index_outbox (status ASC, lease_until ASC, created_at ASC, event_id ASC)`
+      }
+    ]
+  },
+  {
+    "id": "push-delivery",
+    "steps": [
+      {
+        "id": "p4-d3-push-platform-v1",
+        "kind": "column",
+        "name": "N_PUSH_SUBSCRIPTIONS.PLATFORM",
+        "sql": `ALTER TABLE n_push_subscriptions ADD (platform VARCHAR2(16) DEFAULT 'web_push' NOT NULL CHECK (platform IN ('web_push','fcm','apns')))`
+      },
+      {
+        "id": "p4-d3-push-device-col-v1",
+        "kind": "column",
+        "name": "N_PUSH_SUBSCRIPTIONS.DEVICE_TOKEN",
+        "sql": `ALTER TABLE n_push_subscriptions ADD (device_token VARCHAR2(4000 BYTE))`
+      },
+      {
+        "id": "p4-d3-push-device-unique-v1",
+        "kind": "index",
+        "name": "UQ_PUSH_DEVICE_TOKEN",
+        "sql": `CREATE UNIQUE INDEX uq_push_device_token ON n_push_subscriptions (device_token ASC)`
+      },
+      {
+        "id": "p4-d3-push-delivery-outbox-table-v1",
+        "kind": "table",
+        "name": "N_PUSH_DELIVERY_OUTBOX",
+        "sql": `CREATE TABLE n_push_delivery_outbox (
+delivery_id VARCHAR2(64) DEFAULT RAWTOHEX(SYS_GUID()) NOT NULL,
+notification_id NUMBER(15) NOT NULL,
+user_id NUMBER(10) NOT NULL,
+subscription_id VARCHAR2(64) NOT NULL,
+status VARCHAR2(16) DEFAULT 'pending' NOT NULL,
+attempt_count NUMBER(10) DEFAULT 0 NOT NULL,
+next_attempt_at TIMESTAMP DEFAULT SYS_EXTRACT_UTC(SYSTIMESTAMP) NOT NULL,
+lease_until TIMESTAMP,
+expires_at TIMESTAMP NOT NULL,
+last_error_code VARCHAR2(64),
+created_at TIMESTAMP DEFAULT SYS_EXTRACT_UTC(SYSTIMESTAMP) NOT NULL,
+updated_at TIMESTAMP DEFAULT SYS_EXTRACT_UTC(SYSTIMESTAMP) NOT NULL,
+CONSTRAINT pk_push_delivery_outbox PRIMARY KEY (delivery_id),
+CONSTRAINT uq_push_delivery_target UNIQUE (notification_id, user_id, subscription_id),
+CONSTRAINT ck_pdo_status CHECK (status IN ('pending','claimed','sent','dropped','dead')),
+CONSTRAINT ck_pdo_attempts CHECK (attempt_count >= 0)
+)`
+      },
+      {
+        "id": "p4-d3-push-due-idx-v1",
+        "kind": "index",
+        "name": "IX_PDO_DUE",
+        "sql": `CREATE INDEX ix_pdo_due ON n_push_delivery_outbox (status ASC, next_attempt_at ASC)`
+      },
+      {
+        "id": "p4-d3-push-lease-idx-v1",
+        "kind": "index",
+        "name": "IX_PDO_LEASE",
+        "sql": `CREATE INDEX ix_pdo_lease ON n_push_delivery_outbox (status ASC, lease_until ASC)`
+      },
+      {
+        "id": "p4-d3-push-expiry-idx-v1",
+        "kind": "index",
+        "name": "IX_PDO_EXPIRY",
+        "sql": `CREATE INDEX ix_pdo_expiry ON n_push_delivery_outbox (status ASC, expires_at ASC)`
       }
     ]
   }

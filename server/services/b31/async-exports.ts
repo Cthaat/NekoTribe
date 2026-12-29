@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
+import type { ExportFailure } from '../../../shared/utils/export-failure';
 import { b31Conflict, b31Gone, b31NotFound, b31Unprocessable } from './errors';
 
 export const EXPORT_TTL_SECONDS = 86400;
 export type ExportFormat = 'json' | 'markdown' | 'zip';
-export type ExportStatus = 'pending' | 'running' | 'ready' | 'expired';
+export type ExportStatus = 'pending' | 'running' | 'ready' | 'expired' | 'failed';
 
-export interface ExportJobRecord {
+export interface ExportJobRecord extends ExportFailure {
   id: string;
   userId: number;
   format: ExportFormat;
@@ -162,6 +163,8 @@ export function createAccountExportStore() {
       userId: job.userId,
       format: job.format,
       status: job.status,
+      errorCode: job.errorCode,
+      failedAt: job.failedAt,
       createdAt: job.createdAt,
       expiresAt: job.expiresAt,
       artifactBytes: job.artifactBytes
@@ -218,6 +221,8 @@ export function createAccountExportStore() {
       userId,
       format: rawFormat,
       status: ready ? 'ready' : 'pending',
+      errorCode: null,
+      failedAt: null,
       createdAt,
       expiresAt: new Date(expiresAtMs).toISOString(),
       expiresAtMs,

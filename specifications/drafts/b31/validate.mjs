@@ -26,6 +26,7 @@ for (const required of [
   '/api/v2/lists/{id}/members/{userId}',
   '/api/v2/lists/{id}/timeline',
   '/api/v2/account/exports',
+  '/api/v2/account/exports/latest',
   '/api/v2/account/exports/{id}',
   '/api/v2/account/exports/{id}/download'
 ]) {
@@ -33,6 +34,27 @@ for (const required of [
   assert(contract.includes(required), `Missing path in contract.md: ${required}`);
 }
 
+const job = openapi.components.schemas.ExportJob;
+const subscription = openapi.components.schemas.PushSubscription;
+assert.deepEqual(subscription.properties.platform.enum, ['web_push', 'fcm', 'apns']);
+assert.equal(subscription.additionalProperties, false);
+for (const sensitive of ['deviceToken', 'keys', 'p256dh', 'auth', 'authSecret']) {
+  assert(!Object.hasOwn(subscription.properties, sensitive));
+}
+const registration = openapi.components.schemas.PushRegistration.oneOf;
+assert.equal(registration[0].properties.platform.default, 'web_push');
+assert.equal(registration[1].oneOf[0].properties.deviceToken.pattern, '^[A-Za-z0-9_:-]{1,4000}$');
+assert.equal(registration[1].oneOf[1].properties.deviceToken.pattern, '^[a-fA-F0-9]{64}$');
+assert.deepEqual(job.properties.status.enum, ['pending', 'running', 'ready', 'expired', 'failed']);
+assert.deepEqual(job.properties.errorCode.enum, ['EXPORT_FAILED', null]);
+for (const key of ['errorCode', 'failedAt']) {
+  assert(job.required.includes(key));
+  assert.deepEqual(job.properties[key].type, ['string', 'null']);
+}
+for (const suffix of ['', '/latest', '/{id}']) {
+  const path = openapi.paths['/api/v2/account/exports' + suffix];
+  assert.equal((path.get ?? path.post).responses['200'].$ref, '#/components/responses/ExportJob');
+}
 assert.equal(migration.state, 'draft-only');
 assert(migration.steps.length >= 6);
 

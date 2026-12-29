@@ -1,41 +1,32 @@
+<script lang="ts">
+export interface DailyChartPoint {
+  day: string;
+  date: number;
+  posts: number;
+  likes: number;
+  comments: number;
+  retweets: number;
+  interaction: number;
+  givenLikes: number;
+  madeComments: number;
+  outgoing: number;
+  score: number;
+}
+export type Series<Key extends string> = Record<Key, { label: string; color: string }>;
+</script>
+
 <script setup lang="ts">
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+import { computed, useId } from 'vue';
+import { useMediaQuery } from '@vueuse/core';
+import OverAllPanelTrends from './OverAllPanelTrends.vue';
+import OverAllPanelDetails from './OverAllPanelDetails.vue';
 import type { ChartConfig } from '@/components/ui/chart';
 import {
-  ChartContainer,
-  ChartCrosshair,
-  ChartLegendContent,
-  ChartTooltip,
-  ChartTooltipContent,
-  componentToString
-} from '@/components/ui/chart';
-import {
-  VisAxis,
-  VisArea,
-  VisDonut,
-  VisGroupedBar,
-  VisLine,
-  VisSingleContainer,
-  VisStackedBar,
-  VisXYContainer
-} from '@unovis/vue';
-import {
   Activity,
-  BarChart3,
   CalendarDays,
   FileText,
   Heart,
-  LineChart,
   MessageSquare,
-  PieChart,
-  Table2 as TableIcon,
   Send,
   Sparkles,
   TrendingUp
@@ -127,20 +118,6 @@ const formatNumber = (num: number): string => {
   return num.toString();
 };
 
-interface DailyChartPoint {
-  day: string;
-  date: number;
-  posts: number;
-  likes: number;
-  comments: number;
-  retweets: number;
-  interaction: number;
-  givenLikes: number;
-  madeComments: number;
-  outgoing: number;
-  score: number;
-}
-
 const dailyInteraction = (row: UserDailyAnalyticsVM): number =>
   row.likesReceived +
   row.commentsReceived +
@@ -204,28 +181,6 @@ const chartData = computed<DailyChartPoint[]>(() => {
     score: row.engagementScore
   }));
 });
-
-const totalPostsInRange = computed(() =>
-  chartData.value.reduce((total, point) => total + point.posts, 0)
-);
-const totalReceivedInRange = computed(() =>
-  chartData.value.reduce(
-    (total, point) =>
-      total + point.likes + point.comments + point.retweets,
-    0
-  )
-);
-const totalOutgoingInRange = computed(() =>
-  chartData.value.reduce(
-    (total, point) =>
-      total + point.givenLikes + point.madeComments,
-    0
-  )
-);
-const totalScoreInRange = computed(() =>
-  chartData.value.reduce((total, point) => total + point.score, 0)
-);
-const hasChartData = computed(() => chartData.value.length > 0);
 
 const chartConfig = computed(
   () =>
@@ -342,131 +297,20 @@ const compositionChartConfig = computed(
     }) satisfies ChartConfig
 );
 
-const chartColors = computed(() => [
-  chartConfig.value.posts.color,
-  chartConfig.value.likes.color,
-  chartConfig.value.comments.color,
-  chartConfig.value.interaction.color
-]);
-
-const chartX = (point: DailyChartPoint): number => point.date;
-const chartY = [
-  (point: DailyChartPoint) => point.posts,
-  (point: DailyChartPoint) => point.likes,
-  (point: DailyChartPoint) => point.comments,
-  (point: DailyChartPoint) => point.interaction
-];
-const receivedChartY = [
-  (point: DailyChartPoint) => point.likes,
-  (point: DailyChartPoint) => point.comments,
-  (point: DailyChartPoint) => point.retweets
-];
-const outgoingChartY = [
-  (point: DailyChartPoint) => point.givenLikes,
-  (point: DailyChartPoint) => point.madeComments
-];
-const scoreChartY = (point: DailyChartPoint): number => point.score;
-
-const receivedChartColors = computed(() => [
-  receivedChartConfig.value.likes.color,
-  receivedChartConfig.value.comments.color,
-  receivedChartConfig.value.retweets.color
-]);
-const outgoingChartColors = computed(() => [
-  outgoingChartConfig.value.givenLikes.color,
-  outgoingChartConfig.value.madeComments.color
-]);
-
 const formatChartDay = (value: number | Date): string =>
   new Intl.DateTimeFormat(locale.value, {
     month: '2-digit',
     day: '2-digit'
   }).format(value instanceof Date ? value : new Date(value));
 
-const chartTooltipTemplate = componentToString(
-  chartConfig.value,
-  ChartTooltipContent,
-  { labelFormatter: formatChartDay }
-);
-const receivedTooltipTemplate = componentToString(
-  receivedChartConfig.value,
-  ChartTooltipContent,
-  { labelFormatter: formatChartDay }
-);
-const outgoingTooltipTemplate = componentToString(
-  outgoingChartConfig.value,
-  ChartTooltipContent,
-  { labelFormatter: formatChartDay }
-);
-const scoreTooltipTemplate = componentToString(
-  scoreChartConfig.value,
-  ChartTooltipContent,
-  { labelFormatter: formatChartDay }
-);
-
-type CompositionKey = 'posts' | 'received' | 'outgoing' | 'score';
-
-interface CompositionPoint {
-  key: CompositionKey;
-  label: string;
-  value: number;
-  color: string;
-}
-
-const compositionData = computed<CompositionPoint[]>(() => [
-  {
-    key: 'posts',
-    label: String(compositionChartConfig.value.posts.label),
-    value: totalPostsInRange.value,
-    color: String(compositionChartConfig.value.posts.color)
-  },
-  {
-    key: 'received',
-    label: String(compositionChartConfig.value.received.label),
-    value: totalReceivedInRange.value,
-    color: String(compositionChartConfig.value.received.color)
-  },
-  {
-    key: 'outgoing',
-    label: String(compositionChartConfig.value.outgoing.label),
-    value: totalOutgoingInRange.value,
-    color: String(compositionChartConfig.value.outgoing.color)
-  },
-  {
-    key: 'score',
-    label: String(compositionChartConfig.value.score.label),
-    value: totalScoreInRange.value,
-    color: String(compositionChartConfig.value.score.color)
-  }
-]);
-
-const compositionTotal = computed(() =>
-  compositionData.value.reduce(
-    (total, item) => total + item.value,
-    0
-  )
-);
-const hasCompositionData = computed(
-  () => compositionTotal.value > 0
-);
-
-const formatShare = (value: number): string => {
-  if (!compositionTotal.value) return '0%';
-  return `${Math.round((value / compositionTotal.value) * 100)}%`;
-};
-const compositionValue = (item: CompositionPoint): number =>
-  item.value;
-const compositionColor = (item: CompositionPoint): string =>
-  item.color;
-
-const tableRows = computed(() =>
-  [...chartData.value].sort((a, b) => b.date - a.date)
-);
+const panelId = useId();
+const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+const tableId = panelId + '-data';
 </script>
 
 <template>
-  <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-    <section
+  <div role="group" :aria-label="t('account.overview.title')" class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+    <section :aria-labelledby="panelId + '-posts'"
       class="rounded-xl border border-border bg-card p-5 shadow-xs transition-[border-color,box-shadow] hover:border-foreground/15 sm:p-6"
     >
       <header class="mb-4 flex items-center justify-between gap-3">
@@ -476,7 +320,7 @@ const tableRows = computed(() =>
           >
             <FileText class="h-4 w-4" />
           </div>
-          <h3 class="text-sm font-medium text-muted-foreground">
+          <h3 :id="panelId + '-posts'" class="text-sm font-medium text-muted-foreground">
             {{ t('account.overview.overallPanel.totalTweets') }}
           </h3>
         </div>
@@ -497,7 +341,7 @@ const tableRows = computed(() =>
       </p>
     </section>
 
-    <section
+    <section :aria-labelledby="panelId + '-likes'"
       class="rounded-xl border border-border bg-card p-5 shadow-xs transition-[border-color,box-shadow] hover:border-foreground/15 sm:p-6"
     >
       <header class="mb-4 flex items-center justify-between gap-3">
@@ -507,7 +351,7 @@ const tableRows = computed(() =>
           >
             <Heart class="h-4 w-4" />
           </div>
-          <h3 class="text-sm font-medium text-muted-foreground">
+          <h3 :id="panelId + '-likes'" class="text-sm font-medium text-muted-foreground">
             {{
               t('account.overview.overallPanel.likesReceived')
             }}
@@ -534,7 +378,7 @@ const tableRows = computed(() =>
       </p>
     </section>
 
-    <section
+    <section :aria-labelledby="panelId + '-score'"
       class="rounded-xl border border-border bg-card p-5 shadow-xs transition-[border-color,box-shadow] hover:border-foreground/15 sm:p-6"
     >
       <header class="mb-4 flex items-center justify-between gap-3">
@@ -544,7 +388,7 @@ const tableRows = computed(() =>
           >
             <Activity class="h-4 w-4" />
           </div>
-          <h3 class="text-sm font-medium text-muted-foreground">
+          <h3 :id="panelId + '-score'" class="text-sm font-medium text-muted-foreground">
             {{
               t('account.overview.overallPanel.engagementScore')
             }}
@@ -565,593 +409,99 @@ const tableRows = computed(() =>
     </section>
 
     <template v-if="!summaryOnly">
-    <section
-      class="rounded-xl border border-border bg-card p-5 shadow-xs sm:p-6 lg:col-span-3"
-    >
-      <header class="mb-4 flex items-start gap-3">
-        <div
-          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/50 text-foreground"
-        >
-          <Send class="h-4 w-4" />
-        </div>
-        <div class="min-w-0 space-y-1">
-          <h3 class="text-base font-semibold tracking-tight">
-            {{
-              t(
-                'account.overview.overallPanel.outgoingInteractions'
-              )
-            }}
-          </h3>
-        </div>
-      </header>
-      <div class="grid gap-3 sm:grid-cols-2">
-        <div
-          class="flex items-center gap-3 rounded-lg border border-border/60 bg-muted/25 p-3.5"
-        >
+      <section :aria-labelledby="panelId + '-outgoing'"
+        class="rounded-xl border border-border bg-card p-5 shadow-xs sm:p-6 lg:col-span-3"
+      >
+        <header class="mb-4 flex items-start gap-3">
           <div
-            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background text-foreground"
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/50 text-foreground"
           >
-            <Heart class="h-4 w-4" />
+            <Send class="h-4 w-4" />
           </div>
-          <div class="min-w-0">
-            <div
-              class="text-lg font-semibold tracking-tight tabular-nums"
-            >
-              {{ animatedTotalLikesGiven.toFixed(0) }}
-            </div>
-            <div class="text-[11px] text-muted-foreground">
-              {{ t('account.overview.overallPanel.likesGiven') }}
-            </div>
-          </div>
-        </div>
-        <div
-          class="flex items-center gap-3 rounded-lg border border-border/60 bg-muted/25 p-3.5"
-        >
-          <div
-            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background text-foreground"
-          >
-            <MessageSquare class="h-4 w-4" />
-          </div>
-          <div class="min-w-0">
-            <div
-              class="text-lg font-semibold tracking-tight tabular-nums"
-            >
-              {{ animatedTotalCommentsMade.toFixed(0) }}
-            </div>
-            <div class="text-[11px] text-muted-foreground">
+          <div class="min-w-0 space-y-1">
+            <h3 :id="panelId + '-outgoing'" class="text-base font-semibold tracking-tight">
               {{
-                t('account.overview.overallPanel.commentsMade')
-              }}
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <slot name="daily-controls" />
-    <template v-if="dailyReady">
-    <section
-      class="rounded-xl border border-border bg-card p-5 shadow-xs sm:p-6 md:col-span-2 lg:col-span-3"
-    >
-      <header class="mb-4 flex items-start gap-3">
-        <div
-          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/50 text-foreground"
-        >
-          <LineChart class="h-4 w-4" />
-        </div>
-        <div class="min-w-0 space-y-1">
-          <h3 class="text-base font-semibold tracking-tight">
-            {{ t('account.overview.overallPanel.dailyTrend') }}
-          </h3>
-          <p class="text-xs text-muted-foreground">
-            {{
-              t(
-                'account.overview.overallPanel.dailyTrendDescription'
-              )
-            }}
-          </p>
-        </div>
-      </header>
-      <div
-        v-if="!hasChartData"
-        class="flex h-56 items-center justify-center rounded-xl border border-border/70 bg-muted/20 text-sm text-muted-foreground"
-      >
-        {{ t('account.overview.overallPanel.noTrendData') }}
-      </div>
-      <div
-        v-else
-        class="overflow-hidden rounded-lg border border-border/60 bg-muted/15 p-3"
-      >
-        <ChartContainer
-          :config="chartConfig"
-          :cursor="true"
-          class="h-72 w-full"
-        >
-          <VisXYContainer
-            :data="chartData"
-            :y-domain="[0, undefined]"
-          >
-            <VisLine
-              :x="chartX"
-              :y="chartY"
-              :color="chartColors"
-              :line-width="2.5"
-            />
-            <VisAxis
-              type="x"
-              :num-ticks="Math.min(6, chartData.length)"
-              :tick-format="formatChartDay"
-              :tick-line="false"
-              :domain-line="false"
-            />
-            <VisAxis
-              type="y"
-              :grid-line="true"
-              :tick-line="false"
-              :domain-line="false"
-            />
-            <ChartTooltip />
-            <ChartCrosshair
-              :template="chartTooltipTemplate"
-              :color="chartColors"
-            />
-          </VisXYContainer>
-          <ChartLegendContent
-            class="flex-wrap text-xs text-muted-foreground"
-          />
-        </ChartContainer>
-      </div>
-    </section>
-
-    <section
-      class="rounded-xl border border-border bg-card p-5 shadow-xs sm:p-6 md:col-span-2 lg:col-span-2"
-    >
-      <header class="mb-4 flex items-start gap-3">
-        <div
-          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/50 text-foreground"
-        >
-          <BarChart3 class="h-4 w-4" />
-        </div>
-        <div class="min-w-0 space-y-1">
-          <h3 class="text-base font-semibold tracking-tight">
-            {{
-              t(
-                'account.overview.overallPanel.receivedBreakdown'
-              )
-            }}
-          </h3>
-          <p class="text-xs text-muted-foreground">
-            {{
-              t(
-                'account.overview.overallPanel.receivedBreakdownDescription'
-              )
-            }}
-          </p>
-        </div>
-      </header>
-      <div
-        v-if="!hasChartData"
-        class="flex h-64 items-center justify-center rounded-xl border border-border/70 bg-muted/20 text-sm text-muted-foreground"
-      >
-        {{ t('account.overview.overallPanel.noTrendData') }}
-      </div>
-      <div
-        v-else
-        class="overflow-hidden rounded-lg border border-border/60 bg-muted/15 p-3"
-      >
-        <ChartContainer
-          :config="receivedChartConfig"
-          :cursor="true"
-          class="h-64 w-full"
-        >
-          <VisXYContainer
-            :data="chartData"
-            :y-domain="[0, undefined]"
-          >
-            <VisStackedBar
-              :x="chartX"
-              :y="receivedChartY"
-              :color="receivedChartColors"
-              :bar-padding="0.12"
-              :rounded-corners="4"
-            />
-            <VisAxis
-              type="x"
-              :num-ticks="Math.min(5, chartData.length)"
-              :tick-format="formatChartDay"
-              :tick-line="false"
-              :domain-line="false"
-            />
-            <VisAxis
-              type="y"
-              :grid-line="true"
-              :tick-line="false"
-              :domain-line="false"
-            />
-            <ChartTooltip />
-            <ChartCrosshair
-              :template="receivedTooltipTemplate"
-              :color="receivedChartColors"
-            />
-          </VisXYContainer>
-          <ChartLegendContent
-            class="flex-wrap text-xs text-muted-foreground"
-          />
-        </ChartContainer>
-      </div>
-    </section>
-
-    <section
-      class="rounded-xl border border-border bg-card p-5 shadow-xs sm:p-6 md:col-span-2 lg:col-span-1"
-    >
-      <header class="mb-4 flex items-start gap-3">
-        <div
-          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/50 text-foreground"
-        >
-          <Send class="h-4 w-4" />
-        </div>
-        <div class="min-w-0 space-y-1">
-          <h3 class="text-base font-semibold tracking-tight">
-            {{
-              t('account.overview.overallPanel.outgoingTrend')
-            }}
-          </h3>
-          <p class="text-xs text-muted-foreground">
-            {{
-              t(
-                'account.overview.overallPanel.outgoingTrendDescription'
-              )
-            }}
-          </p>
-        </div>
-      </header>
-      <div
-        v-if="!hasChartData"
-        class="flex h-64 items-center justify-center rounded-xl border border-border/70 bg-muted/20 text-sm text-muted-foreground"
-      >
-        {{ t('account.overview.overallPanel.noTrendData') }}
-      </div>
-      <div
-        v-else
-        class="overflow-hidden rounded-lg border border-border/60 bg-muted/15 p-3"
-      >
-        <ChartContainer
-          :config="outgoingChartConfig"
-          :cursor="true"
-          class="h-64 w-full"
-        >
-          <VisXYContainer
-            :data="chartData"
-            :y-domain="[0, undefined]"
-          >
-            <VisGroupedBar
-              :x="chartX"
-              :y="outgoingChartY"
-              :color="outgoingChartColors"
-              :group-padding="0.16"
-              :bar-padding="0.08"
-              :rounded-corners="4"
-            />
-            <VisAxis
-              type="x"
-              :num-ticks="Math.min(5, chartData.length)"
-              :tick-format="formatChartDay"
-              :tick-line="false"
-              :domain-line="false"
-            />
-            <VisAxis
-              type="y"
-              :grid-line="true"
-              :tick-line="false"
-              :domain-line="false"
-            />
-            <ChartTooltip />
-            <ChartCrosshair
-              :template="outgoingTooltipTemplate"
-              :color="outgoingChartColors"
-            />
-          </VisXYContainer>
-          <ChartLegendContent
-            class="flex-wrap text-xs text-muted-foreground"
-          />
-        </ChartContainer>
-      </div>
-    </section>
-
-    <section
-      class="rounded-xl border border-border bg-card p-5 shadow-xs sm:p-6 md:col-span-2 lg:col-span-3"
-    >
-      <header class="mb-4 flex items-start gap-3">
-        <div
-          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/50 text-foreground"
-        >
-          <Activity class="h-4 w-4" />
-        </div>
-        <div class="min-w-0 space-y-1">
-          <h3 class="text-base font-semibold tracking-tight">
-            {{ t('account.overview.overallPanel.scoreTrend') }}
-          </h3>
-          <p class="text-xs text-muted-foreground">
-            {{
-              t(
-                'account.overview.overallPanel.scoreTrendDescription'
-              )
-            }}
-          </p>
-        </div>
-      </header>
-      <div
-        v-if="!hasChartData"
-        class="flex h-64 items-center justify-center rounded-xl border border-border/70 bg-muted/20 text-sm text-muted-foreground"
-      >
-        {{ t('account.overview.overallPanel.noTrendData') }}
-      </div>
-      <div
-        v-else
-        class="overflow-hidden rounded-lg border border-border/60 bg-muted/15 p-3"
-      >
-        <ChartContainer
-          :config="scoreChartConfig"
-          :cursor="true"
-          class="h-56 w-full"
-        >
-          <VisXYContainer
-            :data="chartData"
-            :y-domain="[0, undefined]"
-          >
-            <VisArea
-              :x="chartX"
-              :y="scoreChartY"
-              :color="scoreChartConfig.score.color"
-              :line="true"
-              :line-color="scoreChartConfig.score.color"
-              :opacity="0.18"
-            />
-            <VisAxis
-              type="x"
-              :num-ticks="Math.min(5, chartData.length)"
-              :tick-format="formatChartDay"
-              :tick-line="false"
-              :domain-line="false"
-            />
-            <VisAxis
-              type="y"
-              :grid-line="true"
-              :tick-line="false"
-              :domain-line="false"
-            />
-            <ChartTooltip />
-            <ChartCrosshair
-              :template="scoreTooltipTemplate"
-              :color="scoreChartConfig.score.color"
-            />
-          </VisXYContainer>
-          <ChartLegendContent
-            class="flex-wrap text-xs text-muted-foreground"
-          />
-        </ChartContainer>
-      </div>
-    </section>
-
-    <section
-      class="rounded-xl border border-border bg-card p-5 shadow-xs sm:p-6 md:col-span-2 lg:col-span-3"
-    >
-      <header class="mb-4 flex items-start gap-3">
-        <div
-          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/50 text-foreground"
-        >
-          <PieChart class="h-4 w-4" />
-        </div>
-        <div class="min-w-0 space-y-1">
-          <h3 class="text-base font-semibold tracking-tight">
-            {{
-              t(
-                'account.overview.overallPanel.compositionTitle'
-              )
-            }}
-          </h3>
-          <p class="text-xs text-muted-foreground">
-            {{
-              t(
-                'account.overview.overallPanel.compositionDescription'
-              )
-            }}
-          </p>
-        </div>
-      </header>
-      <div
-        v-if="!hasCompositionData"
-        class="flex h-64 items-center justify-center rounded-xl border border-border/70 bg-muted/20 text-sm text-muted-foreground"
-      >
-        {{ t('account.overview.overallPanel.noTrendData') }}
-      </div>
-      <div
-        v-else
-        class="grid gap-4 rounded-lg border border-border/60 bg-muted/15 p-4 lg:grid-cols-[minmax(14rem,18rem)_1fr]"
-      >
-        <ChartContainer
-          :config="compositionChartConfig"
-          class="h-56 w-full"
-        >
-          <VisSingleContainer :data="compositionData">
-            <VisDonut
-              :value="compositionValue"
-              :color="compositionColor"
-              :arc-width="32"
-              :corner-radius="6"
-              :pad-angle="0.025"
-              :central-label="formatNumber(compositionTotal)"
-              :central-sub-label="
                 t(
-                  'account.overview.overallPanel.compositionTotal'
+                  'account.overview.overallPanel.outgoingInteractions'
                 )
-              "
-            />
-          </VisSingleContainer>
-        </ChartContainer>
-
-        <div class="grid content-center gap-3 sm:grid-cols-2">
+              }}
+            </h3>
+          </div>
+        </header>
+        <div class="grid gap-3 sm:grid-cols-2">
           <div
-            v-for="item in compositionData"
-            :key="item.key"
-            class="rounded-xl bg-secondary/60 p-3.5"
+            class="flex items-center gap-3 rounded-lg border border-border/60 bg-muted/25 p-3.5"
           >
-            <div class="flex items-center justify-between gap-3">
-              <div class="flex min-w-0 items-center gap-2">
-                <span
-                  class="h-2.5 w-2.5 shrink-0 rounded-sm"
-                  :style="{ backgroundColor: item.color }"
-                />
-                <span
-                  class="truncate text-xs text-muted-foreground"
-                >
-                  {{ item.label }}
-                </span>
-              </div>
-              <span
-                class="text-[11px] tabular-nums text-muted-foreground"
-              >
-                {{ formatShare(item.value) }}
-              </span>
-            </div>
             <div
-              class="mt-2 text-2xl font-semibold tracking-tight tabular-nums"
+              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background text-foreground"
             >
-              {{ formatNumber(item.value) }}
+              <Heart class="h-4 w-4" />
+            </div>
+            <div class="min-w-0">
+              <div
+                class="text-lg font-semibold tracking-tight tabular-nums"
+              >
+                {{ animatedTotalLikesGiven.toFixed(0) }}
+              </div>
+              <div class="text-[11px] text-muted-foreground">
+                {{ t('account.overview.overallPanel.likesGiven') }}
+              </div>
+            </div>
+          </div>
+          <div
+            class="flex items-center gap-3 rounded-lg border border-border/60 bg-muted/25 p-3.5"
+          >
+            <div
+              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background text-foreground"
+            >
+              <MessageSquare class="h-4 w-4" />
+            </div>
+            <div class="min-w-0">
+              <div
+                class="text-lg font-semibold tracking-tight tabular-nums"
+              >
+                {{ animatedTotalCommentsMade.toFixed(0) }}
+              </div>
+              <div class="text-[11px] text-muted-foreground">
+                {{
+                  t('account.overview.overallPanel.commentsMade')
+                }}
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <section
-      class="rounded-xl border border-border bg-card p-5 shadow-xs sm:p-6 md:col-span-2 lg:col-span-3"
-    >
-      <header class="mb-4 flex items-start gap-3">
-        <div
-          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/50 text-foreground"
-        >
-          <TableIcon class="h-4 w-4" />
-        </div>
-        <div class="min-w-0 space-y-1">
-          <h3 class="text-base font-semibold tracking-tight">
-            {{
-              t(
-                'account.overview.overallPanel.dataTableTitle'
-              )
-            }}
-          </h3>
-          <p class="text-xs text-muted-foreground">
-            {{
-              t(
-                'account.overview.overallPanel.dataTableDescription'
-              )
-            }}
-          </p>
-        </div>
-      </header>
-      <div
-        v-if="!hasChartData"
-        class="flex h-40 items-center justify-center rounded-xl border border-border/70 bg-muted/20 text-sm text-muted-foreground"
-      >
-        {{ t('account.overview.overallPanel.noTrendData') }}
-      </div>
-      <div
-        v-else
-        class="overflow-hidden rounded-lg border border-border/60"
-      >
-        <Table>
-          <TableHeader>
-            <TableRow class="bg-muted/30 hover:bg-muted/30">
-              <TableHead
-                class="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-              >
-                {{
-                  t('account.overview.overallPanel.tableDate')
-                }}
-              </TableHead>
-              <TableHead
-                class="text-right text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-              >
-                {{
-                  t('account.overview.overallPanel.tablePosts')
-                }}
-              </TableHead>
-              <TableHead
-                class="text-right text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-              >
-                {{
-                  t('account.overview.overallPanel.tableLikes')
-                }}
-              </TableHead>
-              <TableHead
-                class="text-right text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-              >
-                {{
-                  t(
-                    'account.overview.overallPanel.tableComments'
-                  )
-                }}
-              </TableHead>
-              <TableHead
-                class="text-right text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-              >
-                {{
-                  t(
-                    'account.overview.overallPanel.tableRetweets'
-                  )
-                }}
-              </TableHead>
-              <TableHead
-                class="text-right text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-              >
-                {{
-                  t(
-                    'account.overview.overallPanel.tableOutgoing'
-                  )
-                }}
-              </TableHead>
-              <TableHead
-                class="text-right text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-              >
-                {{
-                  t('account.overview.overallPanel.tableScore')
-                }}
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            <TableRow
-              v-for="row in tableRows"
-              :key="row.day"
-            >
-              <TableCell class="text-sm font-medium">
-                {{ formatChartDay(row.date) }}
-              </TableCell>
-              <TableCell class="text-right text-sm tabular-nums">
-                {{ formatNumber(row.posts) }}
-              </TableCell>
-              <TableCell class="text-right text-sm tabular-nums">
-                {{ formatNumber(row.likes) }}
-              </TableCell>
-              <TableCell class="text-right text-sm tabular-nums">
-                {{ formatNumber(row.comments) }}
-              </TableCell>
-              <TableCell class="text-right text-sm tabular-nums">
-                {{ formatNumber(row.retweets) }}
-              </TableCell>
-              <TableCell class="text-right text-sm tabular-nums">
-                {{ formatNumber(row.outgoing) }}
-              </TableCell>
-              <TableCell class="text-right text-sm tabular-nums">
-                {{ formatNumber(row.score) }}
-              </TableCell>
-            </TableRow>
-          </TableBody>
-        </Table>
-      </div>
-    </section>
-    </template>
+      <slot name="daily-controls" />
+      <template v-if="dailyReady">
+        <OverAllPanelTrends
+          :chart-data="chartData"
+          :chart-config="chartConfig"
+          :received-chart-config="receivedChartConfig"
+          :outgoing-chart-config="outgoingChartConfig"
+          :score-chart-config="scoreChartConfig"
+          :format-chart-day="formatChartDay"
+          :table-id="tableId"
+          :reduced-motion="reducedMotion"
+        />
+        <OverAllPanelDetails
+          :chart-data="chartData"
+          :composition-chart-config="compositionChartConfig"
+          :format-chart-day="formatChartDay"
+          :format-number="formatNumber"
+          :table-id="tableId"
+          :reduced-motion="reducedMotion"
+        />
+      </template>
     </template>
   </div>
 </template>
+
+<style scoped>
+@media (prefers-reduced-motion: reduce) {
+  section, section :deep(*) {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+</style>

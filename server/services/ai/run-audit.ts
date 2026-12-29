@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3';
+import { getRequestTrace } from '../../middleware/00-trace-context';
 import { getRequestLogContext, logInfo } from '~/server/utils/logging';
 import { AiQuotaError } from '~/server/utils/ai-model-quota';
 import { observeAi, type AiOperation } from '../../utils/observability';
@@ -12,10 +13,13 @@ export class AiRunAudit {
   toolCount = 0;
   private readonly startedAt = performance.now();
   private readonly requestId: string | undefined;
+  private readonly traceId: string | undefined;
 
   constructor(event: H3Event, private readonly operation: AiOperation, private readonly skillGeneration: number,
     private readonly skillSelection: 'explicit' | 'purpose-default' = 'purpose-default') {
-    this.requestId = getRequestLogContext(event)?.requestId;
+    const context = getRequestTrace(event) ?? getRequestLogContext(event);
+    this.requestId = context?.requestId;
+    this.traceId = context?.traceId;
   }
 
   finish(outcome: AiRunOutcome) {
@@ -26,6 +30,7 @@ export class AiRunAudit {
     logInfo('ai', {
       event: 'ai.run', version: 1, operation: this.operation, stage: this.stage, outcome,
       ...(this.requestId ? { request_id: this.requestId } : {}),
+      ...(this.traceId ? { trace_id: this.traceId } : {}),
       config_revision: this.configRevision, skill_generation: this.skillGeneration,
       skill_selection: this.skillSelection,
       tool_count: this.toolCount, elapsed_ms: Math.floor(elapsed),

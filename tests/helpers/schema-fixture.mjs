@@ -57,12 +57,20 @@ export function schemaFixture({ baseline = false } = {}) {
   const sqlBaseline = baseline ? readFileSync(new URL('../../data/neko_tribe-oracle-v2.sql', import.meta.url), 'utf8') : '';
   const all = schemaFeatures.flatMap(f => f.steps);
   for (const raw of all) {
+    if (baseline && /^p4-d[23]-/.test(raw.id)) continue;
     if (baseline && (raw.id.startsWith('t22-post-poll') || raw.id.startsWith('t23-post-draft') ||
       raw.id === 't24-profile-pinned-post' || raw.id === 't25-post-markdown' || raw.id.startsWith('t26-webauthn-') ||
       raw.id.startsWith('t27-github-oauth-'))) continue;
     if (baseline && ['N_RECOMMENDATION_FEEDBACK', 'N_AI_MODERATION_FEEDBACK', 'N_AI_USER_PROVIDERS',
       'N_DIRECT_MESSAGE_MEDIA', 'N_DIRECT_MESSAGE_REPLIES', 'N_DIRECT_MESSAGE_REACTIONS'].includes(raw.name)) continue;
     const step = describeStep(raw);
+    if (step.kind === 'constraint') {
+      if (!baseline) {
+        const check = state.tables.get(step.table).constraints.find(c => c.CONSTRAINT_NAME === step.name);
+        check.SEARCH_CONDITION_VC = step.constraints[0].expression;
+      }
+      continue;
+    }
     if (step.previousCharUsed || step.previousType) {
       if (!baseline) updateColumn(state, step);
       continue;
@@ -87,6 +95,7 @@ export function schemaFixture({ baseline = false } = {}) {
     if (upper.includes('FROM USER_TAB_COLUMNS')) return state.tables.get(binds.table_name)?.columns ?? [];
     if (upper.includes('FROM USER_CONSTRAINTS C')) return state.tables.get(binds.table_name)?.constraints ?? [];
     if (upper.includes('FROM USER_CONS_COLUMNS C')) return (state.tables.get(binds.table_name)?.constraints ?? []).flatMap(c => c.columns.map((name, i) => ({ CONSTRAINT_NAME: c.CONSTRAINT_NAME, COLUMN_NAME: name, POSITION: i + 1, REFERENCED_COLUMN: c.referencedColumns[i] })));
+    if (upper.includes('FROM N_PUSH_SUBSCRIPTIONS')) return state.pushConflict ? [{ REVIEW_REQUIRED: 1 }] : [];
     if (upper.includes('FROM USER_INDEXES')) return state.indexes.has(binds.name) ? [state.indexes.get(binds.name)] : [];
     if (upper.includes('FROM USER_IND_EXPRESSIONS')) return state.indexes.get(binds.name)?.expressions ?? [];
     if (upper.includes('FROM USER_IND_COLUMNS')) return state.indexes.get(binds.name)?.columns ?? [];

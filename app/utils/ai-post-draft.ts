@@ -1,3 +1,9 @@
+export const aiPostLimit = 280;
+
+export function canUseAiPost(text: string): boolean {
+  return text.length <= aiPostLimit && text.trim().length > 0;
+}
+
 interface AiPostDraft {
   text: string;
   revision: number;

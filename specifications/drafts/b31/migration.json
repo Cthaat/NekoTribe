@@ -1,7 +1,7 @@
 {
   "id": "B3-1-DRAFT-MIGRATION",
   "state": "draft-only",
-  "note": "Additive Oracle DDL plan for B3.1. Formal 64-step schema-definition.mjs ledger remains untouched until promotion.",
+  "note": "Historical draft only. Do not execute these steps. See server/database/schema-definition.mjs and specifications/requirements/b31-persistence-schema-catalog.json revision 4 for D1-D3 steps 114-127.",
   "featureId": "b31-push-lists-exports",
   "steps": [
     {
