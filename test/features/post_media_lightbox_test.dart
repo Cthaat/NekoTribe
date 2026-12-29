@@ -10,6 +10,54 @@ import 'package:nekotribe/shared/providers/providers.dart';
 import '../support/media_preview_flight.dart';
 
 void main() {
+  for (final count in [2, 3, 5]) {
+    testWidgets('media grid opens the selected thumbnail of $count images', (
+      tester,
+    ) async {
+      final post = V2Post.fromJson({
+        'post_id': 42,
+        'author': {'user_id': 1, 'username': 'cats'},
+        'media': [
+          for (var i = 1; i <= count; i++)
+            {
+              'media_id': i,
+              'media_type': 'image',
+              'file_name': '$i.png',
+              'public_url': '/uploads/$i.png',
+              'alt_text': 'photo $i',
+            },
+        ],
+      });
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appConfigBundleProvider.overrideWithValue(_testBundle),
+            appConfigInitialProvider.overrideWithValue(_testConfig),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: SizedBox(width: 400, child: PostCard(post: post)),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final visible = count.clamp(1, 4);
+      expect(
+        find.bySemanticsLabel(RegExp('^打开媒体 photo ')),
+        findsNWidgets(visible),
+      );
+      final preview = find.bySemanticsLabel('打开媒体 photo $visible');
+      expect(
+        tester.getSemantics(preview),
+        isSemantics(isButton: true, hasTapAction: true),
+      );
+      await tester.tap(preview);
+      await tester.pumpAndSettle();
+      expect(find.text('photo $visible'), findsOneWidget);
+    });
+  }
+
   testWidgets('post media opens a lightbox preview', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -31,6 +79,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    final preview = find.bySemanticsLabel('打开媒体 image.png');
+    expect(
+      tester.getSemantics(preview),
+      isSemantics(isButton: true, hasTapAction: true),
+    );
     await checkMediaFlight(tester);
     await tester.tap(find.byTooltip('打开媒体').first);
     await tester.pumpAndSettle();
