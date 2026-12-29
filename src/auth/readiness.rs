@@ -15,6 +15,8 @@ use crate::{
 
 pub type SchemaSnapshot = Value;
 
+const GLOBAL_MIGRATIONS: usize = 117;
+
 fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
     let supplied;
     let (content, expected_id, count) = match feature {
@@ -35,6 +37,7 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
                     "1b90dbb99f7e57b4a9c0baad20841750ad73927ea212ea2a1a54c8840868005a"
                         | "9fffb0e7430b1e16fb8d95eda47e314f0a0e81004dc97075f96f913c20821fa4"
                         | "f3032871ec14872e8aeead95c781abc582b66bf70d1d69f965852b610252feb6"
+                        | "c66d824e1b8bc7ddd08e8d70a10eba5b6ef0ff33f0ee3b026b85a48275a0e581"
                 ) {
                     return Err(SessionStoreError);
                 }
@@ -120,6 +123,7 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
                         | "0b10df70aff9054a179a32d675776377d4a5570ab10c4df07cbf144a582be525"
                         | "9e70aa25e12f513e1bcd4151dcf40eb16c7f15918ff6c3c28d425e78b69083c1"
                         | "2f198404e21dfc7dce0927a2941fbd5ef6218224d9c88bc5a46e8d6fb0f0a00d"
+                        | "eb83d447cbf2eee11bd2b2f7605835909576623ad75ba7a3a7047b891236bd6c"
                 ) {
                     return Err(SessionStoreError);
                 }
@@ -146,6 +150,7 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
                     "70c02725476b667e0e8232cbf5966fc40c4657442ddde5486ddef2e433f3e3ad"
                         | "8ac0b2c6b1b004f6028369a37b4b8a3c55660d24bc9a8717d610e7e8dec161f0"
                         | "9cb32e66486b2022a1faff6ae1bb91928a6ec7544c62ce1d367b28e03708f1ea"
+                        | "ce003ff01888f1f1a87f058d5200a501e038fe79c6af28faf5ade49539ef5d07"
                 ) {
                     return Err(SessionStoreError);
                 }
@@ -176,12 +181,17 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
         "b31-persistence" => (
             include_str!("../../contracts/requirements/b31-persistence-schema-catalog.json"),
             "B31-PERSISTENCE-SCHEMA-CATALOG",
-            14,
+            18,
         ),
         _ => return Err(SessionStoreError),
     };
     let mut value: Value = serde_json::from_str(content).map_err(|_| SessionStoreError)?;
-    let revision = match feature { "ai-conversations" => 4, "media-multipart" | "b31-persistence" => 2, _ => 1 };
+    let revision = match feature {
+        "ai-conversations" => 4,
+        "b31-persistence" => 3,
+        "media-multipart" => 2,
+        _ => 1,
+    };
     if value["id"] != expected_id
         || value["revision"] != revision
         || value["feature"]["id"] != feature
@@ -192,6 +202,17 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
     {
         return Err(SessionStoreError);
     }
+    if feature == "b31-persistence" {
+        let checksums = value["migrationChecksums"].as_object().ok_or(SessionStoreError)?;
+        let steps = array(&value["feature"], "steps").ok_or(SessionStoreError)?;
+        if checksums.len() != GLOBAL_MIGRATIONS
+            || steps.iter().any(|step| !text(step, "id").is_some_and(|id| checksums.contains_key(id)))
+        {
+            return Err(SessionStoreError);
+        }
+        let steps = value["feature"]["steps"].as_array_mut().ok_or(SessionStoreError)?;
+        apply_export_status_replacement(steps)?;
+    }
     if uses_inline_directions(feature) {
         for step in value["feature"]["steps"].as_array_mut().ok_or(SessionStoreError)? {
             if step["kind"] == "index" {
@@ -201,6 +222,36 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
     }
     super::readiness_b23::compose(&mut value)?;
     Ok(value)
+}
+
+// The original CREATE TABLE checksum stays unchanged. Only the later named
+// replacement describes the live status check, as in Nuxt currentConstraints.
+fn apply_export_status_replacement(steps: &mut [Value]) -> Result<(), SessionStoreError> {
+    let (replacement, earlier) = steps.split_last_mut().ok_or(SessionStoreError)?;
+    let [check] = array(replacement, "constraints").ok_or(SessionStoreError)?.as_slice() else {
+        return Err(SessionStoreError);
+    };
+    if replacement["kind"] != "constraint"
+        || replacement["id"] != "p4-d1-export-status-failed-v1"
+        || replacement["table"] != "N_ACCOUNT_EXPORT_JOBS"
+        || replacement["name"] != "CK_EXPORT_JOBS_STATUS"
+        || check["name"] != replacement["name"]
+        || check["type"] != "C"
+        || check["legacyExpression"] != replacement["previousExpression"]
+    {
+        return Err(SessionStoreError);
+    }
+    let table = earlier.iter_mut()
+        .find(|step| step["kind"] == "table" && step["table"] == replacement["table"])
+        .ok_or(SessionStoreError)?;
+    let checks = table["constraints"].as_array_mut().ok_or(SessionStoreError)?;
+    let old = checks.iter().position(|c| {
+        c["type"] == "C"
+            && c["name"] == replacement["name"]
+            && c["expression"] == replacement["previousExpression"]
+    }).ok_or(SessionStoreError)?;
+    checks.remove(old);
+    Ok(())
 }
 
 fn uses_inline_directions(feature: &str) -> bool {
@@ -456,6 +507,30 @@ fn matches_table(expected: &Value, actual: &Value) -> bool {
         .all(|c| actual_constraints.iter().any(|a| matches_constraint(c, a)))
 }
 
+fn matches_export_status(step: &Value, table: &Value) -> bool {
+    let Some(checks) = array(table, "constraints") else {
+        return false;
+    };
+    let mut found = false;
+    for check in checks {
+        if check["CONSTRAINT_NAME"] == step["name"] {
+            if found || !matches_constraint(&step["constraints"][0], check) {
+                return false;
+            }
+            found = true;
+        } else if check["CONSTRAINT_TYPE"] == "C" {
+            // Another STATUS restriction can still prevent writing failed jobs.
+            let expression = normalized(text(check, "SEARCH_CONDITION_VC"));
+            let uses_status = array(check, "columns")
+                .is_some_and(|cols| cols.iter().any(|col| col == "STATUS"));
+            if (uses_status || expression.starts_with("STATUSIN(")) && expression != "STATUSISNOTNULL" {
+                return false;
+            }
+        }
+    }
+    found
+}
+
 fn matches_recorded_table(expected: &Value, actual: &Value, ledger: bool) -> bool {
     let (Some(columns), Some(actual_columns), Some(expected_keys), Some(keys)) = (
         array(expected, "columns"), array(actual, "columns"),
@@ -561,6 +636,12 @@ fn validate_catalog_snapshot(
             return Err(SessionStoreError);
         }
         match text(step, "kind") {
+            Some("constraint") if step["id"] == "p4-d1-export-status-failed-v1" => {
+                let table = text(step, "table").ok_or(SessionStoreError)?;
+                if !tables.get(table).is_some_and(|actual| matches_export_status(step, actual)) {
+                    return Err(SessionStoreError);
+                }
+            }
             Some("table" | "column") => {
                 let table = text(step, "table").ok_or(SessionStoreError)?;
                 if !tables.get(table).is_some_and(|actual| {
@@ -826,7 +907,9 @@ pub(crate) fn load_b22_catalog(env: &str, digests: &[&str], embedded: &str) -> O
         for (id, checksum) in &checksums {
             hash.update(format!("{id}\t{checksum}\n"));
         }
-        if checksums.len() != 80 || format!("{:x}", hash.finalize()) != PIN {
+        const D1_PIN: &str = "6d79201ff762d0e0cb2b83055cee7da7a1adbc1c214eaba4e3dbe7f90442360f";
+        let digest = format!("{:x}", hash.finalize());
+        if !matches!((checksums.len(), digest.as_str()), (80, PIN) | (GLOBAL_MIGRATIONS, D1_PIN)) {
             return None;
         }
         if !spec.get("migrationChecksums")?.as_object()?.iter().all(|(id, checksum)| {
@@ -881,7 +964,7 @@ where
     for step in steps {
         let name = text(step, "name").ok_or(DbError::SchemaNotReady)?;
         match text(step, "kind") {
-            Some("table" | "column") => {
+            Some("table" | "column" | "constraint") => {
                 table_names.insert(
                     text(step, "table")
                         .ok_or(DbError::SchemaNotReady)?
@@ -1037,7 +1120,87 @@ mod unified_catalog_tests {
         assert!(catalog("ui-preferences").is_ok());
         assert!(catalog("group-post-bookmarks").is_ok());
         assert!(catalog("user-feedback").is_ok());
-        assert!(catalog("b31-persistence").is_ok());
+        let b31 = catalog("b31-persistence").unwrap();
+        assert_eq!(b31["revision"], 3);
+        assert_eq!(b31["feature"]["steps"].as_array().unwrap().len(), 18);
+        assert_eq!(b31["migrationChecksums"].as_object().unwrap().len(), 117);
+    }
+}
+
+#[cfg(test)]
+mod b31_export_schema_tests {
+    use super::*;
+
+    #[test]
+    fn d1_collects_export_columns_and_checks_only_the_current_status_predicate() {
+        let catalog = catalog("b31-persistence").unwrap();
+        let steps = catalog["feature"]["steps"].as_array().unwrap();
+        let table = steps.iter().find(|s| s["name"] == "N_ACCOUNT_EXPORT_JOBS").unwrap();
+        let checks = table["constraints"].as_array().unwrap();
+        assert!(checks.iter().any(|c| c["name"] == "CK_EXPORT_JOBS_FORMAT"));
+        assert!(!checks.iter().any(|c| c["name"] == "CK_EXPORT_JOBS_STATUS"));
+
+        let d1 = json!({"feature":{"id":"b31-persistence","steps": &steps[14..]}});
+        let mut reads = 0;
+        let snapshot = collect_catalog_with(&d1, |sql, binds| {
+            if sql.contains("SYS_CONTEXT") {
+                return Ok(vec![json!({"USER_NAME":"NEKO","SCHEMA_NAME":"NEKO"})]);
+            }
+            if sql.contains("FROM user_tables") {
+                return Ok(if binds["name"].as_str() == Some("N_ACCOUNT_EXPORT_JOBS") {
+                    vec![json!({"NAME":"N_ACCOUNT_EXPORT_JOBS"})]
+                } else {
+                    vec![]
+                });
+            }
+            if sql.contains("FROM user_tab_columns") {
+                reads += 1;
+                return Ok(vec![
+                    json!({"COLUMN_NAME":"ATTEMPT_COUNT","DATA_TYPE":"NUMBER","DATA_PRECISION":"10",
+                           "DATA_SCALE":"0","NULLABLE":"N","DATA_DEFAULT":"0 "}),
+                    json!({"COLUMN_NAME":"LAST_ERROR_CODE","DATA_TYPE":"VARCHAR2","CHAR_LENGTH":64,"NULLABLE":"Y"}),
+                    json!({"COLUMN_NAME":"FAILED_AT","DATA_TYPE":"TIMESTAMP(6)","NULLABLE":"Y"}),
+                ]);
+            }
+            if sql.contains("FROM user_constraints") {
+                return Ok(vec![
+                    json!({"CONSTRAINT_NAME":"CK_EXPORT_JOBS_STATUS","CONSTRAINT_TYPE":"C",
+                           "STATUS":"ENABLED","VALIDATED":"VALIDATED",
+                           "SEARCH_CONDITION_VC":"STATUS IN ('failed','expired','ready','running','pending')"}),
+                    json!({"CONSTRAINT_NAME":"SYS_C1","CONSTRAINT_TYPE":"C",
+                           "SEARCH_CONDITION_VC":"\"STATUS\" IS NOT NULL"}),
+                ]);
+            }
+            assert!(sql.contains("FROM user_cons_columns"));
+            Ok(vec![json!({"CONSTRAINT_NAME":"SYS_C1","COLUMN_NAME":"STATUS"})])
+        }).unwrap();
+        assert_eq!(reads, 1);
+        validate_catalog_snapshot(&snapshot, &d1).unwrap();
+
+        for (index, key, wrong) in [
+            (0usize, "DATA_DEFAULT", "1"),
+            (1, "CHAR_LENGTH", "63"),
+            (2, "NULLABLE", "N"),
+        ] {
+            let mut drift = snapshot.clone();
+            drift["tables"]["N_ACCOUNT_EXPORT_JOBS"]["columns"][index][key] = json!(wrong);
+            assert!(validate_catalog_snapshot(&drift, &d1).is_err());
+        }
+        for (key, wrong) in [
+            ("CONSTRAINT_NAME", "OTHER"),
+            ("STATUS", "DISABLED"),
+            ("VALIDATED", "NOT VALIDATED"),
+            ("SEARCH_CONDITION_VC", "status IN ('pending','running','ready','expired')"),
+        ] {
+            let mut drift = snapshot.clone();
+            drift["tables"]["N_ACCOUNT_EXPORT_JOBS"]["constraints"][0][key] = json!(wrong);
+            assert!(validate_catalog_snapshot(&drift, &d1).is_err());
+        }
+        let mut duplicate = snapshot;
+        duplicate["tables"]["N_ACCOUNT_EXPORT_JOBS"]["constraints"].as_array_mut().unwrap()
+            .push(json!({"CONSTRAINT_TYPE":"C","CONSTRAINT_NAME":"OTHER",
+                         "SEARCH_CONDITION_VC":"status IN ('pending','running','ready','expired')"}));
+        assert!(validate_catalog_snapshot(&duplicate, &d1).is_err());
     }
 }
 

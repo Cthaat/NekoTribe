@@ -234,11 +234,7 @@ fn map_push_sub(row: &DbRow) -> Value {
 }
 
 fn export_error_code(code: &str) -> Option<String> {
-    // Reject the whole value, never truncate an internal diagnostic into a public code.
-    (code.len() <= 64
-        && code.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-        && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
-        .then(|| code.to_owned())
+    (code == "EXPORT_FAILED").then(|| code.to_owned())
 }
 
 fn query_one(connection: &oracle::Connection, sql: &str, binds: &BindMap) -> Result<Option<DbRow>, ApiError> {
@@ -1301,10 +1297,18 @@ mod export_tests {
     }
 
     #[test]
-    fn export_rejects_diagnostics_and_overlong_codes() {
-        let limit = "A".repeat(64);
-        assert_eq!(export_error_code(&limit).as_deref(), Some(limit.as_str()));
-        for raw in ["", "ORA-00942: table missing", "SELECT * FROM users", "panic\nat src", "失败", &"A".repeat(65)] {
+    fn export_only_allows_the_exact_public_failure_code() {
+        for status in ["pending", "running", "ready", "expired"] {
+            let tx = ExportTx { jobs: vec![stored_job("job", status, 28)], ..Default::default() };
+            let job = get_export(&tx, 42, "job").unwrap();
+            assert_eq!(job.get("errorCode"), Some(&Value::Null));
+            assert_eq!(job.get("failedAt"), Some(&Value::Null));
+        }
+        for raw in [
+            "", "export_failed", "EXPORT_FAILED ", " EXPORT_FAILED", "EXPORT_TIMEOUT",
+            "ORA-00942: table missing", "SELECT * FROM users", "panic\nat src", "失败",
+            &"A".repeat(64), &"A".repeat(65),
+        ] {
             let mut row = stored_job("job", "failed", 28);
             row.insert("LAST_ERROR_CODE".into(), DbValue::String(raw.into()));
             row.insert("FAILED_AT".into(), DbValue::Null);

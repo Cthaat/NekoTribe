@@ -25,11 +25,12 @@ use std::sync::Arc;
 
 const CATALOG: &str = "b9a43300d428f7003a8458862e1ff643d6e764b807681eeff2bf11ce200e243d";
 const UNIFIED_CATALOG: &str = "6d1bb40d0910e3abc0d3cf47fa0d2e21a01baf3f46043f77d5af098ee06f987c";
+const D1_CATALOG: &str = "61d2602b7c4cfcbb2eab942943191bd4ec88bddf6a67d28d2e7fc750322aeb2a";
 
 pub(crate) fn load_catalog() -> Option<Value> {
     readiness::load_b22_catalog(
         "NEKOTRIBE_B22_CALL_CATALOG",
-        &[CATALOG, UNIFIED_CATALOG],
+        &[CATALOG, UNIFIED_CATALOG, D1_CATALOG],
         include_str!("../../contracts/requirements/call-history-schema-catalog.json"),
     )
 }
