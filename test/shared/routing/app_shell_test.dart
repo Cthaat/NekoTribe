@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nekotribe/features/search/presentation/global_search_results.dart';
 import 'package:nekotribe/features/notifications/data/unread_summary.dart';
 import 'package:nekotribe/features/notifications/presentation/unread_summary_controller.dart';
 import 'package:go_router/go_router.dart';
@@ -15,6 +17,7 @@ import 'package:nekotribe/features/realtime/data/realtime_service.dart';
 import 'package:nekotribe/shared/i18n/app_localizations.dart';
 import 'package:nekotribe/shared/providers/providers.dart';
 import 'package:nekotribe/shared/routing/app_shell.dart';
+import 'package:nekotribe/shared/widgets/desktop_command_palette.dart';
 import 'package:nekotribe/shared/widgets/glass/liquid_glass_bars.dart';
 
 void main() {
@@ -34,6 +37,10 @@ void main() {
               builder: (_, __) => const Text('discover route'),
             ),
             GoRoute(
+              path: '/discover/results',
+              builder: (_, state) => Text('global ${state.extra}'),
+            ),
+            GoRoute(
               path: '/groups',
               builder: (_, __) => const Text('groups route'),
             ),
@@ -42,6 +49,10 @@ void main() {
               builder: (_, __) => const Text('notifications route'),
             ),
           ],
+        ),
+        GoRoute(
+          path: '/tweet/search/:query',
+          builder: (_, state) => Text('posts ${state.pathParameters['query']}'),
         ),
         GoRoute(
           path: '/meow',
@@ -54,6 +65,87 @@ void main() {
       ],
     );
   }
+
+  Future<void> openPalette(WidgetTester tester, {bool mac = false}) async {
+    final modifier = mac
+        ? LogicalKeyboardKey.metaLeft
+        : LogicalKeyboardKey.controlLeft;
+    await tester.sendKeyDownEvent(modifier);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await tester.sendKeyUpEvent(modifier);
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopCommandPalette), findsOneWidget);
+  }
+
+  Future<void> pumpShell(WidgetTester tester) async {
+    final router = buildRouter(feed: const Scaffold(body: TextField()));
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: _shellConfigOverrides,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'Ctrl+K works from an editor, ignores duplicate opens and Escape closes',
+    (tester) async {
+      await pumpShell(tester);
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      await openPalette(tester);
+      await openPalette(tester);
+      expect(find.byTooltip('关闭 (Esc)'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(DesktopCommandPalette), findsNothing);
+      expect(find.byType(TextField), findsOneWidget);
+    },
+  );
+
+  testWidgets('arrow keys select a command and Enter opens Discover', (
+    tester,
+  ) async {
+    await pumpShell(tester);
+    await openPalette(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pump();
+    expect(
+      tester.widget<ListTile>(find.widgetWithText(ListTile, '发现')).selected,
+      isTrue,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('discover route'), findsOneWidget);
+    expect(find.byType(DesktopCommandPalette), findsNothing);
+  });
+
+  testWidgets('Cmd+K submits an intact query including reserved characters', (
+    tester,
+  ) async {
+    await pumpShell(tester);
+    await openPalette(tester, mac: true);
+    const query = '猫 / ?#%';
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(DesktopCommandPalette),
+        matching: find.byType(TextField),
+      ),
+      query,
+    );
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(
+      find.text(globalSearchEnabled ? 'global $query' : 'posts $query'),
+      findsOneWidget,
+    );
+    expect(find.byType(DesktopCommandPalette), findsNothing);
+  });
 
   testWidgets('desktop discover keeps shell compose button', (tester) async {
     tester.view
