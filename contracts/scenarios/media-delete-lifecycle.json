@@ -1,0 +1,40 @@
+{
+  "id": "MEDIA-DELETE-LIFECYCLE",
+  "cases": [
+    {
+      "id": "missing-auth",
+      "input": "无令牌 DELETE /api/v2/media/7",
+      "expected": "40101，不触发存储删除"
+    },
+    {
+      "id": "bad-id",
+      "input": "登录后传入零或非数字标识",
+      "expected": "40001，拒绝业务写入"
+    },
+    {
+      "id": "other-owner",
+      "input": "令牌用户不是媒体所有者",
+      "expected": "40401，保留记录和对象"
+    },
+    {
+      "id": "in-use",
+      "input": "在取得锁前已提交帖子、聊天、私信、头像或群资源引用",
+      "expected": "40901，回滚并保留对象"
+    },
+    {
+      "id": "unreferenced",
+      "input": "本人未引用媒体，删除一行且成功提交",
+      "expected": "200 media deleted，核对实际对象或持久化删除任务最终结果"
+    },
+    {
+      "id": "unknown-commit",
+      "input": "模拟提交确认丢失",
+      "expected": "没有已提交删除证据前禁止物理清理，核验各端回执并独立对账"
+    },
+    {
+      "id": "variant",
+      "input": "清理回放遇到不属于原件的预览键",
+      "expected": "拒绝删除不相关对象"
+    }
+  ]
+}

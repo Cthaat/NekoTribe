@@ -150,6 +150,7 @@ mod tests {
             result.headers()[header::CONTENT_TYPE],
             "text/event-stream; charset=utf-8"
         );
+        assert_eq!(result.headers()["x-accel-buffering"], "no");
         let body = to_bytes(result.into_body(), 4096).await.unwrap();
         let body = std::str::from_utf8(&body).unwrap();
         assert!(body.starts_with("event: delta\ndata: {\"text\":\"draft\"}\n\n"));

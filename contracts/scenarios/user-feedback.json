@@ -1,0 +1,40 @@
+{
+  "id": "USER-FEEDBACK",
+  "cases": [
+    {
+      "id": "create",
+      "input": "仅提交 subject 为 UI 和 message 为 hello",
+      "expected": "200，用户取自会话，category=other、client_platform=web、status=open"
+    },
+    {
+      "id": "short",
+      "input": "message 为四个码点",
+      "expected": "40001，不写入"
+    },
+    {
+      "id": "unknown",
+      "input": "category 为 admin",
+      "expected": "40001"
+    },
+    {
+      "id": "scope",
+      "input": "A 提交后 B 查询本人历史",
+      "expected": "B 的数据与 total 不包含 A 的提交"
+    },
+    {
+      "id": "path-ascii",
+      "input": "page_path 为 256 个 ASCII 字符",
+      "expected": "40001"
+    },
+    {
+      "id": "path-unicode",
+      "input": "page_path 为 100 个汉字，其他输入有效",
+      "expected": "待对齐，Nuxt 按 UTF-16 长度放行，Go 与 Rust 按 UTF-8 字节拒绝"
+    },
+    {
+      "id": "subject-whitespace",
+      "input": "subject 内含连续 CR、LF 和 TAB",
+      "expected": "待对齐，Nuxt 合并成一个空格，Go 与 Rust 逐个替换"
+    }
+  ]
+}

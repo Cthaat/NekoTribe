@@ -183,6 +183,8 @@ fn recommended_post_list_sql(authenticated: bool, personalize: bool) -> (&'stati
     (count, page)
 }
 pub trait SessionExecutor: Send + Sync {
+    fn queue_committed_push(&self, _user: u64, _notification: u64, _kind: &str) {}
+
     fn github_oauth(
         &self,
         _operation: crate::auth::github_oauth::Operation,
@@ -916,14 +918,22 @@ impl<E: SessionExecutor> OracleSessions<E> {
             .map_err(|_| SessionStoreError)?;
         let mut binds = BindMap::from([("user_id".into(), DbValue::I64(user))]);
         binds.insert("notification_type".into(), DbValue::String(n.kind.into()));
-        let rows = self.executor.query("SELECT NVL(us.push_notification_enabled,1) AS push_notification_enabled,NVL(np.is_enabled,1) AS type_enabled FROM n_users u LEFT JOIN n_user_settings us ON us.user_id=u.user_id LEFT JOIN n_notification_preferences np ON np.user_id=u.user_id AND np.notification_type=:notification_type WHERE u.user_id=:user_id AND u.is_active=1",binds).await?;
+        use crate::b31::alerts;
+        let (rows, loaded) = if alerts::channel(n.kind).is_some() {
+            match self.executor.query(alerts::DELIVERY, binds.clone()).await {
+                Ok(rows) => (rows, true),
+                Err(_) => (self.executor.query(alerts::LEGACY, binds).await?, false),
+            }
+        } else {
+            (self.executor.query(alerts::LEGACY, binds).await?, false)
+        };
         let Some(row) = rows.first() else {
             return Ok(None);
         };
         if row_number(row, "TYPE_ENABLED") == 0 {
             return Ok(None);
         }
-        let push_enabled = row_number(row, "PUSH_NOTIFICATION_ENABLED") != 0;
+        let push_enabled = alerts::allows(row, user, n.kind, loaded, chrono::Utc::now());
         let rows = self
             .executor
             .query(
@@ -961,7 +971,17 @@ impl<E: SessionExecutor> OracleSessions<E> {
                     .unwrap_or(DbValue::Null),
             ),
         ]);
-        self.executor.execute("INSERT INTO n_notifications (notification_id,user_id,actor_id,type,title,message,resource_type,resource_id,priority,metadata_json) VALUES (:notification_id,:user_id,:actor_id,:type,:title,:message,:resource_type,:resource_id,:priority,:metadata_json)",binds).await?;
+        let inserted = self.executor.execute(
+            "INSERT INTO n_notifications (notification_id,user_id,actor_id,type,title,message,resource_type,resource_id,priority,metadata_json) VALUES (:notification_id,:user_id,:actor_id,:type,:title,:message,:resource_type,:resource_id,:priority,:metadata_json)",
+            binds,
+        ).await?;
+        if inserted != 1 {
+            return Err(SessionStoreError);
+        }
+        // OraclePool::execute only returns success after the inbox commit.
+        if push_enabled && alerts::channel(n.kind).is_some() {
+            self.executor.queue_committed_push(n.user_id, id, n.kind);
+        }
         crate::unread_events::owner_changed(n.user_id);
         Ok(Some(StoredNotification { id, push_enabled }))
     }
@@ -3451,6 +3471,10 @@ fn session_binds(user: u64, id: &str) -> BindMap {
 }
 
 impl SessionExecutor for OraclePool {
+    fn queue_committed_push(&self, user: u64, notification: u64, kind: &str) {
+        crate::b31::push_outbox::schedule(self, user, notification, kind);
+    }
+
     fn github_oauth(
         &self,
         operation: crate::auth::github_oauth::Operation,
@@ -3764,11 +3788,20 @@ impl SessionExecutor for OraclePool {
         input: crate::group_invite_create::Input,
     ) -> StoreFuture<'_, crate::group_invite_create::Outcome> {
         Box::pin(async move {
-            self.run_blocking(move |conn| {
-                crate::group_invite_create::execute(conn, viewer, group, input)
-            })
-            .await
-            .map_err(|_| SessionStoreError)
+            let outcome = self
+                .run_blocking(move |conn| {
+                    crate::group_invite_create::execute(conn, viewer, group, input)
+                })
+                .await
+                .map_err(|_| SessionStoreError)?;
+            if let crate::group_invite_create::Outcome::Created {
+                push: Some((user, id)),
+                ..
+            } = &outcome
+            {
+                self.queue_committed_push(*user, *id, "group_invite");
+            }
+            Ok(outcome)
         })
     }
     fn read_group_invites<'a>(
@@ -4178,11 +4211,21 @@ impl SessionExecutor for OraclePool {
     ) -> StoreFuture<'a, crate::direct_send::DirectSend> {
         let storage = storage.clone();
         Box::pin(async move {
-            self.run_blocking(move |connection| {
-                crate::direct_send::execute(connection, sender, conversation, &input, &storage)
-            })
-            .await
-            .map_err(|_| SessionStoreError)
+            let outcome = self
+                .run_blocking(move |connection| {
+                    crate::direct_send::execute(connection, sender, conversation, &input, &storage)
+                })
+                .await
+                .map_err(|_| SessionStoreError)?;
+            if let crate::direct_send::DirectSend::Created {
+                recipient,
+                push_notice: Some(id),
+                ..
+            } = &outcome
+            {
+                self.queue_committed_push(*recipient, *id, "direct_message");
+            }
+            Ok(outcome)
         })
     }
     fn direct_message_extras(

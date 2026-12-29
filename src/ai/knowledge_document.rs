@@ -162,7 +162,7 @@ const SELECT: &str = "SELECT d.doc_id,d.group_id,d.revision,d.title,d.content
   JOIN n_groups g ON g.group_id=d.group_id AND g.is_active=1 AND g.is_deleted=0
   JOIN n_group_members m ON m.group_id=g.group_id AND m.user_id=:viewer_id AND m.status='active'
   JOIN n_users u ON u.user_id=m.user_id AND u.is_active=1 AND u.status='active'
-  WHERE d.group_id=:group_id";
+  WHERE d.group_id=:group_id AND DBMS_LOB.GETLENGTH(d.content) BETWEEN 1 AND 65536";
 
 pub(super) fn ready(db: &oracle::Connection) -> Result<(), Error> {
     check_knowledge_docs(db).map_err(|_| Error::Store)
@@ -172,7 +172,7 @@ fn read(
     db: &oracle::Connection,
     viewer: i64,
     group: i64,
-    predicate: &str,
+    sql: &str,
     extra: impl IntoIterator<Item = (String, DbValue)>,
     limit: usize,
 ) -> Result<Vec<Source>, Error> {
@@ -185,9 +185,8 @@ fn read(
     ]);
     binds.extend(extra);
     let values = bind_values(binds);
-    let sql = format!("{SELECT} {predicate}");
     let mut stmt = db
-        .statement(&sql)
+        .statement(sql)
         .lob_locator()
         .build()
         .map_err(|_| Error::Store)?;
@@ -242,7 +241,7 @@ pub(super) fn hydrate(
         db,
         viewer,
         identity.group_id,
-        "AND d.doc_id=:doc_id AND d.revision=:revision",
+        &format!("{SELECT} AND d.doc_id=:doc_id AND d.revision=:revision"),
         [
             ("doc_id".into(), DbValue::I64(candidate.id)),
             ("revision".into(), DbValue::I64(identity.revision)),
@@ -270,7 +269,7 @@ pub(super) fn check_references(
             db,
             viewer,
             group,
-            "AND d.doc_id=:doc_id",
+            &format!("{SELECT} AND d.doc_id=:doc_id"),
             [("doc_id".into(), DbValue::I64(candidate.id))],
             1,
         )
@@ -291,21 +290,33 @@ pub(super) fn discover(
     phrase: &str,
     limit: usize,
 ) -> Result<Vec<Source>, Error> {
-    read(
-        db,
-        viewer,
-        group,
-        "AND (INSTR(d.title,:term)>0 OR DBMS_LOB.INSTR(d.content,:term)>0)
-         ORDER BY d.doc_id DESC FETCH FIRST :row_limit ROWS ONLY",
-        [
-            ("term".into(), DbValue::String(phrase.to_owned())),
-            ("row_limit".into(), DbValue::I64(limit as i64)),
-        ],
-        limit,
-    )
+    let Some((sql, binds)) = super::document_lexical::statement(SELECT, phrase, limit) else {
+        return Ok(Vec::new());
+    };
+    read(db, viewer, group, &sql, binds, limit)
 }
 
-fn version(group: i64, id: i64, revision: i64, title: &str, content: &str) -> String {
+#[test]
+fn document_lexical_rank_is_scoped_and_bound() {
+    let (query, binds) = super::document_lexical::statement(SELECT, "x%'_ :evil --", 5).unwrap();
+    assert_eq!(binds.len(), 4);
+    assert!(!query.contains(":evil"));
+    assert!(matches!(binds.get("row_limit"), Some(DbValue::I64(5))));
+    assert_eq!(query.matches("THEN 3 ELSE").count(), 2);
+    assert_eq!(query.matches("THEN 1 ELSE").count(), 2);
+    for part in [
+        "g.is_active=1 AND g.is_deleted=0",
+        "m.user_id=:viewer_id AND m.status='active'",
+        "u.user_id=m.user_id AND u.is_active=1 AND u.status='active'",
+        "d.group_id=:group_id AND DBMS_LOB.GETLENGTH(d.content) BETWEEN 1 AND 65536",
+        "THEN 49 ELSE",
+        "WHERE lexical_score>0 ORDER BY lexical_score DESC, doc_id DESC FETCH FIRST :row_limit ROWS ONLY",
+    ] {
+        assert!(query.contains(part), "missing {part}");
+    }
+}
+
+pub(super) fn version(group: i64, id: i64, revision: i64, title: &str, content: &str) -> String {
     let mut hash = Sha256::new();
     for field in [
         "neko-group-knowledge-doc-v1",
@@ -319,4 +330,16 @@ fn version(group: i64, id: i64, revision: i64, title: &str, content: &str) -> St
         hash.update(field.as_bytes());
     }
     format!("{:x}", hash.finalize())
+}
+
+#[test]
+fn document_version_matches_group_doc_contract() {
+    assert_eq!(
+        version(1, 2, 1, "hello", "world"),
+        "d2815613a5e1b26501715d6d0516fca56a4aa264737af33e154d9062538ee1d3"
+    );
+    assert_eq!(
+        version(42, 123, 7, "文档🐾", "甲\r\n乙é"),
+        "a332dd8eeb1467cdebe723ea7e9adcc5692a73f01926e47aef6dd6eeef38ce69"
+    );
 }

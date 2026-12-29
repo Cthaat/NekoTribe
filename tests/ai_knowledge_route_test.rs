@@ -321,6 +321,9 @@ async fn restricted_knowledge_sse_never_requests_or_returns_provisional_text() {
             .header("accept", "text/event-stream")
             .body(Body::empty()).unwrap()).await.unwrap();
         assert_eq!(response.status(), if conflict { 409 } else { 200 });
+        if !conflict {
+            assert_eq!(response.headers()["x-accel-buffering"], "no");
+        }
         let body = std::str::from_utf8(&to_bytes(response.into_body(), 4096).await.unwrap())
             .unwrap()
             .to_owned();

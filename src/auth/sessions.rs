@@ -32,7 +32,11 @@ pub trait SessionRepository: Send + Sync {
     ) -> StoreFuture<'_, Vec<u64>> {
         Box::pin(async { Err(SessionStoreError) })
     }
-    fn unread_summary(&self, _viewer: u64, _accounts: String) -> StoreFuture<'_, Option<serde_json::Value>> {
+    fn unread_summary(
+        &self,
+        _viewer: u64,
+        _accounts: String,
+    ) -> StoreFuture<'_, Option<serde_json::Value>> {
         Box::pin(async { Err(SessionStoreError) })
     }
 
@@ -1251,11 +1255,43 @@ pub fn build_native_router_with_realtime_and_publisher(
     notification_source: Option<Arc<dyn crate::notification_source::NotificationSource>>,
     notification_publisher: Option<Arc<dyn crate::notification_events::NotificationPublisher>>,
 ) -> Router {
+    // Standalone repository-injected routers have no deployment Redis client.
+    build_native_router_with_admission(
+        codec,
+        repository,
+        cors,
+        clock,
+        refresh_policy,
+        storage_urls,
+        otp_mailer,
+        notification_source,
+        notification_publisher,
+        None,
+    )
+}
+
+pub(crate) fn build_native_router_with_admission(
+    codec: TokenCodec,
+    repository: Arc<dyn SessionRepository>,
+    cors: CorsPolicy,
+    clock: Arc<dyn Fn() -> u64 + Send + Sync>,
+    refresh_policy: RefreshPolicy,
+    storage_urls: crate::auth::storage_urls::StorageUrlPolicy,
+    otp_mailer: Arc<dyn crate::auth::otp::OtpMailer>,
+    notification_source: Option<Arc<dyn crate::notification_source::NotificationSource>>,
+    notification_publisher: Option<Arc<dyn crate::notification_events::NotificationPublisher>>,
+    admission: Option<crate::middleware::rate_limit::Admission>,
+) -> Router {
     let calls = crate::webrtc::Runtime::new(notification_publisher.as_deref());
-    Router::new()
+    let mut inference = Router::new()
         .merge(crate::ai::translation::router())
         .merge(crate::ai::post_summary::router())
-        .merge(crate::ai::channel_digest::router())
+        .merge(crate::ai::channel_digest::router());
+    if admission.is_none() {
+        // These operations require admission even on a standalone injected router.
+        inference = inference.layer(middleware::from_fn(crate::middleware::rate_limit::admit));
+    }
+    let routes = inference
         .merge(crate::ai::group_docs::router())
         .merge(crate::auth::github_oauth::router())
         .merge(crate::auth::passkey::router())
@@ -1336,9 +1372,18 @@ pub fn build_native_router_with_realtime_and_publisher(
             get(crate::media::private_read::read).head(crate::media::private_read::read),
         )
         .merge(if crate::media::preview::enabled() {
-            Router::new().route("/api/v2/media/uploads/init",post(crate::media::direct_upload::init))
-                .route("/api/v2/media/uploads/{upload_id}/complete",post(crate::media::complete::complete))
-        }else{Router::new()})
+            Router::new()
+                .route(
+                    "/api/v2/media/uploads/init",
+                    post(crate::media::direct_upload::init),
+                )
+                .route(
+                    "/api/v2/media/uploads/{upload_id}/complete",
+                    post(crate::media::complete::complete),
+                )
+        } else {
+            Router::new()
+        })
         .route("/api/v2/media", post(crate::media::upload::upload))
         .route(
             crate::media::upload::PRIVATE_UPLOAD_ROUTE,
@@ -1545,7 +1590,11 @@ pub fn build_native_router_with_realtime_and_publisher(
         )
         .route(
             "/api/v2/chat/channels/{channel_id}/messages",
-            get(crate::chat_message_history::list).post(crate::chat_message_send::send),
+            get(crate::chat_message_history::list)
+                .post(crate::chat_message_send::send)
+                .layer(axum::Extension(
+                    crate::chat_message_send::idempotency::Local::default(),
+                )),
         )
         .route(
             "/api/v2/chat/messages/{message_id}",
@@ -1822,8 +1871,14 @@ pub fn build_native_router_with_realtime_and_publisher(
                 repository.clone(),
             ),
             crate::unread_events::scope,
-        ))
-        .route_layer(middleware::from_fn(crate::middleware::rate_limit::admit))
+        ));
+    let routes = match admission {
+        Some(store) => routes
+            .route_layer(middleware::from_fn(crate::middleware::rate_limit::admit))
+            .layer(axum::Extension(store)),
+        None => routes,
+    };
+    routes
         .fallback(|| async { ApiError::route_not_found() })
         .layer(middleware::from_fn(crate::middleware::cache::api_no_store))
         .layer(middleware::from_fn_with_state(
@@ -2172,7 +2227,7 @@ pub(crate) fn percent_decode(value: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-pub const ALLOWED_HEADERS:&str="authorization,content-type,accept,origin,x-requested-with,x-request-id,x-client-platform,x-client-route,x-client-component,x-client-source,x-client-referer,x-device-fingerprint,x-device-info";
+pub const ALLOWED_HEADERS:&str="authorization,content-type,accept,origin,x-requested-with,x-request-id,traceparent,x-client-platform,x-client-route,x-client-component,x-client-source,x-client-referer,x-device-fingerprint,x-device-info";
 pub const ALLOWED_METHODS: &str = "GET,POST,PUT,PATCH,DELETE,OPTIONS";
 fn normalize_origin(origin: &str) -> Option<String> {
     let url = reqwest::Url::parse(origin).ok()?;
@@ -2236,7 +2291,10 @@ pub(crate) async fn cors_middleware(
         .strip_prefix("/storage/")
         .is_some_and(|key| !key.is_empty());
     let media_read = private_media || public_storage;
-    let route = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str);
+    let route = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map(MatchedPath::as_str);
     let allowed_methods = if media_read {
         "GET,HEAD,OPTIONS"
     } else {
@@ -2263,6 +2321,10 @@ pub(crate) async fn cors_middleware(
             let name = name.trim().to_ascii_lowercase();
             allowed &= ALLOWED_HEADERS.split(',').any(|v| v == name)
                 || (media_read && name == "range")
+                || (route == Some("/api/v2/chat/channels/{channel_id}/messages")
+                    && name == "idempotency-key"
+                    && h.get("access-control-request-method")
+                        .is_some_and(|m| m == "POST"))
                 || crate::ai::conversation_http::document_capability_header(route, &name);
             if !requested.contains(&name) {
                 requested.push(name)
@@ -2286,11 +2348,11 @@ pub(crate) async fn cors_middleware(
             (
                 "access-control-expose-headers",
                 if private_media {
-                    "content-length,content-type,RateLimit-Limit,RateLimit-Remaining,RateLimit-Reset,Retry-After,content-range,accept-ranges,content-disposition,x-request-id"
+                    "content-length,content-type,RateLimit-Limit,RateLimit-Remaining,RateLimit-Reset,Retry-After,content-range,accept-ranges,content-disposition,x-request-id,traceparent"
                 } else if public_storage {
-                    "content-length,content-type,RateLimit-Limit,RateLimit-Remaining,RateLimit-Reset,Retry-After,content-range,accept-ranges,x-request-id"
+                    "content-length,content-type,RateLimit-Limit,RateLimit-Remaining,RateLimit-Reset,Retry-After,content-range,accept-ranges,x-request-id,traceparent"
                 } else {
-                    "content-length,content-type,RateLimit-Limit,RateLimit-Remaining,RateLimit-Reset,Retry-After,x-request-id"
+                    "content-length,content-type,RateLimit-Limit,RateLimit-Remaining,RateLimit-Reset,Retry-After,x-request-id,traceparent"
                 }
                 .into(),
             ),

@@ -70,7 +70,9 @@ impl AiRunAudit {
             event = "ai.run",
             version = 1,
             operation = self.operation,
-            request_id = self.request_id.as_ref().map(|id| id.0.as_str()),
+            request_id = self.request_id.as_ref().map(|id| id.request_id.as_str()),
+            trace_id = self.request_id.as_ref().map(|id| id.trace_id.as_str()),
+            span_id = self.request_id.as_ref().map(|id| id.span_id.as_str()),
             stage = self.stage,
             outcome,
             config_revision = self.config_revision,
@@ -142,6 +144,54 @@ mod observability_tests {
     }
 
     #[tokio::test]
+    async fn admission_warnings_and_proxy_logs_omit_request_material() {
+        let capture = Capture::default();
+        let _guard =
+            tracing::subscriber::set_default(tracing_subscriber::registry().with(capture.clone()));
+        let app = Router::new()
+            .route(
+                "/api/v2/ai/conversations/{id}/generate",
+                post(|| async { "must not dispatch" }),
+            )
+            .route_layer(middleware::from_fn(crate::middleware::rate_limit::admit))
+            .layer(middleware::from_fn(
+                crate::middleware::logging::log_request_response,
+            ))
+            .layer(middleware::from_fn(request_id::request_id));
+        let response = app
+            .oneshot(
+                Request::post("/api/v2/ai/conversations/no-log-path/generate?endpoint=no-log-push")
+                    .header("cookie", "sid=no-log-cookie")
+                    .header("authorization", "Bearer no-log-token")
+                    .header("traceparent", "no-log-malformed")
+                    .header("x-request-id", "safe:fixture")
+                    .body(Body::from("no-log-message no-log-knowledge"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 503);
+        let trace = &response.headers()["traceparent"].to_str().unwrap()[3..35];
+        let events = capture.0.lock().unwrap();
+        for expected in ["admission.redis_unavailable", "http.complete"] {
+            let event = events
+                .iter()
+                .find(|fields| fields.0.get("event").is_some_and(|name| name == expected))
+                .unwrap();
+            if expected == "admission.redis_unavailable" {
+                assert_eq!(event.0.len(), 4);
+                assert_eq!(event.0["tier"], "ai");
+                assert_eq!(event.0["action"], "fail-closed");
+                assert!(event.0["count"].parse::<u64>().unwrap() > 0);
+            } else {
+                assert_eq!(event.0["trace_id"], trace);
+                assert_eq!(event.0["request_id"], "safe:fixture");
+            }
+            assert!(!event.0.values().any(|value| value.contains("no-log-")));
+        }
+    }
+
+    #[tokio::test]
     async fn sse_audit_and_http_completion_share_request_id_without_recording_body_or_query() {
         let capture = Capture::default();
         let _guard =
@@ -175,7 +225,13 @@ mod observability_tests {
             .oneshot(
                 Request::post("/flows/no-log-path?q=no-log-query")
                     .header("x-request-id", "stream:fixture")
+                    .header(
+                        "traceparent",
+                        "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01",
+                    )
                     .header("authorization", "Bearer no-log-authorization")
+                    .header("cookie", "session=no-log-cookie")
+                    .header("x-api-key", "no-log-secret")
                     .header("accept", "text/event-stream")
                     .body(Body::from("no-log-input-body"))
                     .unwrap(),
@@ -183,6 +239,7 @@ mod observability_tests {
             .await
             .unwrap();
         assert_eq!(response.headers()["x-request-id"], "stream:fixture");
+        let span_id = response.headers()["traceparent"].to_str().unwrap()[36..52].to_owned();
         let bytes = to_bytes(response.into_body(), 4096).await.unwrap();
         assert!(std::str::from_utf8(&bytes)
             .unwrap()
@@ -194,6 +251,8 @@ mod observability_tests {
                 .find(|fields| fields.0.get("event").is_some_and(|name| name == expected))
                 .unwrap();
             assert_eq!(event.0["request_id"], "stream:fixture");
+            assert_eq!(event.0["trace_id"], "0123456789abcdef0123456789abcdef");
+            assert_eq!(event.0["span_id"], span_id);
             if expected == "http.complete" {
                 assert_eq!(event.0["path"], "/flows/{id}");
             }

@@ -15,9 +15,18 @@ use crate::{
 
 pub type SchemaSnapshot = Value;
 
+const GLOBAL_MIGRATIONS: usize = 127;
+const M5_PIN: &str = "347f4de4e14981d2da43d6fd76526c7f7ef5d28a6b95429dd205f020afda833a";
+const B31_RELATED: [(&str, usize); 2] = [("knowledge-index-outbox", 3), ("push-delivery", 7)];
+
 fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
+    let primary = if B31_RELATED.iter().any(|(id, _)| *id == feature) {
+        "b31-persistence"
+    } else {
+        feature
+    };
     let supplied;
-    let (content, expected_id, count) = match feature {
+    let (content, expected_id, count) = match primary {
         "two-factor" => (
             include_str!("../../contracts/requirements/two-factor-schema-catalog.json"),
             "AUTH-2FA-SCHEMA-CATALOG",
@@ -34,7 +43,9 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
                     digest.as_str(),
                     "1b90dbb99f7e57b4a9c0baad20841750ad73927ea212ea2a1a54c8840868005a"
                         | "9fffb0e7430b1e16fb8d95eda47e314f0a0e81004dc97075f96f913c20821fa4"
-                        | "cb2d5583235bc3764644fe7ae6be5aad92519b18895b224873362f8700029777"
+                        | "f3032871ec14872e8aeead95c781abc582b66bf70d1d69f965852b610252feb6"
+                        | "c66d824e1b8bc7ddd08e8d70a10eba5b6ef0ff33f0ee3b026b85a48275a0e581"
+                        | "038f8277af06113a07f8fcdfa1b600c213313add755e339a42e01136fd853607"
                 ) {
                     return Err(SessionStoreError);
                 }
@@ -119,7 +130,9 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
                     "eb37893546e3764d20a1ccc29c653ced45e8670e8a1ee5bdc545b900c241c9cc"
                         | "0b10df70aff9054a179a32d675776377d4a5570ab10c4df07cbf144a582be525"
                         | "9e70aa25e12f513e1bcd4151dcf40eb16c7f15918ff6c3c28d425e78b69083c1"
-                        | "76bc6488887d699a1838a79ca3c160abfa6b28e8ec1623f3fbba428a7f335bbc"
+                        | "2f198404e21dfc7dce0927a2941fbd5ef6218224d9c88bc5a46e8d6fb0f0a00d"
+                        | "eb83d447cbf2eee11bd2b2f7605835909576623ad75ba7a3a7047b891236bd6c"
+                        | "be56b0b18c3e2eee588a31ab9ab9486d21a04689907a0362d0999d4ee195b84f"
                 ) {
                     return Err(SessionStoreError);
                 }
@@ -145,7 +158,9 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
                     digest.as_str(),
                     "70c02725476b667e0e8232cbf5966fc40c4657442ddde5486ddef2e433f3e3ad"
                         | "8ac0b2c6b1b004f6028369a37b4b8a3c55660d24bc9a8717d610e7e8dec161f0"
-                        | "38e279269231852eb5a60bedfab93442551f435adbfa9c7dd1130341bf47ff6d"
+                        | "9cb32e66486b2022a1faff6ae1bb91928a6ec7544c62ce1d367b28e03708f1ea"
+                        | "ce003ff01888f1f1a87f058d5200a501e038fe79c6af28faf5ade49539ef5d07"
+                        | "e3ade0577f78b3fa6fcc5c6d034e0ea51209852d56fd1c2ea586f673df33cc98"
                 ) {
                     return Err(SessionStoreError);
                 }
@@ -176,15 +191,20 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
         "b31-persistence" => (
             include_str!("../../contracts/requirements/b31-persistence-schema-catalog.json"),
             "B31-PERSISTENCE-SCHEMA-CATALOG",
-            13,
+            18,
         ),
         _ => return Err(SessionStoreError),
     };
     let mut value: Value = serde_json::from_str(content).map_err(|_| SessionStoreError)?;
-    let revision = match feature { "ai-conversations" => 4, "media-multipart" => 2, _ => 1 };
+    let revision = match primary {
+        "ai-conversations" => 4,
+        "b31-persistence" => 4,
+        "media-multipart" => 2,
+        _ => 1,
+    };
     if value["id"] != expected_id
         || value["revision"] != revision
-        || value["feature"]["id"] != feature
+        || value["feature"]["id"] != primary
         || value["feature"]["steps"].as_array().map(Vec::len) != Some(count)
         || value["migrationChecksums"]
             .as_object()
@@ -192,8 +212,144 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
     {
         return Err(SessionStoreError);
     }
+    if primary == "b31-persistence" {
+        prepare_b31(&mut value, feature)?;
+    }
+    if uses_inline_directions(feature) {
+        for step in value["feature"]["steps"].as_array_mut().ok_or(SessionStoreError)? {
+            if step["kind"] == "index" {
+                normalize_inline_index(step)?;
+            }
+        }
+    }
     super::readiness_b23::compose(&mut value)?;
     Ok(value)
+}
+
+// Related migrations share the ledger, but only their own endpoints should
+// depend on their physical objects. Keep the D1 replacement scoped to step 117.
+fn prepare_b31(value: &mut Value, requested: &str) -> Result<(), SessionStoreError> {
+    let checksums = value["migrationChecksums"]
+        .as_object()
+        .ok_or(SessionStoreError)?;
+    let related = array(value, "relatedFeatures").ok_or(SessionStoreError)?;
+    if checksums.len() != GLOBAL_MIGRATIONS || related.len() != B31_RELATED.len() {
+        return Err(SessionStoreError);
+    }
+    let mut seen = BTreeSet::new();
+    let mut selected = None;
+    for (id, count) in std::iter::once(("b31-persistence", 18)).chain(B31_RELATED) {
+        let section = if id == "b31-persistence" {
+            &value["feature"]
+        } else {
+            related
+                .iter()
+                .find(|item| item["id"] == id)
+                .ok_or(SessionStoreError)?
+        };
+        let steps = array(section, "steps").ok_or(SessionStoreError)?;
+        if steps.len() != count {
+            return Err(SessionStoreError);
+        }
+        for step in steps {
+            let key = text(step, "id").ok_or(SessionStoreError)?;
+            if !checksums.contains_key(key) || !seen.insert(key) {
+                return Err(SessionStoreError);
+            }
+        }
+        if requested == id {
+            selected = Some(section.clone());
+        }
+    }
+    value["feature"] = selected.ok_or(SessionStoreError)?;
+    if requested == "b31-persistence" {
+        let steps = value["feature"]["steps"]
+            .as_array_mut()
+            .ok_or(SessionStoreError)?;
+        apply_export_status_replacement(steps)?;
+    }
+    Ok(())
+}
+
+// The original CREATE TABLE checksum stays unchanged. Only the later named
+// replacement describes the live status check, as in Nuxt currentConstraints.
+fn apply_export_status_replacement(steps: &mut [Value]) -> Result<(), SessionStoreError> {
+    let (replacement, earlier) = steps.split_last_mut().ok_or(SessionStoreError)?;
+    let [check] = array(replacement, "constraints").ok_or(SessionStoreError)?.as_slice() else {
+        return Err(SessionStoreError);
+    };
+    if replacement["kind"] != "constraint"
+        || replacement["id"] != "p4-d1-export-status-failed-v1"
+        || replacement["table"] != "N_ACCOUNT_EXPORT_JOBS"
+        || replacement["name"] != "CK_EXPORT_JOBS_STATUS"
+        || check["name"] != replacement["name"]
+        || check["type"] != "C"
+        || check["legacyExpression"] != replacement["previousExpression"]
+    {
+        return Err(SessionStoreError);
+    }
+    let table = earlier.iter_mut()
+        .find(|step| step["kind"] == "table" && step["table"] == replacement["table"])
+        .ok_or(SessionStoreError)?;
+    let checks = table["constraints"].as_array_mut().ok_or(SessionStoreError)?;
+    let old = checks.iter().position(|c| {
+        c["type"] == "C"
+            && c["name"] == replacement["name"]
+            && c["expression"] == replacement["previousExpression"]
+    }).ok_or(SessionStoreError)?;
+    checks.remove(old);
+    Ok(())
+}
+
+fn uses_inline_directions(feature: &str) -> bool {
+    matches!(
+        feature,
+        "b31-persistence"
+            | "knowledge-index-outbox"
+            | "push-delivery"
+            | "group-post-bookmarks"
+            | "user-feedback"
+    )
+}
+
+// Wave 4 catalogs embed ASC/DESC in each key. Adapt them to
+// the existing ordered index checks without modifying the migration ledger.
+fn normalize_inline_index(step: &mut Value) -> Result<(), SessionStoreError> {
+    let keys = step["columns"].as_array().ok_or(SessionStoreError)?;
+    if keys.is_empty() || step.get("directions").is_some() {
+        return Err(SessionStoreError);
+    }
+    let mut columns = Vec::new();
+    let mut directions = Vec::new();
+    for key in keys {
+        let mut parts = key.as_str().ok_or(SessionStoreError)?.split_whitespace();
+        let column = parts.next().ok_or(SessionStoreError)?;
+        let direction = parts.next().ok_or(SessionStoreError)?;
+        if !matches!(direction, "ASC" | "DESC") || parts.next().is_some() {
+            return Err(SessionStoreError);
+        }
+        columns.push(Value::String(column.to_owned()));
+        directions.push(Value::String(direction.to_owned()));
+    }
+    if let Some(column) = push_unique_column(text(step, "name").ok_or(SessionStoreError)?) {
+        if step["table"] != "N_PUSH_SUBSCRIPTIONS"
+            || columns != [json!(column)]
+            || directions != [json!("ASC")]
+        {
+            return Err(SessionStoreError);
+        }
+    }
+    step["columns"] = Value::Array(columns);
+    step["directions"] = Value::Array(directions);
+    Ok(())
+}
+
+fn push_unique_column(index: &str) -> Option<&'static str> {
+    match index {
+        "UQ_PUSH_ENDPOINT" => Some("ENDPOINT"),
+        "UQ_PUSH_DEVICE_TOKEN" => Some("DEVICE_TOKEN"),
+        _ => None,
+    }
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
@@ -355,10 +511,22 @@ fn matches_column(expected: &Value, actual: &Value) -> bool {
         .strip_prefix("VARCHAR2(")
         .and_then(|s| s.strip_suffix(')'))
     {
-        let unit = text(expected, "charUsed");
+        let mut unit = text(expected, "charUsed");
+        let length = if let Some(bytes) = inner.strip_suffix(" BYTE") {
+            if unit.is_some_and(|u| u != "B") {
+                return false;
+            }
+            unit = Some("B");
+            bytes
+        } else {
+            inner
+        };
+        let Ok(length) = length.parse::<i64>() else {
+            return false;
+        };
         let length_key = if unit == Some("B") { "DATA_LENGTH" } else { "CHAR_LENGTH" };
         return text(actual, "DATA_TYPE") == Some("VARCHAR2")
-            && inner.parse::<i64>().ok() == actual.get(length_key).and_then(number)
+            && Some(length) == actual.get(length_key).and_then(number)
             && unit.is_none_or(|unit| text(actual, "CHAR_USED") == Some(unit));
     }
     text(actual, "DATA_TYPE")
@@ -380,8 +548,10 @@ fn matches_constraint(expected: &Value, actual: &Value) -> bool {
         return false;
     }
     if kind == "C" {
-        return normalized(text(actual, "SEARCH_CONDITION_VC"))
-            == normalized(text(expected, "expression"));
+        // Inline CHECK names can be generated by Oracle. Compare their predicates.
+        let expression = normalized(text(expected, "expression"));
+        return !expression.is_empty()
+            && normalized(text(actual, "SEARCH_CONDITION_VC")) == expression;
     }
     if expected.get("columns") != actual.get("columns") {
         return false;
@@ -413,6 +583,30 @@ fn matches_table(expected: &Value, actual: &Value) -> bool {
     }) && constraints
         .iter()
         .all(|c| actual_constraints.iter().any(|a| matches_constraint(c, a)))
+}
+
+fn matches_export_status(step: &Value, table: &Value) -> bool {
+    let Some(checks) = array(table, "constraints") else {
+        return false;
+    };
+    let mut found = false;
+    for check in checks {
+        if check["CONSTRAINT_NAME"] == step["name"] {
+            if found || !matches_constraint(&step["constraints"][0], check) {
+                return false;
+            }
+            found = true;
+        } else if check["CONSTRAINT_TYPE"] == "C" {
+            // Another STATUS restriction can still prevent writing failed jobs.
+            let expression = normalized(text(check, "SEARCH_CONDITION_VC"));
+            let uses_status = array(check, "columns")
+                .is_some_and(|cols| cols.iter().any(|col| col == "STATUS"));
+            if (uses_status || expression.starts_with("STATUSIN(")) && expression != "STATUSISNOTNULL" {
+                return false;
+            }
+        }
+    }
+    found
 }
 
 fn matches_recorded_table(expected: &Value, actual: &Value, ledger: bool) -> bool {
@@ -520,6 +714,12 @@ fn validate_catalog_snapshot(
             return Err(SessionStoreError);
         }
         match text(step, "kind") {
+            Some("constraint") if step["id"] == "p4-d1-export-status-failed-v1" => {
+                let table = text(step, "table").ok_or(SessionStoreError)?;
+                if !tables.get(table).is_some_and(|actual| matches_export_status(step, actual)) {
+                    return Err(SessionStoreError);
+                }
+            }
             Some("table" | "column") => {
                 let table = text(step, "table").ok_or(SessionStoreError)?;
                 if !tables.get(table).is_some_and(|actual| {
@@ -554,12 +754,21 @@ fn validate_catalog_snapshot(
                 let wanted = array(step, "columns").ok_or(SessionStoreError)?;
                 let cols = array(actual, "columns").ok_or(SessionStoreError)?;
                 let directions = array(step, "directions");
-                if (recorded && (text(actual, "TABLE_OWNER") != Some(user)
-                    || text(actual, "VISIBILITY") != Some("VISIBLE")
-                    || !matches!(text(actual, "INDEX_TYPE"), Some("NORMAL" | "FUNCTION-BASED NORMAL"))
-                    || text(actual, "FUNCIDX_STATUS") == Some("DISABLED")))
+                let uniqueness = if push_unique_column(name).is_some() {
+                    "UNIQUE"
+                } else {
+                    "NONUNIQUE"
+                };
+                if (recorded
+                    && (text(actual, "TABLE_OWNER") != Some(user)
+                        || text(actual, "VISIBILITY") != Some("VISIBLE")
+                        || !matches!(
+                            text(actual, "INDEX_TYPE"),
+                            Some("NORMAL" | "FUNCTION-BASED NORMAL")
+                        )
+                        || text(actual, "FUNCIDX_STATUS") == Some("DISABLED")))
                     || text(actual, "TABLE_NAME") != text(step, "table")
-                    || text(actual, "UNIQUENESS") != Some("NONUNIQUE")
+                    || text(actual, "UNIQUENESS") != Some(uniqueness)
                     || text(actual, "STATUS") != Some("VALID")
                     || cols.len() != wanted.len()
                     || directions.is_some_and(|items| items.len() != wanted.len())
@@ -784,7 +993,12 @@ pub(crate) fn load_b22_catalog(env: &str, digests: &[&str], embedded: &str) -> O
         for (id, checksum) in &checksums {
             hash.update(format!("{id}\t{checksum}\n"));
         }
-        if checksums.len() != 80 || format!("{:x}", hash.finalize()) != PIN {
+        const D1_PIN: &str = "6d79201ff762d0e0cb2b83055cee7da7a1adbc1c214eaba4e3dbe7f90442360f";
+        let digest = format!("{:x}", hash.finalize());
+        if !matches!(
+            (checksums.len(), digest.as_str()),
+            (80, PIN) | (117, D1_PIN) | (GLOBAL_MIGRATIONS, M5_PIN)
+        ) {
             return None;
         }
         if !spec.get("migrationChecksums")?.as_object()?.iter().all(|(id, checksum)| {
@@ -803,6 +1017,15 @@ pub(crate) fn check_chat_threads(
     spec: &Value,
 ) -> Result<(), DbError> {
     check_b22_catalog(connection, spec)
+}
+
+pub(crate) fn check_outbox(
+    connection: &::oracle::Connection,
+    feature: &str,
+) -> Result<(), DbError> {
+    let spec = catalog(feature).map_err(|_| DbError::SchemaNotReady)?;
+    let snapshot = collect_catalog_with(&spec, |sql, binds| query(connection, sql, binds))?;
+    validate_catalog_snapshot(&snapshot, &spec).map_err(|_| DbError::SchemaNotReady)
 }
 
 pub(crate) fn check_b22_catalog(
@@ -839,7 +1062,7 @@ where
     for step in steps {
         let name = text(step, "name").ok_or(DbError::SchemaNotReady)?;
         match text(step, "kind") {
-            Some("table" | "column") => {
+            Some("table" | "column" | "constraint") => {
                 table_names.insert(
                     text(step, "table")
                         .ok_or(DbError::SchemaNotReady)?
@@ -933,7 +1156,7 @@ where
     for name in index_names {
         if let Some(mut row) = read("SELECT index_name, table_name, uniqueness, status, table_owner, index_type, visibility, funcidx_status FROM user_indexes WHERE index_name = :name", bind("name", &name))?.into_iter().next() {
             let mut cols = read("SELECT column_name, descend, column_position FROM user_ind_columns WHERE index_name = :name ORDER BY column_position", bind("name", &name))?;
-            if strict {
+            if strict || text(&spec["feature"], "id").is_some_and(uses_inline_directions) {
                 for (i, column) in cols.iter_mut().enumerate() {
                     if text(column, "DESCEND") != Some("DESC") {
                         continue;
@@ -982,6 +1205,10 @@ where
 }
 
 #[cfg(test)]
+#[path = "readiness_m5_tests.rs"]
+mod m5_tests;
+
+#[cfg(test)]
 mod unified_catalog_tests {
     use super::catalog;
 
@@ -995,6 +1222,183 @@ mod unified_catalog_tests {
         assert!(catalog("ui-preferences").is_ok());
         assert!(catalog("group-post-bookmarks").is_ok());
         assert!(catalog("user-feedback").is_ok());
-        assert!(catalog("b31-persistence").is_ok());
+        let b31 = catalog("b31-persistence").unwrap();
+        assert_eq!(b31["revision"], 4);
+        assert_eq!(b31["feature"]["steps"].as_array().unwrap().len(), 18);
+        assert_eq!(b31["migrationChecksums"].as_object().unwrap().len(), 127);
+    }
+}
+
+#[cfg(test)]
+mod b31_export_schema_tests {
+    use super::*;
+
+    #[test]
+    fn d1_collects_export_columns_and_checks_only_the_current_status_predicate() {
+        let catalog = catalog("b31-persistence").unwrap();
+        let steps = catalog["feature"]["steps"].as_array().unwrap();
+        let table = steps.iter().find(|s| s["name"] == "N_ACCOUNT_EXPORT_JOBS").unwrap();
+        let checks = table["constraints"].as_array().unwrap();
+        assert!(checks.iter().any(|c| c["name"] == "CK_EXPORT_JOBS_FORMAT"));
+        assert!(!checks.iter().any(|c| c["name"] == "CK_EXPORT_JOBS_STATUS"));
+
+        let d1 = json!({"feature":{"id":"b31-persistence","steps": &steps[14..]}});
+        let mut reads = 0;
+        let snapshot = collect_catalog_with(&d1, |sql, binds| {
+            if sql.contains("SYS_CONTEXT") {
+                return Ok(vec![json!({"USER_NAME":"NEKO","SCHEMA_NAME":"NEKO"})]);
+            }
+            if sql.contains("FROM user_tables") {
+                return Ok(if binds["name"].as_str() == Some("N_ACCOUNT_EXPORT_JOBS") {
+                    vec![json!({"NAME":"N_ACCOUNT_EXPORT_JOBS"})]
+                } else {
+                    vec![]
+                });
+            }
+            if sql.contains("FROM user_tab_columns") {
+                reads += 1;
+                return Ok(vec![
+                    json!({"COLUMN_NAME":"ATTEMPT_COUNT","DATA_TYPE":"NUMBER","DATA_PRECISION":"10",
+                           "DATA_SCALE":"0","NULLABLE":"N","DATA_DEFAULT":"0 "}),
+                    json!({"COLUMN_NAME":"LAST_ERROR_CODE","DATA_TYPE":"VARCHAR2","CHAR_LENGTH":64,"NULLABLE":"Y"}),
+                    json!({"COLUMN_NAME":"FAILED_AT","DATA_TYPE":"TIMESTAMP(6)","NULLABLE":"Y"}),
+                ]);
+            }
+            if sql.contains("FROM user_constraints") {
+                return Ok(vec![
+                    json!({"CONSTRAINT_NAME":"CK_EXPORT_JOBS_STATUS","CONSTRAINT_TYPE":"C",
+                           "STATUS":"ENABLED","VALIDATED":"VALIDATED",
+                           "SEARCH_CONDITION_VC":"STATUS IN ('failed','expired','ready','running','pending')"}),
+                    json!({"CONSTRAINT_NAME":"SYS_C1","CONSTRAINT_TYPE":"C",
+                           "SEARCH_CONDITION_VC":"\"STATUS\" IS NOT NULL"}),
+                ]);
+            }
+            assert!(sql.contains("FROM user_cons_columns"));
+            Ok(vec![json!({"CONSTRAINT_NAME":"SYS_C1","COLUMN_NAME":"STATUS"})])
+        }).unwrap();
+        assert_eq!(reads, 1);
+        validate_catalog_snapshot(&snapshot, &d1).unwrap();
+
+        for (index, key, wrong) in [
+            (0usize, "DATA_DEFAULT", "1"),
+            (1, "CHAR_LENGTH", "63"),
+            (2, "NULLABLE", "N"),
+        ] {
+            let mut drift = snapshot.clone();
+            drift["tables"]["N_ACCOUNT_EXPORT_JOBS"]["columns"][index][key] = json!(wrong);
+            assert!(validate_catalog_snapshot(&drift, &d1).is_err());
+        }
+        for (key, wrong) in [
+            ("CONSTRAINT_NAME", "OTHER"),
+            ("STATUS", "DISABLED"),
+            ("VALIDATED", "NOT VALIDATED"),
+            ("SEARCH_CONDITION_VC", "status IN ('pending','running','ready','expired')"),
+        ] {
+            let mut drift = snapshot.clone();
+            drift["tables"]["N_ACCOUNT_EXPORT_JOBS"]["constraints"][0][key] = json!(wrong);
+            assert!(validate_catalog_snapshot(&drift, &d1).is_err());
+        }
+        let mut duplicate = snapshot;
+        duplicate["tables"]["N_ACCOUNT_EXPORT_JOBS"]["constraints"].as_array_mut().unwrap()
+            .push(json!({"CONSTRAINT_TYPE":"C","CONSTRAINT_NAME":"OTHER",
+                         "SEARCH_CONDITION_VC":"status IN ('pending','running','ready','expired')"}));
+        assert!(validate_catalog_snapshot(&duplicate, &d1).is_err());
+    }
+}
+
+#[cfg(test)]
+mod b31_index_tests {
+    use super::*;
+
+    #[test]
+    fn embedded_index_directions_are_checked_against_oracle_expressions() {
+        let spec = catalog("b31-persistence").unwrap();
+        let indexes: Vec<_> = spec["feature"]["steps"].as_array().unwrap().iter()
+            .filter(|step| step["kind"] == "index").collect();
+        assert_eq!(indexes.len(), 5);
+        assert_eq!(indexes.iter().filter(|step| step["directions"][1] == "DESC").count(), 2);
+        let index = indexes.iter().find(|step| step["name"] == "IDX_ACCOUNT_EXPORT_JOBS_USER").unwrap();
+        assert_eq!(index["columns"], json!(["USER_ID", "CREATED_AT"]));
+        assert_eq!(index["directions"], json!(["ASC", "DESC"]));
+        let only_index = json!({"feature":{"id":"b31-persistence","steps":[index]}});
+        let mut snapshot = json!({
+            "owner": {"user":"NEKO", "schema":"NEKO"}, "ledgerPresent":false, "tables":{},
+            "indexes":{"IDX_ACCOUNT_EXPORT_JOBS_USER":{
+                "TABLE_NAME":"N_ACCOUNT_EXPORT_JOBS", "UNIQUENESS":"NONUNIQUE", "STATUS":"VALID",
+                "columns":[
+                    {"COLUMN_NAME":"USER_ID", "DESCEND":"ASC"},
+                    {"COLUMN_NAME":"SYS_NC00007$", "DESCEND":"DESC",
+                     "COLUMN_EXPRESSION":"SYS_OP_DESCEND(\"CREATED_AT\")"}
+                ]
+            }}
+        });
+        assert!(validate_catalog_snapshot(&snapshot, &only_index).is_ok());
+        snapshot["indexes"]["IDX_ACCOUNT_EXPORT_JOBS_USER"]["columns"][1]["COLUMN_EXPRESSION"] = json!("USER_ID");
+        assert!(validate_catalog_snapshot(&snapshot, &only_index).is_err());
+        snapshot["indexes"]["IDX_ACCOUNT_EXPORT_JOBS_USER"]["columns"][1] = json!({"COLUMN_NAME":"CREATED_AT","DESCEND":"ASC"});
+        assert!(validate_catalog_snapshot(&snapshot, &only_index).is_err());
+    }
+
+    #[test]
+    fn push_index_rejects_nonunique_or_per_account_keys() {
+        let spec = catalog("b31-persistence").unwrap();
+        let step = spec["feature"]["steps"].as_array().unwrap().iter()
+            .find(|item| item["name"] == "UQ_PUSH_ENDPOINT").unwrap();
+        let only = json!({"feature":{"id":"b31-persistence","steps":[step]}});
+        let mut snapshot = json!({
+            "owner":{"user":"NEKO","schema":"NEKO"}, "ledgerPresent":false, "tables":{},
+            "indexes":{"UQ_PUSH_ENDPOINT":{
+                "TABLE_NAME":"N_PUSH_SUBSCRIPTIONS", "UNIQUENESS":"UNIQUE", "STATUS":"VALID",
+                "columns":[{"COLUMN_NAME":"ENDPOINT", "DESCEND":"ASC"}]
+            }}
+        });
+        assert!(validate_catalog_snapshot(&snapshot, &only).is_ok());
+        snapshot["indexes"]["UQ_PUSH_ENDPOINT"]["UNIQUENESS"] = json!("NONUNIQUE");
+        assert!(validate_catalog_snapshot(&snapshot, &only).is_err());
+        snapshot["indexes"]["UQ_PUSH_ENDPOINT"]["UNIQUENESS"] = json!("UNIQUE");
+        snapshot["indexes"]["UQ_PUSH_ENDPOINT"]["columns"][0]["COLUMN_NAME"] = json!("USER_ID");
+        assert!(validate_catalog_snapshot(&snapshot, &only).is_err());
+    }
+
+    #[test]
+    fn feedback_and_group_bookmark_indexes_check_both_descending_columns() {
+        for (feature, index, table, last) in [
+            ("user-feedback", "IDX_USER_FEEDBACK_USER", "N_USER_FEEDBACK", "FEEDBACK_ID"),
+            ("group-post-bookmarks", "IDX_GROUP_POST_BOOKMARKS_USER", "N_GROUP_POST_BOOKMARKS", "POST_ID"),
+        ] {
+            let spec = catalog(feature).unwrap();
+            let step = spec["feature"]["steps"].as_array().unwrap().iter()
+                .find(|item| item["name"] == index).unwrap();
+            assert_eq!(step["columns"], json!(["USER_ID", "CREATED_AT", last]));
+            assert_eq!(step["directions"], json!(["ASC", "DESC", "DESC"]));
+            let only = json!({"feature":{"id":feature,"steps":[step]}});
+            let mut snapshot = json!({
+                "owner":{"user":"NEKO","schema":"NEKO"}, "ledgerPresent":false, "tables":{},
+                "indexes":{}
+            });
+            snapshot["indexes"][index] = json!({
+                "TABLE_NAME":table, "UNIQUENESS":"NONUNIQUE", "STATUS":"VALID",
+                "columns":[
+                    {"COLUMN_NAME":"USER_ID","DESCEND":"ASC"},
+                    {"COLUMN_NAME":"SYS_NC00002$","DESCEND":"DESC","COLUMN_EXPRESSION":"SYS_OP_DESCEND(\"CREATED_AT\")"},
+                    {"COLUMN_NAME":"SYS_NC00003$","DESCEND":"DESC","COLUMN_EXPRESSION":format!("SYS_OP_DESCEND(\"{last}\")")}
+                ]
+            });
+            assert!(validate_catalog_snapshot(&snapshot, &only).is_ok());
+            // Oracle can expose only one of the two DESC keys as SYS_OP_DESCEND.
+            snapshot["indexes"][index]["columns"][2]["COLUMN_EXPRESSION"] = json!(format!("\"{last}\""));
+            assert!(validate_catalog_snapshot(&snapshot, &only).is_ok());
+            snapshot["indexes"][index]["columns"][2]["COLUMN_EXPRESSION"] = json!("\"USER_ID\"");
+            assert!(validate_catalog_snapshot(&snapshot, &only).is_err());
+            snapshot["indexes"][index]["columns"][2]["COLUMN_EXPRESSION"] = json!("USER_ID");
+            assert!(validate_catalog_snapshot(&snapshot, &only).is_err());
+        }
+    }
+
+    #[test]
+    fn malformed_index_keys_are_not_silently_treated_as_ascending() {
+        for raw in ["POST_ID", "POST_ID DESC EXTRA", "POST_ID SIDEWAYS"] {
+            assert!(normalize_inline_index(&mut json!({"columns": [raw]})).is_err());
+        }
     }
 }

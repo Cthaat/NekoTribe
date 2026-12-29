@@ -59,7 +59,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     let config = AppConfig::from_env()?;
     let bind_addr = config.server.bind_addr();
-    let (router, ban_expiry) = app::routes::prepare_router(config.clone()).await?;
+    let (router, sweepers) = app::routes::prepare_router(config.clone()).await?;
     let router = if config.backend_mode == BackendMode::Native {
         let router = match PreviewCache::from_config(&config.redis) {
             Some(cache) => router.layer(axum::Extension(cache)),
@@ -77,7 +77,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         router
     };
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
-    let drafts = draft_worker::start(&config);
+    let drafts = if config.inprocess_sweepers {
+        draft_worker::start(&config)
+    } else {
+        None
+    };
 
     tracing::info!(%bind_addr, "nekotribe rust backend listening");
     axum::serve(
@@ -86,7 +90,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     )
     .with_graceful_shutdown(async move {
         app::shutdown::shutdown_signal().await;
-        if let Some(sweep) = ban_expiry {
+        if let Some(sweep) = sweepers {
             sweep.abort();
         }
         if let Some(sweep) = drafts {
