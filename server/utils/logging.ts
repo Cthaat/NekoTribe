@@ -2,14 +2,14 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { H3Event } from 'h3';
 import {
   getHeader,
-  getRequestURL,
-  setResponseHeader
+  getRequestURL
 } from 'h3';
 import { getClientIp } from './client-ip';
-import { correlationId } from './observability';
+import { ensureRequestTrace } from '../middleware/00-trace-context';
 
 export interface RequestLogContext {
   requestId: string;
+  traceId: string;
   startAt: number;
   method: string;
   rawUrl: string;
@@ -182,13 +182,11 @@ function sanitizeUrlLikeValue(value: string): string {
 export function createRequestLogContext(
   event: H3Event
 ): RequestLogContext {
-  const requestIds = event.node.req.headersDistinct?.['x-request-id'];
-  const requestId = correlationId(requestIds
-    ? requestIds.length === 1 ? requestIds[0] : undefined
-    : getHeader(event, 'x-request-id'));
+  const { requestId, traceId } = ensureRequestTrace(event);
   const url = getRequestURL(event);
   const context: RequestLogContext = {
     requestId,
+    traceId,
     startAt: Date.now(),
     method: event.node.req.method || 'UNKNOWN',
     rawUrl: sanitizeUrlLikeValue(
@@ -231,7 +229,6 @@ export function createRequestLogContext(
 
   (event.context as RequestLogCarrier).requestLog = context;
   requestLogStorage.enterWith(context);
-  setResponseHeader(event, 'x-request-id', requestId);
 
   return context;
 }
@@ -243,11 +240,8 @@ export function getRequestLogContext(
     return requestLogStorage.getStore() ?? null;
   }
 
-  return (
-    (event.context as RequestLogCarrier).requestLog ??
-    requestLogStorage.getStore() ??
-    null
-  );
+  // An explicit event must never borrow a different request's ambient IDs.
+  return (event.context as RequestLogCarrier).requestLog ?? null;
 }
 
 export function serializeLogError(

@@ -46,6 +46,7 @@ export default defineNitroPlugin(nitroApp => {
     const path = b23RequestTemplate(context?.method ?? event?.node.req.method ?? '', requestPath) ?? requestPath;
     const payload = {
       request_id: context?.requestId ?? 'unknown',
+      ...(context?.traceId && { trace_id: context.traceId }),
       method:
         context?.method ??
         event?.node.req.method ??

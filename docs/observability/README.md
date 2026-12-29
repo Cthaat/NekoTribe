@@ -34,8 +34,12 @@
 
 ## 追踪与离线校验
 
-[公共库](../../server/utils/trace-context.ts) 尚未挂接中间件。按大小写不敏感的头名取值，保留重复头为数组。调用 `createTraceContext(traceparent, requestId)` 一次，将同一上下文传给 `traceResponseHeaders` 和 `traceLogFields`。按 [W3C v00](https://www.w3.org/TR/trace-context/) 严格检查小写十六进制，保留合法 flags，另建非零 span。向量中 `traceId: null` 要求重新生成，`parentSpanId: null` 表示无父级。请求 ID 单独遵循现有契约，非法时换 UUID v4。
+Nuxt HTTP 已接入[追踪中间件](../../server/middleware/00-trace-context.ts)和[公共库](../../server/utils/trace-context.ts)。Nitro 的 [request 钩子](../../server/plugins/03-log.ts)在中间件之前初始化追踪，覆盖提前结束的 CORS 预检。同一 H3 事件复用同一份标识，`event.context` 提供 `traceId`、`spanId`、`traceparent`、`requestId`。正常响应和错误响应均回传 `traceparent` 与 `X-Request-Id`。
+
+按 [W3C v00](https://www.w3.org/TR/trace-context/) 严格检查小写十六进制。合法时沿用 trace ID 和 flags 并新建非零 span。缺失、重复、全零 ID 或畸形时创建新链路。向量中 `traceId: null` 要求重新生成，`parentSpanId: null` 表示无父级。请求 ID 独立校验，缺失、重复或非法时换 UUID v4。
+
+按响应 `traceparent` 的第二段（32 位十六进制）查 `http:request`、`http:response`、[错误日志](../../server/plugins/04-global-hooks.ts)和 [`ai.run` 审计](../../server/services/ai/run-audit.ts)中的 `trace_id`，再用 `request_id` 区分同一链路中的请求。访问日志不输出自由填写的 User-Agent、客户端元数据或请求正文。网关需保留这两个请求头和响应头，关联时只取规范化标识。Nginx 日志配置与浏览器跨域头策略本次未改，端到端转发待验证。Go（6d0ac7db）和 Rust（5f8f62da）基线仅确认请求 ID 关联，W3C 接线待核验。
 
 只有库返回的上下文可传入输出函数。请求 ID 只放不含业务内容的关联标识，外部不可信来源可在入口重新生成。日志附加字段仅接受契约内 method、整数 status、非负有限 duration_ms。禁止记录 Token、Cookie、密钥、推送端点、私信正文、群文档原文或原始请求对象。切勿把这些内容或关联 ID 用作指标标签。
 
-在仓库根目录使用锁文件依赖执行 `node --test tests/trace-context.test.mjs tests/observability-rules.test.mjs`。测试解析 JSON/YAML，检查结构、向量、查询中的指标全集和限定表达式格式。完整 PromQL 语义、实际采样、Grafana 导入和通知链路待隔离验收。
+在仓库根目录使用锁文件依赖执行 `node --experimental-transform-types --test tests/trace-context.test.mjs tests/trace-middleware.test.mjs tests/observability-rules.test.mjs`。测试以离线 H3 请求核对响应头、并发隔离、错误及审计关联，并解析 JSON/YAML，检查结构、向量、查询中的指标全集和限定表达式格式。完整 PromQL 语义、实际采样、Grafana 导入和通知链路待隔离验收。
