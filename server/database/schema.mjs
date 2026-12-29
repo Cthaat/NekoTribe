@@ -106,11 +106,11 @@ export function describeStep(step) {
   for (const raw of parts(step.sql.slice(step.sql.indexOf('(') + 1, step.sql.lastIndexOf(')')))) {
     const named = raw.match(/^CONSTRAINT\s+(\w+)\s+([\s\S]+)$/);
     if (named) { constraint(named[2], named[1].toUpperCase()); continue; }
-    const m = raw.match(/^(\w+)\s+(VARCHAR2\(\d+(?: CHAR)?\)|NUMBER(?:\(\d+(?:,\s*\d+)?\))?|TIMESTAMP|CLOB)([\s\S]*)$/);
+    const m = raw.match(/^(\w+)\s+(VARCHAR2\(\d+(?: CHAR| BYTE)?\)|NUMBER(?:\(\d+(?:,\s*\d+)?\))?|TIMESTAMP|CLOB)([\s\S]*)$/);
     if (!m) throw new Error('Unsupported schema column definition.');
     const tail = m[3]; const defaultValue = tail.match(/\bDEFAULT\s+(.+?)(?=\s+NOT NULL|\s+CHECK|$)/);
-    const charUsed = m[2].endsWith(' CHAR)') ? 'C' : undefined;
-    columns.push({ name: m[1].toUpperCase(), type: m[2].replace(' CHAR)', ')').replace(/\s/g, ''), nullable: !/NOT NULL|PRIMARY KEY/.test(tail), default: defaultValue?.[1] ?? null, ...(charUsed ? { charUsed } : {}) });
+    const charUsed = m[2].endsWith(' CHAR)') ? 'C' : m[2].endsWith(' BYTE)') ? 'B' : undefined;
+    columns.push({ name: m[1].toUpperCase(), type: m[2].replace(/ (CHAR|BYTE)\)/, ')').replace(/\s/g, ''), nullable: !/NOT NULL|PRIMARY KEY/.test(tail), default: defaultValue?.[1] ?? null, ...(charUsed ? { charUsed } : {}) });
     if (/PRIMARY KEY|CHECK\s*\(/.test(tail)) constraint(tail, undefined, m[1].toUpperCase());
   }
   return { ...step, table, columns, constraints };

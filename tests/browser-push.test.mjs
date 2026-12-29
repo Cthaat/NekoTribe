@@ -33,6 +33,16 @@ test('expire a visible panel once even if identity changes before mount', () => 
   }
 });
 
+test('redacted Web Push origins require a matching full endpoint digest for renewal', async () => {
+  const manager = { getSubscription: async () => sub, subscribe: assert.fail };
+  const signal = new AbortController().signal;
+  const safe = { ...record, platform: 'web_push', endpoint: new URL(endpoint).origin,
+    endpointHash: createHash('sha256').update(endpoint).digest('hex') };
+  assert.equal(await saveBrowserSubscription(manager, key, 7, [safe], signal, async () => safe), safe);
+  await assert.rejects(saveBrowserSubscription(manager, key, 7, [{ ...safe, endpointHash: 'a'.repeat(64) }],
+    signal, assert.fail), /UNLINKED/);
+});
+
 test('only a matching owner may renew a browser subscription', async () => {
   const scope = new AbortController();
   const manager = { getSubscription: async () => sub, subscribe: assert.fail };

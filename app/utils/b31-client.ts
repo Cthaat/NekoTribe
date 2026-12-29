@@ -35,7 +35,10 @@ export type B31ListVisibility = (typeof B31_LIST_VISIBILITIES)[number];
 export interface B31PushSubscriptionRecord {
   id: string;
   userId: number;
+  platform: 'web_push' | 'fcm' | 'apns';
   endpoint: string;
+  endpointHash: string | null;
+  hasDeviceToken?: boolean;
   userAgent: string;
   createdAt: string;
   updatedAt: string;
@@ -432,7 +435,11 @@ function asObj(raw: unknown): Record<string, unknown> {
 
 function parsePushSubscription(raw: unknown): B31PushSubscriptionRecord {
   const obj = asObj(raw);
+  const platform = obj.platform === undefined ? 'web_push' : obj.platform;
+  const endpointHash = obj.endpointHash ?? null;
   if (
+    (platform !== 'web_push' && platform !== 'fcm' && platform !== 'apns') ||
+    (endpointHash !== null && (typeof endpointHash !== 'string' || !/^[0-9a-f]{64}$/.test(endpointHash))) ||
     typeof obj.id !== 'string' ||
     typeof obj.userId !== 'number' ||
     typeof obj.endpoint !== 'string' ||
@@ -442,7 +449,12 @@ function parsePushSubscription(raw: unknown): B31PushSubscriptionRecord {
   ) {
     throw new Error('B31_INVALID_PUSH_RECORD');
   }
-  return obj as unknown as B31PushSubscriptionRecord;
+  return {
+    id: obj.id, userId: obj.userId, platform, createdAt: obj.createdAt, updatedAt: obj.updatedAt,
+    ...(platform === 'web_push'
+      ? { endpoint: obj.endpoint, endpointHash, userAgent: obj.userAgent }
+      : { endpoint: '', endpointHash: null, userAgent: '', hasDeviceToken: true })
+  };
 }
 
 export function parseB31PushSubscriptionsEnvelope(

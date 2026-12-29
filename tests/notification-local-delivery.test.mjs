@@ -22,7 +22,7 @@ const stubs={
   './logging':'export const getRequestLogContext=()=>null; export const logError=()=>{}; export const logInfo=()=>{}; export const serializeLogError=()=>({});',
   oracledb:'export default {OUT_FORMAT_OBJECT:4002};'
 };
-const bundle=await build({stdin:{contents:`export {v2PublishNotificationEvent} from './server/services/v2/notifications'; export {v2ListDirectConversations,v2ListDirectMessages,v2CreateDirectMessage,v2DeleteDirectMessage,v2CreateDirectConversation,v2CreateChatMessage,v2UpdateChatMessage} from './server/services/v2/chat'; export {sessionManager} from './server/utils/wsSession';`,resolveDir:root,loader:'ts'},bundle:true,write:false,platform:'node',format:'esm',plugins:[{name:'local-notification-stubs',setup(builder){
+const bundle=await build({stdin:{contents:`export {v2PublishNotificationEvent,v2StoreNotification} from './server/services/v2/notifications'; export {v2ListDirectConversations,v2ListDirectMessages,v2CreateDirectMessage,v2DeleteDirectMessage,v2CreateDirectConversation,v2CreateChatMessage,v2UpdateChatMessage} from './server/services/v2/chat'; export {sessionManager} from './server/utils/wsSession';`,resolveDir:root,loader:'ts'},bundle:true,write:false,platform:'node',format:'esm',plugins:[{name:'local-notification-stubs',setup(builder){
   builder.onResolve({filter:/.*/},args=>{if(Object.hasOwn(stubs,args.path))return {path:args.path,namespace:'stub'};if(args.path.startsWith('~/'))return {path:path.join(root,`${args.path.slice(2)}.ts`)};if(args.path.startsWith('node:'))return {path:args.path,external:true};if(!args.path.startsWith('.')&&!path.isAbsolute(args.path))return {path:pathToFileURL(require.resolve(args.path)).href,external:true};});
   builder.onLoad({filter:/.*/,namespace:'stub'},args=>({contents:stubs[args.path],loader:'js'}));
 }}]});
@@ -171,7 +171,73 @@ test('direct history shares the conversation lock and never rewinds the cursor',
   }
 });
 
-test('direct send rolls back all writes and only delivers after commit', async () => {
+test('community outbox isolation, idempotency, gates and caller-owned transactions', async t => {
+  const original = { ...process.env };
+  t.after(() => {
+    for (const key of ['NEKO_PUSH_ENQUEUE', 'NUXT_B31_ENABLE']) {
+      if (original[key] === undefined) delete process.env[key];
+      else process.env[key] = original[key];
+    }
+  });
+  for (const mode of ['ok', 'off', 'disabled', 'duplicate', 'error', 'caller', 'muted', 'non-community', 'missing']) {
+    process.env.NEKO_PUSH_ENQUEUE = mode === 'off' ? '0' : '1';
+    process.env.NUXT_B31_ENABLE = mode === 'disabled' ? '0' : '1';
+    const type = mode === 'non-community' ? 'system' : 'like';
+    const writes = [];
+    let outbox;
+    const db = {
+      async execute(sql, binds, options) {
+        const text = sql.trim();
+        if (text.startsWith('INSERT INTO n_notifications')) {
+          writes.push(options.autoCommit ? 'inbox-commit' : 'inbox');
+          return {rowsAffected:mode === 'missing' ? 0 : 1};
+        }
+        if (text.includes('n_push_delivery_outbox')) {
+          outbox = {sql, binds, options};
+          writes.push('outbox');
+          if (mode === 'error') throw Error('private Oracle diagnostic');
+          return {rowsAffected:mode === 'duplicate' ? 0 : 2};
+        }
+        if (text.includes('n_user_notif_prefs')) return {rows: mode === 'muted'
+          ? [{USER_ID:9, LIKES:1, PUSH_ENABLED:0, QUIET_HOURS_ENABLED:0}] : []};
+        if (text.includes('n_notification_preferences')) return {rows:[{TYPE_ENABLED:1,PUSH_NOTIFICATION_ENABLED:1}]};
+        if (text.includes('seq_notification_id')) return {rows:[{ID:13}]};
+        if (text.includes('FROM n_notifications')) return {rows:[{NOTIFICATION_ID:13}]};
+        throw Error('unexpected query');
+      },
+      async commit() { writes.push('commit'); },
+      async rollback() { writes.push('rollback'); }
+    };
+    const pending = subject.v2StoreNotification(db, {userId:9, actorId:8, type, title:'secret', message:'private'}, mode !== 'caller');
+    if (mode === 'missing') {
+      await assert.rejects(pending, /Notification insert failed/);
+      assert.deepEqual(writes, ['inbox']);
+      continue;
+    }
+    const stored = await pending;
+    assert.equal(stored.notification.notification_id, 13);
+    assert.equal(stored.canPush, mode !== 'muted');
+    if (['non-community', 'off', 'disabled'].includes(mode)) assert.deepEqual(writes, ['inbox-commit']);
+    else if (mode === 'muted') assert.deepEqual(writes, ['inbox', 'commit']);
+    else {
+      assert.deepEqual(writes, mode === 'caller' ? ['inbox','outbox'] : ['inbox','outbox','commit']);
+      assert.equal(outbox.options.autoCommit, false);
+      assert.deepEqual(outbox.binds, {notification_id:13, user_id:9});
+      assert.match(outbox.sql, /IGNORE_ROW_ON_DUPKEY_INDEX\(n_push_delivery_outbox, uq_push_delivery_target\)/);
+      assert.match(outbox.sql, /n\.user_id=:user_id/);
+      assert.match(outbox.sql, /SYS_EXTRACT_UTC\(SYSTIMESTAMP\) \+ INTERVAL '1' DAY/);
+      assert.doesNotMatch(outbox.sql, /device_token|auth_secret|p256dh|secret|private/);
+    }
+  }
+});
+
+test('direct send rolls back all writes and only delivers after commit', async t => {
+  const before = process.env.NEKO_PUSH_ENQUEUE;
+  process.env.NEKO_PUSH_ENQUEUE = '1';
+  t.after(() => {
+    if (before === undefined) delete process.env.NEKO_PUSH_ENQUEUE;
+    else process.env.NEKO_PUSH_ENQUEUE = before;
+  });
   for (const failure of ['muted', 'MERGE INTO n_direct_conversation_reads', 'INSERT INTO n_notifications', 'commit', 'push-disabled', 'channel-off', 'quiet', 'unavailable', null]) {
     globalThis.__localNotification = [];
     const writes = [];
@@ -211,7 +277,9 @@ test('direct send rolls back all writes and only delivers after commit', async (
         throw Error('unexpected SQL: '+text);
       },
       async commit() {
-        assert.equal(writes.length, 4);
+        const eligible = failure === 'commit' || !failure;
+        assert.equal(writes.length, eligible ? 5 : 4);
+        assert.equal(writes.some(sql => sql.includes('n_push_delivery_outbox')), eligible);
         assert.equal(globalThis.__localNotification.length, 0);
         if (failure === 'commit') throw Error('fixture commit failed');
         committed = true;

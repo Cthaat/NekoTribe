@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "NekoTribe B3.1 Draft API Contract",
-    "version": "2.0.0-draft-b31-d1"
+    "version": "2.0.0-draft-b31-d3"
   },
   "x-review-state": "draft",
   "x-feature-flag": "NUXT_B31_ENABLE / GO_B31_ENABLE / RUST_B31_ENABLE",
@@ -14,19 +14,35 @@
     "/api/v2/push/subscriptions": {
       "get": {
         "operationId": "b31ListPushSubscriptions",
-        "summary": "List active Web Push subscriptions for the authenticated user",
+        "summary": "List the authenticated user's redacted Web Push, FCM and APNs subscriptions",
         "responses": {
-          "200": { "description": "Active push subscriptions list" },
+          "200": {
+            "description": "Owner-only subscription list without credentials",
+            "content": { "application/json": { "schema": {
+              "type": "object", "required": ["data"],
+              "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/PushSubscription" } } }
+            } } }
+          },
           "401": { "description": "Unauthorized (40101)" }
         }
       },
       "post": {
         "operationId": "b31UpsertPushSubscription",
-        "summary": "Register or update a Web Push subscription (HTTPS + SSRF + P-256DH/auth + max 10)",
+        "summary": "Register or renew one subscription within a shared 10-device limit",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PushRegistration" } } }
+        },
         "responses": {
-          "200": { "description": "Subscription registered or updated" },
+          "200": {
+            "description": "Redacted subscription registered or updated",
+            "content": { "application/json": { "schema": {
+              "type": "object", "required": ["data"],
+              "properties": { "data": { "$ref": "#/components/schemas/PushSubscription" } }
+            } } }
+          },
           "401": { "description": "Unauthorized (40101)" },
-          "422": { "description": "SSRF policy, invalid key, or max 10 limit exceeded (42201)" }
+          "422": { "description": "Invalid platform, token or credentials, unsafe endpoint, ownership conflict or quota exceeded (42201)" }
         }
       }
     },
@@ -243,6 +259,54 @@
       }
     },
     "schemas": {
+      "PushRegistration": {
+        "oneOf": [
+          {
+            "type": "object", "required": ["endpoint", "keys"], "not": { "required": ["deviceToken"] },
+            "properties": {
+              "platform": { "const": "web_push", "default": "web_push" },
+              "endpoint": { "type": "string", "format": "uri", "maxLength": 2048, "description": "Public HTTPS endpoint, at most 2048 UTF-8 bytes." },
+              "keys": {
+                "type": "object", "required": ["p256dh", "auth"],
+                "properties": {
+                  "p256dh": { "type": "string", "pattern": "^[A-Za-z0-9_-]{87}$", "writeOnly": true },
+                  "auth": { "type": "string", "pattern": "^[A-Za-z0-9_-]{22}$", "writeOnly": true }
+                }
+              },
+              "userAgent": { "type": "string" }
+            }
+          },
+          {
+            "type": "object", "required": ["platform", "deviceToken"],
+            "not": { "anyOf": [{ "required": ["endpoint"] }, { "required": ["keys"] }] },
+            "oneOf": [
+              { "properties": {
+                "platform": { "const": "fcm" },
+                "deviceToken": { "type": "string", "pattern": "^[A-Za-z0-9_:-]{1,4000}$", "writeOnly": true }
+              } },
+              { "properties": {
+                "platform": { "const": "apns" },
+                "deviceToken": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$", "writeOnly": true }
+              } }
+            ]
+          }
+        ]
+      },
+      "PushSubscription": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "userId", "platform", "endpoint", "endpointHash", "userAgent", "createdAt", "updatedAt"],
+        "properties": {
+          "id": { "type": "string" },
+          "userId": { "type": "integer", "minimum": 1 },
+          "platform": { "enum": ["web_push", "fcm", "apns"] },
+          "endpoint": { "type": "string", "description": "Web Push origin only, empty for mobile devices." },
+          "endpointHash": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of the full canonical Web Push URL in UTF-8. Null for mobile devices." },
+          "hasDeviceToken": { "type": "boolean", "description": "True for mobile, omitted for Web Push." },
+          "userAgent": { "type": "string", "description": "Empty for mobile." },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
       "ExportFormat": { "type": "string", "enum": ["json", "markdown", "zip"] },
       "ExportJob": {
         "type": "object",

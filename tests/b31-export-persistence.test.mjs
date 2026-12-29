@@ -22,7 +22,7 @@ const v2 = `
   export const v2DateString = value => new Date(value).toISOString();
   export const v2One = (db, sql, binds) => db.one(sql, binds);
   export const v2Execute = (db, ...args) => db.write(...args);
-  export const v2Rows = () => { throw Error('unexpected query'); };
+  export const v2Rows = (db, sql, binds) => db.rows(sql, binds);
 `;
 stubs.set('../../utils/v2', v2);
 stubs.set('~/server/utils/v2', v2);
@@ -426,6 +426,60 @@ test('push registration locks before lookup and quota but still permits renewal 
       assert.equal(db.rollbacks, 1);
     }
   }
+});
+
+for (const platform of ['apns', 'fcm']) test(`${platform} locks, reuses owner and never exposes tokens in GET or POST`, async () => {
+  const event = fixture();
+  const { db } = event;
+  const token = platform === 'apns' ? 'AB'.repeat(32) : 'a-B:'.repeat(1000);
+  const canonical = platform === 'apns' ? token.toLowerCase() : token;
+  const input = { platform, deviceToken: token, userAgent: token };
+  const actions = [];
+  let record, duplicate = false;
+  db.one = (sql, binds) => {
+    if (sql.includes('FROM n_users')) { actions.push('lock'); return { USER_ID: 7 }; }
+    if (sql.includes('device_token = :device_token')) {
+      assert.equal(binds.device_token, canonical);
+      assert.equal(binds.platform, platform);
+      actions.push('find');
+      return duplicate ? null : record;
+    }
+    if (sql.includes('COUNT(*)')) { actions.push('count'); return { CNT: 9 }; }
+    assert.equal(binds.subscription_id, record.SUBSCRIPTION_ID);
+    return record;
+  };
+  db.write = (sql, binds, autoCommit) => {
+    assert.equal(autoCommit, false);
+    if (sql.includes('UPDATE n_push_subscriptions')) { actions.push('renew'); return 1; }
+    actions.push('insert');
+    assert.match(sql, /IGNORE_ROW_ON_DUPKEY_INDEX\(n_push_subscriptions, uq_push_device_token\)/);
+    assert.equal(binds.endpoint, 'native:' + binds.subscription_id);
+    assert.equal(binds.device_token, canonical);
+    assert.equal(binds.user_agent, null);
+    if (duplicate) return 0;
+    record = { SUBSCRIPTION_ID: binds.subscription_id, USER_ID: 7, PLATFORM: platform,
+      ENDPOINT: binds.endpoint, USER_AGENT: token, DEVICE_TOKEN: canonical, P256DH: 'private', AUTH_SECRET: 'secret',
+      CREATED_AT: new Date(0), UPDATED_AT: new Date(0) };
+    return 1;
+  };
+  db.rows = (sql, binds) => {
+    assert.equal(binds.user_id, 7);
+    assert.doesNotMatch(sql, /device_token|auth_secret|p256dh/i);
+    return [record];
+  };
+  const result = await api.b31UpsertPushSubscription(event, 7, input);
+  assert.equal(result.hasDeviceToken, true);
+  assert.equal(result.platform, platform);
+  assert.equal(result.endpoint, '');
+  assert.equal(result.userAgent, '');
+  assert.doesNotMatch(JSON.stringify(result), /private|secret|native:|deviceToken/);
+  assert.equal((await api.b31UpsertPushSubscription(event, 7, input)).id, result.id);
+  assert.deepEqual(await api.b31ListPushSubscriptions(event, 7), [result]);
+  assert.deepEqual(actions, ['lock', 'find', 'count', 'insert', 'lock', 'find', 'renew']);
+  duplicate = true;
+  await assert.rejects(api.b31UpsertPushSubscription(event, 8, input), code(42201));
+  assert.equal(db.commits, 2);
+  assert.equal(db.rollbacks, 1);
 });
 
 test('a lost endpoint race rolls back without reading the other account or claiming a receipt', async () => {

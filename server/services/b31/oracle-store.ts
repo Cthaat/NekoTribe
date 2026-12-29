@@ -33,8 +33,9 @@ import {
 } from './notification-preferences';
 import {
   MAX_PUSH_SUBSCRIPTIONS_PER_USER,
-  validatePushEndpoint,
-  validatePushKeys,
+  normalizeUserAgent,
+  publicPushTarget,
+  validatePushTarget,
   type PushSubscriptionInput,
   type PushSubscriptionRecord
 } from './push-subscriptions';
@@ -140,7 +141,7 @@ ORDER BY x.sort_key DESC`,
   getNotifPrefs: `SELECT user_id, mentions, replies, likes, follows, direct_messages, group_events,
     push_enabled, quiet_hours_enabled, quiet_start, quiet_end, timezone, updated_at
     FROM n_user_notif_prefs WHERE user_id = :user_id`,
-  listPushSubs: `SELECT subscription_id, user_id, endpoint, user_agent, created_at, updated_at
+  listPushSubs: `SELECT subscription_id, user_id, platform, endpoint, user_agent, created_at, updated_at
     FROM n_push_subscriptions WHERE user_id = :user_id ORDER BY created_at ASC`,
   getExportStatus: `SELECT ${EXPORT_COLUMNS}
     FROM n_account_export_jobs WHERE job_id = :job_id AND user_id = :user_id`,
@@ -220,11 +221,13 @@ export function mapNotificationPrefsRow(row: Record<string, unknown>): Notificat
 }
 
 export function mapPushSubscriptionRow(row: Record<string, unknown>): PushSubscriptionRecord {
+  const platform = row.PLATFORM ?? 'web_push';
+  if (platform !== 'web_push' && platform !== 'fcm' && platform !== 'apns') b31Throw(503, '推送订阅暂不可用');
   return {
     id: v2String(row.SUBSCRIPTION_ID),
     userId: v2Number(row.USER_ID),
-    endpoint: v2String(row.ENDPOINT),
-    userAgent: row.USER_AGENT === null || row.USER_AGENT === undefined ? '' : v2String(row.USER_AGENT),
+    ...publicPushTarget(platform, v2String(row.ENDPOINT)),
+    userAgent: platform === 'web_push' && row.USER_AGENT != null ? v2String(row.USER_AGENT) : '',
     createdAt: v2DateString(row.CREATED_AT) || new Date(0).toISOString(),
     updatedAt: v2DateString(row.UPDATED_AT) || new Date(0).toISOString()
   };
@@ -754,22 +757,21 @@ export async function b31UpsertPushSubscription(
   userId: number,
   input: PushSubscriptionInput
 ): Promise<PushSubscriptionRecord> {
-  const endpoint = validatePushEndpoint(input.endpoint);
-  const keys = validatePushKeys(input.keys);
-  const userAgent =
-    typeof input.userAgent === 'string' ? input.userAgent.replace(/[\r\n]/g, ' ').trim().slice(0, 256) : '';
+  const target = validatePushTarget(input);
+  const userAgent = target.platform === 'web_push' ? normalizeUserAgent(input.userAgent) : '';
 
   return withB31Oracle(
     event,
     async connection => {
       try {
         await lockPushOwner(connection, userId);
-        const existing = await v2One(
-          connection,
-          `SELECT subscription_id, user_id, endpoint, user_agent, created_at, updated_at
-           FROM n_push_subscriptions WHERE user_id = :user_id AND endpoint = :endpoint`,
-          { user_id: userId, endpoint }
-        );
+        await requireFeatureSchema(connection, 'push-delivery');
+        const web = target.platform === 'web_push';
+        const existing = await v2One(connection,
+          `SELECT subscription_id FROM n_push_subscriptions WHERE user_id = :user_id AND platform = :platform
+           AND ${web ? 'endpoint = :endpoint' : 'device_token = :device_token'} FOR UPDATE`,
+          { user_id: userId, platform: target.platform,
+            ...(web ? { endpoint: target.endpoint } : { device_token: target.deviceToken }) });
         let subId: string;
         if (existing) {
           subId = v2String(existing.SUBSCRIPTION_ID);
@@ -778,12 +780,12 @@ export async function b31UpsertPushSubscription(
             `UPDATE n_push_subscriptions
              SET p256dh = :p256dh, auth_secret = :auth_secret,
                  user_agent = CASE WHEN :user_agent IS NOT NULL THEN :user_agent ELSE user_agent END,
-                 updated_at = CURRENT_TIMESTAMP
+                 updated_at = SYS_EXTRACT_UTC(SYSTIMESTAMP)
              WHERE subscription_id = :subscription_id AND user_id = :user_id`,
             {
               user_id: userId,
-              p256dh: keys.p256dh,
-              auth_secret: keys.auth,
+              p256dh: target.p256dh,
+              auth_secret: target.auth,
               user_agent: userAgent || null,
               subscription_id: subId
             },
@@ -796,20 +798,28 @@ export async function b31UpsertPushSubscription(
             'SELECT COUNT(*) AS cnt FROM n_push_subscriptions WHERE user_id = :user_id',
             { user_id: userId }
           );
-          if (v2Number(countRow?.CNT) >= MAX_PUSH_SUBSCRIPTIONS_PER_USER) {
+          if (typeof countRow?.CNT !== 'number' || !Number.isSafeInteger(countRow.CNT) || countRow.CNT < 0) {
+            b31Throw(503, '推送订阅暂不可用');
+          }
+          if (countRow.CNT >= MAX_PUSH_SUBSCRIPTIONS_PER_USER) {
             b31Unprocessable(`单个用户最多绑定 ${MAX_PUSH_SUBSCRIPTIONS_PER_USER} 个 Push 订阅`);
           }
           subId = randomUUID().replaceAll('-', '');
           const inserted = await v2Execute(
             connection,
-            `INSERT /*+ IGNORE_ROW_ON_DUPKEY_INDEX(n_push_subscriptions, uq_push_endpoint) */ INTO n_push_subscriptions (subscription_id, user_id, endpoint, p256dh, auth_secret, user_agent)
-             VALUES (:subscription_id, :user_id, :endpoint, :p256dh, :auth_secret, :user_agent)`,
+            `INSERT /*+ IGNORE_ROW_ON_DUPKEY_INDEX(n_push_subscriptions, ${web ? 'uq_push_endpoint' : 'uq_push_device_token'}) */
+             INTO n_push_subscriptions (subscription_id, user_id, platform, endpoint, device_token, p256dh, auth_secret,
+               user_agent, created_at, updated_at)
+             VALUES (:subscription_id, :user_id, :platform, :endpoint, :device_token, :p256dh, :auth_secret,
+               :user_agent, SYS_EXTRACT_UTC(SYSTIMESTAMP), SYS_EXTRACT_UTC(SYSTIMESTAMP))`,
             {
               subscription_id: subId,
               user_id: userId,
-              endpoint,
-              p256dh: keys.p256dh,
-              auth_secret: keys.auth,
+              platform: target.platform,
+              endpoint: target.endpoint ?? 'native:' + subId,
+              device_token: target.deviceToken,
+              p256dh: target.p256dh,
+              auth_secret: target.auth,
               user_agent: userAgent || null
             },
             false
@@ -819,12 +829,15 @@ export async function b31UpsertPushSubscription(
         }
         const saved = await v2One(
           connection,
-          `SELECT subscription_id, user_id, endpoint, user_agent, created_at, updated_at
+          `SELECT subscription_id, user_id, platform, endpoint, user_agent, created_at, updated_at
            FROM n_push_subscriptions WHERE subscription_id = :subscription_id AND user_id = :user_id`,
           { subscription_id: subId, user_id: userId }
         );
         if (!saved) b31NotFound('Push 订阅不存在');
         const mapped = mapPushSubscriptionRow(saved);
+        if (mapped.userId !== userId || mapped.id !== subId || mapped.platform !== target.platform) {
+          b31Throw(503, '推送订阅暂不可用');
+        }
         await connection.commit();
         return mapped;
       } catch (error) {

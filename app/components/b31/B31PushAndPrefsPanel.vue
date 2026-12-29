@@ -31,7 +31,9 @@ import {
 
 import { authQueueFor } from '@/services/auth-request-queue';
 import {
+  browserEndpointHash,
   browserKeyMatches,
+  matchesBrowserEndpoint,
   ensurePushWorker,
   confirmsPushDeletion,
   detachBrowserSubscription,
@@ -61,10 +63,11 @@ const unavailable = ref(false);
 const errorMessage = ref<string | null>(null);
 
 const localEndpoint = ref('');
+const localHash = ref('');
 const inspectionFailed = ref(false);
 const removingLocal = ref(false);
 const unlinked = computed(() => !!localEndpoint.value &&
-  !subscriptions.value.some(item => item.endpoint === localEndpoint.value));
+  !subscriptions.value.some(item => matchesBrowserEndpoint(item, localEndpoint.value, localHash.value)));
 const browserSubscribing = ref(false);
 const checking = ref(false);
 const busy = computed(() => checking.value || loading.value || saving.value || browserSubscribing.value ||
@@ -85,7 +88,8 @@ const vapidPublicKey = computed(() =>
 );
 
 const keyChanged = ref(false);
-const currentRecord = computed(() => subscriptions.value.find(row => row.endpoint === localEndpoint.value));
+const currentRecord = computed(() => subscriptions.value.find(row =>
+  matchesBrowserEndpoint(row, localEndpoint.value, localHash.value)));
 const checkEnabled = computed(() => String(runtimeConfig.public.browserPushCheck) === '1');
 const ticket = ref('');
 const receipt = ref('');
@@ -146,7 +150,9 @@ async function inspectDevice(): Promise<void> {
   if (signal.aborted || !browserPushSupported.value) return;
   try {
     const current = await readBrowserSubscription();
+    const hash = current ? await browserEndpointHash(current.endpoint) : '';
     if (signal.aborted) return;
+    localHash.value = hash;
     localEndpoint.value = current?.endpoint ?? '';
     keyChanged.value = !!current && !!vapidPublicKey.value &&
       !browserKeyMatches(current, urlBase64ToUint8Array(vapidPublicKey.value));
@@ -271,6 +277,7 @@ onMounted(() => {
     prefs.value = null;
     subscriptions.value = [];
     localEndpoint.value = '';
+    localHash.value = '';
   });
   if (signal.aborted) return;
   clock = setInterval(() => { now.value = new Date(); }, 30000);
@@ -328,7 +335,7 @@ async function handleDeleteSubscription(item: B31PushSubscriptionRecord): Promis
     if (!confirmsPushDeletion(receipt, item.id)) throw new Error('B31_DELETE_MISMATCH');
     subscriptions.value = subscriptions.value.filter(row => row.id !== item.id);
     toast.success(t('b31.pushPrefs.deleted'));
-    await disconnectLocal(item.endpoint);
+    if (matchesBrowserEndpoint(item, localEndpoint.value, localHash.value)) await disconnectLocal(localEndpoint.value);
   } catch {
     if (!signal.aborted) toast.error(t('b31.pushPrefs.deleteFailed'));
   } finally {
@@ -496,8 +503,8 @@ async function handleDeleteSubscription(item: B31PushSubscriptionRecord): Promis
             class="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-card/70 px-3 py-2 text-xs"
           >
             <div class="min-w-0">
-              <div class="truncate font-medium">{{ pushHost(sub.endpoint) }}
-                <span v-if="localEndpoint === sub.endpoint"> · {{ t('b31.pushPrefs.thisBrowser') }}</span></div>
+              <div class="truncate font-medium">{{ sub.platform === 'web_push' ? pushHost(sub.endpoint) : sub.platform.toUpperCase() }}
+                <span v-if="currentRecord?.id === sub.id"> · {{ t('b31.pushPrefs.thisBrowser') }}</span></div>
               <div class="truncate text-[11px] text-muted-foreground">{{ sub.userAgent || sub.createdAt }}</div>
             </div>
             <Button

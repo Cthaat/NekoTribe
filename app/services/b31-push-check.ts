@@ -1,5 +1,5 @@
 import type { B31PushSubscriptionRecord } from '@/utils/b31-client';
-import { browserKeyMatches, readBrowserSubscription } from './b31-browser-push.ts';
+import { browserEndpointHash, browserKeyMatches, matchesBrowserEndpoint, readBrowserSubscription } from './b31-browser-push.ts';
 
 const kind = 'nekotribe-push-check-v1';
 
@@ -65,7 +65,9 @@ export async function checkBrowserReceipt(
   const currentTicket = async () => {
     const sub = await read();
     check();
-    if (!sub || sub.endpoint !== record.endpoint) throw new Error('B31_CHECK_CHANGED');
+    if (!sub || !matchesBrowserEndpoint(record, sub.endpoint, await browserEndpointHash(sub.endpoint))) {
+      throw new Error('B31_CHECK_CHANGED');
+    }
     return browserTicket(prefix, sub, key);
   };
   const ticket = await currentTicket();
@@ -97,7 +99,8 @@ export async function checkBrowserReceipt(
   check();
   const rows = await list();
   check();
-  if (!rows.some(row => row.userId === record.userId && row.id === record.id && row.endpoint === record.endpoint) ||
+  if (!rows.some(row => row.userId === record.userId && row.id === record.id && row.endpoint === record.endpoint &&
+      row.endpointHash === record.endpointHash) ||
       await currentTicket() !== ticket) throw new Error('B31_CHECK_CHANGED');
   check();
   return receipt;

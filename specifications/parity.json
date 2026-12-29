@@ -1406,15 +1406,15 @@
       },
       {
         "path": "server/database/schema-definition.mjs",
-        "sha256": "2eabe21ea35165745cc8861857aab1fa6662d5a70f2ac274a17c0ca28862cd9b"
+        "sha256": "21269ee3d32c8858dc838846e299a5e8a4664d3f4f3045226bd99427f954ca63"
       },
       {
         "path": "server/database/schema.d.mts",
-        "sha256": "d601a69c76be23654b285cf2aa429c2b90be40e73eee2a9b9f528a9caacd2f92"
+        "sha256": "ed0c59c00ea27e54de0e61209ff233ee0026b6ee4d3cb71baf2ad3c7e33a5c67"
       },
       {
         "path": "server/database/schema.mjs",
-        "sha256": "87796880c4dd2958417570521afc9ee92c3ff25724eca4d7701f27989c41fa89"
+        "sha256": "c08b5dc27157274d971c6073417bcda98c484dbd927e78a17f7351c63286bc8e"
       },
       {
         "path": "server/errors/v2-service-unavailable.ts",
@@ -1502,7 +1502,7 @@
       },
       {
         "path": "server/handlers/b31/push-subscriptions.post.ts",
-        "sha256": "a4c2dfae7b923086811f1ed1eb4459b1ec5af5b10e27ab1d02c713e8a9e7a41b"
+        "sha256": "14000bad4e949a09666a455d585dab34380f1bd530089cebfd94f7f50132dceb"
       },
       {
         "path": "server/handlers/b32/og-meta.get.ts",
@@ -1930,7 +1930,7 @@
       },
       {
         "path": "server/services/b31/push-subscriptions.ts",
-        "sha256": "5b11fa0ac915ea5fe3137b42ef4be3dd2fbc81139421fc68e984ac07e7a69eb3"
+        "sha256": "1318c0c88d521878d71ca2bee3b3735cb0059057c3ee4f520faae49af7f64849"
       },
       {
         "path": "server/services/b31/user-lists.ts",
@@ -2074,7 +2074,7 @@
       },
       {
         "path": "server/services/v2/group-knowledge-docs.ts",
-        "sha256": "a893828defa0c5bd1da1ba380acc8a02ba73c94784cba0a8e17789b0be460b24"
+        "sha256": "2d67dc989157b316870da17dc44e414a9b198c3588b5f4d8bbbb96e39cd09026"
       },
       {
         "path": "server/services/v2/group-membership-lock.ts",
@@ -2150,7 +2150,7 @@
       },
       {
         "path": "server/services/v2/notifications.ts",
-        "sha256": "d6722a1960669b7cd9fed5ed8b225eb79ebad6c3a0d1e8845286ed00065db419"
+        "sha256": "49e6fb796d86d80189b271125426a6435b0b9b6468656e91a23ee787648619ba"
       },
       {
         "path": "server/services/v2/passkey-auth.ts",
@@ -2550,7 +2550,7 @@
       },
       {
         "path": "server/services/b31/oracle-store.ts",
-        "sha256": "cf2e880014fe512965f1e07bf82749d65222b09d0b1f2e0fc99a58d5137b6eda"
+        "sha256": "3fea56093d08ee7a3e62823981f33cb4655ec3b9d1fe6773412d110b19d89676"
       }
     ]
   },
@@ -21836,7 +21836,7 @@
     },
     {
       "id": "b31-persistence",
-      "revision": 2,
+      "revision": 3,
       "review": "unreviewed",
       "operations": [],
       "scenarios": [],
@@ -21848,15 +21848,19 @@
         "server/services/b31/async-exports.ts",
         "server/plugins/02-oracle.ts",
         "server/database/schema-definition.mjs",
-        "server/database/schema.mjs"
+        "server/database/schema.mjs",
+        "server/handlers/b31/push-subscriptions.post.ts",
+        "server/services/b31/push-subscriptions.ts",
+        "server/services/v2/notifications.ts"
       ],
       "implementations": {
         "nuxt": {
           "state": "implemented",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
             "Persist B3.1 lists, list members, post threads, notification prefs, push subscriptions, and async export jobs in Oracle",
-            "Support failed export recovery and retry, and disable in-process sweepers when a dedicated maintenance worker is active"
+            "Support failed export recovery and retry, and disable in-process sweepers when a dedicated maintenance worker is active",
+            "Register Web Push, FCM and APNs subscriptions with shared quota, protect tokens and enqueue eligible notification deliveries"
           ],
           "evidence": [],
           "sourceFiles": [
@@ -21865,58 +21869,116 @@
         },
         "rust": {
           "state": "in-progress",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
             "Persist B3.1 lists, list members, post threads, notification prefs, push subscriptions, and async export jobs in Oracle",
-            "Support failed export recovery and retry, and disable in-process sweepers when a dedicated maintenance worker is active"
+            "Support failed export recovery and retry, and disable in-process sweepers when a dedicated maintenance worker is active",
+            "Register Web Push, FCM and APNs subscriptions with shared quota, protect tokens and enqueue eligible notification deliveries"
           ],
           "evidence": []
         },
         "go": {
           "state": "in-progress",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
             "Persist B3.1 lists, list members, post threads, notification prefs, push subscriptions, and async export jobs in Oracle",
             "Support failed export recovery and retry, and disable in-process sweepers when a dedicated maintenance worker is active",
-            "Run maintenance-worker and persist bounded export attempts"
+            "Run maintenance-worker and persist bounded export attempts",
+            "Register Web Push, FCM and APNs subscriptions with shared quota, protect tokens and enqueue eligible notification deliveries"
           ],
           "evidence": []
         }
       },
       "clientScope": {
         "state": "required",
-        "reason": "Owners can recover failed exports and submit a new job immediately."
+        "reason": "Owners can retry failed exports and manage redacted multi-platform subscriptions."
       },
       "clients": {
         "nuxtWeb": {
           "state": "implemented",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
-            "Display safe failed export details, allow retry and clear account-specific state on identity change"
+            "Display safe failed export details, allow retry and clear account-specific state on identity change",
+            "Match redacted push targets without exposing device credentials"
           ],
           "sourceFiles": [
             "app/api/v2/b31-client.ts",
             "app/utils/b31-client.ts",
             "app/components/b31/B31AccountExportsPanel.vue",
             "i18n/locales/zh.json",
-            "i18n/locales/en.json"
+            "i18n/locales/en.json",
+            "app/services/b31-browser-push.ts",
+            "app/services/b31-push-check.ts",
+            "app/components/b31/B31PushAndPrefsPanel.vue"
           ],
           "testFiles": [
             "tests/b31-client.test.mjs",
-            "tests/b31-export-panel.test.mjs"
+            "tests/b31-export-panel.test.mjs",
+            "tests/browser-push.test.mjs"
           ],
           "evidence": []
         },
         "flutter": {
           "state": "in-progress",
-          "targetRevision": 2,
+          "targetRevision": 3,
           "tasks": [
-            "Display safe failed export details, allow retry and clear account-specific state on identity change"
+            "Display safe failed export details, allow retry and clear account-specific state on identity change",
+            "Match redacted push targets without exposing device credentials"
           ],
           "sourceFiles": [],
           "testFiles": [],
           "evidence": []
         }
+      }
+    },
+    {
+      "id": "knowledge-index-outbox",
+      "revision": 1,
+      "review": "unreviewed",
+      "operations": [],
+      "scenarios": [],
+      "sharedDependencies": [
+        "specifications/requirements/b31-persistence-schema-catalog.json"
+      ],
+      "sourceFiles": [
+        "server/services/v2/group-knowledge-docs.ts",
+        "server/database/schema-definition.mjs"
+      ],
+      "implementations": {
+        "nuxt": {
+          "state": "implemented",
+          "targetRevision": 1,
+          "tasks": [
+            "Commit the document version digest and index event in the same transaction as each document mutation"
+          ],
+          "evidence": [],
+          "sourceFiles": [
+            "scripts/knowledge-index/group-doc-contract.mjs",
+            "scripts/knowledge-index/outbox-oracle.mjs",
+            "scripts/knowledge-index/outbox-index.mjs",
+            "scripts/knowledge-index/outbox-sync.mjs"
+          ]
+        },
+        "rust": {
+          "state": "in-progress",
+          "targetRevision": 1,
+          "tasks": [
+            "Commit the document version digest and index event in the same transaction as each document mutation"
+          ],
+          "evidence": []
+        },
+        "go": {
+          "state": "in-progress",
+          "targetRevision": 1,
+          "tasks": [
+            "Commit the document version digest and index event in the same transaction as each document mutation"
+          ],
+          "evidence": []
+        }
+      },
+      "clientScope": {
+        "state": "not-required",
+        "reason": "Index events are internal to document persistence and preserve existing document HTTP responses."
       }
     }
   ],
@@ -25814,7 +25876,7 @@
     {
       "source": {
         "path": "specifications/requirements/two-factor-schema-catalog.json",
-        "sha256": "dae91c6205650d2cd0c47af4ffdbb36c166320856c5516fbf85fd29bf7d77928"
+        "sha256": "f0c36f59c49d94ad5aa2cbdfe8a7e28917ca365414c9d43dabb76d2f69814aad"
       },
       "copies": {
         "rust": "contracts/requirements/two-factor-schema-catalog.json",
@@ -26083,7 +26145,7 @@
     {
       "source": {
         "path": "specifications/requirements/media-schema-catalog.json",
-        "sha256": "be50e5c35b6ceece0fa12b0934ed77cdc081cb628cad7c123763783f647efda8"
+        "sha256": "c5983f032dca8d45d929e82294985adff9342a99e3869da72012dbac06894c6a"
       },
       "copies": {
         "rust": "contracts/requirements/media-schema-catalog.json",
@@ -26093,7 +26155,7 @@
     {
       "source": {
         "path": "specifications/requirements/user-settings-schema-catalog.json",
-        "sha256": "29322373902fbdbe78aa8075f47066b5c814f98dbd36961131726e34bfe35710"
+        "sha256": "81b71715e69cc3b93043bce003780c836f8d23086779c16e6bc4dcb4d350aa04"
       },
       "copies": {
         "rust": "contracts/requirements/user-settings-schema-catalog.json",
@@ -26114,7 +26176,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-conversation-schema-catalog.json",
-        "sha256": "7572a57fe452eb47aabaf460055b80b738d72d8f302c5689c20ef71112af283a"
+        "sha256": "6aef134269054fe0a62dcfd36f9fa2e2b28632f3cae88ba5943545f9abbed284"
       },
       "copies": {
         "rust": "contracts/requirements/ai-conversation-schema-catalog.json",
@@ -26807,7 +26869,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-skill-schema-catalog.json",
-        "sha256": "597e67b90ff969c49f292838a055b4f84dd8a6536338a026e993c33936ec89c5"
+        "sha256": "d23294bcea9c871cd88848b57b627920301bb8809c85f51398979eb3f2d7db0f"
       },
       "copies": {
         "rust": "contracts/requirements/ai-skill-schema-catalog.json",
@@ -29323,7 +29385,7 @@
     {
       "source": {
         "path": "specifications/requirements/ai-user-provider-schema-catalog.json",
-        "sha256": "b479a66f23dc05cb11ea9d501b86d654faf99480531775883240844482b8af82"
+        "sha256": "5cdad6bf93f8819718ce25834e6534aba01db8b73f802ddc00cda5fde58b5080"
       },
       "copies": {
         "go": "contracts/requirements/ai-user-provider-schema-catalog.json",
@@ -29367,7 +29429,7 @@
     {
       "source": {
         "path": "specifications/requirements/direct-message-extras-schema-catalog.json",
-        "sha256": "a3a67189485bfafb6a0640a1fb450ffc1efa2e1f1830daef2ce9f7536cd4f1b0"
+        "sha256": "d08bb29e7cfbf0bf4a0bb52792799ca86a20e5ea4478f43ee1ce5f247426bbc8"
       },
       "copies": {
         "go": "contracts/requirements/direct-message-extras-schema-catalog.json",
@@ -29521,7 +29583,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-polls-schema-catalog.json",
-        "sha256": "6e6fa27a9626bbef89b08c7a6fa2516a736c534952f88f43df28203808e572ca"
+        "sha256": "7b313ade6e95e30cc83d3b4660a9a3c4ac31512914722fb871164abafcd5bfc6"
       },
       "copies": {
         "go": "contracts/requirements/post-polls-schema-catalog.json",
@@ -29565,7 +29627,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-drafts-schema-catalog.json",
-        "sha256": "41eacbbe1520a6a5d6864a8dc7062ac2b27bf01b7791a63dd156e3b0b0121da3"
+        "sha256": "ad104f2d9f2327056716671ccb84864c1f72545581faa0ebde24d4ca3a969484"
       },
       "copies": {
         "go": "contracts/requirements/post-drafts-schema-catalog.json",
@@ -29609,7 +29671,7 @@
     {
       "source": {
         "path": "specifications/requirements/profile-pinned-post-schema-catalog.json",
-        "sha256": "7c918d016ca277bf43ea85a0b3156499a5e559e7ce40a58e250d10bdf3c90bcb"
+        "sha256": "9ed943886c2014d03df991e99ba76a2a121e0c3da348914fc3a5796c01c78d83"
       },
       "copies": {
         "go": "contracts/requirements/profile-pinned-post-schema-catalog.json",
@@ -29653,7 +29715,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-markdown-schema-catalog.json",
-        "sha256": "b49b5d9cae2c02ce1f721a8414bd6c7edd5e839aa84e15ad0edc3c39a188a99b"
+        "sha256": "08bcee96942e86ce458710c2a91149b0e9414e0a2bd113b1b7cbc1e71024ed9e"
       },
       "copies": {
         "go": "contracts/requirements/post-markdown-schema-catalog.json",
@@ -29785,7 +29847,7 @@
     {
       "source": {
         "path": "specifications/requirements/passkey-auth-schema-catalog.json",
-        "sha256": "22c82157815e9f11781bc6a556941d3267c4bbf00dcbe6f2dd7fb67d96901407"
+        "sha256": "fe52c0e77c2a1055c6739f3fc3c23be69b0596828aab2409b090f4fbcf2b2a38"
       },
       "copies": {
         "go": "contracts/requirements/passkey-auth-schema-catalog.json",
@@ -29829,7 +29891,7 @@
     {
       "source": {
         "path": "specifications/requirements/github-oauth-schema-catalog.json",
-        "sha256": "2371266b22ceaa3d0df4a93e05b79b3235f8bdb668a362bc3709f29108537227"
+        "sha256": "f88bfa4ce44c3a942466045626c7b17fefaac7b5a11dba8af0a95cc8100005ce"
       },
       "copies": {
         "go": "contracts/requirements/github-oauth-schema-catalog.json",
@@ -29950,7 +30012,7 @@
     {
       "source": {
         "path": "specifications/requirements/global-search-schema-catalog.json",
-        "sha256": "40cdcdf48674025ee11a47331781c8458dd606cca503daccbc2f282da9739597"
+        "sha256": "0d6e9e2da98fea4be3f872a6892a71d9aa8fb079e27153c47c2899da538b1a5a"
       },
       "copies": {
         "go": "contracts/requirements/global-search-schema-catalog.json",
@@ -29983,7 +30045,7 @@
     {
       "source": {
         "path": "specifications/requirements/media-multipart-schema-catalog.json",
-        "sha256": "c66d824e1b8bc7ddd08e8d70a10eba5b6ef0ff33f0ee3b026b85a48275a0e581"
+        "sha256": "8d65882185a2d464de64dd128b073325b45cf819f00d50893a4fd5bc9292a86e"
       },
       "copies": {
         "go": "contracts/requirements/media-multipart-schema-catalog.json",
@@ -30038,7 +30100,7 @@
     {
       "source": {
         "path": "specifications/requirements/bookmark-collections-schema-catalog.json",
-        "sha256": "eb83d447cbf2eee11bd2b2f7605835909576623ad75ba7a3a7047b891236bd6c"
+        "sha256": "fc0a8a3a5556f5d37ae10a6e6a52548e81a96759b2cc6605c032e37faa4423f6"
       },
       "copies": {
         "go": "contracts/requirements/bookmark-collections-schema-catalog.json",
@@ -30071,7 +30133,7 @@
     {
       "source": {
         "path": "specifications/requirements/post-revisions-schema-catalog.json",
-        "sha256": "ce003ff01888f1f1a87f058d5200a501e038fe79c6af28faf5ade49539ef5d07"
+        "sha256": "73a56ab2a5baa5f3ba55f185f7ea860a71639984076eb64bcf1eee7befc72a36"
       },
       "copies": {
         "go": "contracts/requirements/post-revisions-schema-catalog.json",
@@ -30104,7 +30166,7 @@
     {
       "source": {
         "path": "specifications/requirements/chat-threads-schema-catalog.json",
-        "sha256": "89bb5ef30c08a835243ba416ae25c7f46031444040efc3e608333ea5c65085f5"
+        "sha256": "f2918d15c219c70631ce04ff29c528faecf527f6b31b72ebe1da4e81530190b8"
       },
       "copies": {
         "go": "contracts/requirements/chat-threads-schema-catalog.json",
@@ -30115,7 +30177,7 @@
     {
       "source": {
         "path": "specifications/requirements/call-history-schema-catalog.json",
-        "sha256": "61d2602b7c4cfcbb2eab942943191bd4ec88bddf6a67d28d2e7fc750322aeb2a"
+        "sha256": "5770950e9db79abe461aa06118ad639fd355f9b1223932e09757646185f2f5c4"
       },
       "copies": {
         "go": "contracts/requirements/call-history-schema-catalog.json",
@@ -30148,7 +30210,7 @@
     {
       "source": {
         "path": "specifications/requirements/ui-preferences-schema-catalog.json",
-        "sha256": "83fb03c3b201e6bc436fa6b7a10cd94734966d5ca00c339e5839fcfbf10313d4"
+        "sha256": "24fb5eada403b86dcabeaf967eace3731a323271bc2a57c4f3474a162c3352c4"
       },
       "copies": {
         "go": "contracts/requirements/ui-preferences-schema-catalog.json",
@@ -30159,7 +30221,7 @@
     {
       "source": {
         "path": "specifications/requirements/group-post-bookmarks-schema-catalog.json",
-        "sha256": "b2d6571972c0ef15fe1cce7c97cf03b118649e848ff4e948e2786b4cebaa5615"
+        "sha256": "24a5eb3ba2393a37d7bd58e8be96012c56bdf026d222f27ddda611dbcca1b64e"
       },
       "copies": {
         "go": "contracts/requirements/group-post-bookmarks-schema-catalog.json",
@@ -30170,7 +30232,7 @@
     {
       "source": {
         "path": "specifications/requirements/user-feedback-schema-catalog.json",
-        "sha256": "7bc086cdaa9a0a68a640604aa7b50da813f756a9652e84c95780b6017a40d4f1"
+        "sha256": "a98dccdf1c2604e4f0c41ab8f7582acec71efa6a9633e4b5c90417d49f75b78e"
       },
       "copies": {
         "go": "contracts/requirements/user-feedback-schema-catalog.json",
@@ -30181,7 +30243,7 @@
     {
       "source": {
         "path": "specifications/requirements/b31-persistence-schema-catalog.json",
-        "sha256": "8718dbfe4b64b128e820fcff91125b4ff8854b6b0765604469d0f1df9901163c"
+        "sha256": "335d402e9be86b90cc1daa6df53d54188d9c9b0a17fb435960dd525b72baba92"
       },
       "copies": {
         "go": "contracts/requirements/b31-persistence-schema-catalog.json",

@@ -8,6 +8,8 @@ export default defineEventHandler(async event => {
   const auth = v2Auth(event);
   const body = await v2Body(event);
   const record = await b31UpsertPushSubscription(event, auth.userId, {
+    platform: body.platform,
+    deviceToken: body.deviceToken,
     endpoint: body.endpoint,
     keys: body.keys,
     userAgent: body.userAgent ?? getHeader(event, 'user-agent')
