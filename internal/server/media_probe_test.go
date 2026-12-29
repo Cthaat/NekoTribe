@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -35,11 +36,21 @@ func TestMediaProbeMapping(t *testing.T) {
 	}
 }
 
+const probeHelperSleep = 5 * time.Second
+
 func TestFFProbeHelper(t *testing.T) {
 	mode := os.Getenv("NEKO_TEST_PROBE_MODE")
 	if mode == "" {
 		return
 	}
+	// Advance the shared file offset so the probe must rewind it on return.
+	if runtime.GOOS != "windows" {
+		data, err := io.ReadAll(os.Stdin)
+		if err != nil || string(data) != "data" {
+			os.Exit(1)
+		}
+	}
+	const sample = `{"format":{"duration":"1.6"},"streams":[]}`
 	switch mode {
 	case "valid":
 		if runtime.GOOS == "windows" {
@@ -53,11 +64,12 @@ func TestFFProbeHelper(t *testing.T) {
 				os.Exit(1)
 			}
 		}
-		fmt.Print(`{"format":{"duration":"1.6"},"streams":[]}`)
+		fmt.Print(sample)
 	case "large":
-		fmt.Print(strings.Repeat("x", 70000))
+		fmt.Print(sample, strings.Repeat(" ", 70000))
 	case "wait":
-		time.Sleep(5 * time.Second)
+		time.Sleep(probeHelperSleep)
+		fmt.Print(sample)
 	}
 	os.Exit(0)
 }
@@ -75,20 +87,42 @@ func TestMediaProbeLimitsAndRestoresFile(t *testing.T) {
 	if _, err = file.WriteString("data"); err != nil {
 		t.Fatal(err)
 	}
+	// Re-executing a race-instrumented test binary adds startup and exit delays.
 	for _, tc := range []struct {
-		mode  string
-		valid bool
-	}{{"valid", true}, {"large", false}, {"wait", false}} {
-		t.Setenv("NEKO_TEST_PROBE_MODE", tc.mode)
-		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-		result := probeMedia(ctx, file, "audio/wav", probeOptions{Binary: binary, PrefixArgs: []string{"-test.run=^TestFFProbeHelper$", "--"}})
-		cancel()
-		if (result.Duration != nil) != tc.valid {
-			t.Fatal(tc.mode, result)
-		}
-		position, err := file.Seek(0, 1)
-		if err != nil || position != 0 {
-			t.Fatal(tc.mode, position, err)
-		}
+		mode    string
+		timeout time.Duration
+		wantErr error
+	}{
+		{"valid", 3 * time.Second, nil},
+		{"large", 3 * time.Second, nil},
+		{"wait", 300 * time.Millisecond, context.DeadlineExceeded},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			t.Setenv("NEKO_TEST_PROBE_MODE", tc.mode)
+			if _, err := file.Seek(0, io.SeekEnd); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), tc.timeout)
+			defer cancel()
+			start := time.Now()
+			result := probeMedia(ctx, file, "audio/wav", probeOptions{Binary: binary, PrefixArgs: []string{"-test.run=^TestFFProbeHelper$", "--"}})
+			elapsed := time.Since(start)
+			if err := ctx.Err(); err != tc.wantErr {
+				t.Errorf("context error = %v, want %v", err, tc.wantErr)
+			}
+			if tc.mode == "wait" && elapsed >= probeHelperSleep {
+				t.Errorf("probe took %v, expected cancellation before helper finished", elapsed)
+			}
+			if tc.mode == "valid" {
+				if result.Duration == nil || *result.Duration != 2 {
+					t.Errorf("expected rounded duration of 2s, got %+v", result)
+				}
+			} else if result != (richMediaMetadata{}) {
+				t.Errorf("expected empty metadata, got %+v", result)
+			}
+			if position, err := file.Seek(0, io.SeekCurrent); err != nil || position != 0 {
+				t.Errorf("file position = %d, want 0 (err = %v)", position, err)
+			}
+		})
 	}
 }
