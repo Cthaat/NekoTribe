@@ -26,7 +26,7 @@ test('discussion prefill keeps only public post text and its visible comments wi
 });
 
 test('group discussion rechecks visibility before preparing a writing draft', async () => {
-  const page = readFileSync(new URL('../app/pages/groups/posts.vue', import.meta.url), 'utf8');
+  const page = readFileSync(new URL('../app/composables/useGroupPostDiscussion.ts', import.meta.url), 'utf8');
   const start = page.indexOf('const canSummarizeDiscussion');
   const end = page.indexOf('async function sendGroupComment', start);
   assert.ok(start >= 0 && end > start);
