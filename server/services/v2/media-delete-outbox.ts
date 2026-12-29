@@ -11,7 +11,8 @@ import { referencedByDirectMessage } from './direct-media-links';
 
 const utc = 'SYS_EXTRACT_UTC(SYSTIMESTAMP)';
 const due = "((state='pending' AND next_attempt_at<=" + utc + ") OR (state='claimed' AND lease_until<=" + utc + '))';
-const fenced = "media_id=:media AND object_role=:role AND state='claimed' AND lease_epoch=:epoch AND lease_until>" + utc;
+const namespace = 'store_kind=:store_kind AND store_id=:store_id AND ';
+const fenced = namespace + "media_id=:media AND object_role=:role AND state='claimed' AND lease_epoch=:epoch AND lease_until>" + utc;
 const historicalRefs = mediaRefs.checkReferences.replace('FROM n_media_assets asset',
   'FROM (SELECT :media_id media_id,:key storage_key,:url public_url,:url thumbnail_url FROM dual) asset');
 
@@ -107,15 +108,15 @@ async function stillReferenced(db: Connection, media: number, key: string, locke
   return !!live || !!await v2One(db,historicalRefs,{media_id:media,key,url}) || await referencedByDirectMessage(db,media);
 }
 
-async function recoverOne(db: Connection, row: V2DbRecord) {
+async function recoverOne(db: Connection, row: V2DbRecord, store: ReturnType<typeof binding>) {
   const media = Number(row.MEDIA_ID), role = String(row.OBJECT_ROLE) as ObjectRole;
   const previous = Number(row.LEASE_EPOCH), epoch = previous+1;
   if (!Number.isSafeInteger(epoch) || !Number.isSafeInteger(media) || media < 1) throw unavailable();
   const changed = await v2Execute(db,"UPDATE n_media_delete_outbox SET state='claimed',lease_epoch=:epoch,lease_until="+utc+
-    "+INTERVAL '1' MINUTE WHERE media_id=:media AND object_role=:role AND lease_epoch=:previous AND "+due,
-    {media,role,previous,epoch});
+    "+INTERVAL '1' MINUTE WHERE media_id=:media AND object_role=:role AND lease_epoch=:previous AND "+namespace+due,
+    {...store,media,role,previous,epoch});
   if (changed !== 1) return;
-  const gate = {media,role,epoch};
+  const gate = {...store,media,role,epoch};
   const current = await v2One(db,'SELECT * FROM n_media_delete_outbox WHERE '+fenced,gate);
   if (!current) return;
   let outcome: 'pending'|'held'|'done' = 'held';
@@ -124,10 +125,8 @@ async function recoverOne(db: Connection, row: V2DbRecord) {
     const tuple: ObjectTuple = {store_kind:kind,store_id:String(current.STORE_ID),object_key:String(current.OBJECT_KEY),
       owner_id:Number(current.OWNER_ID),media_id:media,object_role:role};
     const proof = identity(kind,current.IDENTITY_KIND,current.IDENTITY_VALUE);
-    let configured: ReturnType<typeof binding> | undefined;
-    try { configured=binding(); } catch { /* retain evidence when the namespace is unknown */ }
     if (proof && isOrdinaryTarget(tuple.owner_id,tuple.object_key,role==='original') &&
-        configured?.store_kind===kind && configured.store_id===tuple.store_id) {
+        store.store_kind===kind && store.store_id===tuple.store_id) {
       try {
         if (!await stillReferenced(db,media,tuple.object_key)) outcome=await deleteIfOwned(tuple,proof,epoch);
       } catch { outcome='pending'; }
@@ -138,10 +137,11 @@ async function recoverOne(db: Connection, row: V2DbRecord) {
 }
 
 export async function recoverOrdinaryDeletes(db: Connection, media?: number) {
-  const rows = await v2Rows(db,'SELECT media_id,object_role,lease_epoch FROM n_media_delete_outbox WHERE '+due+
+  const store = binding();
+  const rows = await v2Rows(db,'SELECT media_id,object_role,lease_epoch FROM n_media_delete_outbox WHERE '+namespace+due+
     (media === undefined ? '' : ' AND media_id=:media')+' ORDER BY next_attempt_at,media_id,object_role FETCH FIRST 50 ROWS ONLY',
-    media === undefined ? {} : {media});
-  for (const row of rows) await recoverOne(db,row);
+    media === undefined ? store : {...store,media});
+  for (const row of rows) await recoverOne(db,row,store);
 }
 
 export async function ordinaryDeleteBacklog(db: Connection) {
