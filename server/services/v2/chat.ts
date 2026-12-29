@@ -1,4 +1,7 @@
 import { hintUser, hintAudience } from './unread-hints';
+import {
+  redisMessageStore, reserveMessage, validMessageKey, type MessageReservation
+} from '../../utils/message-idempotency';
 import { requirePublishAccess } from './moderation-publish-policy';
 import { requireFeatureSchema } from '~/server/database/readiness';
 import directRealtimeAccess from '../../../specifications/requirements/direct-realtime-access.json';
@@ -1749,10 +1752,15 @@ async function listChannelMessages(
 export async function v2CreateChatMessage(
   event: H3Event,
   connection: oracledb.Connection,
-  channelId: number
+  channelId: number,
+  idempotencyKey?: string
 ): Promise<V2Response<V2ChatMessage>> {
   const auth = v2Auth(event);
-  const body = await v2ChatChannelBody(event, false, parseChannelMessageBody);
+  let rawBody = '';
+  const body = await v2ChatChannelBody(event, false, raw => {
+    if (idempotencyKey !== undefined) rawBody = raw;
+    return parseChannelMessageBody(raw);
+  });
   const threadRootId = threadRootFromBody(body);
   if (body.content != null && typeof body.content !== 'string') v2BadRequest('content 参数错误');
   const content = typeof body.content === 'string' ? body.content.trim() : '';
@@ -1768,6 +1776,29 @@ export async function v2CreateChatMessage(
 
   const replyToMessageId = body.reply_to_message_id ?? null;
   if (replyToMessageId !== null && !isId(replyToMessageId)) v2BadRequest('reply_to_message_id 参数错误');
+  let reservation: Extract<MessageReservation, { kind: 'owner' }> | undefined;
+  if (idempotencyKey !== undefined) {
+    if (!validMessageKey(idempotencyKey) ||
+        (Object.hasOwn(body, 'client_message_id') && body.client_message_id !== idempotencyKey)) {
+      v2BadRequest('Idempotency-Key 参数错误');
+    }
+    let result: MessageReservation;
+    try {
+      const redis = event.context.redis;
+      result = await reserveMessage(auth.userId, channelId, idempotencyKey, rawBody,
+        redis ? redisMessageStore(redis) : undefined);
+    } catch {
+      v2ServiceUnavailable();
+    }
+    if (result.kind === 'conflict') v2Conflict('该幂等键已用于其他消息');
+    if (result.kind === 'replay') {
+      const access = await v2RequireChatChannelAccess(connection, auth.userId, channelId, false, threadRootId !== null);
+      if (access.groupId !== result.message.group_id) v2Forbidden('无权访问该聊天频道');
+      return v2Ok(result.message, 'chat message created');
+    }
+    reservation = result;
+  }
+  let committing = false;
   let messageId: number;
   let message: V2ChatMessage;
   let visibility: ChannelReadVisibility | null = null;
@@ -1910,12 +1941,23 @@ export async function v2CreateChatMessage(
       await assertChannelThreadReferences(connection, channelId, access.groupId, threadRootId, replyToMessageId, visibility);
       if ((message.reply_to?.message_id ?? null) !== replyToMessageId) v2NotFound('聊天消息不存在');
     }
+    if (reservation && Date.now() >= reservation.deadline) v2ServiceUnavailable();
+    committing = true;
     await connection.commit();
   } catch (error) {
     try { await connection.rollback(); } catch { /* Preserve the rejection. */ }
+    if (reservation) {
+      // An interrupted commit may already be durable. Keep the claim until TTL.
+      if (committing) v2ServiceUnavailable();
+      await reservation.finish().catch(() => console.warn('chat message receipt release unavailable'));
+    }
     throw error;
   }
 
+  // Publish only for the owner, after recording the committed response.
+  if (reservation) {
+    await reservation.finish(message).catch(() => console.warn('chat message receipt update unavailable'));
+  }
   hintAudience('channel', channelId);
   await v2PublishMessageMutation(channelId, 'chat_message', messageId, message, !!visibility);
   return v2Ok(message, 'chat message created');

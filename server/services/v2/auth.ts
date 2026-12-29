@@ -54,6 +54,8 @@ import Mailer from '../../utils/auth/mailer';
 import { changedLoginRegion } from '../../utils/login-region';
 import { v2CreateNotification } from './notifications';
 import { reserveOtpSend } from '~/server/utils/otp-send-limit';
+import { createSmsProvider, maskPhone, reserveSmsDay, smsPhone, SmsThrottled, type SmsProvider } from '~/server/utils/sms-provider';
+import { logWarn } from '~/server/utils/logging';
 import { v2ServiceUnavailable } from '../../utils/auth-entry-errors';
 import { requireOtpAttempt } from '~/server/utils/otp-attempt-limit';
 
@@ -510,11 +512,23 @@ export async function v2CreateOtp(
   connection: oracledb.Connection
 ): Promise<V2Response<V2AuthOtpData>> {
   const payload = await v2ParseOtpPayload(event);
-  if (payload.channel === 'sms') v2Throw(501, '短信验证码暂不可用');
-  if (payload.type !== 'password_reset' && !validNewEmail(payload.account)) v2BadRequest('邮箱格式错误');
+  let sms: SmsProvider | null = null;
+  let destination = payload.account;
+  if (payload.channel === 'sms') {
+    try { sms = createSmsProvider(); }
+    catch { v2ServiceUnavailable(); }
+    if (!sms) v2Throw(501, '短信验证码暂不可用');
+    // Keep the submitted account for verification, but share limits across aliases.
+    const phone = smsPhone(payload.account);
+    if (!phone) v2BadRequest('channel 参数错误');
+    destination = phone;
+  } else if (payload.type !== 'password_reset' && !validNewEmail(payload.account)) {
+    v2BadRequest('邮箱格式错误');
+  }
   let retry: number;
   try {
-    retry = await reserveOtpSend(event.context.redis, payload.account);
+    retry = await reserveOtpSend(event.context.redis, destination);
+    if (sms && retry === 0) retry = await reserveSmsDay(event.context.redis, destination);
   } catch {
     throw createError({
       statusCode: 503,
@@ -572,7 +586,18 @@ export async function v2CreateOtp(
     }
   );
 
-  if (payload.channel === 'email') {
+  if (sms) {
+    try {
+      await sms.send(destination, code);
+    } catch (error) {
+      logWarn('auth:sms', { provider: sms.name, phone: maskPhone(destination), event: 'delivery-failed' });
+      if (error instanceof SmsThrottled) {
+        setResponseHeader(event, 'Retry-After', 60);
+        v2Throw(429, '验证码发送过于频繁，请稍后重试');
+      }
+      v2ServiceUnavailable();
+    }
+  } else {
     await v2SendMail({
       to: payload.account,
       subject: 'Your verification code',

@@ -1,4 +1,4 @@
-import { setResponseHeader } from 'h3';
+import { getHeader, setResponseHeader } from 'h3';
 import { v2CreateChatMessage } from '~/server/services/v2/chat';
 import {
   defineV2Handler,
@@ -11,5 +11,5 @@ export default defineV2Handler((event, connection) => {
   const raw = v2RouterParam(event, 'channel_id');
   const id = Number(raw);
   if (!/^[1-9][0-9]*$/.test(raw) || !Number.isSafeInteger(id)) v2BadRequest('id 参数错误');
-  return v2CreateChatMessage(event, connection, id);
+  return v2CreateChatMessage(event, connection, id, getHeader(event, 'Idempotency-Key'));
 });
