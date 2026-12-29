@@ -12,9 +12,8 @@ use crate::{
         async_exports::{build_payload, export_unavailable, ExportJobSummary, ExportStatus, EXPORT_TTL_SECONDS},
         lists_threads::{MAX_LISTS_PER_USER, MAX_MEMBERS_PER_LIST, MAX_THREAD_POSTS},
         push_prefs::{
-            parse_hh_mm_minutes, resolve_iana_timezone, validate_push_endpoint,
-            validate_push_keys, NotificationPrefsPatch, PushSubscriptionInput,
-            MAX_PUSH_SUBSCRIPTIONS_PER_USER,
+            parse_hh_mm_minutes, resolve_iana_timezone, NotificationPrefsPatch,
+            PushSubscriptionInput, PushSubscriptionRecord, MAX_PUSH_SUBSCRIPTIONS_PER_USER,
         },
     },
     db::{
@@ -222,15 +221,21 @@ fn map_notif_prefs(row: &DbRow) -> Value {
     })
 }
 
-fn map_push_sub(row: &DbRow) -> Value {
-    json!({
-        "id": row_text(row, "SUBSCRIPTION_ID"),
-        "userId": row_number(row, "USER_ID"),
-        "endpoint": row_text(row, "ENDPOINT"),
-        "userAgent": row_text(row, "USER_AGENT"),
-        "createdAt": ts_str(row, "CREATED_AT"),
-        "updatedAt": ts_str(row, "UPDATED_AT"),
-    })
+fn map_push_sub(row: &DbRow) -> Result<Value, ApiError> {
+    let platform = match row.get("PLATFORM") {
+        None | Some(DbValue::Null) => "web_push",
+        Some(value) => value.as_str().ok_or_else(super::unavailable)?,
+    };
+    let record = PushSubscriptionRecord::public(
+        row_text(row, "SUBSCRIPTION_ID"),
+        u64::try_from(row_number(row, "USER_ID")).map_err(|_| super::unavailable())?,
+        platform,
+        &row_text(row, "ENDPOINT"),
+        row_text(row, "USER_AGENT"),
+        ts_str(row, "CREATED_AT"),
+        ts_str(row, "UPDATED_AT"),
+    )?;
+    Ok(json!(record))
 }
 
 fn export_error_code(code: &str) -> Option<String> {
@@ -332,15 +337,121 @@ fn with_push_owner(
 }
 
 fn insert_push_endpoint(tx: &dyn Transaction, binds: BindMap) -> Result<(), ApiError> {
-    let inserted = tx.execute(
-        "INSERT /*+ IGNORE_ROW_ON_DUPKEY_INDEX(n_push_subscriptions, uq_push_endpoint) */ INTO n_push_subscriptions (subscription_id, user_id, endpoint, p256dh, auth_secret, user_agent) VALUES (:subscription_id, :user_id, :endpoint, :p256dh, :auth_secret, :user_agent)",
-        binds,
-    ).map_err(|_| super::unavailable())?;
+    let index = match binds.get("device_token") {
+        Some(DbValue::String(_)) => "uq_push_device_token",
+        _ => "uq_push_endpoint",
+    };
+    let sql = format!(
+        "INSERT /*+ IGNORE_ROW_ON_DUPKEY_INDEX(n_push_subscriptions, {index}) */
+         INTO n_push_subscriptions (subscription_id, user_id, platform, endpoint, device_token,
+            p256dh, auth_secret, user_agent, created_at, updated_at)
+         VALUES (:subscription_id, :user_id, :platform, :endpoint, :device_token,
+            :p256dh, :auth_secret, :user_agent, SYS_EXTRACT_UTC(SYSTIMESTAMP), SYS_EXTRACT_UTC(SYSTIMESTAMP))"
+    );
+    let inserted = tx.execute(&sql, binds).map_err(|_| super::unavailable())?;
     match inserted {
         1 => Ok(()),
         0 => Err(ApiError::unprocessable("请先解除原订阅，再重新登记")),
         _ => Err(super::unavailable()),
     }
+}
+
+fn upsert_push(
+    tx: &dyn Transaction,
+    user: u64,
+    input: PushSubscriptionInput,
+    fallback_ua: &str,
+) -> Result<Value, ApiError> {
+    let target = input.validate(fallback_ua)?;
+    with_push_owner(tx, user, || {
+        let owner = DbValue::I64(user as i64);
+        let platform = DbValue::String(target.platform.into());
+        let (column, value) = match (&target.endpoint, &target.device_token) {
+            (Some(endpoint), None) => ("endpoint", endpoint),
+            (None, Some(token)) => ("device_token", token),
+            _ => return Err(super::unavailable()),
+        };
+        let find = BindMap::from([
+            ("user_id".into(), owner.clone()),
+            ("platform".into(), platform.clone()),
+            (column.into(), DbValue::String(value.clone())),
+        ]);
+        let existing = tx.query(
+            &format!("SELECT subscription_id FROM n_push_subscriptions WHERE user_id = :user_id AND platform = :platform AND {column} = :{column} FOR UPDATE"),
+            find,
+        ).map_err(|_| super::unavailable())?;
+        let mut binds = BindMap::from([
+            ("user_id".into(), owner.clone()),
+            ("p256dh".into(), DbValue::String(target.keys.p256dh)),
+            ("auth_secret".into(), DbValue::String(target.keys.auth)),
+            (
+                "user_agent".into(),
+                if target.user_agent.is_empty() {
+                    DbValue::Null
+                } else {
+                    DbValue::String(target.user_agent)
+                },
+            ),
+        ]);
+        let id = match existing.as_slice() {
+            [row] => {
+                let id = row_text(row, "SUBSCRIPTION_ID");
+                binds.insert("subscription_id".into(), DbValue::String(id.clone()));
+                let changed = tx.execute(
+                    "UPDATE n_push_subscriptions SET p256dh = :p256dh, auth_secret = :auth_secret,
+                     user_agent = COALESCE(:user_agent, user_agent), updated_at = SYS_EXTRACT_UTC(SYSTIMESTAMP)
+                     WHERE subscription_id = :subscription_id AND user_id = :user_id",
+                    binds,
+                ).map_err(|_| super::unavailable())?;
+                if changed != 1 {
+                    return Err(super::unavailable());
+                }
+                id
+            }
+            [] => {
+                let counts = tx
+                    .query(
+                        "SELECT COUNT(*) AS cnt FROM n_push_subscriptions WHERE user_id = :user_id",
+                        BindMap::from([("user_id".into(), owner.clone())]),
+                    )
+                    .map_err(|_| super::unavailable())?;
+                let [count] = counts.as_slice() else {
+                    return Err(super::unavailable());
+                };
+                let count = count
+                    .get("CNT")
+                    .and_then(DbValue::as_i64)
+                    .filter(|n| *n >= 0)
+                    .ok_or_else(super::unavailable)?;
+                if count >= MAX_PUSH_SUBSCRIPTIONS_PER_USER as i64 {
+                    return Err(ApiError::unprocessable("单个用户最多绑定 10 个 Push 订阅"));
+                }
+                let id = Uuid::new_v4().simple().to_string();
+                let endpoint = target.endpoint.unwrap_or_else(|| format!("native:{id}"));
+                binds.extend([
+                    ("subscription_id".into(), DbValue::String(id.clone())),
+                    ("platform".into(), platform),
+                    ("endpoint".into(), DbValue::String(endpoint)),
+                    (
+                        "device_token".into(),
+                        DbValue::from_option_string(target.device_token),
+                    ),
+                ]);
+                insert_push_endpoint(tx, binds)?;
+                id
+            }
+            _ => return Err(super::unavailable()),
+        };
+        let saved = tx.query(
+            "SELECT subscription_id, user_id, platform, endpoint, user_agent, created_at, updated_at
+             FROM n_push_subscriptions WHERE subscription_id = :subscription_id AND user_id = :user_id",
+            BindMap::from([("subscription_id".into(), DbValue::String(id)), ("user_id".into(), owner)]),
+        ).map_err(|_| super::unavailable())?;
+        let [row] = saved.as_slice() else {
+            return Err(super::unavailable());
+        };
+        map_push_sub(row)
+    })
 }
 
 fn delete_push_subscription(
@@ -371,94 +482,19 @@ fn exec_json(connection: &oracle::Connection, op: B31OracleOp) -> Result<Value, 
             b.insert("user_id".into(), DbValue::I64(user as i64));
             let rows = query_all(
                 connection,
-                "SELECT subscription_id, user_id, endpoint, user_agent, created_at, updated_at FROM n_push_subscriptions WHERE user_id = :user_id ORDER BY created_at ASC",
+                "SELECT subscription_id, user_id, platform, endpoint, user_agent, created_at, updated_at FROM n_push_subscriptions WHERE user_id = :user_id ORDER BY created_at ASC",
                 &b,
             )?;
-            Ok(Value::Array(rows.iter().map(map_push_sub).collect()))
+            rows.iter()
+                .map(map_push_sub)
+                .collect::<Result<Vec<_>, _>>()
+                .map(Value::Array)
         }
         B31OracleOp::UpsertPushSub {
             user,
             input,
             fallback_ua,
-        } => {
-            let endpoint = validate_push_endpoint(&input.endpoint)?;
-            validate_push_keys(&input.keys)?;
-            let ua_raw = input.user_agent.unwrap_or(fallback_ua);
-            let ua: String = ua_raw
-                .replace(['\r', '\n'], " ")
-                .trim()
-                .chars()
-                .take(256)
-                .collect();
-            let tx = OracleTx::new(connection);
-            with_push_owner(&tx, user, || {
-                let mut find = BindMap::new();
-                find.insert("user_id".into(), DbValue::I64(user as i64));
-                find.insert("endpoint".into(), DbValue::String(endpoint.clone()));
-                let existing = query_one(
-                    connection,
-                    "SELECT subscription_id FROM n_push_subscriptions WHERE user_id = :user_id AND endpoint = :endpoint",
-                    &find,
-                )?;
-                let sub_id = if let Some(row) = existing {
-                    let id = row_text(&row, "SUBSCRIPTION_ID");
-                    let mut ub = BindMap::new();
-                    ub.insert("p256dh".into(), DbValue::String(input.keys.p256dh));
-                    ub.insert("auth_secret".into(), DbValue::String(input.keys.auth));
-                    ub.insert(
-                        "user_agent".into(),
-                        if ua.is_empty() { DbValue::Null } else { DbValue::String(ua) },
-                    );
-                    ub.insert("subscription_id".into(), DbValue::String(id.clone()));
-                    ub.insert("user_id".into(), DbValue::I64(user as i64));
-                    let changed = tx.execute(
-                        "UPDATE n_push_subscriptions SET p256dh = :p256dh, auth_secret = :auth_secret, user_agent = COALESCE(:user_agent, user_agent), updated_at = CURRENT_TIMESTAMP WHERE subscription_id = :subscription_id AND user_id = :user_id",
-                        ub,
-                    )
-                    .map_err(|_| super::unavailable())?;
-                    if changed.rows_affected != 1 {
-                        return Err(super::unavailable());
-                    }
-                    id
-                } else {
-                    let mut cb = BindMap::new();
-                    cb.insert("user_id".into(), DbValue::I64(user as i64));
-                    let cnt = query_one(
-                        connection,
-                        "SELECT COUNT(*) AS cnt FROM n_push_subscriptions WHERE user_id = :user_id",
-                        &cb,
-                    )?
-                    .map(|r| row_number(&r, "CNT") as usize)
-                    .unwrap_or(0);
-                    if cnt >= MAX_PUSH_SUBSCRIPTIONS_PER_USER {
-                        return Err(ApiError::unprocessable("单个用户最多绑定 10 个 Push 订阅"));
-                    }
-                    let id = Uuid::new_v4().simple().to_string();
-                    let mut ib = BindMap::new();
-                    ib.insert("subscription_id".into(), DbValue::String(id.clone()));
-                    ib.insert("user_id".into(), DbValue::I64(user as i64));
-                    ib.insert("endpoint".into(), DbValue::String(endpoint));
-                    ib.insert("p256dh".into(), DbValue::String(input.keys.p256dh));
-                    ib.insert("auth_secret".into(), DbValue::String(input.keys.auth));
-                    ib.insert(
-                        "user_agent".into(),
-                        if ua.is_empty() { DbValue::Null } else { DbValue::String(ua) },
-                    );
-                    insert_push_endpoint(&tx, ib)?;
-                    id
-                };
-                let mut sb = BindMap::new();
-                sb.insert("subscription_id".into(), DbValue::String(sub_id));
-                sb.insert("user_id".into(), DbValue::I64(user as i64));
-                let saved = query_one(
-                    connection,
-                    "SELECT subscription_id, user_id, endpoint, user_agent, created_at, updated_at FROM n_push_subscriptions WHERE subscription_id = :subscription_id AND user_id = :user_id",
-                    &sb,
-                )?
-                .ok_or_else(|| ApiError::server_error("missing saved sub"))?;
-                Ok(map_push_sub(&saved))
-            })
-        }
+        } => upsert_push(&OracleTx::new(connection), user, input, &fallback_ua),
         B31OracleOp::DeletePushSub { user, id } => {
             delete_push_subscription(&OracleTx::new(connection), user, id)
         }
@@ -1495,6 +1531,30 @@ mod push_write_tests {
 
     impl Transaction for PushTx {
         fn query(&self, sql: &str, binds: BindMap) -> Result<Vec<DbRow>, DbError> {
+            if sql.starts_with("SELECT subscription_id FROM n_push_subscriptions") {
+                self.events.borrow_mut().push("find");
+                assert!(sql
+                    .contains("platform = :platform AND device_token = :device_token FOR UPDATE"));
+                assert_eq!(binds["user_id"].as_i64(), Some(42));
+                assert_eq!(binds["platform"].as_str(), Some("apns"));
+                assert_eq!(binds["device_token"], DbValue::String("ab".repeat(32)));
+                return Ok(vec![]);
+            }
+            if sql.contains("COUNT(*) AS cnt FROM n_push_subscriptions") {
+                self.events.borrow_mut().push("count");
+                return Ok(vec![DbRow::from([("CNT".into(), DbValue::I64(9))])]);
+            }
+            if sql.starts_with("SELECT subscription_id, user_id, platform") {
+                self.events.borrow_mut().push("read");
+                assert!(!sql.contains("device_token"));
+                return Ok(vec![DbRow::from([
+                    ("SUBSCRIPTION_ID".into(), binds["subscription_id"].clone()),
+                    ("USER_ID".into(), DbValue::I64(42)),
+                    ("PLATFORM".into(), DbValue::String("apns".into())),
+                    ("ENDPOINT".into(), DbValue::String("native:hidden".into())),
+                    ("USER_AGENT".into(), DbValue::String("private".into())),
+                ])]);
+            }
             self.events.borrow_mut().push("lock");
             assert!(sql.contains("FROM n_users WHERE user_id = :user_id FOR UPDATE WAIT 5"));
             assert_eq!(binds["user_id"].as_i64(), Some(42));
@@ -1505,7 +1565,21 @@ mod push_write_tests {
         }
 
         fn execute(&self, sql: &str, binds: BindMap) -> Result<u64, DbError> {
-            if sql.contains("/*+ IGNORE_ROW_ON_DUPKEY_INDEX(n_push_subscriptions, uq_push_endpoint) */") {
+            if sql
+                .contains("IGNORE_ROW_ON_DUPKEY_INDEX(n_push_subscriptions, uq_push_device_token)")
+            {
+                self.events.borrow_mut().push("native");
+                let id = binds["subscription_id"].as_str().unwrap();
+                assert_eq!(binds["endpoint"], DbValue::String(format!("native:{id}")));
+                assert_eq!(binds["device_token"], DbValue::String("ab".repeat(32)));
+                assert_eq!(binds["p256dh"].as_str(), Some("-"));
+                assert_eq!(binds["auth_secret"].as_str(), Some("-"));
+                assert_eq!(binds["user_agent"], DbValue::Null);
+                return Ok(self.removed);
+            }
+            if sql.contains(
+                "/*+ IGNORE_ROW_ON_DUPKEY_INDEX(n_push_subscriptions, uq_push_endpoint) */",
+            ) {
                 self.events.borrow_mut().push("insert");
                 return Ok(self.removed);
             }
@@ -1531,9 +1605,68 @@ mod push_write_tests {
     }
 
     #[test]
+    fn native_owner_lock_and_unique_index_fence_competing_registrations() {
+        for rows in [0, 1] {
+            let tx = PushTx {
+                removed: rows,
+                ..Default::default()
+            };
+            let input = serde_json::from_value(json!({
+                "platform":"apns", "deviceToken":"AB".repeat(32)
+            }))
+            .unwrap();
+            let result = upsert_push(&tx, 42, input, "private");
+            if rows == 1 {
+                let record = result.unwrap();
+                assert_eq!(record["endpoint"], "");
+                assert!(record["endpointHash"].is_null());
+                assert_eq!(record["hasDeviceToken"], true);
+                assert_eq!(record["userAgent"], "");
+                assert_eq!(
+                    tx.events.into_inner(),
+                    ["lock", "find", "count", "native", "read", "commit"]
+                );
+            } else {
+                assert_eq!(result.unwrap_err().body().code, 42201);
+                assert_eq!(
+                    tx.events.into_inner(),
+                    ["lock", "find", "count", "native", "rollback"]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn oracle_projection_hashes_the_full_address_but_returns_only_its_origin() {
+        let mut row = DbRow::from([
+            (
+                "ENDPOINT".into(),
+                DbValue::String("https://push.example.org/Device?a=B".into()),
+            ),
+            ("AUTH_SECRET".into(), DbValue::String("secret".into())),
+            ("P256DH".into(), DbValue::String("private".into())),
+        ]);
+        let web = map_push_sub(&row).unwrap();
+        assert_eq!(web["endpoint"], "https://push.example.org");
+        assert_eq!(
+            web["endpointHash"],
+            "d48c41cd25af2db1e201eef7011a4e6fc99225806d3811c4af3e6c393fdddcf5"
+        );
+        assert_eq!(web["platform"], "web_push");
+        assert!(web.get("hasDeviceToken").is_none());
+        assert!(!web.to_string().contains("secret"));
+        assert!(!web.to_string().contains("private"));
+        row.insert("PLATFORM".into(), DbValue::String("broken".into()));
+        assert_eq!(map_push_sub(&row).unwrap_err().body().code, 50301);
+    }
+
+    #[test]
     fn insert_losing_endpoint_race_rolls_back_without_a_receipt() {
         for rows in [0, 1, 2] {
-            let tx = PushTx { removed: rows, ..Default::default() };
+            let tx = PushTx {
+                removed: rows,
+                ..Default::default()
+            };
             let result = with_push_owner(&tx, 42, || {
                 insert_push_endpoint(&tx, BindMap::new())?;
                 Ok(json!(true))
@@ -1554,7 +1687,10 @@ mod push_write_tests {
     #[test]
     fn push_deletion_requires_exactly_one_owner_scoped_row() {
         for removed in [0, 1, 2] {
-            let tx = PushTx { removed, ..Default::default() };
+            let tx = PushTx {
+                removed,
+                ..Default::default()
+            };
             let result = delete_push_subscription(&tx, 42, "device".into());
             if removed == 1 {
                 assert_eq!(result.unwrap(), json!({ "deleted": true, "id": "device" }));
@@ -1572,13 +1708,20 @@ mod push_write_tests {
     #[test]
     fn failed_push_lock_or_commit_cannot_return_a_receipt() {
         for failure in ["lock", "commit"] {
-            let tx = PushTx { removed: 1, failure, ..Default::default() };
+            let tx = PushTx {
+                removed: 1,
+                failure,
+                ..Default::default()
+            };
             let result = delete_push_subscription(&tx, 42, "device".into());
             assert_eq!(result.unwrap_err(), super::super::unavailable());
             if failure == "lock" {
                 assert_eq!(*tx.events.borrow(), ["lock", "rollback"]);
             } else {
-                assert_eq!(*tx.events.borrow(), ["lock", "delete", "commit", "rollback"]);
+                assert_eq!(
+                    *tx.events.borrow(),
+                    ["lock", "delete", "commit", "rollback"]
+                );
             }
         }
     }
