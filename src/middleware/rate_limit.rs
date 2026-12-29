@@ -7,7 +7,13 @@ use axum::{
     Json,
 };
 use redis::aio::ConnectionManager;
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 use tokio::sync::OnceCell;
 
 use crate::httpx::errors::ApiError;
@@ -32,8 +38,22 @@ impl Tier {
         }
     }
 
+    fn fail_closed(self) -> bool {
+        matches!(self, Self::Auth | Self::Ai)
+    }
+
     fn classify(method: &Method, template: &str) -> Option<Self> {
-        let path = template.strip_prefix("/api/v2/")?;
+        let path = template
+            .split('?')
+            .next()?
+            .strip_prefix("/api/v2/")?
+            .trim_end_matches('/');
+        // Both a MatchedPath placeholder and an actual ID occupy exactly one segment.
+        let single_id = |prefix: &str, suffix: &str| {
+            path.strip_prefix(prefix)
+                .and_then(|rest| rest.strip_suffix(suffix))
+                .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+        };
         if method == Method::OPTIONS
             || path == "integrations/sentiment-flow"
             || path.starts_with("integrations/sentiment-flow/")
@@ -44,25 +64,31 @@ impl Tier {
         let auth_exception = (sessions && matches!(*method, Method::GET | Method::DELETE))
             || (path == "auth/tokens/current" && method == Method::DELETE);
         Some(match (method.as_str(), path) {
-            (_, p) if p.starts_with("auth/") && !auth_exception => Self::Auth,
+            (_, p) if (p == "auth" || p.starts_with("auth/")) && !auth_exception => Self::Auth,
             ("PATCH", "users/me/email")
             | ("DELETE", "users/me/two-factor")
             | ("POST", "users/me/two-factor/setup" | "users/me/two-factor/confirm") => Self::Auth,
-            (
-                "POST",
-                "ai/media/describe"
-                | "ai/translate"
-                | "ai/posts/{id}/summarize"
-                | "ai/chat/channels/{id}/digest"
-                | "users/me/ai-provider/test"
-                | "ai/conversations/{id}/generate"
-                | "ai/conversations/{id}/knowledge-generate"
-                | "ai/conversations/{id}/group-generate"
-                | "ai/conversations/{id}/moderation-generate",
-            ) => Self::Ai,
+            ("POST", "ai/media/describe" | "ai/translate" | "users/me/ai-provider/test") => {
+                Self::Ai
+            }
+            ("POST", _)
+                if single_id("ai/posts/", "/summarize")
+                    || single_id("ai/chat/channels/", "/digest")
+                    || [
+                        "/generate",
+                        "/knowledge-generate",
+                        "/group-generate",
+                        "/moderation-generate",
+                    ]
+                    .iter()
+                    .any(|suffix| single_id("ai/conversations/", suffix)) =>
+            {
+                Self::Ai
+            }
             ("GET", "users/me/export")
-            | ("POST", "media" | "media/private" | "media/uploads/init" | "media/uploads/{upload_id}/complete")
+            | ("POST", "media" | "media/private" | "media/uploads/init")
             | ("PUT", "users/me/avatar") => Self::Transfer,
+            ("POST", _) if single_id("media/uploads/", "/complete") => Self::Transfer,
             ("GET" | "HEAD", _) => Self::Read,
             _ => Self::Write,
         })
@@ -121,10 +147,10 @@ impl Admission {
             budgets,
         })
     }
-    async fn reserve(&self, tier: Tier, ip: &str) -> Option<(bool, u32, u64)> {
+    async fn reserve(&self, tier: Tier, ip: &str) -> Option<Reservation> {
         let (limit, seconds) = self.budgets[tier as usize];
         let key = format!("neko:v2:admission:1:{}:{ip}", tier.defaults().0);
-        tokio::time::timeout(Duration::from_secs(2), async {
+        let (allowed, remaining, ttl) = tokio::time::timeout(Duration::from_secs(2), async {
             let mut manager = self
                 .manager
                 .get_or_try_init(|| self.client.get_connection_manager())
@@ -136,13 +162,36 @@ impl Admission {
                 .arg(key)
                 .arg(limit)
                 .arg(u64::from(seconds) * 1000)
-                .query_async::<(bool, u32, u64)>(&mut manager)
+                .query_async::<(i64, i64, i64)>(&mut manager)
                 .await
         })
         .await
         .ok()?
-        .ok()
+        .ok()?;
+        Self::decode_reply(limit, allowed, remaining, ttl)
     }
+
+    fn decode_reply(limit: u32, allowed: i64, remaining: i64, ttl: i64) -> Option<Reservation> {
+        let remaining = u32::try_from(remaining).ok()?;
+        let ttl = u64::try_from(ttl).ok()?;
+        let admitted = match allowed {
+            0 if remaining == 0 => false,
+            1 if remaining < limit => true,
+            _ => return None,
+        };
+        Some(Reservation {
+            admitted,
+            remaining,
+            ttl,
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Reservation {
+    pub(crate) admitted: bool,
+    pub(crate) remaining: u32,
+    pub(crate) ttl: u64,
 }
 
 pub(crate) async fn admit(request: Request<Body>, next: Next) -> Response {
@@ -150,47 +199,74 @@ pub(crate) async fn admit(request: Request<Body>, next: Next) -> Response {
         .extensions()
         .get::<MatchedPath>()
         .map(MatchedPath::as_str);
-    let protected_candidate = match (request.method(), template) {
-        (&Method::POST, Some(crate::ai::translation::PATH)) => Some(crate::ai::translation::PATH),
-        (&Method::POST, Some(crate::ai::post_summary::PATH)) => Some(crate::ai::post_summary::PATH),
-        (&Method::POST, Some(crate::ai::channel_digest::PATH)) => {
-            Some(crate::ai::channel_digest::PATH)
-        }
-        _ => None,
-    };
-    let rejection_template = protected_candidate.or(match template {
-        Some(crate::ai::group_docs::COLLECTION) => Some(crate::ai::group_docs::COLLECTION),
-        Some(crate::ai::group_docs::ITEM) => Some(crate::ai::group_docs::ITEM),
-        _ => None,
-    });
-    let tier = template.and_then(|path| Tier::classify(request.method(), path));
-    let Some((tier, store)) = tier.zip(request.extensions().get::<Admission>()) else {
-        if let Some(path) = protected_candidate {
-            return crate::ai::translation::http_error_at(
-                path,
-                crate::ai::translation::unavailable(),
-            );
-        }
+    let Some(tier) = template.and_then(|path| Tier::classify(request.method(), path)) else {
         return next.run(request).await;
     };
-    let limit = store.budgets[tier as usize].0;
-    let ip = crate::auth::login::client_ip(request.headers(), request.extensions());
-    let Some((admitted, remaining, ttl)) = store.reserve(tier, &ip).await else {
-        if let Some(path) = protected_candidate {
-            return crate::ai::translation::http_error_at(
-                path,
-                crate::ai::translation::unavailable(),
+    let store = request.extensions().get::<Admission>();
+    let limit = store.map_or_else(|| tier.defaults().1, |store| store.budgets[tier as usize].0);
+    #[cfg(test)]
+    let fixture = request.extensions().get::<Reservation>().copied();
+    #[cfg(not(test))]
+    let fixture: Option<Reservation> = None;
+    // Only create the borrowing future in the arm that consumes it.
+    let result = match (fixture, store) {
+        (Some(value), _) => Some(value),
+        (None, Some(store)) => {
+            let ip = crate::auth::login::client_ip(request.headers(), request.extensions());
+            store.reserve(tier, &ip).await
+        }
+        (None, None) => None,
+    };
+    let Some(Reservation {
+        admitted,
+        remaining,
+        ttl,
+    }) = result
+    else {
+        let name = tier.defaults().0;
+        crate::observability::metrics().cache(crate::observability::CacheResult::Degraded);
+        static FAILURES: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+        let count = FAILURES[tier as usize]
+            .fetch_add(1, Ordering::Relaxed)
+            .saturating_add(1);
+        let action = if tier.fail_closed() {
+            "fail-closed"
+        } else {
+            "fail-open"
+        };
+        tracing::warn!(
+            event = "admission.redis_unavailable",
+            tier = name,
+            action,
+            count
+        );
+        if tier.fail_closed() {
+            let mut response = admission_error(
+                request.method(),
+                template.unwrap_or("/api/v2"),
+                StatusCode::SERVICE_UNAVAILABLE,
+                50301,
+                "服务暂不可用，请稍后重试",
             );
+            response.headers_mut().insert("retry-after", 1u32.into());
+            return response;
         }
         return next.run(request).await;
     };
     let mut response = if admitted {
         next.run(request).await
     } else {
-        match rejection_template {
-            Some(path) => rejection(request.method(), path),
-            None => rejection(request.method(), request.uri().path()),
-        }
+        let path = match template {
+            Some(
+                path @ (crate::ai::translation::PATH
+                | crate::ai::post_summary::PATH
+                | crate::ai::channel_digest::PATH
+                | crate::ai::group_docs::COLLECTION
+                | crate::ai::group_docs::ITEM),
+            ) => path,
+            _ => request.uri().path(),
+        };
+        rejection(request.method(), path)
     };
     budget_headers(&mut response, admitted, limit, remaining, ttl);
     response
@@ -208,8 +284,22 @@ fn budget_headers(response: &mut Response, admitted: bool, limit: u32, remaining
 }
 
 fn rejection(method: &Method, path: &str) -> Response {
-    let status = StatusCode::TOO_MANY_REQUESTS;
-    let message = "请求过于频繁，请稍后再试";
+    admission_error(
+        method,
+        path,
+        StatusCode::TOO_MANY_REQUESTS,
+        42901,
+        "请求过于频繁，请稍后再试",
+    )
+}
+
+fn admission_error(
+    method: &Method,
+    path: &str,
+    status: StatusCode,
+    code: i32,
+    message: &'static str,
+) -> Response {
     if method == Method::HEAD {
         return status.into_response();
     }
@@ -217,9 +307,9 @@ fn rejection(method: &Method, path: &str) -> Response {
         "error": true,
         "url": path,
         "statusCode": status.as_u16(),
-        "statusMessage": "Too Many Requests",
+        "statusMessage": status.canonical_reason().unwrap_or("Error"),
         "message": message,
-        "data": ApiError::new(status, 42901, message).body()
+        "data": ApiError::new(status, code, message).body()
     });
     (status, Json(body)).into_response()
 }

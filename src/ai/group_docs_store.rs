@@ -69,6 +69,35 @@ pub(super) struct Detail {
     content: String,
 }
 
+impl Detail {
+    #[cfg(test)]
+    pub(super) fn for_index_test(revision: i64) -> Self {
+        Self {
+            metadata: Metadata {
+                doc_id: 2,
+                group_id: 1,
+                revision,
+                title: "hello".into(),
+                created_at: String::new(),
+                updated_at: String::new(),
+            },
+            content: "world".into(),
+        }
+    }
+
+    pub(super) fn index_version(&self) -> (i64, i64, String) {
+        let m = &self.metadata;
+        let digest = super::knowledge_document::version(
+            m.group_id,
+            m.doc_id,
+            m.revision,
+            &m.title,
+            &self.content,
+        );
+        (m.doc_id, m.revision, digest)
+    }
+}
+
 #[derive(Serialize)]
 pub(super) struct ListMeta {
     has_next: bool,

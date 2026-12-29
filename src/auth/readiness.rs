@@ -15,11 +15,18 @@ use crate::{
 
 pub type SchemaSnapshot = Value;
 
-const GLOBAL_MIGRATIONS: usize = 117;
+const GLOBAL_MIGRATIONS: usize = 127;
+const M5_PIN: &str = "347f4de4e14981d2da43d6fd76526c7f7ef5d28a6b95429dd205f020afda833a";
+const B31_RELATED: [(&str, usize); 2] = [("knowledge-index-outbox", 3), ("push-delivery", 7)];
 
 fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
+    let primary = if B31_RELATED.iter().any(|(id, _)| *id == feature) {
+        "b31-persistence"
+    } else {
+        feature
+    };
     let supplied;
-    let (content, expected_id, count) = match feature {
+    let (content, expected_id, count) = match primary {
         "two-factor" => (
             include_str!("../../contracts/requirements/two-factor-schema-catalog.json"),
             "AUTH-2FA-SCHEMA-CATALOG",
@@ -38,6 +45,7 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
                         | "9fffb0e7430b1e16fb8d95eda47e314f0a0e81004dc97075f96f913c20821fa4"
                         | "f3032871ec14872e8aeead95c781abc582b66bf70d1d69f965852b610252feb6"
                         | "c66d824e1b8bc7ddd08e8d70a10eba5b6ef0ff33f0ee3b026b85a48275a0e581"
+                        | "038f8277af06113a07f8fcdfa1b600c213313add755e339a42e01136fd853607"
                 ) {
                     return Err(SessionStoreError);
                 }
@@ -124,6 +132,7 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
                         | "9e70aa25e12f513e1bcd4151dcf40eb16c7f15918ff6c3c28d425e78b69083c1"
                         | "2f198404e21dfc7dce0927a2941fbd5ef6218224d9c88bc5a46e8d6fb0f0a00d"
                         | "eb83d447cbf2eee11bd2b2f7605835909576623ad75ba7a3a7047b891236bd6c"
+                        | "be56b0b18c3e2eee588a31ab9ab9486d21a04689907a0362d0999d4ee195b84f"
                 ) {
                     return Err(SessionStoreError);
                 }
@@ -151,6 +160,7 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
                         | "8ac0b2c6b1b004f6028369a37b4b8a3c55660d24bc9a8717d610e7e8dec161f0"
                         | "9cb32e66486b2022a1faff6ae1bb91928a6ec7544c62ce1d367b28e03708f1ea"
                         | "ce003ff01888f1f1a87f058d5200a501e038fe79c6af28faf5ade49539ef5d07"
+                        | "e3ade0577f78b3fa6fcc5c6d034e0ea51209852d56fd1c2ea586f673df33cc98"
                 ) {
                     return Err(SessionStoreError);
                 }
@@ -186,15 +196,15 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
         _ => return Err(SessionStoreError),
     };
     let mut value: Value = serde_json::from_str(content).map_err(|_| SessionStoreError)?;
-    let revision = match feature {
+    let revision = match primary {
         "ai-conversations" => 4,
-        "b31-persistence" => 3,
+        "b31-persistence" => 4,
         "media-multipart" => 2,
         _ => 1,
     };
     if value["id"] != expected_id
         || value["revision"] != revision
-        || value["feature"]["id"] != feature
+        || value["feature"]["id"] != primary
         || value["feature"]["steps"].as_array().map(Vec::len) != Some(count)
         || value["migrationChecksums"]
             .as_object()
@@ -202,16 +212,8 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
     {
         return Err(SessionStoreError);
     }
-    if feature == "b31-persistence" {
-        let checksums = value["migrationChecksums"].as_object().ok_or(SessionStoreError)?;
-        let steps = array(&value["feature"], "steps").ok_or(SessionStoreError)?;
-        if checksums.len() != GLOBAL_MIGRATIONS
-            || steps.iter().any(|step| !text(step, "id").is_some_and(|id| checksums.contains_key(id)))
-        {
-            return Err(SessionStoreError);
-        }
-        let steps = value["feature"]["steps"].as_array_mut().ok_or(SessionStoreError)?;
-        apply_export_status_replacement(steps)?;
+    if primary == "b31-persistence" {
+        prepare_b31(&mut value, feature)?;
     }
     if uses_inline_directions(feature) {
         for step in value["feature"]["steps"].as_array_mut().ok_or(SessionStoreError)? {
@@ -222,6 +224,51 @@ fn catalog(feature: &str) -> Result<Value, SessionStoreError> {
     }
     super::readiness_b23::compose(&mut value)?;
     Ok(value)
+}
+
+// Related migrations share the ledger, but only their own endpoints should
+// depend on their physical objects. Keep the D1 replacement scoped to step 117.
+fn prepare_b31(value: &mut Value, requested: &str) -> Result<(), SessionStoreError> {
+    let checksums = value["migrationChecksums"]
+        .as_object()
+        .ok_or(SessionStoreError)?;
+    let related = array(value, "relatedFeatures").ok_or(SessionStoreError)?;
+    if checksums.len() != GLOBAL_MIGRATIONS || related.len() != B31_RELATED.len() {
+        return Err(SessionStoreError);
+    }
+    let mut seen = BTreeSet::new();
+    let mut selected = None;
+    for (id, count) in std::iter::once(("b31-persistence", 18)).chain(B31_RELATED) {
+        let section = if id == "b31-persistence" {
+            &value["feature"]
+        } else {
+            related
+                .iter()
+                .find(|item| item["id"] == id)
+                .ok_or(SessionStoreError)?
+        };
+        let steps = array(section, "steps").ok_or(SessionStoreError)?;
+        if steps.len() != count {
+            return Err(SessionStoreError);
+        }
+        for step in steps {
+            let key = text(step, "id").ok_or(SessionStoreError)?;
+            if !checksums.contains_key(key) || !seen.insert(key) {
+                return Err(SessionStoreError);
+            }
+        }
+        if requested == id {
+            selected = Some(section.clone());
+        }
+    }
+    value["feature"] = selected.ok_or(SessionStoreError)?;
+    if requested == "b31-persistence" {
+        let steps = value["feature"]["steps"]
+            .as_array_mut()
+            .ok_or(SessionStoreError)?;
+        apply_export_status_replacement(steps)?;
+    }
+    Ok(())
 }
 
 // The original CREATE TABLE checksum stays unchanged. Only the later named
@@ -255,7 +302,14 @@ fn apply_export_status_replacement(steps: &mut [Value]) -> Result<(), SessionSto
 }
 
 fn uses_inline_directions(feature: &str) -> bool {
-    matches!(feature, "b31-persistence" | "group-post-bookmarks" | "user-feedback")
+    matches!(
+        feature,
+        "b31-persistence"
+            | "knowledge-index-outbox"
+            | "push-delivery"
+            | "group-post-bookmarks"
+            | "user-feedback"
+    )
 }
 
 // Wave 4 catalogs embed ASC/DESC in each key. Adapt them to
@@ -277,15 +331,25 @@ fn normalize_inline_index(step: &mut Value) -> Result<(), SessionStoreError> {
         columns.push(Value::String(column.to_owned()));
         directions.push(Value::String(direction.to_owned()));
     }
-    if step["name"] == "UQ_PUSH_ENDPOINT"
-        && (step["table"] != "N_PUSH_SUBSCRIPTIONS"
-            || columns != [json!("ENDPOINT")] || directions != [json!("ASC")])
-    {
-        return Err(SessionStoreError);
+    if let Some(column) = push_unique_column(text(step, "name").ok_or(SessionStoreError)?) {
+        if step["table"] != "N_PUSH_SUBSCRIPTIONS"
+            || columns != [json!(column)]
+            || directions != [json!("ASC")]
+        {
+            return Err(SessionStoreError);
+        }
     }
     step["columns"] = Value::Array(columns);
     step["directions"] = Value::Array(directions);
     Ok(())
+}
+
+fn push_unique_column(index: &str) -> Option<&'static str> {
+    match index {
+        "UQ_PUSH_ENDPOINT" => Some("ENDPOINT"),
+        "UQ_PUSH_DEVICE_TOKEN" => Some("DEVICE_TOKEN"),
+        _ => None,
+    }
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
@@ -447,10 +511,22 @@ fn matches_column(expected: &Value, actual: &Value) -> bool {
         .strip_prefix("VARCHAR2(")
         .and_then(|s| s.strip_suffix(')'))
     {
-        let unit = text(expected, "charUsed");
+        let mut unit = text(expected, "charUsed");
+        let length = if let Some(bytes) = inner.strip_suffix(" BYTE") {
+            if unit.is_some_and(|u| u != "B") {
+                return false;
+            }
+            unit = Some("B");
+            bytes
+        } else {
+            inner
+        };
+        let Ok(length) = length.parse::<i64>() else {
+            return false;
+        };
         let length_key = if unit == Some("B") { "DATA_LENGTH" } else { "CHAR_LENGTH" };
         return text(actual, "DATA_TYPE") == Some("VARCHAR2")
-            && inner.parse::<i64>().ok() == actual.get(length_key).and_then(number)
+            && Some(length) == actual.get(length_key).and_then(number)
             && unit.is_none_or(|unit| text(actual, "CHAR_USED") == Some(unit));
     }
     text(actual, "DATA_TYPE")
@@ -472,8 +548,10 @@ fn matches_constraint(expected: &Value, actual: &Value) -> bool {
         return false;
     }
     if kind == "C" {
-        return normalized(text(actual, "SEARCH_CONDITION_VC"))
-            == normalized(text(expected, "expression"));
+        // Inline CHECK names can be generated by Oracle. Compare their predicates.
+        let expression = normalized(text(expected, "expression"));
+        return !expression.is_empty()
+            && normalized(text(actual, "SEARCH_CONDITION_VC")) == expression;
     }
     if expected.get("columns") != actual.get("columns") {
         return false;
@@ -676,11 +754,19 @@ fn validate_catalog_snapshot(
                 let wanted = array(step, "columns").ok_or(SessionStoreError)?;
                 let cols = array(actual, "columns").ok_or(SessionStoreError)?;
                 let directions = array(step, "directions");
-                let uniqueness = if name == "UQ_PUSH_ENDPOINT" { "UNIQUE" } else { "NONUNIQUE" };
-                if (recorded && (text(actual, "TABLE_OWNER") != Some(user)
-                    || text(actual, "VISIBILITY") != Some("VISIBLE")
-                    || !matches!(text(actual, "INDEX_TYPE"), Some("NORMAL" | "FUNCTION-BASED NORMAL"))
-                    || text(actual, "FUNCIDX_STATUS") == Some("DISABLED")))
+                let uniqueness = if push_unique_column(name).is_some() {
+                    "UNIQUE"
+                } else {
+                    "NONUNIQUE"
+                };
+                if (recorded
+                    && (text(actual, "TABLE_OWNER") != Some(user)
+                        || text(actual, "VISIBILITY") != Some("VISIBLE")
+                        || !matches!(
+                            text(actual, "INDEX_TYPE"),
+                            Some("NORMAL" | "FUNCTION-BASED NORMAL")
+                        )
+                        || text(actual, "FUNCIDX_STATUS") == Some("DISABLED")))
                     || text(actual, "TABLE_NAME") != text(step, "table")
                     || text(actual, "UNIQUENESS") != Some(uniqueness)
                     || text(actual, "STATUS") != Some("VALID")
@@ -909,7 +995,10 @@ pub(crate) fn load_b22_catalog(env: &str, digests: &[&str], embedded: &str) -> O
         }
         const D1_PIN: &str = "6d79201ff762d0e0cb2b83055cee7da7a1adbc1c214eaba4e3dbe7f90442360f";
         let digest = format!("{:x}", hash.finalize());
-        if !matches!((checksums.len(), digest.as_str()), (80, PIN) | (GLOBAL_MIGRATIONS, D1_PIN)) {
+        if !matches!(
+            (checksums.len(), digest.as_str()),
+            (80, PIN) | (117, D1_PIN) | (GLOBAL_MIGRATIONS, M5_PIN)
+        ) {
             return None;
         }
         if !spec.get("migrationChecksums")?.as_object()?.iter().all(|(id, checksum)| {
@@ -928,6 +1017,15 @@ pub(crate) fn check_chat_threads(
     spec: &Value,
 ) -> Result<(), DbError> {
     check_b22_catalog(connection, spec)
+}
+
+pub(crate) fn check_outbox(
+    connection: &::oracle::Connection,
+    feature: &str,
+) -> Result<(), DbError> {
+    let spec = catalog(feature).map_err(|_| DbError::SchemaNotReady)?;
+    let snapshot = collect_catalog_with(&spec, |sql, binds| query(connection, sql, binds))?;
+    validate_catalog_snapshot(&snapshot, &spec).map_err(|_| DbError::SchemaNotReady)
 }
 
 pub(crate) fn check_b22_catalog(
@@ -1107,6 +1205,10 @@ where
 }
 
 #[cfg(test)]
+#[path = "readiness_m5_tests.rs"]
+mod m5_tests;
+
+#[cfg(test)]
 mod unified_catalog_tests {
     use super::catalog;
 
@@ -1121,9 +1223,9 @@ mod unified_catalog_tests {
         assert!(catalog("group-post-bookmarks").is_ok());
         assert!(catalog("user-feedback").is_ok());
         let b31 = catalog("b31-persistence").unwrap();
-        assert_eq!(b31["revision"], 3);
+        assert_eq!(b31["revision"], 4);
         assert_eq!(b31["feature"]["steps"].as_array().unwrap().len(), 18);
-        assert_eq!(b31["migrationChecksums"].as_object().unwrap().len(), 117);
+        assert_eq!(b31["migrationChecksums"].as_object().unwrap().len(), 127);
     }
 }
 

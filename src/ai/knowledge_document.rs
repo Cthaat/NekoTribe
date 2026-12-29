@@ -316,7 +316,7 @@ fn document_lexical_rank_is_scoped_and_bound() {
     }
 }
 
-fn version(group: i64, id: i64, revision: i64, title: &str, content: &str) -> String {
+pub(super) fn version(group: i64, id: i64, revision: i64, title: &str, content: &str) -> String {
     let mut hash = Sha256::new();
     for field in [
         "neko-group-knowledge-doc-v1",
@@ -330,4 +330,16 @@ fn version(group: i64, id: i64, revision: i64, title: &str, content: &str) -> St
         hash.update(field.as_bytes());
     }
     format!("{:x}", hash.finalize())
+}
+
+#[test]
+fn document_version_matches_group_doc_contract() {
+    assert_eq!(
+        version(1, 2, 1, "hello", "world"),
+        "d2815613a5e1b26501715d6d0516fca56a4aa264737af33e154d9062538ee1d3"
+    );
+    assert_eq!(
+        version(42, 123, 7, "文档🐾", "甲\r\n乙é"),
+        "a332dd8eeb1467cdebe723ea7e9adcc5692a73f01926e47aef6dd6eeef38ce69"
+    );
 }

@@ -365,6 +365,12 @@ fn evaluate_og_request(query: &OgQuery, headers: &HeaderMap) -> Response {
 pub(crate) fn router(cors: CorsPolicy) -> Router {
     Router::new()
         .route("/api/v2/public/og-meta", get(route_handler))
+        .route_layer(axum_middleware::from_fn(
+            crate::middleware::rate_limit::admit,
+        ))
+        .layer(axum_middleware::from_fn(
+            crate::middleware::cache::api_no_store,
+        ))
         .layer(axum_middleware::from_fn_with_state(cors, cors_middleware))
 }
 

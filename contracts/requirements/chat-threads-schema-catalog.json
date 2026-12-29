@@ -5,11 +5,11 @@
   "sources": [
     {
       "path": "server/database/schema-definition.mjs",
-      "sha256": "2eabe21ea35165745cc8861857aab1fa6662d5a70f2ac274a17c0ca28862cd9b"
+      "sha256": "ccdd0f927a77480f49ed22321d6fe8ae2cf49a8503a8903582a406f39f6c4e9a"
     },
     {
       "path": "server/database/schema.mjs",
-      "sha256": "87796880c4dd2958417570521afc9ee92c3ff25724eca4d7701f27989c41fa89"
+      "sha256": "c08b5dc27157274d971c6073417bcda98c484dbd927e78a17f7351c63286bc8e"
     }
   ],
   "ledger": {
@@ -165,7 +165,17 @@
     "p4-d1-export-attempt-count-v1": "b31476236287675e0d7ffe146c9f1cddcd6c8d87ff19604fe0c90d0b582474ae",
     "p4-d1-export-last-error-code-v1": "13afe3965f05e57bddb26c43f95f3ea7a667c6b1dd631c536a3437120b2eac19",
     "p4-d1-export-failed-at-v1": "9f631e279fed5784e50450db083cdac118bcb4ede98b9adfe9d2b3b3113a8f26",
-    "p4-d1-export-status-failed-v1": "2d90733bc8a0c6e2072a5a7c0bfd0d3a76b2f1cefde356a45402bacd514e1066"
+    "p4-d1-export-status-failed-v1": "2d90733bc8a0c6e2072a5a7c0bfd0d3a76b2f1cefde356a45402bacd514e1066",
+    "p4-d2-knowledge-index-outbox-table-v1": "2e45ac434a3a0aaa972ae73978a81269a0be4390c9ce1d0c1a61231e7f553a08",
+    "p4-d2-knowledge-due-idx-v1": "910a265eba575447b879fae0e4fe60070db66f2c146ab25dbf7b7e0ee8c448f5",
+    "p4-d2-knowledge-lease-idx-v1": "f34a86cf209432e0cbc3cc8e0128af90b74af8a29a1a4a3e3225263136fe2d09",
+    "p4-d3-push-platform-v1": "b9e8d758f54d0bb3fc9e1152869044e12e7e29599c2874ac5d484b5ae14d6836",
+    "p4-d3-push-device-col-v1": "06a6652c4d7f71088041835f358199a45d30cf4873b189d24df96ba976a4e2c8",
+    "p4-d3-push-device-unique-v1": "9dd7f06028f21329d2411122a5c521d7cbe1adce39bbd4d4194348f77ad5773a",
+    "p4-d3-push-delivery-outbox-table-v1": "317b17aa3c569338dcabc23488de94af86d02c99b57eaa7349b01dd20473632a",
+    "p4-d3-push-due-idx-v1": "d9d06885973165b28bfc4d77dcb6a65b9f028c837b82c41bbae65d9b723f2175",
+    "p4-d3-push-lease-idx-v1": "5d5025e14af9d2b7e9a083bc5c773e70cc6c358fc8c52ad001d54750525708a1",
+    "p4-d3-push-expiry-idx-v1": "f5b850a5d977bb480b27e0d7af902819a7199e5745c25e9be6f3eb7950c142e3"
   },
   "feature": {
     "id": "chat-threads",
