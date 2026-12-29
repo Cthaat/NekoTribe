@@ -1,6 +1,6 @@
 import { getCurrentInstance } from 'vue';
 import type { $Fetch, FetchError, FetchOptions, MappedResponseType } from 'ofetch';
-import { withJsonAccept } from '~/utils/apiHeaders';
+import { responseRequestId, withJsonAccept } from '~/utils/apiHeaders';
 import { captureUnreadAccess } from '../services/unread-access';
 import { authQueueFor } from '../services/auth-request-queue';
 import { resolveApiRequestBase } from '../utils/apiBase';
@@ -34,10 +34,12 @@ interface SerializedApiError {
 interface ApiErrorResponse {
   status?: number;
   statusText?: string;
+  headers?: unknown;
   _data?: unknown;
 }
 
 interface ApiErrorCarrier {
+  requestId?: string;
   name?: string;
   message?: string;
   stack?: string;
@@ -303,25 +305,40 @@ function resolveApiErrorMessage(
   return translateCommonError('unknownError');
 }
 
+/** Safe to include in diagnostics without copying the URL, options, body or exception. */
+export function apiErrorReference(error: unknown): { statusCode?: number; requestId?: string } {
+  const candidate = error as ApiErrorCarrier | null;
+  const statusCode = candidate?.statusCode ?? candidate?.response?.status;
+  const requestId = responseRequestId(candidate?.response?.headers);
+  return {
+    ...(typeof statusCode === 'number' && Number.isInteger(statusCode) && statusCode >= 100 && statusCode <= 599
+      ? { statusCode } : {}),
+    ...(requestId ? { requestId } : {})
+  };
+}
+
 function normalizeApiError(error: unknown): Error {
   const details = serializeApiError(error);
   const message = resolveApiErrorMessage(details);
-  if (error instanceof Error && error.message === message) {
+  const candidate = error as ApiErrorCarrier;
+  if (!candidate?.response && error instanceof Error && error.message === message) {
     return error;
   }
 
-  const candidate = error as ApiErrorCarrier;
   const normalized = new Error(message) as Error & ApiErrorCarrier;
   normalized.name = details.name ?? candidate?.name ?? 'ApiError';
   if (error instanceof Error && error.stack) {
     normalized.stack = error.stack;
   }
-  normalized.statusCode = details.statusCode;
-  normalized.statusMessage = details.statusMessage;
-  normalized.data = details.data;
-  normalized.response = candidate?.response;
-  normalized.cause = error;
-  normalized.originalMessage = details.message;
+  Object.assign(normalized, apiErrorReference(error));
+  // Keep business payloads and Retry-After available to callers, out of serialized diagnostics.
+  Object.defineProperties(normalized, {
+    statusMessage: { value: details.statusMessage },
+    data: { value: details.data },
+    response: { value: candidate?.response },
+    cause: { value: error },
+    originalMessage: { value: details.message }
+  });
   return normalized;
 }
 
@@ -336,50 +353,6 @@ function createClientRequestId(): string {
   return `client_${Date.now()}_${Math.random()
     .toString(16)
     .slice(2)}`;
-}
-
-function queryPayload(
-  options: Pick<ApiFetchOptions, 'query'>
-): unknown {
-  const candidate = options as { query?: unknown };
-  return sanitizeLogPayload(candidate.query);
-}
-
-function isSensitiveLogKey(key: string): boolean {
-  const normalized = key.trim().toLowerCase();
-  return (
-    normalized === 'token' ||
-    normalized === 'access_token' ||
-    normalized === 'refresh_token' ||
-    normalized === 'authorization' ||
-    normalized === 'password' ||
-    normalized === 'new_password' ||
-    normalized === 'confirm_password' ||
-    normalized.endsWith('_token') ||
-    normalized.endsWith('_secret') ||
-    normalized.includes('password')
-  );
-}
-
-function sanitizeLogPayload(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(sanitizeLogPayload);
-  }
-
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>).map(
-        ([key, item]) => [
-          key,
-          isSensitiveLogKey(key)
-            ? '[redacted]'
-            : sanitizeLogPayload(item)
-        ]
-      )
-    );
-  }
-
-  return toSerializable(value);
 }
 
 function logApiRequest(
@@ -673,15 +646,10 @@ export const apiFetch = async <T, R extends 'json' | 'blob' | 'stream' = 'json'>
   const requestLogPayload = {
     requestId,
     method: String(options.method ?? 'GET'),
-    path,
-    query: normalizeApiPath(path) === '/api/v2/links/preview' ? '[redacted]' : queryPayload(options),
-    route: route?.fullPath ?? null,
+    path: normalizeApiPath(path),
+    route: route?.path ?? null,
     component: componentName ?? null,
     platform: isServer ? 'server' : 'client'
-  };
-  const errorForLog = (error: unknown) => {
-    const details = serializeApiError(error);
-    return requestLogPayload.query === '[redacted]' ? { statusCode: details.statusCode } : details;
   };
 
   logApiRequest(requestLogPayload);
@@ -736,7 +704,7 @@ export const apiFetch = async <T, R extends 'json' | 'blob' | 'stream' = 'json'>
           ...requestLogPayload,
           durationMs: Date.now() - startAt,
           phase: 'refresh-retry',
-          error: errorForLog(retryError)
+          error: apiErrorReference(retryError)
         });
         throw normalizeApiError(retryError);
       }
@@ -746,7 +714,7 @@ export const apiFetch = async <T, R extends 'json' | 'blob' | 'stream' = 'json'>
       ...requestLogPayload,
       durationMs: Date.now() - startAt,
       phase: 'request',
-      error: errorForLog(error)
+      error: apiErrorReference(error)
     });
     throw normalizeApiError(error);
   }
