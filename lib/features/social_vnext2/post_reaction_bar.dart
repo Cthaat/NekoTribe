@@ -118,9 +118,10 @@ class _ReactionsState extends State<_Reactions> {
   Widget _button(BuildContext context, PostReaction row, bool full) {
     final selected = row.reactedByMe;
     final enabled = !_busy && (!full || selected);
-    final action = selected
-        ? socialLabel(context, 'undoReaction', '撤销回应', 'Remove reaction')
-        : socialLabel(context, 'addReaction', '添加回应', 'Add reaction');
+    final action = socialLabel(
+      context,
+      selected ? 'undoReaction' : 'addReaction',
+    );
     final onTap = enabled ? () => _toggle(row) : null;
     final scheme = Theme.of(context).colorScheme;
     return Semantics(

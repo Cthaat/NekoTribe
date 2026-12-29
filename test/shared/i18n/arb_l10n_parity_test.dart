@@ -10,7 +10,7 @@ import '../../../scripts/check_arb_l10n.dart' as arb;
 void main() {
   test('ARB messages have matching keys, parameters and non-empty text', () {
     final catalog = arb.readCatalog();
-    expect(catalog.length, greaterThanOrEqualTo(1688));
+    expect(catalog.length, greaterThanOrEqualTo(1707));
     arb.checkLookup(catalog);
   });
 
@@ -61,6 +61,35 @@ void main() {
     expect(zh.t('discover.recommended_groups'), '推荐群组');
     expect(en.t('command_palette.hint'), 'Search or jump to a page');
     expect(zh.t('command_palette.hint'), '搜索或跳转到页面');
+  });
+
+  test('sandbox parameters and social labels resolve in both locales', () {
+    final en = AppLocalizations(const Locale('en'));
+    final zh = AppLocalizations(const Locale('zh'));
+    for (final l10n in [en, zh]) {
+      final generated = lookupArbLocalizations(l10n.locale);
+      expect(
+        l10n.t('billing.sandbox.comparison').replaceAll('{seconds}', '60'),
+        generated.billingSandboxComparison(seconds: '60'),
+      );
+      expect(
+        l10n.t('billing.sandbox.cycle').replaceAll('{days}', '30'),
+        generated.billingSandboxCycle(days: '30'),
+      );
+      expect(
+        l10n.t('social.vnext2.profileCover'),
+        generated.socialVnext2ProfileCover,
+      );
+      expect(l10n.t('social.vnext2.status'), generated.socialVnext2Status);
+      expect(
+        l10n.t('social.vnext2.addReaction'),
+        generated.socialVnext2AddReaction,
+      );
+      expect(
+        l10n.t('social.vnext2.undoReaction'),
+        generated.socialVnext2UndoReaction,
+      );
+    }
   });
 
   test(

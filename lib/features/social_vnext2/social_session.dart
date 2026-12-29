@@ -16,9 +16,5 @@ bool canShowSocial(SocialSession? active, SocialSession source) =>
     source.revision >= 0 &&
     active == source;
 
-String socialLabel(BuildContext context, String name, String zh, String en) {
-  final l10n = AppLocalizations.of(context);
-  final key = 'social.vnext2.$name';
-  final value = l10n.t(key);
-  return value != key ? value : (l10n.locale.languageCode == 'zh' ? zh : en);
-}
+String socialLabel(BuildContext context, String name) =>
+    AppLocalizations.of(context).t('social.vnext2.$name');

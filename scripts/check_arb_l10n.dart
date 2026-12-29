@@ -120,8 +120,16 @@ void checkLookup(List<Message> catalog, {bool write = false}) {
 // Routine CI can check the live catalogs without freezing future copy edits.
 void _checkBaseline(List<Message> catalog) {
   const added = {'command_palette.hint', 'discover.recommended_groups'};
-  final legacy = catalog.where((m) => !added.contains(m.key)).toList()
-    ..sort((a, b) => a.key.compareTo(b.key));
+  final legacy =
+      catalog
+          .where(
+            (m) =>
+                !added.contains(m.key) &&
+                !m.key.startsWith('billing.sandbox.') &&
+                !m.key.startsWith('social.vnext2.'),
+          )
+          .toList()
+        ..sort((a, b) => a.key.compareTo(b.key));
   const digests = {
     'en': '5e22e119566fb6d9f322e39fa87f77a0bfb466e5369ac75fb6dedbd7377fe9dd',
     'zh': 'eb6e6791c1a8a270dacc864ed607e4972e98368d03a6eac30bf5f3166bce0d02',

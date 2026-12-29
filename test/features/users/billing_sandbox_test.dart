@@ -180,6 +180,8 @@ void main() {
     expect(get.headers['Authorization'], startsWith('Bearer '));
     h.reply(0, _snapshot());
     await _flushDio(tester);
+    expect(find.text('Request limits per 60 seconds'), findsOneWidget);
+    expect(find.text('30-day cycle'), findsOneWidget);
     expect(find.text('Free · 20'), findsOneWidget);
     expect(find.text('Pro · 60'), findsOneWidget);
     expect(find.textContaining('SB-••••9753'), findsOneWidget);

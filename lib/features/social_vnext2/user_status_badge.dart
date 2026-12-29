@@ -80,7 +80,7 @@ class _UserStatusBadgeState extends State<UserStatusBadge>
     if (!_visible) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
     final status = '${widget.emoji} ${widget.text.trim()}';
-    final label = socialLabel(context, 'status', '用户状态', 'User status');
+    final label = socialLabel(context, 'status');
     return Semantics(
       label: '$label · $status',
       excludeSemantics: true,

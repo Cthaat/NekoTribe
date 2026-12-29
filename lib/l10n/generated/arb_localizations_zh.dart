@@ -5197,4 +5197,65 @@ class ArbLocalizationsZh extends ArbLocalizations {
 
   @override
   String get commandPaletteHint => '搜索或跳转到页面';
+
+  @override
+  String get billingSandboxTitle => '订阅沙箱';
+
+  @override
+  String get billingSandboxNotice => '仅用于模拟，不会扣款，也不会改变实际用量。';
+
+  @override
+  String billingSandboxComparison({required String seconds}) {
+    return '每 $seconds 秒的请求上限';
+  }
+
+  @override
+  String billingSandboxCycle({required String days}) {
+    return '周期为 $days 天';
+  }
+
+  @override
+  String get billingSandboxInvoices => '模拟发票';
+
+  @override
+  String get billingSandboxEmpty => '暂无发票';
+
+  @override
+  String get billingSandboxCancel => '取消自动续费';
+
+  @override
+  String get billingSandboxRefresh => '刷新订阅状态';
+
+  @override
+  String get billingSandboxNone => '未订阅';
+
+  @override
+  String get billingSandboxActive => '生效中';
+
+  @override
+  String get billingSandboxPendingPayment => '等待模拟支付';
+
+  @override
+  String get billingSandboxPastDue => '已逾期';
+
+  @override
+  String get billingSandboxCancelAtPeriodEnd => '已关闭续费，到期结束';
+
+  @override
+  String get billingSandboxCanceled => '已取消';
+
+  @override
+  String get billingSandboxExpired => '已到期';
+
+  @override
+  String get socialVnext2ProfileCover => '个人封面';
+
+  @override
+  String get socialVnext2Status => '用户状态';
+
+  @override
+  String get socialVnext2AddReaction => '添加回应';
+
+  @override
+  String get socialVnext2UndoReaction => '撤销回应';
 }

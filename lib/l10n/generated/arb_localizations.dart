@@ -10251,6 +10251,120 @@ abstract class ArbLocalizations {
   /// In en, this message translates to:
   /// **'Search or jump to a page'**
   String get commandPaletteHint;
+
+  /// No description provided for @billingSandboxTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Subscription sandbox'**
+  String get billingSandboxTitle;
+
+  /// No description provided for @billingSandboxNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Simulation only. No charges or changes to live usage.'**
+  String get billingSandboxNotice;
+
+  /// No description provided for @billingSandboxComparison.
+  ///
+  /// In en, this message translates to:
+  /// **'Request limits per {seconds} seconds'**
+  String billingSandboxComparison({required String seconds});
+
+  /// No description provided for @billingSandboxCycle.
+  ///
+  /// In en, this message translates to:
+  /// **'{days}-day cycle'**
+  String billingSandboxCycle({required String days});
+
+  /// No description provided for @billingSandboxInvoices.
+  ///
+  /// In en, this message translates to:
+  /// **'Simulated invoices'**
+  String get billingSandboxInvoices;
+
+  /// No description provided for @billingSandboxEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No invoices'**
+  String get billingSandboxEmpty;
+
+  /// No description provided for @billingSandboxCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel auto-renewal'**
+  String get billingSandboxCancel;
+
+  /// No description provided for @billingSandboxRefresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh subscription'**
+  String get billingSandboxRefresh;
+
+  /// No description provided for @billingSandboxNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No subscription'**
+  String get billingSandboxNone;
+
+  /// No description provided for @billingSandboxActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get billingSandboxActive;
+
+  /// No description provided for @billingSandboxPendingPayment.
+  ///
+  /// In en, this message translates to:
+  /// **'Pending simulated payment'**
+  String get billingSandboxPendingPayment;
+
+  /// No description provided for @billingSandboxPastDue.
+  ///
+  /// In en, this message translates to:
+  /// **'Past due'**
+  String get billingSandboxPastDue;
+
+  /// No description provided for @billingSandboxCancelAtPeriodEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-renewal off until expiry'**
+  String get billingSandboxCancelAtPeriodEnd;
+
+  /// No description provided for @billingSandboxCanceled.
+  ///
+  /// In en, this message translates to:
+  /// **'Canceled'**
+  String get billingSandboxCanceled;
+
+  /// No description provided for @billingSandboxExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Expired'**
+  String get billingSandboxExpired;
+
+  /// No description provided for @socialVnext2ProfileCover.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile cover'**
+  String get socialVnext2ProfileCover;
+
+  /// No description provided for @socialVnext2Status.
+  ///
+  /// In en, this message translates to:
+  /// **'User status'**
+  String get socialVnext2Status;
+
+  /// No description provided for @socialVnext2AddReaction.
+  ///
+  /// In en, this message translates to:
+  /// **'Add reaction'**
+  String get socialVnext2AddReaction;
+
+  /// No description provided for @socialVnext2UndoReaction.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove reaction'**
+  String get socialVnext2UndoReaction;
 }
 
 class _ArbLocalizationsDelegate

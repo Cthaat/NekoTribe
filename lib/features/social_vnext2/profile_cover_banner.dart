@@ -46,7 +46,7 @@ class ProfileCoverBanner extends StatelessWidget {
     return Semantics(
       image: true,
       excludeSemantics: true,
-      label: socialLabel(context, 'profileCover', '个人封面', 'Profile cover'),
+      label: socialLabel(context, 'profileCover'),
       child: AspectRatio(
         aspectRatio: 3,
         child: AppMediaImage(

@@ -5489,4 +5489,66 @@ class ArbLocalizationsEn extends ArbLocalizations {
 
   @override
   String get commandPaletteHint => 'Search or jump to a page';
+
+  @override
+  String get billingSandboxTitle => 'Subscription sandbox';
+
+  @override
+  String get billingSandboxNotice =>
+      'Simulation only. No charges or changes to live usage.';
+
+  @override
+  String billingSandboxComparison({required String seconds}) {
+    return 'Request limits per $seconds seconds';
+  }
+
+  @override
+  String billingSandboxCycle({required String days}) {
+    return '$days-day cycle';
+  }
+
+  @override
+  String get billingSandboxInvoices => 'Simulated invoices';
+
+  @override
+  String get billingSandboxEmpty => 'No invoices';
+
+  @override
+  String get billingSandboxCancel => 'Cancel auto-renewal';
+
+  @override
+  String get billingSandboxRefresh => 'Refresh subscription';
+
+  @override
+  String get billingSandboxNone => 'No subscription';
+
+  @override
+  String get billingSandboxActive => 'Active';
+
+  @override
+  String get billingSandboxPendingPayment => 'Pending simulated payment';
+
+  @override
+  String get billingSandboxPastDue => 'Past due';
+
+  @override
+  String get billingSandboxCancelAtPeriodEnd => 'Auto-renewal off until expiry';
+
+  @override
+  String get billingSandboxCanceled => 'Canceled';
+
+  @override
+  String get billingSandboxExpired => 'Expired';
+
+  @override
+  String get socialVnext2ProfileCover => 'Profile cover';
+
+  @override
+  String get socialVnext2Status => 'User status';
+
+  @override
+  String get socialVnext2AddReaction => 'Add reaction';
+
+  @override
+  String get socialVnext2UndoReaction => 'Remove reaction';
 }
